@@ -6,14 +6,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flanksource/commons-db/connection"
+	"github.com/flanksource/commons-db/connection/sqlobserve"
 	"github.com/flanksource/telltale/pkg/agentclient"
 	"github.com/flanksource/telltale/pkg/tracing/seam"
 )
 
 func decodeAgentStatement(raw json.RawMessage) (StatementRow, error) {
 	var record struct {
-		connection.Statement
+		sqlobserve.Statement
 		Observation
 		DurationNS *int64 `json:"durationNs"`
 		Rows       *int64 `json:"rows"`
