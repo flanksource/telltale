@@ -14,12 +14,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"testing/fstest"
 
+	"github.com/flanksource/clicky"
 	"github.com/flanksource/clicky/rpc"
 	"github.com/golang-jwt/jwt/v5"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/flanksource/telltale/internal/server"
 	"github.com/flanksource/telltale/pkg/agentclient"
 	"github.com/flanksource/telltale/pkg/deploy"
 )
@@ -111,6 +114,50 @@ spec:
 		Expect(root.ExecuteContext(context.Background())).To(Succeed())
 		var listed []deploy.TargetStatus
 		Expect(json.Unmarshal(out.Bytes(), &listed)).To(Succeed(), out.String())
+		Expect(listed).To(Equal(deployer.Status.Targets))
+	})
+
+	It("lists deployed targets as JSON for the web UI's request", func() {
+		GinkgoT().Setenv("XDG_CONFIG_HOME", GinkgoT().TempDir())
+		// A serving process chose no output format of its own.
+		saved := *clicky.Flags
+		DeferCleanup(func() { *clicky.Flags = saved; clicky.UseFormatter(saved.FormatOptions) })
+		clicky.UseFormatter(clicky.FormatOptions{})
+		deployer, err := deploy.Decode([]byte(`
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: Deployer
+metadata: {name: orders}
+spec:
+  selector: {kind: Deployment, namespace: shop, labels: {app: orders}, container: app}
+  javaContainer: {kind: attach, url: 'http://{{.Pod.IP}}:7070', pid: 1, directory: /tmp/telltale, bind: 0.0.0.0, port: 7070, service: orders}
+  auth: {issuer: ` + deployedIssuer + `}
+`))
+		Expect(err).NotTo(HaveOccurred())
+		deployer.Status = deploy.Status{Targets: []deploy.TargetStatus{{Target: deployedTarget, Namespace: "shop", Pod: "orders-0", Container: "app", State: deploy.StateDeployed, Endpoint: "http://10.0.0.7:7070"}}}
+		store, err := deployerStore()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(store.Save(*deployer)).To(Succeed())
+
+		handler, err := server.NewHandler(server.HandlerOptions{
+			Root: NewRoot("test"), Assets: fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("ok")}},
+			Traces: http.NotFoundHandler(), Top: http.NotFoundHandler(),
+		})
+		Expect(err).NotTo(HaveOccurred())
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/jvm/deployers", strings.NewReader(`{"format":"json"}`))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+
+		Expect(response.Code).To(Equal(http.StatusOK), response.Body.String())
+		var result struct {
+			Success bool   `json:"success"`
+			Output  string `json:"output"`
+		}
+		Expect(json.Unmarshal(response.Body.Bytes(), &result)).To(Succeed(), response.Body.String())
+		Expect(result.Success).To(BeTrue(), response.Body.String())
+		var listed []deploy.TargetStatus
+		Expect(json.Unmarshal([]byte(result.Output), &listed)).To(Succeed(), result.Output)
 		Expect(listed).To(Equal(deployer.Status.Targets))
 	})
 
