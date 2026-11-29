@@ -23,3 +23,4 @@ pkg/agentinstall/java/assets/*
 /docs/.rspress/
 /victoria-metrics-data/
 /hack/
+*.log
