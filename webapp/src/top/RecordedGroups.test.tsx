@@ -49,6 +49,30 @@ describe("derived recorded process groups", () => {
     view.unmount();
   });
 
+  it("marks a recording that is still running, and not a finished one", async () => {
+    vi.stubGlobal("EventSource", class extends EventTarget { close() {} });
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(page([1]))));
+    const view = render(<RecordedGroups run={{ ...run, status: "running" }} view={DEFAULT_VIEW} onViewChange={vi.fn()} />);
+    expect(await screen.findByText("recording")).toBeInTheDocument();
+    view.unmount();
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(page([1]))));
+    render(<RecordedGroups run={run} view={DEFAULT_VIEW} onViewChange={vi.fn()} />);
+    await screen.findByRole("slider", { name: "Tick" });
+    expect(screen.queryByText("recording")).not.toBeInTheDocument();
+  });
+
+  it("says a recording holds no frames yet, keeping the filter", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(page([]))));
+    render(<RecordedGroups run={run} view={DEFAULT_VIEW} onViewChange={vi.fn()} />);
+    expect(await screen.findByText("This recording holds no frames yet.")).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Filter" })).toBeInTheDocument();
+  });
+
+  it("reports a run that armed no process capture", () => {
+    render(<RecordedGroups run={{ ...run, captures: [] }} view={DEFAULT_VIEW} onViewChange={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Run run-one armed no process capture.");
+  });
+
   it("reports malformed group data without advancing the recording", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({ highSeq: 1, frames: [{ tick: "bad" }] })))));
     render(<RecordedGroups run={run} view={DEFAULT_VIEW} onViewChange={vi.fn()} />);
