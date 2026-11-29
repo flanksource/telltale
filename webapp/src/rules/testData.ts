@@ -7,9 +7,9 @@ export const status: RuleStatus = { enabled: true, enforcing: false, revision: "
 export const preview: RulePreview[] = [{ rule: "browser-limit", known: true, matched: true, group: { key: "host", name: "Host", kind: "host", context: {}, cores: 2, cpu: 25, rss: 1024, mem: 1, members: [], sessions: [] }, steps: [] }];
 export const events: RuleEvent[] = [{ kind: "result", at: "2026-10-27T12:00:15Z", mode: "observe", incident, result: { status: "observed", stdout: "hook output" } }];
 
-export function serveRules(): void {
+export function serveRules({ events: served = events, status: serverStatus = status }: { events?: RuleEvent[]; status?: RuleStatus } = {}): void {
   vi.stubGlobal("fetch", vi.fn((url: string) => {
-    const body = url === "/api/rules/status" ? status : url === "/api/rules" ? config : url === "/api/rules/preview" ? preview : url.startsWith("/api/rules/events?") ? events : undefined;
+    const body = url === "/api/rules/status" ? serverStatus : url === "/api/rules" ? config : url === "/api/rules/preview" ? preview : url.startsWith("/api/rules/events?") ? served : undefined;
     return Promise.resolve(new Response(JSON.stringify(body), { status: body ? 200 : 404, headers: { "Content-Type": "application/json" } }));
   }));
 }
