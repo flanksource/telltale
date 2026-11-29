@@ -229,12 +229,14 @@ export function cloneCapture(draft: ArmDraft, capture: Capture): Capture {
   return { ...structuredClone(capture), id: nextCaptureId(draft, capture.kind) };
 }
 
+/** An empty draft of captures for an agent, which has no process of its own to wait for: as /arm/<agent> opens it. */
+export const agentCapturesDraft = (): ArmDraft => ({ ...EMPTY_DRAFT, source: { kind: "captures" }, run: { mode: "none" }, window: { ...EMPTY_DRAFT.window, stop: "manual" } });
+
 /** A draft armed for one agent probe, as /arm/<agent>/<probe> opens it. */
 export function agentProbeDraft(kinds: Kind[], agent: string, probe: string, params: Record<string, unknown> = {}): ArmDraft {
   const kind = kindByName(kinds, probe);
   if (!kind.seams.includes("agent")) throw new Error(`trace kind ${probe} cannot be armed on an agent (seams: ${kind.seams.join(", ")})`);
-  const base: ArmDraft = { ...EMPTY_DRAFT, source: { kind: "captures" }, run: { mode: "none" }, window: { ...EMPTY_DRAFT.window, stop: "manual" } };
-  return addCapture(base, kind, { seam: "agent", agent: { mode: "id", agents: [agent] }, params });
+  return addCapture(agentCapturesDraft(), kind, { seam: "agent", agent: { mode: "id", agents: [agent] }, params });
 }
 
 /** Where a capture runs, in a few words: the connection, the agents, or the seam. */

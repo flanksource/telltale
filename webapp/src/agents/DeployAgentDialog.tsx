@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Combobox, Field, InputField, Modal, SegmentedControl, SecretKeySelector, WorkloadPicker, type SecretKind, type SecretResource, type WorkloadKind, type WorkloadResource } from "@flanksource/clicky-ui/components";
 import { Badge, Callout } from "@flanksource/clicky-ui/data";
 import { UiLoader } from "@flanksource/clicky-ui/icons";
+import { InlineError } from "@flanksource/clicky-ui/rpc";
 import { useConnections } from "../definitions/api";
 import { ProcessPicker } from "../arm/ProcessPicker";
 import { agentKeys, deployAgents, installLocalJava, type DeployedTarget } from "./api";
@@ -75,7 +76,7 @@ function LocalJava({ onDeployed }: { onDeployed: (agents: string[]) => void }) {
         </Field>
       </div>
       <Checkbox checked={allowMutation} onChange={setAllowMutation} label="Allow mutations (patching classes, redefining, setting MBean attributes); each call still opts in" />
-      {install.error && <p role="alert" className="text-sm text-destructive">{install.error.message}</p>}
+      {install.error && <InlineError title="The Java agent was not attached" error={install.error} />}
       <Button onClick={submit} disabled={install.isPending}>
         {install.isPending && <UiLoader className="mr-1 animate-spin" />}
         Attach agent
@@ -243,14 +244,14 @@ function KubernetesDeployer({ onDeployed }: { onDeployed: (agents: string[]) => 
           <pre className="mt-1 max-h-60 overflow-auto rounded-md bg-muted p-2 font-mono">{yaml}</pre>
         </details>
       )}
-      {preview.error && <p role="alert" className="text-sm text-destructive">{preview.error.message}</p>}
+      {preview.error && <InlineError title="Could not preview the deployer" error={preview.error} />}
       {preview.data && !deploy.data && (
         <section aria-label="Selected pods" className="space-y-1">
           <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Pods the selector picks</h4>
           <TargetList targets={preview.data} />
         </section>
       )}
-      {deploy.error && <p role="alert" className="text-sm text-destructive">{deploy.error.message}</p>}
+      {deploy.error && <InlineError title="The agent was not deployed" error={deploy.error} />}
       {deploy.data && (
         <section aria-label="Deployed targets" className="space-y-1">
           <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Deploy result</h4>

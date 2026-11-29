@@ -16,7 +16,8 @@ export function useSnapshotQuery<T, Change = T>({ key, read, stream, enabled = t
   keyRef.current = key;
   useEffect(() => {
     if (!enabled || !stream || updates.data === undefined) return;
-    void client.cancelQueries({ queryKey: keyRef.current, exact: true }, { revert: false });
+    // A read still in flight is older than this reading, so it is dropped. Reverted, not left as it is: react-query records a cancellation that is not reverted as the query's error, which would show a failure beside the data set next.
+    void client.cancelQueries({ queryKey: keyRef.current, exact: true }, { revert: true });
     client.setQueryData(keyRef.current, updates.data);
   }, [client, enabled, stream, updates.data]);
   const error = updates.error ?? query.error;
