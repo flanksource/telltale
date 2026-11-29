@@ -1,5 +1,6 @@
-import { Button, IconButton, JsonSchemaForm, Section, type JsonSchemaObject, type JsonSchemaProperty } from "@flanksource/clicky-ui/components";
+import { Button, Combobox, IconButton, JsonSchemaForm, Section, type ComboboxOption, type JsonSchemaObject, type JsonSchemaProperty } from "@flanksource/clicky-ui/components";
 import { UiAdd, UiLink, UiTrash } from "@flanksource/clicky-ui/icons";
+import { InlineError } from "@flanksource/clicky-ui/rpc";
 import type { StartFieldError } from "../traces/api";
 import { useConnections, type DefinitionConnection, type InlineConnection } from "./api";
 import { errorsUnder, isPlainObject } from "./model";
@@ -26,20 +27,25 @@ const INLINE_CONNECTION_SCHEMA: JsonSchemaObject = {
   },
 };
 
-const selectClass = "rounded border border-border bg-background px-2 py-1 text-sm";
-
+/** The stored connections as options; a reference the store does not list is entered as typed, as a definition may name one that exists only where it runs. */
 function ReferencePicker({ index, value, onChange, readOnly }: { index: number; value: string; onChange: (next: string) => void; readOnly: boolean }) {
   const catalog = useConnections();
-  const known = catalog.data?.some(connection => connection.reference === value);
+  const options: ComboboxOption[] = (catalog.data ?? []).map(connection => ({
+    value: connection.reference,
+    label: connection.reference,
+    ...(connection.source ? { description: connection.source.replace(/^file:\/\//, "") } : {}),
+    trailing: <span className="text-[11px] text-muted-foreground">{connection.type}</span>,
+  }));
+  const unlisted = catalog.data !== undefined && value !== "" && !options.some(option => option.value === value);
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <select aria-label={`Connection ${index + 1}`} className={selectClass} value={value} disabled={readOnly} onChange={event => onChange(event.target.value)}>
-        {value === "" && <option value="">Choose a stored connection…</option>}
-        {value !== "" && !known && <option value={value}>{value}{catalog.data ? " (not in the connection store)" : ""}</option>}
-        {catalog.data?.map(connection => <option key={connection.reference} value={connection.reference}>{connection.reference} ({connection.type})</option>)}
-      </select>
-      {catalog.isPending && <span role="status" className="text-xs text-muted-foreground">Loading connections…</span>}
-      {catalog.isError && <span role="alert" className="text-xs text-destructive">{catalog.error.message}</span>}
+    <div className="space-y-1">
+      <Combobox
+        ariaLabel={`Connection ${index + 1}`} size="sm" className="max-w-xl" menuWidth={420} required
+        options={options} value={value} onChange={onChange} disabled={readOnly} loading={catalog.isPending}
+        allowCustomValue placeholder="Choose a stored connection or enter connection://…"
+      />
+      {unlisted && <p className="text-xs text-muted-foreground">Not in the connection store.</p>}
+      {catalog.isError && <InlineError title="Could not list the stored connections" error={catalog.error} retrying={catalog.isFetching} onRetry={() => void catalog.refetch()} />}
     </div>
   );
 }
