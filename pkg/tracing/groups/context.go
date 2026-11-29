@@ -41,8 +41,7 @@ type Context struct {
 
 // contextEnvironment is what is read of an anchor's environment.
 var contextEnvironment = clickyprocess.EnvironmentOptions{
-	Keys:     []string{"CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"},
-	Prefixes: []string{"CMUX_"},
+	Keys: []string{"CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CMUX_WORKSPACE_ID", "CMUX_SURFACE_ID"},
 }
 
 // contexts reads each group's context once, as its anchor is first seen, and
@@ -198,9 +197,8 @@ func (c *contexts) anchors(ctx context.Context, processes []clickyprocess.Proces
 				result.Agent, result.Session = source, id
 			}
 		}
-		if surface := sessionprocess.SurfaceFromEnvironment(environment); surface != nil {
-			result.Workspace, result.Surface = surface.WorkspaceID, surface.SurfaceID
-		}
+		result.Workspace = environment["CMUX_WORKSPACE_ID"]
+		result.Surface = environment["CMUX_SURFACE_ID"]
 		if err := errors.Join(errs...); err != nil {
 			result.Error = err.Error()
 		}
