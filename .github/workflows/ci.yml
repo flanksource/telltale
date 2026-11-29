@@ -36,7 +36,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: flanksource/deps@v1.0.50
+      - uses: flanksource/deps@v1.0.53
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -99,7 +99,7 @@ jobs:
         with:
           name: build
       - run: chmod +x .bin/telltale
-      - uses: flanksource/gavel@a3eede860078cf601387143eac421888611144f9 # v0.0.71
+      - uses: flanksource/gavel@6f8c2703e0097916201ab5f4ca7dec3e43bf35b6 # v0.0.110
         with:
           version: v0.0.68
           args: ${{ matrix.args }} --timeout 15m --test-timeout 10m
@@ -156,7 +156,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: flanksource/deps@v1.0.50
+      - uses: flanksource/deps@v1.0.53
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -168,7 +168,7 @@ jobs:
           name: build
       # make lint runs gavel lint; the action leaves gavel on the PATH.
       - name: Install gavel
-        uses: flanksource/gavel@a3eede860078cf601387143eac421888611144f9 # v0.0.71
+        uses: flanksource/gavel@6f8c2703e0097916201ab5f4ca7dec3e43bf35b6 # v0.0.110
         with:
           version: v0.0.68
           args: version
@@ -190,18 +190,25 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
       - uses: actions/setup-java@v4
+        if: matrix.java != '8'
+        with:
+          distribution: temurin
+          java-version: '8'
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - name: Test Java integrations
         if: matrix.java == '17'
-        run: ./sdk/java/gradlew -p sdk/java test shadowJar war extensionApiJar exampleExtensionJar
+        run: ./sdk/java/gradlew -p sdk/java test testModern shadowJar war extensionApiJar exampleExtensionJar
       - uses: actions/upload-artifact@v4
         if: always() && matrix.java == '17'
         with:
           name: java-integrations-17
           if-no-files-found: error
-          path: sdk/java/build/test-results/test
+          path: |
+            sdk/java/build/test-results/test
+            sdk/java/build/test-results/testModern
       - name: Verify captures in the selected JVM without restart
         env:
           FIXTURE_JAVA: ${{ steps.fixture-java.outputs.path }}/bin/java
