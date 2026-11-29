@@ -5,7 +5,7 @@ import { createOperationsApiClient, useOperationLookupFetcher } from "@flanksour
 import { SERVER_KUBECONFIG, backendConnectionTypes, backendForm, captureBackend } from "./backends";
 import type { StepProps } from "./catalog";
 import { CaptureIcon } from "./CaptureIcon";
-import { SEAMS, cloneCapture, hiddenParamKeys, kindByName, type Capture, type CapturePatch, type JsonSchema, type Seam } from "./model";
+import { SEAMS, agentText, cloneCapture, hiddenParamKeys, kindByName, type Capture, type CapturePatch, type JsonSchema, type Seam } from "./model";
 import { AgentSelect, ConnectionSelect } from "./pickers";
 import { visibleArguments } from "./schemaValidation";
 
@@ -77,9 +77,9 @@ function TargetControls({ catalog, capture, invalid, onChange }: { catalog: Step
           invalid={invalid}
         />
       )}
-      {capture.seam === "agent" && (
-        <AgentSelect id={`arm-${capture.id}-agent`} probe={kind.name} agents={catalog.agents} deployed={catalog.deployed} value={capture.agent} onChange={agent => onChange({ agent })} invalid={invalid} />
-      )}
+      {capture.seam === "agent" && (catalog.scope
+        ? <code className="break-all text-xs" title="This page arms captures for this one agent">{agentText(capture.agent)}</code>
+        : <AgentSelect id={`arm-${capture.id}-agent`} probe={kind.name} agents={catalog.agents} deployed={catalog.deployed} value={capture.agent} onChange={agent => onChange({ agent })} invalid={invalid} />)}
       {!backend && SEAM_NOTE[capture.seam] && <span className="text-xs text-muted-foreground">{SEAM_NOTE[capture.seam]}</span>}
     </div>
   );

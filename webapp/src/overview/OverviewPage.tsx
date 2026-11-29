@@ -1,37 +1,19 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Panel, Tabs } from "@flanksource/clicky-ui/components";
-import { Badge, DataTable, type DataTableColumn } from "@flanksource/clicky-ui/data";
-import { formatDuration } from "@flanksource/clicky-ui/utils";
-import { useRouter } from "@flanksource/clicky-ui/rpc";
+import { Button, DetailEmptyState, Loading, Modal, SearchInput, Select, Tabs } from "@flanksource/clicky-ui/components";
+import { UiRefresh } from "@flanksource/clicky-ui/icons";
+import { InlineError, useRouter } from "@flanksource/clicky-ui/rpc";
 import { fetchForm, fetchSources, fetchTraces, searchParams } from "../otel/api";
 import { useRunList } from "../traces/useRunList";
 import { RunDetail } from "../traces/TracesPage";
 import { StartRunForm } from "../traces/StartRunForm";
-import { activityRows, type ActivityRow } from "./activity";
+import { activityRows } from "./activity";
+import { ActivityTable } from "./ActivityTable";
 import { useOverviewState } from "./state";
-import { RunShellSlot } from "../layout/RunShellSlot";
+import { PageSlot } from "../layout/PageSlot";
 
-const inputClass = "min-w-0 rounded border border-border bg-background px-2 py-1 text-sm";
-
-function ActivityTable({ rows, loading, filtered }: { rows: ActivityRow[]; loading: boolean; filtered: boolean }) {
-  const { navigate } = useRouter();
-  const columns: DataTableColumn<ActivityRow>[] = [
-    { key: "kind", label: "Type", render: (_, row) => <Badge size="sm" clickToCopy={false} tone={row.kind === "otel" ? "info" : "neutral"}>{row.kind === "otel" ? "OpenTelemetry" : "Recorded run"}</Badge> },
-    { key: "title", label: "Trace / run", grow: true, minWidth: 240, render: (_, row) => <div className="flex min-w-0 items-center gap-2 whitespace-nowrap" title={`${row.title} · ${row.detail}`}>
-      <span className="truncate font-medium">{row.title}</span><span className="max-w-[45%] shrink-0 truncate font-mono text-xs text-muted-foreground">{row.detail}</span>
-    </div> },
-    { key: "status", label: "Status", render: (_, row) => <Badge size="sm" clickToCopy={false} tone={row.status.includes("error") || row.status === "failed" ? "danger" : row.status === "succeeded" || row.status === "ok" ? "success" : row.status === "running" ? "info" : "warning"}>{row.status}</Badge> },
-    { key: "startedAt", label: "Started", render: (_, row) => row.startedAt ? <time className="whitespace-nowrap text-xs tabular-nums" dateTime={row.startedAt} title={row.startedAt}>{new Date(row.startedAt).toLocaleString()}</time> : <span className="whitespace-nowrap text-muted-foreground">Not recorded</span> },
-    { key: "durationMs", label: "Duration", align: "right", render: (_, row) => <span className="whitespace-nowrap tabular-nums">{row.durationMs === null ? "—" : formatDuration(row.durationMs)}</span> },
-    { key: "contents", label: "Contents", minWidth: 180, render: (_, row) => <div className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap" title={row.contents.join(" · ")}>{row.contents.map(content => <Badge key={content} size="sm" className="shrink-0" clickToCopy={false} tone="neutral">{content}</Badge>)}</div> },
-  ];
-  return <div className="flex h-[min(36rem,65dvh)] min-h-64 min-w-0 flex-col overflow-hidden">
-    <DataTable className="min-h-0 flex-1" data={rows} columns={columns} getRowId={row => row.id}
-      getRowHref={row => row.href} onRowClick={row => navigate(row.href)} loading={loading} showFullscreenControl={false}
-      emptyMessage={filtered ? "No activity matches these filters." : "No traces or recorded runs yet."} />
-  </div>;
-}
+const ACTIVITY_TABS = [{ id: "all", label: "All activity" }, { id: "otel", label: "OpenTelemetry traces" }, { id: "run", label: "Recorded runs" }];
+const WINDOWS = ["1h", "6h", "24h", "168h"];
 
 export default function OverviewPage() {
   const { renderLink } = useRouter();
@@ -48,51 +30,51 @@ export default function OverviewPage() {
   const rows = useMemo(() => activityRows({ runs: runs.data?.runs ?? [], traces: wantsTraces ? traces.data?.traces ?? [] : [], values, search: activitySearch }), [runs.data, traces.data, wantsTraces, values, activitySearch]);
   const visible = rows.filter(row => (state.activity === "all" || state.activity === row.kind) && `${row.title} ${row.detail} ${row.status} ${row.contents.join(" ")}`.toLowerCase().includes(state.activityQ.trim().toLowerCase()));
   const telemetryError = form.error ?? sources.error ?? traces.error;
+  const refreshTelemetry = () => { void form.refetch(); void sources.refetch(); if (form.data && sources.data) void traces.refetch(); };
   const params = new URLSearchParams(activitySearch);
   for (const key of ["run", "feedKind", "feedSort", "feedView", "showExited", "runView"]) params.delete(key);
   const back = `/${params.size ? `?${params}` : ""}${window.location.hash}`;
   if (state.run) {
     const run = runs.data?.runs.find(candidate => candidate.runId === state.run);
     return <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-      <RunShellSlot name="nav"><div className="flex min-w-0 items-center gap-3">
+      <PageSlot name="nav"><div className="flex min-w-0 items-center gap-3">
         {renderLink({ to: back, className: "shrink-0 text-sm text-primary underline", children: "Back to overview" })}
         <h1 className="truncate text-sm font-semibold" title={state.run}>Recorded trace run</h1>
-      </div></RunShellSlot>
-      {runs.isPending && <p role="status">Loading trace run…</p>}
-      {runs.error && <p role="alert">{runs.error.message}</p>}
-      {runs.data && !run && <p role="alert">Run {state.run} is not available.</p>}
+      </div></PageSlot>
+      {runs.isPending && <Loading variant="centered" label="Loading trace run…" />}
+      {runs.error && <InlineError title="Could not list the trace runs" error={runs.error} retrying={runs.isFetching} onRetry={() => void runs.refetch()} />}
+      {runs.data && !run && <DetailEmptyState label={`Run ${state.run} is not available.`} />}
       {run && <RunDetail key={run.runId} run={run} />}
     </div>;
   }
-  return <div className="min-w-0 space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-semibold">Overview</h1><p className="mt-1 text-sm text-muted-foreground">OpenTelemetry traces and recorded trace runs.</p></div>
-      <div className="flex items-center gap-3">
+  const recorded = runs.data?.runs.filter(run => !run.standing).length;
+  return <div className="flex h-full min-h-0 min-w-0 flex-col gap-2">
+    <PageSlot name="nav"><h1 className="truncate text-sm font-semibold" title="OpenTelemetry traces and recorded trace runs">Overview</h1></PageSlot>
+    <PageSlot name="actions">
+      <Tabs className="max-w-full overflow-x-auto" tabs={ACTIVITY_TABS} value={state.activity} onChange={activity => setState({ activity })} />
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+        <SearchInput className="w-64 max-w-full" aria-label="Filter activity" shortcut={null} placeholder="Service, command, ID or capture kind" value={state.activityQ} onChange={activityQ => setState({ activityQ })} />
+        {wantsTraces && <>
+          <div className="w-44"><Select aria-label="Trace source" value={values.source ?? ""} disabled={!sources.data} onChange={event => setState({ otelSource: event.target.value })}
+            options={(sources.data ?? []).map(source => ({ value: source.id, label: source.name }))} /></div>
+          <div className="w-28"><Select aria-label="Trace window" value={values.lookback ?? ""} disabled={!form.data} onChange={event => setState({ otelWindow: event.target.value })}
+            options={[...new Set([...(values.lookback ? [values.lookback] : []), ...WINDOWS])].map(window => ({ value: window, label: window === "168h" ? "7 days" : window }))} /></div>
+        </>}
+        <Button type="button" variant="outline" size="sm" aria-label="Refresh activity" title="Refresh activity" onClick={() => { void runs.refetch(); if (wantsTraces) refreshTelemetry(); }}><UiRefresh /></Button>
         {renderLink({ to: `/otel?${searchParams(values)}`, className: "text-sm text-primary underline", children: "Search traces" })}
-        <Button type="button" onClick={() => setRecording(previous => !previous)}>{recording ? "Close recording form" : "Record a run"}</Button>
+        <Button type="button" size="sm" onClick={() => setRecording(true)}>Record a run</Button>
       </div>
+    </PageSlot>
+    <Modal open={recording} onClose={() => setRecording(false)} title="Record a run" size="lg">
+      <StartRunForm onStarted={run => { void client.invalidateQueries({ queryKey: ["trace-runs"] }); setRecording(false); setState({ run: run.runId }); }} />
+    </Modal>
+    {wantsTraces && telemetryError && <InlineError title="OpenTelemetry traces unavailable" error={telemetryError} onRetry={refreshTelemetry} />}
+    {runs.error && <InlineError title="Recorded runs unavailable" error={runs.error} retrying={runs.isFetching} onRetry={() => void runs.refetch()} />}
+    {!ACTIVITY_TABS.some(tab => tab.id === state.activity) && <InlineError title="Unknown activity type" error={`Unknown activity type: ${state.activity}. Select a tab to reset it.`} />}
+    <div className="shrink-0 text-xs text-muted-foreground">
+      {wantsTraces && traces.data ? `${traces.data.traces.length} of ${traces.data.total} OpenTelemetry traces in the selected window${values.minSpans && values.minSpans > 1 ? ` with at least ${values.minSpans} spans` : ""} · ` : ""}
+      {recorded !== undefined ? `${recorded} recorded ${recorded === 1 ? "run" : "runs"} · ` : ""}Newest first
     </div>
-    {recording && <Panel title="New run"><StartRunForm onStarted={run => { void client.invalidateQueries({ queryKey: ["trace-runs"] }); setRecording(false); setState({ run: run.runId }); }} /></Panel>}
-    <Tabs className="max-w-full overflow-x-auto" tabs={[{ id: "all", label: "All activity" }, { id: "otel", label: "OpenTelemetry traces" }, { id: "run", label: "Recorded runs" }]} value={state.activity} onChange={activity => setState({ activity })} />
-    <div className="flex flex-wrap items-end gap-3">
-      <label className="flex min-w-0 flex-col gap-1 text-xs">Filter activity<input type="search" className={inputClass} value={state.activityQ} placeholder="Service, command, ID or capture kind" onChange={event => setState({ activityQ: event.target.value })} /></label>
-      {wantsTraces && <>
-        <label className="flex min-w-0 flex-col gap-1 text-xs">Trace source<select className={inputClass} value={values.source ?? ""} disabled={!sources.data} onChange={event => setState({ otelSource: event.target.value })}>
-          {sources.data?.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}
-        </select></label>
-        <label className="flex min-w-0 flex-col gap-1 text-xs">Trace window<select className={inputClass} value={values.lookback ?? ""} disabled={!form.data} onChange={event => setState({ otelWindow: event.target.value })}>
-          {[...new Set([...(values.lookback ? [values.lookback] : []), "1h", "6h", "24h", "168h"])].map(window => <option key={window} value={window}>{window === "168h" ? "7 days" : window}</option>)}
-        </select></label>
-      </>}
-      <Button type="button" variant="outline" size="sm" onClick={() => { void runs.refetch(); if (wantsTraces) { void form.refetch(); void sources.refetch(); if (form.data && sources.data) void traces.refetch(); } }}>Refresh activity</Button>
-    </div>
-    {wantsTraces && telemetryError && <div className="flex flex-wrap items-center gap-3 text-sm">
-      <p role="alert" className="text-destructive">OpenTelemetry: {telemetryError.message}</p>
-      <Button type="button" variant="outline" size="sm" onClick={() => { void form.refetch(); void sources.refetch(); if (form.data && sources.data) void traces.refetch(); }}>Retry OpenTelemetry</Button>
-    </div>}
-    {runs.error && <p role="alert" className="text-sm text-destructive">Recorded runs: {runs.error.message}</p>}
-    {!["all", "otel", "run"].includes(state.activity) && <p role="alert">Unknown activity type: {state.activity}. Select a tab to reset it.</p>}
-    <p className="text-xs text-muted-foreground">{wantsTraces && traces.data ? `${traces.data.traces.length} of ${traces.data.total} OpenTelemetry traces in the selected window${values.minSpans && values.minSpans > 1 ? ` with at least ${values.minSpans} spans` : ""} · ` : ""}{runs.data ? `${runs.data.runs.filter(run => !run.standing).length} recorded ${runs.data.runs.filter(run => !run.standing).length === 1 ? "run" : "runs"}` : "Loading recorded runs…"} · Newest first</p>
     <ActivityTable rows={visible} loading={runs.isPending || (wantsTraces && !telemetryError && (form.isPending || sources.isPending || traces.isPending))} filtered={state.activity !== "all" || !!state.activityQ.trim()} />
   </div>;
 }

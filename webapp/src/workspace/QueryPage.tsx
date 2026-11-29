@@ -2,8 +2,10 @@ import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CacheBrowser, type QueryBrowserRequest, type QueryBrowserResult, type DataTableFilterLookupResult } from "@flanksource/clicky-ui/data";
 import { ConnectionQueryWorkspace, fetchJSON, mergeProviderOptions, queryBrowserOptionsSchema, useInspection, type BrowserDescriptor, type CatalogNode, type EsSearch, type QueryModeTransition } from "@flanksource/clicky-ui/profiles";
-import { useRouter } from "@flanksource/clicky-ui/rpc";
+import { Combobox, DetailEmptyState, Loading, type ComboboxOption } from "@flanksource/clicky-ui/components";
+import { InlineError, useRouter } from "@flanksource/clicky-ui/rpc";
 import { useConnectionDashboard } from "@flanksource/clicky-ui/connections";
+import { PageSlot } from "../layout/PageSlot";
 
 function QueryWorkspace({ id, descriptor }: { id: string; descriptor: BrowserDescriptor }) {
   const baseUrl = `/api/v1/connection/${encodeURIComponent(id)}/browser`;
@@ -41,33 +43,42 @@ function QueryWorkspace({ id, descriptor }: { id: string; descriptor: BrowserDes
     lookupFilterValues={request => fetchJSON<DataTableFilterLookupResult>(`${baseUrl}/filters/values`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
     })}
-    className="min-h-[32rem] h-[70vh]"
+    className="min-h-0 flex-1"
   />;
 }
 
 function SelectedConnection({ id }: { id: string }) {
   const baseUrl = `/api/v1/connection/${encodeURIComponent(id)}/browser`;
   const descriptor = useQuery({ queryKey: ["query-descriptor", id], queryFn: () => fetchJSON<BrowserDescriptor>(baseUrl), retry: false });
-  if (descriptor.isPending) return <p role="status">Loading query capabilities…</p>;
-  if (descriptor.error) return <p role="alert">{descriptor.error.message}</p>;
-  if (descriptor.data.kind === "cache") return <CacheBrowser baseUrl={baseUrl} className="h-[70vh]" />;
+  if (descriptor.isPending) return <Loading variant="centered" label="Loading query capabilities…" />;
+  if (descriptor.error) return <InlineError title="Could not read the connection's query capabilities" error={descriptor.error} retrying={descriptor.isFetching} onRetry={() => void descriptor.refetch()} />;
+  if (descriptor.data.kind === "cache") return <CacheBrowser baseUrl={baseUrl} className="min-h-0 flex-1" />;
   return <QueryWorkspace key={id} id={id} descriptor={descriptor.data} />;
 }
+
+const connectionLabel = (connection: { name: string; namespace?: string }) => `${connection.namespace ? `${connection.namespace}/` : ""}${connection.name}`;
 
 export default function QueryPage({ selected }: { selected?: string }) {
   const { navigate, renderLink } = useRouter();
   const connections = useConnectionDashboard({ apiBase: "/api/v1" });
-  return <div className="space-y-4 min-w-0">
-    <h1 className="text-2xl font-semibold">Query</h1>
-    <p className="text-sm text-muted-foreground">Explore a connection using its provider’s query, catalog, and schema.</p>
-    <label className="flex flex-wrap items-center gap-2 text-sm">Connection
-      <select className="max-w-full rounded border border-border bg-background px-2 py-1" value={selected ?? ""} onChange={event => navigate(event.target.value ? `/query/${encodeURIComponent(event.target.value)}` : "/query")}>
-        <option value="">Choose a connection</option>
-        {connections.data?.connections.map(connection => <option key={connection.id} value={connection.id}>{connection.namespace ? `${connection.namespace}/` : ""}{connection.name} ({connection.type})</option>)}
-      </select>
-    </label>
-    {connections.error && <p role="alert">{connections.error.message}</p>}
-    {!selected && connections.data?.connections.length === 0 && <p>No connections configured. {renderLink({ to: "/connections", children: "Add a connection", className: "underline" })} to begin querying.</p>}
+  const options: ComboboxOption[] = (connections.data?.connections ?? []).map(connection => ({
+    value: connection.id,
+    label: connectionLabel(connection),
+    selectedLabel: connection.name,
+    trailing: <span className="text-[11px] text-muted-foreground">{connection.type}</span>,
+  }));
+  return <div className="flex h-full min-h-0 min-w-0 flex-col gap-3">
+    <PageSlot name="nav"><h1 className="whitespace-nowrap text-sm font-semibold" title="Explore a connection using its provider’s query, catalog, and schema">Query</h1></PageSlot>
+    <PageSlot name="actions">
+      <Combobox
+        ariaLabel="Connection" label="Connection" placeholder="Choose a connection…" className="w-80 max-w-full" size="sm"
+        options={options} value={selected ?? ""} loading={connections.isPending} allowCustomValue={false}
+        onChange={id => navigate(id ? `/query/${encodeURIComponent(id)}` : "/query")}
+      />
+      {renderLink({ to: "/connections", children: "Manage connections", className: "ml-auto text-sm text-primary underline" })}
+    </PageSlot>
+    {connections.error && <InlineError title="Could not list the connections" error={connections.error} retrying={connections.isFetching} onRetry={() => void connections.refetch()} />}
+    {!selected && connections.data?.connections.length === 0 && <DetailEmptyState label="No connections configured." description={<>{renderLink({ to: "/connections", children: "Add a connection", className: "underline" })} to begin querying.</>} />}
     {selected && <SelectedConnection key={selected} id={selected} />}
   </div>;
 }

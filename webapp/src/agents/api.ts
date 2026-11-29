@@ -90,7 +90,12 @@ async function runCommand<T>(path: string, body: Record<string, unknown>, what: 
     if (empty !== undefined) return empty;
     throw new Error(`${what} printed nothing`);
   }
-  return JSON.parse(output) as T;
+  try {
+    return JSON.parse(output) as T;
+  } catch {
+    // A server whose clicky predates applying a request's `format` to command output answers in table form.
+    throw new Error(`${what}: POST /api/v1/${path} answered success, but its output is not JSON (it begins ${JSON.stringify(output.split("\n")[0]!.slice(0, 80))}). The command may have run: check the agent list.`);
+  }
 }
 
 /** The targets the server's stored deployers reached, which captures name by target id. */

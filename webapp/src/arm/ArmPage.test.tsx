@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { RouterProvider, useMemoryRouter } from "@flanksource/clicky-ui/rpc";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { agentKeys } from "../agents/api";
+import { errorCardOf } from "../test/errorCard";
 import ArmPage from "../workspace/ArmPage";
 import { START_FORM } from "./fixture";
 
@@ -24,8 +26,8 @@ function stubServer(extra: Handler = () => undefined) {
       case "/api/traces/start": return Response.json(START_FORM);
       case "/api/traces/connections": return Response.json({ connections: [{ reference: "connection://mssql", name: "mssql", type: "sql_server", source: "file:///connections/mssql.yaml" }] });
       case "/api/traces/definitions": return Response.json([]);
-      case "/api/agents": return Response.json(attached ? [{ agentId: NEW_AGENT, service: "orders", connected: true, group: "other", runtime: { lang: "java", version: "21" }, resource: {}, labels: {}, probes: [{ name: "jvm_trace", title: "JVM methods" }] }] : []);
       case "/api/v1/jvm/deployers": return Response.json({ success: true, output: "[]\n" });
+      case "/api/agents": return Response.json(attached ? [{ agentId: NEW_AGENT, service: "orders", connected: true, group: "other", runtime: { lang: "java", version: "21" }, resource: {}, labels: {}, probes: [{ name: "jvm_trace", title: "JVM methods" }] }] : []);
       case "/api/top/processes": return Response.json({ sampledAt: "", tick: 1, processes: [{ key: "4242", pid: JAVA_PID, ppid: 1, name: "java", command: "java -jar orders.jar", groupKey: "", origin: {} }] });
       case "/api/v1/agents/install/java":
         attached = true;
@@ -38,14 +40,16 @@ function stubServer(extra: Handler = () => undefined) {
   return fetcher;
 }
 
-function renderArm(path = "/arm") {
+function renderArm(path = "/arm", props: { agent?: string; probe?: string } = {}) {
   function Harness() {
     const router = useMemoryRouter(path);
     const [last, setLast] = useState(path);
     const adapter = { ...router, navigate: (to: string, opts?: { replace?: boolean }) => { setLast(to); router.navigate(to, opts); } };
-    return <RouterProvider adapter={adapter}><output data-testid="path">{last}</output><ArmPage /></RouterProvider>;
+    return <RouterProvider adapter={adapter}><output data-testid="path">{last}</output><ArmPage {...props} /></RouterProvider>;
   }
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Harness /></QueryClientProvider>);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>);
+  return client;
 }
 
 const posted = (fetcher: ReturnType<typeof stubServer>, path: string) =>
@@ -188,6 +192,180 @@ it("creates and selects a connection in the wizard while preserving the capture 
   expect(screen.getByTestId("path")).toHaveTextContent("/arm");
   expect(posted(fetcher, "/api/v1/connection")).toEqual([connection]);
   expect(open).not.toHaveBeenCalled();
+});
+
+const ORDERS = "java/orders-4242";
+const BILLING = "java/billing-77";
+
+const connectedAgent = (agentId: string, service: string, probes = ["http", "jvm_trace"]) => ({
+  agentId, service, connected: true, group: "other", runtime: { lang: "java", version: "21" }, resource: { "k8s.namespace": "prod" }, labels: {},
+  probes: probes.map(name => ({ name, title: name })),
+});
+
+const podA = { target: "deployer/prod/pod-a", namespace: "prod", pod: "pod-a", container: "app", state: "deployed" };
+const podB = { target: "deployer/prod/pod-b", namespace: "prod", pod: "pod-b", container: "app", state: "failed", error: "image pull error" };
+
+/** A server whose agent list and deployed targets the test controls, for the pages that arm one agent. */
+function scopedServer({ agents, deployed = [] }: { agents: () => Response | unknown[]; deployed?: unknown[] }) {
+  return stubServer(url => {
+    if (url.pathname === "/api/agents") {
+      const answer = agents();
+      return answer instanceof Response ? answer : Response.json(answer);
+    }
+    if (url.pathname === "/api/v1/jvm/deployers") return Response.json({ success: true, output: JSON.stringify(deployed) });
+    return undefined;
+  });
+}
+
+const twoAgents = () => [connectedAgent(ORDERS, "orders"), connectedAgent(BILLING, "billing")];
+const armUrl = (agent: string, probe?: string) => `/arm/${encodeURIComponent(agent)}${probe ? `/${probe}` : ""}`;
+const armedCount = () => screen.getByRole("heading", { name: /^Armed captures/ });
+
+/** The `target` of an armed kind in the request the wizard posts. */
+async function startedTarget(fetcher: ReturnType<typeof stubServer>, kind: string) {
+  await next();
+  await next();
+  await next();
+  fireEvent.click(await screen.findByRole("button", { name: /Start run/ }));
+  await waitFor(() => expect(posted(fetcher, "/api/traces")).toHaveLength(1));
+  return (posted(fetcher, "/api/traces")[0] as { traces: Record<string, { target: unknown }> }).traces[kind]!.target;
+}
+
+describe("an agent-scoped arm page", () => {
+  it("arms the one agent: every capture added runs on it, and no other target can be chosen", async () => {
+    const fetcher = scopedServer({ agents: twoAgents });
+    renderArm(armUrl(ORDERS), { agent: ORDERS });
+    expect(await screen.findByRole("heading", { name: "Arm the captures" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Add HTTP" }));
+
+    expect(await screen.findByText(ORDERS, { selector: "code" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /Agents or wildcards/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Deploy an agent/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/k8s.namespace=prod/)).not.toBeInTheDocument();
+    expect(await startedTarget(fetcher, "http")).toEqual({ seam: "agent", agent: ORDERS });
+  });
+
+  it("opens an unscoped /arm with the agent picker, wildcards and deploy offered, so the scoped page's lack of them is real", async () => {
+    scopedServer({ agents: twoAgents });
+    renderArm("/arm");
+    fireEvent.click(await screen.findByRole("button", { name: /Choose captures/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add JVM methods" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: new RegExp(BILLING) }));
+    const picker = await screen.findByRole("combobox", { name: /Agents or wildcards/ });
+    fireEvent.focus(picker);
+    expect(await screen.findByRole("option", { name: /k8s.namespace=prod/ })).toBeInTheDocument();
+  });
+
+  it("offers only the captures the agent advertises", async () => {
+    scopedServer({ agents: () => [connectedAgent(ORDERS, "orders", ["jvm_trace"]), connectedAgent(BILLING, "billing", ["http", "sql_top"])] });
+    renderArm(armUrl(ORDERS), { agent: ORDERS });
+    expect(await screen.findByRole("button", { name: "Add JVM methods" })).toBeInTheDocument();
+    for (const absent of ["Add HTTP", "Add SQL top", "Add Logs", "Add Spans"]) expect(screen.queryByRole("button", { name: absent })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add JVM methods" }));
+    expect(await screen.findByText(ORDERS, { selector: "code" })).toBeInTheDocument();
+  });
+
+  it("arms a deployed target that has not connected, with every capture an agent can run", async () => {
+    const fetcher = scopedServer({ agents: () => [], deployed: [podA, podB] });
+    renderArm(armUrl(podA.target), { agent: podA.target });
+    fireEvent.click(await screen.findByRole("button", { name: "Add SQL top" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add HTTP" }));
+    expect(await screen.findAllByText(podA.target, { selector: "code" })).toHaveLength(2);
+    expect(await startedTarget(fetcher, "http")).toEqual({ seam: "agent", agent: podA.target });
+  });
+
+  it.each([
+    ["a target whose deployment failed", podB.target, "Deployed target deployer/prod/pod-b is failed: image pull error. Only a deployed target can be armed."],
+    ["an agent the server does not know", "java/gone-1", "Agent java/gone-1 is not connected and is not a deployed target."],
+  ])("shows %s as an error and no wizard", async (_, agent, message) => {
+    scopedServer({ agents: () => [], deployed: [podA, podB] });
+    renderArm(armUrl(agent), { agent });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Cannot arm captures");
+    expect(alert).toHaveTextContent(message);
+    expect(screen.queryByRole("heading", { name: "Arm the captures" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["/arm", undefined],
+    ["/arm/<agent>", ORDERS],
+  ])("%s names the failed deployers request when the server answers it with a table, and offers a retry", async (_, agent) => {
+    stubServer(url => (url.pathname === "/api/v1/jvm/deployers" ? Response.json({ success: true, output: "╭──────┬─────╮\n│target│state│\n╰──────┴─────╯\n" }) : undefined));
+    renderArm(agent ? armUrl(agent) : "/arm", agent ? { agent } : {});
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the arming form");
+    expect(alert).toHaveTextContent("List deployed targets: POST /api/v1/jvm/deployers answered success, but its output is not JSON");
+    expect(alert).toHaveTextContent("╭──────┬─────╮");
+    expect(alert).not.toHaveTextContent("Unexpected token");
+    expect(within(errorCardOf(alert)).getByRole("button", { name: /Retry/ })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Arm the captures" })).not.toBeInTheDocument();
+  });
+
+  it("opens one agent's probe with that capture armed on that agent", async () => {
+    const fetcher = scopedServer({ agents: twoAgents });
+    renderArm(armUrl(ORDERS, "http"), { agent: ORDERS, probe: "http" });
+    expect(await screen.findByRole("heading", { name: "Arm the captures" })).toBeInTheDocument();
+    expect(armedCount()).toHaveTextContent("(1)");
+    expect(await screen.findByText(ORDERS, { selector: "code" })).toBeInTheDocument();
+    expect(await startedTarget(fetcher, "http")).toEqual({ seam: "agent", agent: ORDERS });
+  });
+
+  it("refuses a probe the agent does not advertise", async () => {
+    scopedServer({ agents: twoAgents });
+    renderArm(armUrl(ORDERS, "sql_top"), { agent: ORDERS, probe: "sql_top" });
+    expect(await screen.findByRole("alert")).toHaveTextContent(`Agent ${ORDERS} does not run the sql_top capture.`);
+  });
+});
+
+describe("an arm page whose agent list changes under the operator", () => {
+  it("keeps the wizard, the armed captures and a notice when the agent drops out of one poll, and clears the notice when it is back", async () => {
+    let listed = true;
+    scopedServer({ agents: () => (listed ? twoAgents() : [connectedAgent(BILLING, "billing")]) });
+    const client = renderArm(armUrl(ORDERS), { agent: ORDERS });
+    fireEvent.click(await screen.findByRole("button", { name: "Add HTTP" }));
+    expect(armedCount()).toHaveTextContent("(1)");
+
+    listed = false;
+    await act(() => client.refetchQueries({ queryKey: agentKeys.connected }));
+    expect(await screen.findByText(`Agent ${ORDERS} is not connected and is not a deployed target. Your captures are kept; the run can start once the agent is back.`)).toBeInTheDocument();
+    expect(armedCount()).toHaveTextContent("(1)");
+    expect(screen.getByText(ORDERS, { selector: "code" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Cannot arm captures" })).not.toBeInTheDocument();
+
+    listed = true;
+    await act(() => client.refetchQueries({ queryKey: agentKeys.connected }));
+    await waitFor(() => expect(screen.queryByText(/Your captures are kept/)).not.toBeInTheDocument());
+    expect(armedCount()).toHaveTextContent("(1)");
+  });
+
+  it("keeps the wizard when a background refetch fails, and says so with a Retry", async () => {
+    let failing = false;
+    scopedServer({ agents: () => (failing ? new Response("registry down", { status: 503 }) : twoAgents()) });
+    const client = renderArm(armUrl(ORDERS), { agent: ORDERS });
+    fireEvent.click(await screen.findByRole("button", { name: "Add HTTP" }));
+
+    failing = true;
+    await act(() => client.refetchQueries({ queryKey: agentKeys.connected }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not refresh the arming form's data");
+    expect(alert).toHaveTextContent("registry down");
+    expect(armedCount()).toHaveTextContent("(1)");
+    expect(screen.getByRole("heading", { name: "Arm the captures" })).toBeInTheDocument();
+
+    failing = false;
+    fireEvent.click(within(errorCardOf(alert)).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(armedCount()).toHaveTextContent("(1)");
+  });
+
+  it("shows a failed first load as an error with a Retry, and no wizard", async () => {
+    scopedServer({ agents: () => new Response("registry down", { status: 503 }) });
+    renderArm(armUrl(ORDERS), { agent: ORDERS });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the arming form");
+    expect(within(errorCardOf(alert)).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Arm the captures" })).not.toBeInTheDocument();
+  });
 });
 
 it("opens a type chooser from the saved connection picker and keeps the selection on cancel", async () => {
