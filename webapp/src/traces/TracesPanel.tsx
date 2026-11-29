@@ -1,28 +1,33 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ProcessTraceHeader, ProcessTraceTree, TraceFeed, type ProcessHeaderSnapshot } from "@flanksource/clicky-ui/data";
-import { Button, Tabs } from "@flanksource/clicky-ui/components";
+import { Loading, Tabs } from "@flanksource/clicky-ui/components";
 import { useEventSourceFactory } from "@flanksource/clicky-ui/hooks";
 import { DEFAULT_VIEW, type GroupsView } from "../top/groups";
 import { processGroupsCapture, RecordedGroups } from "../top/RecordedGroups";
 import { traceFeedSource } from "./feed";
 import { failure, fetchTraceKinds, type RunTraces } from "./api";
+import { CapturesTable } from "./CapturesTable";
+import { InlineError } from "@flanksource/clicky-ui/rpc";
 import { RunProcessDetail } from "./RunProcessDetail";
 import { RunTasks } from "./RunTasks";
 import { useProcessTrace } from "./useProcessTrace";
-import { RunShellSlot } from "../layout/RunShellSlot";
+import { PageSlot } from "../layout/PageSlot";
 import { RunTop } from "./RunTop";
 import { useSnapshotQuery } from "../monitoring/useSnapshotQuery";
 
-type RunView = "top" | "events" | "process" | "tasks";
+type RunView = "top" | "events" | "process" | "tasks" | "captures";
+
+const RUN_VIEWS: RunView[] = ["top", "events", "process", "tasks", "captures"];
+const isRunView = (view: string | null): view is RunView => RUN_VIEWS.includes(view as RunView);
 
 function readView(): RunView {
   const view = new URLSearchParams(window.location.search).get("runView");
-  return view === "process" || view === "tasks" || view === "events" ? view : "top";
+  return isRunView(view) ? view : "top";
 }
 
 /** The captures one run armed, read from its store. */
-export function TracesPanel({ run, summary }: { run: RunTraces; summary?: ReactNode }) {
+export function TracesPanel({ run, summary, readOnly = false }: { run: RunTraces; summary?: ReactNode; readOnly?: boolean }) {
   const open = useEventSourceFactory();
   const source = useMemo(() => traceFeedSource(run.mount, open), [run.mount, open]);
   const live = run.status === "running" || !!run.standing;
@@ -43,7 +48,7 @@ export function TracesPanel({ run, summary }: { run: RunTraces; summary?: ReactN
   const catalog = useQuery({ queryKey: ["sample-kinds", run.mount], queryFn: () => fetchTraceKinds(run.mount), retry: false });
   const kinds = [...new Set([...(run.captures ?? []).map(capture => capture.kind), ...(run.process ? ["stacks"] : [])])].filter(kind => kind !== "process" && !catalog.data?.some(info => info.name === kind && info.top));
   const hasTop = [...(run.captures ?? []), ...(run.process ? [{ kind: run.process.tree.kind }, { kind: run.process.stacks.kind }] : [])].some(capture => catalog.data?.some(info => info.name === capture.kind && info.top));
-  const tabs = [...(hasTop ? [{ id: "top", label: "Top" }] : []), { id: "events", label: "History" }, ...(taskCapture ? [{ id: "tasks", label: "Tasks" }] : []), ...(hasDetails ? [{ id: "process", label: "Process details" }] : [])];
+  const tabs = [...(hasTop ? [{ id: "top", label: "Top" }] : []), { id: "events", label: "History" }, ...(taskCapture ? [{ id: "tasks", label: "Tasks" }] : []), ...(run.captures?.length ? [{ id: "captures", label: "Captures" }] : []), ...(hasDetails ? [{ id: "process", label: "Process details" }] : [])];
   const activeView: RunView = tabs.some(tab => tab.id === view) ? view : "events";
   const processes = useSnapshotQuery({
     key: ["trace-process-header", run.runId, run.mount, live],
@@ -72,7 +77,7 @@ export function TracesPanel({ run, summary }: { run: RunTraces; summary?: ReactN
     return () => window.removeEventListener("popstate", restore);
   }, []);
   return <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden">
-    <RunShellSlot name="header">
+    <PageSlot name="header">
     {run.process && <section aria-label="Process usage" className="flex min-h-0 max-h-[33dvh] shrink-0 flex-col overflow-hidden rounded-md border border-border bg-background">
       <ProcessTraceTree nodes={trace.nodes} samples={trace.samples} selectedKey={selectedKey}
         className="min-h-0" showUsageBars expandAll hideExited={!showExited} onHideExitedChange={hide => setShowExited(!hide)}
@@ -83,17 +88,14 @@ export function TracesPanel({ run, summary }: { run: RunTraces; summary?: ReactN
       rows={processes.data?.rows ?? []} showExited={showExited} onShowExitedChange={setShowExited} loading={processes.isPending}
       {...(processes.error ? { error: processes.error.message } : {})}
     />}
-    </RunShellSlot>
-    <RunShellSlot name="actions">
+    </PageSlot>
+    <PageSlot name="actions">
     {summary && <div className="min-w-0 max-w-full sm:max-w-lg">{summary}</div>}
     {tabs.length > 1 && <Tabs className="shrink-0" tabs={tabs}
-      value={activeView} onChange={id => setView(id === "process" || id === "tasks" || id === "top" ? id : "events")} />}
-    </RunShellSlot>
-    {catalog.isPending && activeView === "events" && <p role="status" className="text-sm text-muted-foreground">Loading capture catalog…</p>}
-    {catalog.error && <div className="flex shrink-0 flex-wrap items-center gap-2">
-      <p role="alert" className="text-sm text-destructive">{catalog.error.message}</p>
-      <Button variant="outline" size="sm" loading={catalog.isFetching} onClick={() => void catalog.refetch()}>Retry capture catalog</Button>
-    </div>}
+      value={activeView} onChange={id => setView(isRunView(id) ? id : "events")} />}
+    </PageSlot>
+    {catalog.isPending && (activeView === "events" || activeView === "captures") && <Loading label="Loading capture catalog…" />}
+    {catalog.error && <InlineError title="Could not load the capture catalog" error={catalog.error} retrying={catalog.isFetching} onRetry={() => void catalog.refetch()} />}
     {activeView === "top" && <RunTop run={run} />}
     {!catalog.isPending && <div hidden={activeView !== "events"} className="min-h-0 flex-1 overflow-hidden">
       <div role="tabpanel" aria-label="Events" className="flex h-full min-h-0 flex-col">
@@ -103,7 +105,10 @@ export function TracesPanel({ run, summary }: { run: RunTraces; summary?: ReactN
     {activeView === "tasks" && taskCapture && <div role="tabpanel" aria-label="Tasks" className="min-h-0 flex-1 overflow-auto">
       <RunTasks mount={run.mount} capture={taskCapture} live={live} />
     </div>}
-    {activeView === "process" && <div role="tabpanel" aria-label="Process details" className="min-h-0 flex-1 overflow-auto">
+    {activeView === "captures" && !catalog.isPending && <div role="tabpanel" aria-label="Captures" className="flex min-h-0 flex-1 flex-col">
+      <CapturesTable run={run} readOnly={readOnly} {...(catalog.data ? { kinds: catalog.data } : {})} />
+    </div>}
+    {activeView === "process" && <div role="tabpanel" aria-label="Process details"className="min-h-0 flex-1 overflow-auto">
       {run.process
         ? <RunProcessDetail trace={trace} selectedKey={selectedKey} />
         : <RecordedGroups run={run} view={groupsView} onViewChange={next => setGroupsView(previous => ({ ...previous, ...next }))} />}
