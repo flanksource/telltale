@@ -215,6 +215,20 @@ export function topProcessesUrl(target: ProcessQuery) {
   return `${TOP_PROCESSES_ENDPOINT}?${new URLSearchParams({ ...pick, all: "true" })}`;
 }
 
+const TOP_ACTION_ENDPOINT = `${TOP_ENDPOINT}/action`;
+
+/** What POST /api/top/action does to one process, named by its start-qualified key (pid@start): SIGTERM it, SIGKILL it, or change its nice value (-20 to 19). */
+export type ProcessAction =
+  | { key: string; action: "terminate" }
+  | { key: string; action: "signal"; signal: "SIGKILL" }
+  | { key: string; action: "renice"; nice: number };
+
+/** Acts on a process; the server refuses (409) one that exited or whose pid was reused since the key was read, and (403) one it may not touch. */
+export async function applyProcessAction(request: ProcessAction): Promise<void> {
+  const res = await fetch(TOP_ACTION_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
+  if (!res.ok) throw await failure(res, `${request.action === "signal" ? request.signal : request.action} ${request.key}`);
+}
+
 export const TOP_FACETS_ENDPOINT = `${TOP_ENDPOINT}/facets`;
 
 /** What a process holds and runs with at one reading (groups.Facets): its context, its environment with secrets masked, and its open descriptors by facet. */

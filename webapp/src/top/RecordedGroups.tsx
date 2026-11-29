@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@flanksource/clicky-ui/components";
+import { Button, DetailEmptyState, Loading, Slider } from "@flanksource/clicky-ui/components";
+import { Badge } from "@flanksource/clicky-ui/data";
 import { subscribeJSON, useEventSourceFactory } from "@flanksource/clicky-ui/hooks";
+import { InlineError } from "@flanksource/clicky-ui/rpc";
 import { failure, type CaptureResult, type RunTraces } from "../traces/api";
 import { PROCESS_GROUPS_KIND, type Frame } from "./api";
 import { CpuChart } from "./charts";
-import { GroupsFilterBar, GroupsTable } from "./GroupsTable";
+import { GroupsFilterBar } from "./GroupsFilterBar";
+import { GroupsTable } from "./GroupsTable";
 import { viewGroups, type GroupsView } from "./groups";
 
 /** The process_groups capture a host run armed, if it did. */
@@ -78,7 +81,7 @@ export interface RecordedGroupsProps {
 /** A host run's recorded process groups: the table at a chosen tick (the latest by default) and the CPU of the busiest groups across ticks. */
 export function RecordedGroups({ run, view, onViewChange }: RecordedGroupsProps) {
   const capture = processGroupsCapture(run);
-  if (!capture) return <p role="alert">Run {run.runId} armed no {PROCESS_GROUPS_KIND} capture.</p>;
+  if (!capture) return <InlineError title="No recorded process groups" error={`Run ${run.runId} armed no ${PROCESS_GROUPS_KIND} capture.`} />;
   return <RecordedFrames key={`${run.mount}/${capture.ref.kind}/${capture.ref.stream}/${capture.ref.afterSeq}/${capture.ref.toSeq}`} run={run} capture={capture} view={view} onViewChange={onViewChange} />;
 }
 
@@ -89,28 +92,23 @@ function RecordedFrames({ run, capture, view, onViewChange }: RecordedGroupsProp
   const index = picked === null ? frames.length - 1 : Math.min(picked, frames.length - 1);
   const frame = frames[index];
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-3">
       <GroupsFilterBar view={view} onChange={onViewChange} />
-      {query.pending && <p role="status">Loading recorded process groups…</p>}
-      {query.error && (
-        <div className="space-y-2">
-          <p role="alert">{query.error.message}</p>
-          <Button onClick={() => void query.refetch()}>Retry</Button>
-        </div>
-      )}
-      {!query.pending && !query.error && !frame && <p className="text-sm text-muted-foreground">This recording holds no frames yet.</p>}
+      {query.pending && <Loading label="Loading recorded process groups…" />}
+      {query.error && <InlineError title="Could not read the recorded process groups" error={query.error} onRetry={() => void query.refetch()} retrying={query.pending} />}
+      {!query.pending && !query.error && !frame && <DetailEmptyState label="This recording holds no frames yet." />}
       {frame && (
         <>
           <div className="flex flex-wrap items-center gap-3 text-sm">
-            <label className="flex items-center gap-2">
-              Tick
-              <input type="range" min={0} max={frames.length - 1} value={index} onChange={event => setPicked(Number(event.target.value))} />
-            </label>
+            <span className="text-muted-foreground">Tick</span>
+            <Slider className="w-64" ariaLabel="Tick" min={0} max={frames.length - 1} value={index} onChange={setPicked} />
             <span className="text-muted-foreground">tick {frame.tick} of {frames.at(-1)!.tick} · {time(frame)}</span>
             <Button type="button" size="sm" variant="outline" disabled={picked === null} onClick={() => setPicked(null)}>Latest</Button>
-            {run.status === "running" && <span role="status" className="rounded bg-blue-100 px-2 py-0.5 text-blue-800 dark:bg-blue-900 dark:text-blue-100">recording</span>}
+            {run.status === "running" && <Badge tone="info" variant="soft">recording</Badge>}
           </div>
-          <GroupsTable groups={frame.groups} view={view} onViewChange={onViewChange} />
+          <div className="flex min-h-[20rem] flex-col">
+            <GroupsTable groups={frame.groups} view={view} onViewChange={onViewChange} />
+          </div>
           <CpuChart frames={frames.map(frame => ({ ...frame, groups: viewGroups(frame.groups, view) }))} />
         </>
       )}

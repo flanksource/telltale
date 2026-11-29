@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Button, Tabs } from "@flanksource/clicky-ui/components";
+import { Loading, Tabs } from "@flanksource/clicky-ui/components";
+import { InlineError } from "@flanksource/clicky-ui/rpc";
 import { ProcessFacetTable, SAMPLE_FACET_ORDER, SAMPLE_FACETS, type ProcessSampleFacet } from "@flanksource/clicky-ui/data";
 import { fetchTopFacets, topFacetsUrl, topFollow, type GroupContext } from "./api";
 import { useRefreshInterval } from "../monitoring/RefreshControl";
@@ -52,13 +53,8 @@ export function FacetsPanel({ pid }: { pid: number }) {
         <h3 className="font-semibold">{facets ? `${facets.name} · pid ${pid}` : `pid ${pid}`}</h3>
         {facets && <span className="text-xs text-muted-foreground">read {new Date(facets.readAt).toLocaleTimeString()}</span>}
       </div>
-      {query.isPending && <p role="status">Reading process {pid}…</p>}
-      {query.isError && (
-        <div className="space-y-2">
-          <p role="alert">{query.error?.message}</p>
-          <Button onClick={() => void query.refetch()}>Retry</Button>
-        </div>
-      )}
+      {query.isPending && <Loading label={`Reading process ${pid}…`} />}
+      {query.isError && <InlineError title={`Could not read process ${pid}`} error={query.error} onRetry={() => void query.refetch()} retrying={query.isFetching} />}
       {facets && (
         <>
           <ContextList context={facets.context} />

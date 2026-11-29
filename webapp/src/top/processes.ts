@@ -1,5 +1,5 @@
 import type { ProcessSample, ProcessTarget, TopProcesses, Usage } from "./api";
-import { originText } from "./groups";
+import { originText, type SortDir } from "./groups";
 import { isPinned } from "./hogs";
 
 // The pure side of the process page: which target a path names, what the
@@ -60,12 +60,21 @@ export function metricSeries(readings: TopProcesses[], metric: Metric): number[]
   });
 }
 
-export type ProcessSortKey = "cpu" | "rss" | "compressed" | "swap";
+export const PROCESS_SORT_KEYS = ["pid", "name", ...METRICS] as const;
 
-export function sortProcesses(processes: ProcessSample[], { by, sampledAt }: { by: ProcessSortKey; sampledAt: string }): ProcessSample[] {
+export type ProcessSortKey = (typeof PROCESS_SORT_KEYS)[number];
+
+function compareBy(by: ProcessSortKey, a: ProcessSample, b: ProcessSample): number {
+  if (by === "pid") return a.pid - b.pid;
+  if (by === "name") return a.name.localeCompare(b.name);
+  return (metricValue(a, by) ?? 0) - (metricValue(b, by) ?? 0);
+}
+
+/** The processes by a column, highest (or last) first by default; pinned hogs stay ahead of the rest, and ties go by pid. */
+export function sortProcesses(processes: ProcessSample[], { by, dir = "desc", sampledAt }: { by: ProcessSortKey; dir?: SortDir; sampledAt: string }): ProcessSample[] {
+  const sign = dir === "desc" ? -1 : 1;
   return [...processes].sort((a, b) =>
-    Number(isPinned(b, sampledAt)) - Number(isPinned(a, sampledAt)) ||
-    (metricValue(b, by) ?? 0) - (metricValue(a, by) ?? 0) || a.pid - b.pid);
+    Number(isPinned(b, sampledAt)) - Number(isPinned(a, sampledAt)) || sign * compareBy(by, a, b) || a.pid - b.pid);
 }
 
 /** The processes whose name, command, owner or origin hold the text, case-insensitively. */

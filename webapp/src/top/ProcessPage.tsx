@@ -1,205 +1,122 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button } from "@flanksource/clicky-ui/components";
-import { LabeledSparkline, RadialGauge } from "@flanksource/clicky-ui/data";
-import { useRouter } from "@flanksource/clicky-ui/rpc";
-import { fetchTopProcesses, topFollow, topProcessesUrl, type HostUsage, type ProcessSample, type TopProcesses, type Usage } from "./api";
-import { appendFrame, formatBytes, formatCount, formatPercent, formatRate, originText } from "./groups";
-import { FacetsPanel } from "./FacetsPanel";
-import { toneOf } from "./HostStrip";
-import { isCPUHog } from "./cpu";
-import { hogLabel } from "./hogs";
-import { ProcessActions } from "./ProcessActions";
+import { Button, DetailEmptyState, FilterBar, HelpTip, Loading, SplitPane } from "@flanksource/clicky-ui/components";
+import { UiChevronRight } from "@flanksource/clicky-ui/icons";
+import { InlineError, useRouter } from "@flanksource/clicky-ui/rpc";
+import { PageSlot } from "../layout/PageSlot";
 import { RefreshControl, useRefreshInterval } from "../monitoring/RefreshControl";
 import { useSnapshotQuery } from "../monitoring/useSnapshotQuery";
-import {
-  filterProcesses, metricSeries, metricValue, parseTarget, sortProcesses, sumProcesses, type Metric, type ProcessSortKey,
-} from "./processes";
+import { fetchTopProcesses, topFollow, topProcessesUrl, type ProcessSample, type ProcessTarget, type TopProcesses } from "./api";
+import { ProcessActionDialogs, ProcessActionOutcomes, useProcessActions } from "./ProcessActions";
+import { FacetsPanel } from "./FacetsPanel";
+import { appendFrame } from "./groups";
+import { METRIC_VIEWS, ProcessMetricTile } from "./ProcessMetricTile";
+import { ProcessTable } from "./ProcessTable";
+import { filterProcesses, metricSeries, parseTarget, sortProcesses, sumProcesses, type Metric } from "./processes";
+import { useProcessState, type ProcessState } from "./useProcessState";
 
 /** How many readings the page keeps for its trends. */
 export const HISTORY_READINGS = 120;
 
-interface MetricView {
-  metric: Metric;
-  label: string;
-  format: (value: number | undefined) => string;
-  /** The value that fills the metric's gauge, from the host where it has a scale, else the peak of the readings kept. */
-  max: (host: HostUsage | undefined, peak: number) => number;
-}
+const PROCESSES_HELP = "Hogs exceed 25% of all cores, physical RAM, or swap capacity and stay pinned for 120 seconds after their last spike. On macOS, Compressed includes swapped-out pages; per-process disk swap is unavailable (–). Terminate sends SIGTERM to one process, force kill sends SIGKILL, and renice changes its scheduling priority.";
 
-const PEAK = (_host: HostUsage | undefined, peak: number) => Math.max(peak, 1);
-
-const METRIC_VIEWS: MetricView[] = [
-  { metric: "cpu", label: "CPU %", format: formatPercent, max: (host, peak) => (host ? host.cores * 100 : Math.max(peak, 100)) },
-  { metric: "rss", label: "RSS", format: formatBytes, max: (host, peak) => (host ? host.memoryTotalBytes : Math.max(peak, 1)) },
-  { metric: "compressed", label: "Compressed", format: formatBytes, max: (host, peak) => (host ? host.memoryTotalBytes : Math.max(peak, 1)) },
-  { metric: "swap", label: "Swap", format: formatBytes, max: (host, peak) => host?.swapTotalBytes || Math.max(peak, 1) },
-  { metric: "diskRead", label: "Disk read/s", format: formatRate, max: PEAK },
-  { metric: "diskWrite", label: "Disk write/s", format: formatRate, max: PEAK },
-  { metric: "netRx", label: "Net in/s", format: formatRate, max: PEAK },
-  { metric: "netTx", label: "Net out/s", format: formatRate, max: PEAK },
-  { metric: "sockets", label: "Sockets", format: formatCount, max: PEAK },
-];
-
-function MetricTile({ view, usage, host, series }: { view: MetricView; usage: Usage; host: HostUsage | undefined; series: number[] }) {
-  const value = metricValue(usage, view.metric);
-  const max = view.max(host, Math.max(0, ...series));
-  const text = view.format(value);
-  return (
-    <div className="w-[15.5rem] max-w-full space-y-2 rounded-lg border border-border bg-card p-3" data-metric={view.metric}>
-      <RadialGauge
-        value={value ?? 0}
-        max={max}
-        size={44}
-        thickness={5}
-        tone={value === undefined ? "neutral" : view.metric === "cpu" || view.metric === "rss" ? toneOf((100 * value) / max) : "info"}
-        title={`${view.label}: ${text}`}
-        label={<span className="flex flex-col"><span className="text-xs text-muted-foreground">{view.label}</span><span className="text-lg font-semibold tabular-nums">{text}</span></span>}
-      />
-      <LabeledSparkline label={`${view.label} trend`} values={series} format={number => view.format(number)} />
-    </div>
-  );
-}
-
-function SortHeader({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
-  return (
-    <th scope="col" aria-sort={active ? "descending" : "none"} className="whitespace-nowrap px-2 py-1 text-right font-medium">
-      <button type="button" className="font-medium hover:underline" onClick={onClick}>
-        {label}
-        <span aria-hidden>{active ? " ▼" : ""}</span>
-      </button>
-    </th>
-  );
-}
-
-interface ProcessTableProps {
-  sampledAt: string;
-  cores: number | undefined;
-  processes: ProcessSample[];
-  sort: ProcessSortKey;
-  onSort: (key: ProcessSortKey) => void;
-  /** The process whose facets show, and choosing another. */
-  selected: number | undefined;
-  onSelect: (pid: number) => void;
-}
-
-function ProcessTable({ processes, sort, onSort, selected, onSelect, cores, sampledAt }: ProcessTableProps) {
-  const { renderLink } = useRouter();
-  const muted = "whitespace-nowrap px-2 py-1 text-muted-foreground";
-  const number = "whitespace-nowrap px-2 py-1 text-right tabular-nums";
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-muted-foreground">
-            <th scope="col" className="px-2 py-1 text-right font-medium">PID</th>
-            <th scope="col" className="px-2 py-1 text-right font-medium">PPID</th>
-            <th scope="col" className="px-2 py-1 text-left font-medium">Name</th>
-            <th scope="col" className="px-2 py-1 text-left font-medium">Owner</th>
-            <th scope="col" className="px-2 py-1 text-left font-medium">Scope</th>
-            <th scope="col" className="px-2 py-1 text-left font-medium">Origin</th>
-            <SortHeader label="CPU %" active={sort === "cpu"} onClick={() => onSort("cpu")} />
-            <SortHeader label="RSS" active={sort === "rss"} onClick={() => onSort("rss")} />
-            <SortHeader label="Compressed" active={sort === "compressed"} onClick={() => onSort("compressed")} />
-            <SortHeader label="Swap" active={sort === "swap"} onClick={() => onSort("swap")} />
-            <th scope="col" className="px-2 py-1 text-right font-medium">Disk read/s</th>
-            <th scope="col" className="px-2 py-1 text-right font-medium">Disk write/s</th>
-            <th scope="col" className="px-2 py-1 text-right font-medium">Net in/s</th>
-            <th scope="col" className="px-2 py-1 text-right font-medium">Net out/s</th>
-            <th scope="col" className="px-2 py-1 text-right font-medium">Sockets</th>
-            <th scope="col" className="px-2 py-1 text-left font-medium">Command</th>
-            <th scope="col" className="px-2 py-1 text-left font-medium">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {processes.map(process => (
-            <tr
-              key={process.key}
-              aria-selected={process.pid === selected}
-              title="Show this process's environment, files and connections"
-              className={`cursor-pointer border-t border-border align-top hover:bg-muted/40 ${hogLabel(process, sampledAt) || isCPUHog(process.cpuPercent, cores) ? "bg-destructive/10" : process.pid === selected ? "bg-muted/60" : ""}`}
-              onClick={() => onSelect(process.pid)}
-            >
-              <td className={number}>{renderLink({ to: `/top/${process.pid}`, className: "hover:underline", children: process.pid, title: `Process ${process.pid} and those under it` })}</td>
-              <td className={number}>{process.ppid}</td>
-              <td className="whitespace-nowrap px-2 py-1">{process.name}</td>
-              <td className={muted}>{process.origin.owner ?? ""}</td>
-              <td className={muted}>{process.origin.scope ?? ""}</td>
-              <td className={muted}>{originText(process.origin)}</td>
-              <td className={number}>{formatPercent(process.cpuPercent)}{(hogLabel(process, sampledAt) || isCPUHog(process.cpuPercent, cores)) && <span className="ml-2 font-semibold text-destructive">{hogLabel(process, sampledAt) || "CPU hog"}</span>}</td>
-              <td className={number}>{formatBytes(process.rssBytes)}</td>
-              <td className={number} title={process.memoryError}>{formatBytes(process.compressedBytes)}</td>
-              <td className={number} title={process.memoryError}>{formatBytes(process.swapBytes)}</td>
-              <td className={number}>{formatRate(process.diskReadBps)}</td>
-              <td className={number}>{formatRate(process.diskWriteBps)}</td>
-              <td className={number}>{formatRate(process.netRxBps)}</td>
-              <td className={number}>{formatRate(process.netTxBps)}</td>
-              <td className={number}>{formatCount(process.sockets)}</td>
-              <td className="px-2 py-1 text-muted-foreground"><span className="block max-w-[28rem] truncate" title={process.command}>{process.command}</span></td>
-              <td className="px-2 py-1"><ProcessActions process={process} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-const input = "rounded border border-border bg-background px-2 py-1";
-
-function ProcessView({ target }: { target: string }) {
+/** The latest reading of the target's processes and the history behind its trends, with the rows the filter and sort leave. */
+function useProcessReadings(target: ProcessTarget, { q, sort, dir }: ProcessState) {
   const interval = useRefreshInterval();
-  const { renderLink } = useRouter();
-  const parsed = useMemo(() => parseTarget(target), [target]);
   const query = useSnapshotQuery({
-    key: ["top-processes", parsed],
-    read: ({ signal }) => fetchTopProcesses(parsed, signal),
-    stream: topFollow(topProcessesUrl(parsed), interval),
+    key: ["top-processes", target],
+    read: ({ signal }) => fetchTopProcesses(target, signal),
+    stream: topFollow(topProcessesUrl(target), interval),
   });
   const [history, setHistory] = useState<TopProcesses[]>([]);
   useEffect(() => {
     if (query.data) setHistory(previous => appendFrame(previous, query.data, HISTORY_READINGS));
   }, [query.data]);
-  const [sort, setSort] = useState<ProcessSortKey>("cpu");
-  const [q, setQ] = useState("");
-  const [selected, setSelected] = useState<number | undefined>("pid" in parsed ? parsed.pid : undefined);
   const latest = query.data;
   const total = useMemo(() => latest && sumProcesses(latest.processes), [latest]);
   const series = useMemo(() => Object.fromEntries(METRIC_VIEWS.map(view => [view.metric, metricSeries(history, view.metric)])) as Record<Metric, number[]>, [history]);
-  const shown = useMemo(() => latest ? sortProcesses(filterProcesses(latest.processes, q), { by: sort, sampledAt: latest.sampledAt }) : [], [latest, q, sort]);
-  const heading = "pid" in parsed ? `Process ${parsed.pid} and those under it` : parsed.name;
+  const shown = useMemo(() => latest ? sortProcesses(filterProcesses(latest.processes, q), { by: sort, dir, sampledAt: latest.sampledAt }) : [], [latest, q, sort, dir]);
+  return { query, latest, total, series, shown };
+}
+
+/** The breadcrumb and help, the gauges and the status with the refresh control: what the shell shows around the page. */
+function ProcessChrome({ heading, readings }: { heading: string; readings: ReturnType<typeof useProcessReadings> }) {
+  const { renderLink } = useRouter();
+  const { latest, total, series } = readings;
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-baseline gap-3">
-        {renderLink({ to: "/top", className: "text-sm underline underline-offset-4", children: "← Process groups" })}
-        <h2 className="text-xl font-semibold tracking-tight">{heading}</h2>
+    <>
+      <PageSlot name="nav">
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
+          {renderLink({ to: "/top", className: "whitespace-nowrap text-muted-foreground underline-offset-4 hover:underline", children: "Process groups" })}
+          <UiChevronRight aria-hidden className="shrink-0 text-muted-foreground" />
+          <h1 className="truncate text-sm font-semibold">{heading}</h1>
+        </nav>
+        <HelpTip label="processes" help={PROCESSES_HELP} placement="bottom" />
+      </PageSlot>
+      <PageSlot name="header">
+        {latest && total && latest.processes.length > 0 && <div className="flex flex-wrap gap-3">
+          {METRIC_VIEWS.map(view => <ProcessMetricTile key={view.metric} view={view} usage={total} host={latest.host} series={series[view.metric]} />)}
+        </div>}
+      </PageSlot>
+      <PageSlot name="actions">
         {latest && <span className="text-sm text-muted-foreground">tick {latest.tick} · {new Date(latest.sampledAt).toLocaleTimeString()} · {latest.processes.length} {latest.processes.length === 1 ? "process" : "processes"}</span>}
-        <RefreshControl minimumIntervalMs={latest?.polling?.minimumIntervalMs} />
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        Filter
-        <input type="search" className={`${input} w-64`} placeholder="Name, command, owner or origin" value={q} onChange={event => setQ(event.target.value)} />
-      </label>
-      {query.isError && (
-        <div className="space-y-2">
-          <p role="alert">{query.error?.message}</p>
-          <Button onClick={() => void query.refetch()}>Retry</Button>
-        </div>
+        <div className="ml-auto"><RefreshControl minimumIntervalMs={latest?.polling?.minimumIntervalMs} /></div>
+      </PageSlot>
+    </>
+  );
+}
+
+/** The facets of the chosen process; a chosen one the latest reading no longer lists has exited, and its pid may by now be another process's. */
+function SelectedProcess({ chosen, process, onClear }: { chosen: string | undefined; process: ProcessSample | undefined; onClear: () => void }) {
+  if (process) return <FacetsPanel key={process.key} pid={process.pid} />;
+  if (chosen === undefined) return <DetailEmptyState label="Select a process to see its environment, files and connections." />;
+  return (
+    <DetailEmptyState
+      label={`Process ${chosen.split("@")[0]} has exited.`}
+      description={<Button type="button" variant="outline" size="sm" onClick={onClear}>Clear selection</Button>}
+    />
+  );
+}
+
+function ProcessView({ target }: { target: string }) {
+  const parsed = useMemo(() => parseTarget(target), [target]);
+  const [state, setState] = useProcessState();
+  const readings = useProcessReadings(parsed, state);
+  const actions = useProcessActions();
+  const { query, latest, shown } = readings;
+  const selected = state.key === undefined
+    ? latest?.processes.find(process => "pid" in parsed && process.pid === parsed.pid)
+    : latest?.processes.find(process => process.key === state.key);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <ProcessChrome heading={"pid" in parsed ? `Process ${parsed.pid} and those under it` : parsed.name} readings={readings} />
+      <FilterBar search={{ value: state.q, onChange: q => setState({ q }), debounceMs: 0, ariaLabel: "Filter", placeholder: "Name, command, owner or origin" }} />
+      <ProcessActionOutcomes actions={actions} />
+      <ProcessActionDialogs actions={actions} />
+      {query.isError && <InlineError title="Could not read the processes" error={query.error} onRetry={() => void query.refetch()} retrying={query.isFetching} />}
+      {query.isPending && <Loading label="Reading processes…" />}
+      {latest && latest.processes.length === 0 && (
+        <DetailEmptyState label={`No process ${"pid" in parsed ? `${parsed.pid} is running` : `runs ${parsed.name}`} right now.`} />
       )}
-      {query.isPending && <p role="status">Reading processes…</p>}
-      {latest && total && latest.processes.length === 0 && (
-        <p className="text-sm text-muted-foreground">No process {"pid" in parsed ? `${parsed.pid} is running` : `runs ${parsed.name}`} right now.</p>
-      )}
-      {latest && total && latest.processes.length > 0 && (
-        <>
-          <div className="flex flex-wrap gap-3">
-            {METRIC_VIEWS.map(view => <MetricTile key={view.metric} view={view} usage={total} host={latest.host} series={series[view.metric]} />)}
-          </div>
-          <p className="text-sm text-muted-foreground">Hogs exceed 25% of all cores, physical RAM, or swap capacity and stay pinned for 120 seconds after their last spike. On macOS, Compressed includes swapped-out pages; per-process disk swap is unavailable (–). Terminate sends SIGTERM to one process; renice changes its scheduling priority.</p>
-          {selected !== undefined && <FacetsPanel key={selected} pid={selected} />}
-          {shown.length === 0
-            ? <p className="text-sm text-muted-foreground">No process matches these filters.</p>
-            : <ProcessTable processes={shown} sort={sort} onSort={setSort} selected={selected} onSelect={setSelected} cores={latest.host?.cores} sampledAt={latest.sampledAt} />}
-        </>
+      {latest && latest.processes.length > 0 && (
+        <SplitPane
+          className="min-h-[24rem]"
+          stackOnMobile
+          defaultSplit={62}
+          left={<ProcessTable
+            processes={shown}
+            sampledAt={latest.sampledAt}
+            cores={latest.host?.cores}
+            sort={state.sort}
+            dir={state.dir}
+            onSortChange={({ sort, dir }) => setState({ sort, dir })}
+            selected={selected?.key}
+            onSelect={key => setState({ key })}
+            onAction={actions.choose}
+          />}
+          right={<div className="h-full overflow-auto p-2">
+            <SelectedProcess chosen={state.key} process={selected} onClear={() => setState({ key: undefined })} />
+          </div>}
+        />
       )}
     </div>
   );

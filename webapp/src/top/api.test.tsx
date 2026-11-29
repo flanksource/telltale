@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchTopFrame, fetchTopProcesses, framesFromRecords } from "./api";
+import { applyProcessAction, fetchTopFrame, fetchTopProcesses, framesFromRecords } from "./api";
 import { sampleFrame } from "./testFrames";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -55,6 +55,30 @@ describe("fetchTopProcesses", () => {
   it("reports the server's refusal", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("give a program's name= or a process's pid=, one of them\n", { status: 400 }))));
     await expect(fetchTopProcesses({ pid: 0 })).rejects.toThrow("read processes failed (400): give a program's name= or a process's pid=, one of them");
+  });
+});
+
+describe("applyProcessAction", () => {
+  const key = "4242@100";
+
+  // The bodies are processcontrol.Request as internal/server/process_action.go decodes it: key, action, and the one of nice or signal the action takes.
+  it.each([
+    ["terminate", { key, action: "terminate" }, '{"key":"4242@100","action":"terminate"}'],
+    ["force kill", { key, action: "signal", signal: "SIGKILL" }, '{"key":"4242@100","action":"signal","signal":"SIGKILL"}'],
+    ["renice", { key, action: "renice", nice: -5 }, '{"key":"4242@100","action":"renice","nice":-5}'],
+  ] as const)("posts a %s as the JSON the server decodes strictly", async (_name, request, body) => {
+    const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
+    vi.stubGlobal("fetch", fetchMock);
+    await applyProcessAction(request);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/top/action", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  });
+
+  it.each([
+    [403, "permission denied", "SIGKILL 4242@100 failed (403): permission denied", { key, action: "signal", signal: "SIGKILL" }],
+    [409, "process exited or identity changed", "terminate 4242@100 failed (409): process exited or identity changed", { key, action: "terminate" }],
+  ] as const)("reports the server's %s refusal", async (status, text, message, request) => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(`${text}\n`, { status }))));
+    await expect(applyProcessAction(request)).rejects.toThrow(message);
   });
 });
 
