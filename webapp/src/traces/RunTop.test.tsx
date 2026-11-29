@@ -26,6 +26,32 @@ beforeEach(()=>{
 afterEach(()=> { vi.useRealTimers(); vi.unstubAllGlobals(); });
 function renderTop(currentRun = run){return render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><RunTop run={currentRun}/></QueryClientProvider>);}
 
+describe("run Top states",()=>{
+  it("shows the shared loading indicator while reading sample capabilities",()=>{
+    vi.stubGlobal("fetch",vi.fn(()=>new Promise<Response>(()=>{})));
+    renderTop();
+    expect(screen.getByRole("status",{name:"Loading"})).toHaveTextContent("Reading sample capabilities…");
+  });
+
+  it("reports sample capabilities that failed to load and reads them again on retry",async()=>{
+    const baseFetch=globalThis.fetch;
+    let kinds=0;
+    vi.stubGlobal("fetch",vi.fn(async(input:string,init?:RequestInit)=>{
+      if(new URL(input,window.location.origin).pathname.endsWith("/kinds")&&++kinds===1) return new Response("catalog unreadable",{status:500});
+      return baseFetch(input,init);
+    }));
+    renderTop();
+    expect(await screen.findByRole("alert")).toHaveTextContent("list trace kinds failed (500): catalog unreadable");
+    fireEvent.click(screen.getByRole("button",{name:"Retry"}));
+    expect(await screen.findByText("session 12")).toBeInTheDocument();
+  });
+
+  it("says a run without sampled captures has nothing to show here and points to History",async()=>{
+    renderTop({...run,captures:[]});
+    expect(await screen.findByText("This run has no sampled captures. Open History to inspect its records.")).toBeInTheDocument();
+  });
+});
+
 describe("run Top integration",()=>{
   it("shows server metrics on empty SQL samples and ends each trend at the selected frame", async () => {
     const readings = [15, 32, 78].map((cpuPercent, index) => ({
@@ -111,7 +137,7 @@ describe("run Top integration",()=>{
         table: empty ? { ...sqlTable, node: { ...sqlTable.node, rows: [] } } : sqlTable });
     }));
     renderTop();
-    expect(await screen.findByRole("progressbar", { name: "Rollback progress" })).toHaveAttribute("value", "0");
+    expect(await screen.findByRole("progressbar", { name: "Rollback progress" })).toHaveAttribute("aria-valuenow", "0");
     const server = within(screen.getByRole("region", { name: "Database server metrics" }));
     expect(server.getByText("Page life expectancy")).toBeInTheDocument();
     expect(server.getByText("345 s")).toBeInTheDocument();

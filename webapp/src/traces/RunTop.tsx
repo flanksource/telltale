@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Tabs } from "@flanksource/clicky-ui/components";
+import { DetailEmptyState, Loading, Tabs } from "@flanksource/clicky-ui/components";
 import { useLiveSnapshot } from "@flanksource/clicky-ui/hooks";
 import { TopView, serverFiltersToFilterBar, type DataTableFilterSelection, type TopViewState, type WeightedHierarchy } from "@flanksource/clicky-ui/data";
 import type { ClickyDocument, ClickyRow } from "@flanksource/clicky-ui/clicky";
@@ -8,6 +8,7 @@ import { failure, fetchTraceKinds, traceRecordsUrl, type CaptureResult, type Run
 import { recordQueryColumns, type RecordProfileColumn } from "./recordQuery";
 import { TopRowDetail } from "./TopRowDetail";
 import { ProfileSnapshotStatus } from "./ProfileSnapshotStatus";
+import { InlineError } from "@flanksource/clicky-ui/rpc";
 import { sqlServerCellRenderers, sqlServerFilters, sqlServerTable } from "./SQLServerTop";
 import { SQLTopServerMetrics, type SQLTopSample as TopSample } from "./SQLTopServerMetrics";
 
@@ -127,8 +128,9 @@ export function RunTop({ run }: { run: RunTraces }) {
   const captures = allCaptures.filter(capture => kinds.data?.some(info => info.name === capture.kind && info.top));
   const capture = captures.find(item => item.kind === state.kind && (!state.stream || item.ref.stream === state.stream)) ?? captures[0];
   const info = kinds.data?.find(item => item.name === capture?.kind);
-  if (kinds.error) return <p role="alert">{kinds.error.message}</p>;
-  if (!capture || !info) return <p role="status">{kinds.isPending ? "Reading sample capabilities…" : "This run has no sampled captures. Open History to inspect its records."}</p>;
+  if (kinds.error) return <InlineError title="Could not read the sample capabilities" error={kinds.error} retrying={kinds.isFetching} onRetry={() => void kinds.refetch()} />;
+  if (kinds.isPending) return <Loading label="Reading sample capabilities…" />;
+  if (!capture || !info) return <DetailEmptyState label="This run has no sampled captures. Open History to inspect its records." />;
   return <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
     <Tabs tabs={captures.map(item => ({ id: item.ref.stream, label: item.kind }))} value={capture.ref.stream} onChange={stream => { const next = captures.find(item => item.ref.stream === stream); if (!next) throw new Error("Unknown sampled capture"); onChange({ kind: next.kind, stream, frame: "", source: "", metric: "", zoom: "", view: "", filters: {}, search: "", sort: "", paused: false }); }} />
     <CaptureTop key={capture.ref.stream} run={run} capture={capture} info={info} state={state} onChange={onChange} />

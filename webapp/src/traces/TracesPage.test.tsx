@@ -1,13 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DefinitionSummary } from "../definitions/api";
-import { parseNdjson, runFilterQuery, traceExportUrl, type RunTraces, type StartForm, type TracesStatus } from "./api";
+import { parseNdjson, runFilterQuery, traceExportUrl, type RunTraces, type TracesStatus } from "./api";
 import { sampleFrame } from "../top/testFrames";
 import TracesPage from "./TracesPage";
 
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/?viewer=1");
   vi.stubGlobal("EventSource", class extends EventTarget {
     close() {}
   });
@@ -45,31 +44,14 @@ const running: RunTraces = {
   live: { sessions: { tree: "s-tree", samples: "s-samples", stacks: "s-stacks" } },
 };
 
-const startForm: StartForm = {
-  schema: {
-    type: "object", required: ["command"],
-    properties: { command: { type: "string", title: "Command" }, pid: { type: "integer", title: "PID" }, duration: { type: "string", title: "Duration" }, every: { type: "string", title: "Every" } },
-  },
-  defaults: { command: "" },
-};
-
-const definitions: DefinitionSummary[] = [
-  { name: "checkout", layer: "cwd", path: "/work/.telltale/traces/checkout.yaml", resourceVersion: "v1", description: "Scrape the checkout service", counts: { proxy: 0, instrument: 0, collect: 1 } },
-];
-
 function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 }
 
-// serve answers the run list with status, the start form with startForm, a
-// start with started, the definitions with listed, and every store route with
-// an empty stream.
-function serve(status: TracesStatus, started: Response = json(running, 201), listed: () => Response = () => json(definitions)) {
+// serve answers the run list with status and every store route with an empty stream.
+function serve(status: TracesStatus) {
   const fetchMock = vi.fn((url: string, init?: RequestInit) => {
-    if (url === "/api/traces" && init?.method === "POST") return Promise.resolve(started);
     if (url === "/api/traces" || url.startsWith("/api/traces?")) return Promise.resolve(json(status));
-    if (url === "/api/traces/start") return Promise.resolve(json(startForm));
-    if (url === "/api/traces/definitions") return Promise.resolve(listed());
     if (init?.method === "DELETE") return Promise.resolve(new Response(null, { status: 202 }));
     if (url.endsWith("/traces/kinds")) return Promise.resolve(json([{ name: "http", title: "HTTP traffic", exportFormats: [{ name: "har", ext: "har", mime: "application/json" }] }]));
     if (url.includes("/seq?")) return Promise.resolve(json({ seq: 0 }));
@@ -90,19 +72,25 @@ function renderPage() {
   );
 }
 
-describe("trace runs", () => {
-  it("switches replay runs in the viewer and preserves the selected run in the URL", async () => {
+const statusTexts = () => screen.queryAllByRole("status").map(status => status.textContent);
+
+describe("trace run viewer", () => {
+  it("switches replay runs from the run picker and preserves the selected run in the URL", async () => {
     const other: RunTraces = { ...finished, runId: "other-run", mount: "/api/traces/other-run" };
-    window.history.replaceState(null, "", `/?viewer=1&run=${other.runId}`);
+    window.history.replaceState(null, "", `/?viewer=1&run=${other.runId}&topTab=recorded`);
     const fetchMock = serve({ runs: [finished, other] });
     renderPage();
-    expect(await screen.findByRole("combobox", { name: "Run" })).toHaveValue(other.runId);
+    const picker = await screen.findByRole("combobox", { name: "Run" });
+    expect(picker).toHaveValue(`${other.runId} (succeeded)`);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`${other.mount}/records?sort=timestamp&excludeKind=process&presentation=ansi&limit=100&tail=1`, expect.anything()));
-    fireEvent.change(screen.getByRole("combobox", { name: "Run" }), { target: { value: runId } });
+    fireEvent.focus(picker);
+    fireEvent.mouseDown(await screen.findByRole("option", { name: `${runId} (succeeded)` }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`${mount}/records?sort=timestamp&excludeKind=process&presentation=ansi&limit=100&tail=1`, expect.anything()));
-    expect(new URLSearchParams(window.location.search).get("run")).toBe(runId);
-    expect(screen.queryByText("New run")).not.toBeInTheDocument();
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("run")).toBe(runId));
+    expect(new URLSearchParams(window.location.search).get("topTab")).toBe("recorded");
+    expect(new URLSearchParams(window.location.search).get("viewer")).toBe("1");
   });
+
   it.each(["sql_deadlock", "sql_xevent", "jvm_jfr"])("shows %s captures without a local process tree", async kind => {
     const fetchMock = serve({ runs: [{ ...finished, command: undefined, process: undefined, captures: [{ kind, ref: { kind, stream: "connection-or-agent", toSeq: 2 }, summary: { count: 2 } }] }] });
     renderPage();
@@ -111,10 +99,10 @@ describe("trace runs", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("tells how to start or record a run when none is stored", async () => {
+  it("says the viewer holds no run when the server lists none", async () => {
     serve({ runs: [] });
     renderPage();
-    expect(await screen.findByText(/No runs recorded yet/)).toHaveTextContent("telltale trace run -- <command>");
+    expect(await screen.findByText("The viewer has no trace run.")).toBeInTheDocument();
   });
 
   it("shows the newest run's command, exit code and captures", async () => {
@@ -122,7 +110,7 @@ describe("trace runs", () => {
     renderPage();
     expect(await screen.findByText("curl https://example.com")).toBeInTheDocument();
     expect(screen.getByText(/exited with code 0/)).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: `${runId} (succeeded)` })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Run" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("combobox", { name: "Capture" }));
     expect(await screen.findByRole("option", { name: "http" })).toBeInTheDocument();
   });
@@ -146,6 +134,23 @@ describe("trace runs", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(error);
   });
 
+  it("links no definitions page and no query page in the read-only viewer, which serves neither", async () => {
+    serve({ runs: [{ ...finished, definition: { name: "checkout flow", resourceVersion: "v1", spec: {} } }] });
+    renderPage();
+    await screen.findByText("curl https://example.com");
+    expect(screen.queryByRole("link", { name: /Definition checkout flow/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Captures" }));
+    expect(await screen.findByRole("button", { name: "Export" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open in query" })).not.toBeInTheDocument();
+  });
+
+  it("lists every failure of a run, each in its own alert", async () => {
+    serve({ runs: [{ ...finished, status: "failed", error: "stop failed", checkpointErrors: ["checkpoint one failed", "checkpoint two failed"] }] });
+    renderPage();
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(3));
+    expect(screen.getAllByRole("alert").map(alert => alert.textContent).join("|")).toMatch(/stop failed.*checkpoint one failed.*checkpoint two failed/);
+  });
+
   it("names a running standing store and offers no Stop for it", async () => {
     const receiver: RunTraces = {
       runId: "receiver", mount: "/api/traces/receiver", dir: "/cache/telltale/otel", status: "running", standing: true,
@@ -154,22 +159,34 @@ describe("trace runs", () => {
     serve({ runs: [receiver] });
     renderPage();
     expect(await screen.findByText("standing store")).toBeInTheDocument();
-    expect(screen.getAllByRole("status").some(status=>status.textContent==="running")).toBe(true);
+    expect(statusTexts()).toContain("running");
     expect(screen.queryByText(/exited with code/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "standing" })).toBeInTheDocument();
   });
 
   it("says why a run that did not finish cannot be shown", async () => {
     serve({ runs: [{ runId: "run-crashed", mount: "/api/traces/run-crashed", dir: "/work/run-crashed", status: "unfinished", unavailable: "the run did not finish: it left no run.json" }] });
     renderPage();
-    expect(await screen.findByText(/left no run.json/)).toHaveAttribute("role", "alert");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/left no run.json/);
   });
 
-  it("surfaces a failed run listing", async () => {
-    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(url === "/api/traces/start" ? json(startForm) : new Response("store unreadable", { status: 500 }))));
+  it("shows the shared loading indicator until the run list answers", async () => {
+    serve({ runs: [finished] });
     renderPage();
-    expect(await screen.findByText(/list trace runs failed/)).toHaveTextContent("list trace runs failed (500): store unreadable");
+    expect(screen.getByRole("status", { name: "Loading" })).toHaveTextContent("Loading trace run…");
+    await screen.findByText("curl https://example.com");
+  });
+
+  it("surfaces a failed run listing and retries it", async () => {
+    let attempts = 0;
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (!url.startsWith("/api/traces")) return Promise.resolve(new Response("", { status: 404 }));
+      return Promise.resolve(++attempts <= 1 ? new Response("store unreadable", { status: 500 }) : json({ runs: [] }));
+    }));
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent("list trace runs failed (500): store unreadable");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("The viewer has no trace run.")).toBeInTheDocument();
   });
 
   it("selects the run a navigation puts in the URL while the page is shown", async () => {
@@ -179,32 +196,19 @@ describe("trace runs", () => {
     expect(await screen.findByText("curl https://example.com")).toBeInTheDocument();
 
     act(() => {
-      window.history.pushState(null, "", "/?run=run-older");
+      window.history.pushState(null, "", "/?viewer=1&run=run-older");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
 
     expect(await screen.findByText("wget https://example.org")).toBeInTheDocument();
   });
 
-  it("lists with the filters it keeps in the URL", async () => {
-    window.history.replaceState(null, "", "/?status=failed&q=curl");
-    const fetchMock = serve({ runs: [] });
-    renderPage();
-    expect(await screen.findByText("No run matches these filters.")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith("/api/traces?q=curl&status=failed", expect.anything());
-
-    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), { target: { value: "running" } });
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/traces?q=curl&status=running", expect.anything()));
-    expect(window.location.search).toBe("?q=curl&status=running");
-  });
-
-  it("shows a live run as running with a Stop that stops it", async () => {
-    const fetchMock = serve({ runs: [running] });
+  it("shows a live run as running and offers no Stop in the read-only viewer", async () => {
+    serve({ runs: [running] });
     renderPage();
     expect(await screen.findByText("sh -c sleep 60")).toBeInTheDocument();
-    expect(screen.getByText("running", { selector: "[role=status]" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(running.mount, { method: "DELETE" }));
+    expect(statusTexts()).toContain("running");
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
   });
 });
 
@@ -240,8 +244,6 @@ describe("host runs recording process groups", () => {
     const fetchMock = vi.fn((url: string, init?: RequestInit) => {
       if (url.includes("/process/groups?")) return Promise.resolve(json({ highSeq: 4, frames: [sampleFrame()] }));
       if (url === "/api/traces" || url.startsWith("/api/traces?")) return Promise.resolve(json({ runs }));
-      if (url === "/api/traces/start") return Promise.resolve(json(startForm));
-      if (url === "/api/traces/definitions") return Promise.resolve(json(definitions));
       if (init?.method === "DELETE") return Promise.resolve(new Response(null, { status: 202 }));
       if (url.endsWith("/traces/kinds")) return Promise.resolve(json([{ name: "process", title: "Processes", exportFormats: [] }]));
       if (url.includes("/seq?")) return Promise.resolve(json({ seq: 4 }));
@@ -254,13 +256,11 @@ describe("host runs recording process groups", () => {
     return fetchMock;
   }
 
-  it("shows a running host run's groups, as a host run with a Stop that stops it", async () => {
-    const fetchMock = serveGroups([hostRun]);
+  it("shows a running host run's groups as a host run", async () => {
+    serveGroups([hostRun]);
     renderPage();
     expect(await screen.findByText("host run")).toBeInTheDocument();
-    expect(screen.getByText("running", { selector: "[role=status]" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(hostRun.mount, { method: "DELETE" }));
+    expect(statusTexts()).toContain("running");
   });
 
   it("shows a stopped host run's groups instead of saying it is unavailable", async () => {
@@ -272,57 +272,6 @@ describe("host runs recording process groups", () => {
     expect(screen.getByText(/ended/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("leaves the process groups panel's URL parameters alone", async () => {
-    window.history.replaceState(null, "", "/?topTab=recorded&topQ=vitest");
-    serveGroups([]);
-    renderPage();
-    fireEvent.change(await screen.findByRole("combobox", { name: "Status" }), { target: { value: "failed" } });
-    await waitFor(() => expect(window.location.search).toBe("?topTab=recorded&topQ=vitest&status=failed"));
-  });
-});
-
-describe("starting a run", () => {
-  it("posts the form's value and selects the run the server started", async () => {
-    const fetchMock = serve({ runs: [running, finished] });
-    renderPage();
-    fireEvent.change(await screen.findByRole("textbox", { name: /Command/ }), { target: { value: "sleep 60" } });
-    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/traces", expect.objectContaining({
-      method: "POST", body: JSON.stringify({ command: "sleep 60" }),
-    })));
-    await waitFor(() => expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ run: running.runId, feedSort: "timestamp" }));
-  });
-
-  it("starts a saved definition with only the run's execution fields", async () => {
-    const fetchMock = serve({ runs: [running, finished] });
-    renderPage();
-    expect(await screen.findByRole("option", { name: "checkout (cwd)" })).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("combobox", { name: "Definition" }), { target: { value: "checkout" } });
-    expect(await screen.findByRole("textbox", { name: /PID/ })).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("textbox", { name: /Command/ }), { target: { value: "./bin/checkout" } });
-    fireEvent.change(screen.getByRole("textbox", { name: /Duration/ }), { target: { value: "20s" } });
-    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/traces", expect.objectContaining({
-      method: "POST", body: JSON.stringify({ definition: "checkout", command: "./bin/checkout", duration: "20s" }),
-    })));
-    await waitFor(() => expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ run: running.runId, feedSort: "timestamp" }));
-  });
-
-  it("shows a failed definition listing and keeps the inline start", async () => {
-    serve({ runs: [] }, json(running, 201), () => new Response("config dir unreadable", { status: 500 }));
-    renderPage();
-    expect(await screen.findByText("list trace definitions failed (500): config dir unreadable")).toHaveAttribute("role", "alert");
-    expect(screen.getByRole("textbox", { name: /Command/ })).toBeInTheDocument();
-  });
-
-  it("shows the errors of a refused start", async () => {
-    serve({ runs: [] }, json({ errors: [{ instancePath: "", message: "start sql trace: connection refused" }] }, 400));
-    renderPage();
-    fireEvent.change(await screen.findByRole("textbox", { name: /Command/ }), { target: { value: "psql" } });
-    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
-    expect(await screen.findByText("start sql trace: connection refused")).toHaveAttribute("role", "alert");
   });
 });
 
