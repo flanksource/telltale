@@ -24,8 +24,9 @@ func CaptureBackend(ctx context.Context) (recordstore.BatchAppender, error) {
 // ResultTable is a named, read-only result of a capture. It is advertised with
 // its owning kind, and registered with the same query/export infrastructure.
 type ResultTable struct {
-	Name   string `json:"name"`
-	plugin TracePlugin
+	Name     string `json:"name"`
+	Optional bool   `json:"-"`
+	plugin   TracePlugin
 }
 
 type resultParams struct{}

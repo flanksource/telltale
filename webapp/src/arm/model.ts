@@ -53,6 +53,7 @@ const PRESENTATION: Record<string, { group: GroupId; cost?: string }> = {
   logs: { group: "query" },
   spans: { group: "query" },
   query: { group: "query" },
+  opensearch_top: { group: "query" },
   jvm_jfr: { group: "jvm", cost: "attaches to the JVM" },
   jvm_trace: { group: "jvm", cost: "instruments methods" },
   jvm_notifications: { group: "jvm" },

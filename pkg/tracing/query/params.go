@@ -33,7 +33,8 @@ type Params struct {
 	// UntilStopped reads once, when the capture stops, over the whole capture.
 	UntilStopped bool `json:"untilStopped,omitempty" clicky:"title=Until stopped,desc=Read once when the capture stops; up to that moment,order=6"`
 	// Limit is the most rows one read keeps; 0 keeps every row.
-	Limit int `json:"limit,omitempty" clicky:"title=Limit,desc=Most rows one read keeps; 0 keeps all,order=7"`
+	Limit              int  `json:"limit,omitempty" clicky:"title=Limit,desc=Most rows one read keeps; 0 keeps all,order=7"`
+	OpenSearchActivity bool `json:"opensearchActivity,omitempty" clicky:"title=Record OpenSearch activity,desc=Record task activity and progress for OpenSearch-backed reads,order=8"`
 }
 
 // Provider is a provider read in place: the commons-db provider type, its

@@ -111,7 +111,8 @@ func init() {
 			if err != nil {
 				panic(fmt.Sprintf("query kind: %v", err))
 			}
-			return tracing.NewHandler[QueryParams, query.Row](queryReads{reads}, query.Capabilities, target.Host).WithTop(tracing.TopSpec{ProjectionColumn: "row"})
+			return tracing.NewHandler[QueryParams, query.Row](queryReads{reads}, query.Capabilities, target.Host).
+				WithTop(tracing.TopSpec{ProjectionColumn: "row"}).WithResults(query.ActivityResult())
 		},
 	})
 }
