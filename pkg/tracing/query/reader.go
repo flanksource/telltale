@@ -12,6 +12,7 @@ import (
 	"github.com/flanksource/commons-db/query/profilestore"
 	"github.com/flanksource/commons-db/recordstore/sampleframe"
 	"github.com/flanksource/telltale/pkg/tracing"
+	"github.com/flanksource/telltale/pkg/tracing/opensearchactivity"
 )
 
 // timeColumns are the row keys a read's rows are timed by, in preference order.
@@ -33,8 +34,9 @@ type reader struct {
 	limit      int
 	// timed refuses rows that carry no time column, which a read every
 	// interval needs to know what it has kept.
-	timed  bool
-	before profilestore.BeforeExecuteFunc
+	timed    bool
+	before   profilestore.BeforeExecuteFunc
+	activity opensearchactivity.Publish
 }
 
 func (r Reads) reader(ctx dbcontext.Context, params Params, now time.Time) (*reader, error) {
@@ -105,7 +107,12 @@ func (r *reader) read(ctx dbcontext.Context, start, end time.Time) ([]Row, error
 		return nil, fmt.Errorf("prepare the read of %s: %w", r.label(), err)
 	}
 	defer release()
-	result, err := dbquery.Execute(ctx, profile, params)
+	var result *dbquery.Result
+	if r.activity != nil {
+		result, err = opensearchactivity.Execute(ctx, profile, params, r.activity)
+	} else {
+		result, err = dbquery.Execute(ctx, profile, params)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", r.label(), err)
 	}

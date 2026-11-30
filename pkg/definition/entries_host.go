@@ -6,13 +6,14 @@ import (
 	"github.com/flanksource/commons-db/models"
 	"github.com/flanksource/telltale/pkg/tracing/logs"
 	"github.com/flanksource/telltale/pkg/tracing/opensearch"
+	"github.com/flanksource/telltale/pkg/tracing/opensearchtop"
 	"github.com/flanksource/telltale/pkg/tracing/prometheus"
 	"github.com/flanksource/telltale/pkg/tracing/spans"
-	"github.com/flanksource/telltale/pkg/tracing/sqltop"
 	"github.com/flanksource/telltale/pkg/tracing/sqlserver/deadlock"
 	"github.com/flanksource/telltale/pkg/tracing/sqlserver/plancache"
 	"github.com/flanksource/telltale/pkg/tracing/sqlserver/xetrace"
 	"github.com/flanksource/telltale/pkg/tracing/sqlserver/xevent"
+	"github.com/flanksource/telltale/pkg/tracing/sqltop"
 )
 
 // Scrape scrapes Prometheus endpoints into the managed Prometheus.
@@ -36,6 +37,17 @@ func (s *OpenSearchSpans) options(Located) (any, any, error) {
 
 func (s *OpenSearchSpans) connection(Located) connectionSlot {
 	return connectionSlot{field: &s.Connection, connType: models.ConnectionTypeOpenTelemetry}
+}
+
+type OpenSearchTop struct {
+	Named
+	opensearchtop.Options
+}
+
+func (t *OpenSearchTop) options(Located) (any, any, error) { return t.Options, nil, nil }
+
+func (t *OpenSearchTop) connection(Located) connectionSlot {
+	return connectionSlot{field: &t.Connection, connType: models.ConnectionTypeOpenSearch, optional: t.Profile != "" || t.RunID != ""}
 }
 
 // XEvent captures a managed Extended Events session it creates on the server.

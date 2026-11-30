@@ -6,13 +6,16 @@ package query
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	dbcontext "github.com/flanksource/commons-db/context"
 	dbquery "github.com/flanksource/commons-db/query"
 	"github.com/flanksource/commons-db/query/profilestore"
+	"github.com/flanksource/commons-db/recordstore"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
 	"github.com/flanksource/telltale/pkg/tracing"
+	"github.com/flanksource/telltale/pkg/tracing/opensearchactivity"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 )
 
@@ -73,7 +76,38 @@ func (r Reads) Prepare(ctx dbcontext.Context, params Params, _ tracing.Emitter[R
 	if err != nil {
 		return ctx, nil, err
 	}
-	return ctx.WithValue(readerKey{}, read), nil, nil
+	ctx = ctx.WithValue(readerKey{}, read)
+	if !params.OpenSearchActivity {
+		return ctx, nil, nil
+	}
+	if err := opensearchactivity.ValidateProfile(read.profile); err != nil {
+		return ctx, nil, err
+	}
+	backend, err := tracing.CaptureBackend(ctx)
+	if err != nil {
+		return ctx, nil, err
+	}
+	store, ok := backend.(recordstore.Backend)
+	if !ok {
+		return ctx, nil, errors.New("OpenSearch query activity requires a record backend")
+	}
+	stream := tracing.StreamOf(ctx) + "-" + opensearchactivity.Result
+	if _, err := store.Append(ctx, stream, opensearchactivity.StorageKind, nil); err != nil {
+		return ctx, nil, fmt.Errorf("open OpenSearch activity stream: %w", err)
+	}
+	read.activity = func(ctx context.Context, row opensearchactivity.Row) error {
+		encoded, err := recordstore.EncodeRow(row)
+		if err != nil {
+			return err
+		}
+		_, err = store.Append(ctx, stream, opensearchactivity.StorageKind, []recordstore.Row{encoded})
+		return err
+	}
+	return ctx, func() error {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return store.Seal(closeCtx, stream)
+	}, nil
 }
 
 // Handle reads once and ends; with UntilStopped it reads when the capture
@@ -112,5 +146,11 @@ func Kind(options Options) (*tracing.Handler[Params, Row], error) {
 	if err != nil {
 		return nil, err
 	}
-	return tracing.NewHandler[Params, Row](handler, Capabilities, target.Host), nil
+	return tracing.NewHandler[Params, Row](handler, Capabilities, target.Host).WithResults(ActivityResult()), nil
+}
+
+func ActivityResult() tracing.ResultTable {
+	result := tracing.NewResultTable(opensearchactivity.Result, opensearchactivity.Schema())
+	result.Optional = true
+	return result
 }

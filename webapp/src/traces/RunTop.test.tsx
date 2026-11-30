@@ -53,6 +53,25 @@ describe("run Top states",()=>{
 });
 
 describe("run Top integration",()=>{
+  it("shows OpenSearch cluster health and measured zero CPU on an idle frame", async () => {
+    const idle = { ...frame, observed: 0, retained: 0, summary: { clusterMetrics: { cluster: "search", status: "yellow", cpuPercent: 0 } } };
+    const baseFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, window.location.origin);
+      if (url.pathname.endsWith("/kinds")) return Response.json([{ name: "opensearch_top", title: "OpenSearch top", exportFormats: [], top: { identity: ["identity"] } }]);
+      if (url.searchParams.get("view") === "frames") return Response.json([idle]);
+      if ((init?.headers as Record<string, string>)?.Accept === "application/schema+json") return baseFetch(input, init);
+      return Response.json({ selection: idle.id, frame: idle, rows: [], count: 0, table: { ...table, node: { ...table.node, rows: [] } } });
+    }));
+    renderTop({ ...run, captures: [{ kind: "opensearch_top", ref: { kind: "opensearch_top", stream: "search-stream" } }] });
+    const activity = within(await screen.findByRole("region", { name: "OpenSearch activity" }));
+    expect(activity.getByText("yellow")).toBeInTheDocument();
+    expect(activity.getByText("0%")).toBeInTheDocument();
+    const cpu = activity.getByText("Peak node CPU").closest("[data-metric]");
+    expect(cpu?.querySelector("[data-metric-bar]")).toHaveStyle({ width: "0%" });
+    expect(activity.queryByText("Peak node heap")).not.toBeInTheDocument();
+  });
+
   it("shows server metrics on empty SQL samples and ends each trend at the selected frame", async () => {
     const readings = [15, 32, 78].map((cpuPercent, index) => ({
       ...frame, id: `poll-${index + 1}`, tick: index + 1, completedAt: `2026-11-11T10:00:0${index + 1}Z`, retained: 0, observed: 0,

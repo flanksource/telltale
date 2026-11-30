@@ -12,10 +12,12 @@ import (
 	"github.com/flanksource/clicky"
 	"github.com/flanksource/clicky/tui/table"
 	"github.com/flanksource/commons-db/recordstore/sampleframe"
+	"github.com/flanksource/telltale/internal/terminalui"
 	"github.com/flanksource/telltale/pkg/traces/read"
 	"github.com/flanksource/telltale/pkg/tracing"
 	tracehttp "github.com/flanksource/telltale/pkg/tracing/http"
 	"github.com/flanksource/telltale/pkg/tracing/httptop"
+	"github.com/flanksource/telltale/pkg/tracing/opensearchtop"
 )
 
 type sampledTab struct {
@@ -241,23 +243,32 @@ func (m Model) sampleView() tea.View {
 	t := m.tabs[m.active]
 	s := t.top
 	width, height := max(1, m.width), max(1, m.height)
+	openSearch := s.ref.Kind == opensearchtop.Kind
 	mode := "live"
-	if m.options.Replay {
+	if m.options.Replay || (openSearch && m.ended) {
 		mode = "recorded"
 	}
 	if t.paused || s.frame != "" {
 		mode = "paused"
 	}
-	lines := []string{fmt.Sprintf("Trace · %s · Top · %s", t.name, mode)}
+	title := fmt.Sprintf("Trace · %s · Top · %s", t.name, mode)
+	if openSearch {
+		title = terminalui.Title.Render("telltale top · OpenSearch · " + mode)
+	}
+	lines := []string{title}
 	names := []string{}
 	for i, item := range m.tabs {
 		name := item.name
-		if i == m.active {
+		if openSearch && i == m.active {
+			name = terminalui.Selected.Render(" OpenSearch ")
+		} else if i == m.active {
 			name = "[" + name + "]"
 		}
 		names = append(names, name)
 	}
-	lines = append(lines, strings.Join(names, " · "))
+	if !openSearch || len(names) > 1 {
+		lines = append(lines, strings.Join(names, " · "))
+	}
 	if s.result != nil {
 		f := s.result.Frame
 		limit := "unlimited"
@@ -267,28 +278,43 @@ func (m Model) sampleView() tea.View {
 		if active, ok := f.Summary["activePlanLimit"]; ok {
 			limit = fmt.Sprintf("%v active + evictions", active)
 		}
-		lines = append(lines, fmt.Sprintf("%s · %s · %d/%d rows · limit %s", f.Source, f.CompletedAt.Local().Format("15:04:05"), f.Retained, f.Observed, limit))
+		metadata := fmt.Sprintf("%s · %s · %d/%d rows · limit %s", f.Source, f.CompletedAt.Local().Format("15:04:05"), f.Retained, f.Observed, limit)
+		if openSearch {
+			metadata = terminalui.Muted.Render(metadata)
+		}
+		lines = append(lines, metadata)
 		if s.ref.Kind == "sql_top" {
 			lines = append(lines, sqlTopMetrics(f, s.frames)...)
 		}
+		if openSearch {
+			lines = append(lines, openSearchTopSummary(f, width)...)
+		}
 	}
-	lines = append(lines, fmt.Sprintf("Search: %s · Filter: %s · Sort: %s · Metric: %s", s.search, s.filter, s.sort, s.metric))
+	if !openSearch || s.search != "" || s.filter != "" || s.sort != "" || s.typing != "" {
+		lines = append(lines, fmt.Sprintf("Search: %s · Filter: %s · Sort: %s · Metric: %s", s.search, s.filter, s.sort, s.metric))
+	}
 	if s.typing != "" {
 		lines = append(lines, "Editing "+s.typing+" · enter apply · esc clear")
 	}
 	if s.message != "" {
 		lines = append(lines, s.message)
+	} else if openSearch && s.result == nil {
+		lines = append(lines, terminalui.Muted.Render("Reading OpenSearch samples…"))
 	}
 	if s.help {
 		lines = append(lines, "↑↓ move / scroll detail · enter inspect (freezes sample) · b blocker", "/ search · f native filter: column=expression · s sort · S reverse", "m metric · o source · c capture · p/n previous/next sample", "space pause/resume · h history · r resume live · q quit · ? close help")
-	} else {
+	} else if !openSearch || s.result != nil {
 		s.table.SetSize(width, max(1, height-len(lines)-1))
 		lines = append(lines, strings.Split(s.table.View(), "\n")...)
 	}
 	for len(lines) < height-1 {
 		lines = append(lines, "")
 	}
-	lines = append(lines, "tab kind · / search · f filter · enter detail · h history · ? help")
+	footer := "tab kind · / search · f filter · enter detail · h history · ? help"
+	if openSearch {
+		footer = terminalui.Muted.Render("↑↓ move · enter inspect · space pause/resume · q quit · ? help · tab capture")
+	}
+	lines = append(lines, footer)
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, width, "")
 	}

@@ -1,0 +1,38 @@
+---
+title: OpenSearch top
+---
+
+import { KindReference } from '../_components/KindReference';
+
+OpenSearch Top records active searches, their resource usage, cluster health, and node pressure. Add `--tui` to open the live monitor in your terminal or `--ui` to open it in your browser. Both views show cluster gauges and searchable task details, and let you pause on a sample.
+
+```sh
+telltale run opensearch_top --connection search --duration 1m --poll 5s --top 20 --tui
+telltale run opensearch_top --connection search --query-id orders-search --duration 1m --ui
+telltale run opensearch_top --profile orders --params '{"service":"checkout"}'
+```
+
+A saved connection needs permission to list search tasks and read cluster health and node stats. The cluster view ranks coordinating searches by elapsed time and counts their shard work. The opaque-ID view shows a task when the cluster returns a matching `X-Opaque-Id`. Page progress comes from a query that Telltale executes with activity recording enabled.
+
+To follow a separate Telltale query, start it with activity recording and use the run ID printed in its recording directory.
+
+```sh
+telltale run query --profile orders --opensearch-activity
+telltale run opensearch_top --run-id dev20261130T123456Z
+```
+
+Use the same `--data-dir` for both commands. `--stream` selects a source when the run contains multiple OpenSearch activity streams. Attaching to a completed query replays its samples. A completed profile reports its final page and row counts. A progress percentage appears when OpenSearch reports an exact, nonzero hit total.
+
+In a TraceDefinition, put the capture under `spec.collect.opensearch.top`.
+
+```yaml
+spec:
+  collect:
+    opensearch:
+      top:
+        - connection: connection://search
+          poll: 5s
+          top: 20
+```
+
+<KindReference kind="opensearch_top" />
