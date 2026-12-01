@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +13,10 @@ import (
 	clickyprocess "github.com/flanksource/clicky/process"
 	"github.com/flanksource/clicky/prompt"
 	"github.com/flanksource/clicky/rpc"
+	"github.com/flanksource/clicky/schemaform"
 	"github.com/flanksource/telltale"
+	"github.com/flanksource/telltale/pkg/agentclient"
+	"github.com/flanksource/telltale/sdk/protocol"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
@@ -77,6 +81,60 @@ var _ = Describe("trace attach target", func() {
 		Expect(attachExcluded(listed)).To(Equal([]int{os.Getpid(), parent, 4242}))
 	})
 
+	It("offers the form each process uid runs, agents first, with what it is as badges", func() {
+		owned := []clickyprocess.Process{
+			{PID: 3, UID: 501, Command: "/srv/bin/api --port 80", RSSBytes: 512 << 20, CPUPercent: 12.4},
+			{PID: 9, UID: 501, Command: "/srv/bin/worker --queue a", RSSBytes: 64 << 20, CPUPercent: 0.2},
+			{PID: self, UID: 501, Command: "telltale trace attach -i"},
+			{PID: 4, UID: 0, Command: "/sbin/launchd"},
+		}
+		agents := []agentclient.Endpoint{{PID: 9, Service: "worker", Runtime: protocol.Runtime{Lang: "go", Version: "go1.27.4"}}}
+		Expect(processOptions(owned, agents, []int{self}, 501)).To(Equal([]schemaform.Option{
+			{
+				Value: "9", Raw: "9", Label: "worker                     9  /srv/bin/worker --queue a", Description: "/srv/bin/worker --queue a",
+				Badges: []schemaform.Badge{{Label: "telltale agent", Tone: "success"}, {Label: "go1.27.4"}, {Label: "64 MiB"}},
+			},
+			{
+				Value: "3", Raw: "3", Label: "api                        3  /srv/bin/api --port 80", Description: "/srv/bin/api --port 80",
+				Badges: []schemaform.Badge{{Label: "512 MiB"}, {Label: "12% cpu"}},
+			},
+		}))
+	})
+
+	It("offers the form's choices as the process options", func() {
+		attach, _, err := NewRoot("test").Find([]string{"trace", "attach"})
+		Expect(err).NotTo(HaveOccurred())
+		op, err := rpc.NewConverter(nil).ConvertCommand(attach)
+		Expect(err).NotTo(HaveOccurred())
+		child := exec.Command("sleep", "31")
+		Expect(child.Start()).To(Succeed())
+		DeferCleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
+		options, err := attachProcessOptions(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(options).To(ContainElement(HaveField("Value", strconv.Itoa(child.Process.Pid))))
+		Expect(op.Parameters).To(ContainElement(HaveField("Name", "target")))
+	})
+
+	It("names a process by the program its command line starts with, spaces and all", func() {
+		app := filepath.Join(GinkgoT().TempDir(), "Activity Monitor.app", "Contents", "MacOS")
+		Expect(os.MkdirAll(app, 0o755)).To(Succeed())
+		program := filepath.Join(app, "Activity Monitor")
+		Expect(os.WriteFile(program, nil, 0o755)).To(Succeed())
+		Expect(executable(clickyprocess.Process{Command: program + " --launchd"})).To(Equal("Activity Monitor"))
+		Expect(executable(clickyprocess.Process{Command: "/srv/bin/api --port 80"})).To(Equal("api"))
+		Expect(executable(clickyprocess.Process{Command: "-zsh"})).To(Equal("-zsh"))
+	})
+
+	It("leaves exited processes out of the choices, and cuts a long name to its column", func() {
+		listed := []clickyprocess.Process{
+			{PID: 3, UID: 501, Command: "<defunct>"},
+			{PID: 4, UID: 501, Command: "/usr/libexec/2BUA8C4S2C.com.example.browser-helper --type=renderer"},
+		}
+		options := processOptions(listed, nil, nil, 501)
+		Expect(options).To(HaveLen(1))
+		Expect(options[0].Label).To(HavePrefix("2BUA8C4S2C.com.exam…       4  "))
+	})
+
 	It("lists processes uid runs, other than self, by executable", func() {
 		owned := []clickyprocess.Process{
 			{PID: 7, UID: 501, Command: "/usr/bin/zsh -l"},
@@ -85,7 +143,7 @@ var _ = Describe("trace attach target", func() {
 			{PID: 4, UID: 0, Command: "/sbin/launchd"},
 			{PID: 5, UID: 501},
 		}
-		Expect(processChoices(owned, []int{self}, 501)).To(Equal([]string{"3\tapi · /srv/bin/api --port 80", "7\tzsh · /usr/bin/zsh -l"}))
+		Expect(processChoices(owned, nil, []int{self}, 501)).To(Equal([]string{"3\tapi · /srv/bin/api --port 80", "7\tzsh · /usr/bin/zsh -l"}))
 	})
 
 	It("asks for the process with -i and attaches to the one chosen", func() {
