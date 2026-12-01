@@ -35,5 +35,6 @@ export const PAGE_SECTIONS: readonly PageSection[] = [
   ] },
   { label: "Explore", items: [
     { key: "query", label: "Query", to: "/query", icon: UiDatabase, activeOn: ["query", "records"], keywords: ["sql", "explore"] },
+    { key: "storage", label: "Storage", to: "/storage", icon: UiDatabase, activeOn: ["storage"], keywords: ["record stores", "disk", "ingestion"] },
   ] },
 ];

@@ -15,6 +15,7 @@ const QueryPage = lazy(() => import("./workspace/QueryPage"));
 const RecordsPage = lazy(() => import("./workspace/RecordsPage"));
 const OtelPage = lazy(() => import("./otel/OtelPage"));
 const DefinitionsPage = lazy(() => import("./definitions/DefinitionsPage"));
+const StoragePage = lazy(() => import("./storage/StoragePage"));
 
 export type Route =
   | { page: "overview" }
@@ -27,6 +28,7 @@ export type Route =
   | { page: "arm"; agent?: string; probe?: string }
   | { page: "records"; run: string; kind: string; stream: string }
   | { page: "otel"; traceId?: string }
+  | { page: "storage"; storeId?: string }
   | { page: "notFound"; pathname: string };
 
 /** The page a path names: /, /top, or /top/<pid or program name>, the name percent-encoded. */
@@ -40,12 +42,14 @@ export function matchRoute(pathname: string): Route {
   if (path === "/query") return { page: "query" };
   if (path === "/otel") return { page: "otel" };
   if (path === "/definitions") return { page: "definitions" };
+  if (path === "/storage") return { page: "storage" };
   const definition = /^\/definitions\/([^/]+)$/.exec(path);
   const otel = /^\/otel\/([^/]+)$/.exec(path);
   const workspace = /^\/(connections|query)\/([^/]+)$/.exec(path);
   const arm = /^\/arm\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   const jvm = /^\/jvm\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   const records = /^\/records\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(path);
+  const storage = /^\/storage\/([^/]+)$/.exec(path);
   try {
     if (jvm) return { page: "jvm", agent: decodeURIComponent(jvm[1]!), ...(jvm[2] ? { section: decodeURIComponent(jvm[2]) } : {}) };
     if (definition) return { page: "definitions", name: decodeURIComponent(definition[1]!) };
@@ -53,6 +57,7 @@ export function matchRoute(pathname: string): Route {
     if (workspace) return { page: workspace[1] as "connections" | "query", id: decodeURIComponent(workspace[2]!) };
     if (arm) return { page: "arm", agent: decodeURIComponent(arm[1]!), ...(arm[2] ? { probe: decodeURIComponent(arm[2]) } : {}) };
     if (records) return { page: "records", run: decodeURIComponent(records[1]!), kind: decodeURIComponent(records[2]!), stream: decodeURIComponent(records[3]!) };
+    if (storage) return { page: "storage", storeId: decodeURIComponent(storage[1]!) };
   } catch { return { page: "notFound", pathname }; }
   const process = /^\/top\/([^/]+)$/.exec(path);
   if (process) {
@@ -149,6 +154,7 @@ function RoutedPage({ route }: { route: Route }) {
     case "arm": return <Page loading="Loading arming form…"><ArmPage key={route.agent ?? ""} agent={route.agent} probe={route.probe} /></Page>;
     case "query": return <Page loading="Loading query workspace…"><QueryPage selected={route.id} /></Page>;
     case "records": return <Page loading="Loading result profile…"><RecordsPage key={`${route.run}/${route.kind}/${route.stream}`} run={route.run} kind={route.kind} stream={route.stream} /></Page>;
+    case "storage": return <Page loading="Loading storage…"><StoragePage storeId={route.storeId} /></Page>;
     case "overview": return <Page loading="Loading overview…"><OverviewPage /></Page>;
     case "top": return <Page loading="Loading process groups…"><TopPage /></Page>;
     case "process": return <Page loading="Loading processes…"><ProcessPage key={route.target} target={route.target} /></Page>;
