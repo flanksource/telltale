@@ -36,7 +36,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: flanksource/deps@v1.0.53
+      - uses: flanksource/deps@v1.0.54
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -99,7 +99,7 @@ jobs:
         with:
           name: build
       - run: chmod +x .bin/telltale
-      - uses: flanksource/gavel@6f8c2703e0097916201ab5f4ca7dec3e43bf35b6 # v0.0.110
+      - uses: flanksource/gavel@8dc4ca1683f51291054191af96d87aae4bdf565f # v0.0.121
         with:
           version: v0.0.68
           args: ${{ matrix.args }} --timeout 15m --test-timeout 10m
@@ -156,7 +156,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: flanksource/deps@v1.0.53
+      - uses: flanksource/deps@v1.0.54
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -168,7 +168,7 @@ jobs:
           name: build
       # make lint runs gavel lint; the action leaves gavel on the PATH.
       - name: Install gavel
-        uses: flanksource/gavel@6f8c2703e0097916201ab5f4ca7dec3e43bf35b6 # v0.0.110
+        uses: flanksource/gavel@8dc4ca1683f51291054191af96d87aae4bdf565f # v0.0.121
         with:
           version: v0.0.68
           args: version
