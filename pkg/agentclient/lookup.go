@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -81,6 +82,11 @@ func (r *Registry) Lookup(ctx context.Context, query string, want Want) (*Agent,
 	if err := r.Discover(ctx, ""); err != nil {
 		return nil, err
 	}
+	if pid, err := strconv.Atoi(query); err == nil && r.ByID(query) == nil {
+		if failure := r.DiscoverFailure(pid); failure != nil {
+			return nil, failure
+		}
+	}
 	candidates, err := r.candidates(ctx, want)
 	if err != nil {
 		return nil, err
@@ -98,7 +104,11 @@ func (r *Registry) Lookup(ctx context.Context, query string, want Want) (*Agent,
 		}
 		return nil, fmt.Errorf("agent %q: no resolver connects it", matches[0].id)
 	case len(candidates) == 0 && query == "":
-		return nil, fmt.Errorf("no %s is connected or deployed: attach one with telltale agents install java, or deploy one with telltale jvm deploy", want)
+		err := fmt.Errorf("no %s is connected or deployed: attach one with telltale agents install java, or deploy one with telltale jvm deploy", want)
+		if failed := r.discoverFailures(); len(failed) > 0 {
+			err = fmt.Errorf("%w; unresponsive agents: %s", err, strings.Join(failed, "; "))
+		}
+		return nil, err
 	case len(matches) == 0:
 		return nil, fmt.Errorf("no %s matches %q; agents: %s", want, query, labels(candidates))
 	case query == "":

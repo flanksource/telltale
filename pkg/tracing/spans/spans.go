@@ -32,7 +32,7 @@ type Params struct {
 // Options choose the index spans are read from on the host seam; the SDK and
 // agent seams take none.
 type Options struct {
-	OpenSearch *opensearch.Params `json:"opensearch,omitempty" clicky:"title=OpenSearch,desc=Index to read spans from on the host seam"`
+	OpenSearch *opensearch.Params `json:"opensearch,omitempty" clicky:"title=OpenSearch,desc=Index to read spans from on the host seam" seams:"host"`
 }
 
 // Validate is the static check of the index options, whichever seam reads
@@ -62,8 +62,8 @@ func (p Params) Validate() error {
 func ResultType() recordresults.ResultType[telltale.Span] {
 	return recordresults.ResultType[telltale.Span]{
 		Kind: Kind, Title: "Spans", TimeColumn: "startedAt", KeyColumn: "key", Follow: true,
-		Compressed: []string{"native"},
-		Indexes:    []recordstore.IndexDef{{Columns: []string{"traceId"}}, {Columns: []string{"service", "startedAt"}}},
+		Compressed: []string{"native"}, Views: []recordresults.ResultView{windowTracesView(), windowTraceIDsView(), traceCountView(), byTraceIDsView[telltale.Span]()},
+		Indexes: []recordstore.IndexDef{{Columns: []string{"traceId"}}, {Columns: []string{"service", "startedAt"}}},
 	}
 }
 
@@ -147,5 +147,5 @@ func (n normalizing) TryEmit(span telltale.Span) bool {
 func NewKind(registry *agentclient.Registry) *tracing.Handler[Params, telltale.Span] {
 	agent := seam.AgentSeam[Params, telltale.Span]{Probe: Kind, Registry: registry, Target: func(p Params) target.Target { return p.Target }, ArmParams: func(p Params) (json.RawMessage, error) { return json.Marshal(p) }, DecodeBlob: decodeBlob}
 	return tracing.NewHandler[Params, telltale.Span](capture{agent}, tracing.Capabilities{Live: true, Historical: true, Follow: true}, target.Self, target.Agent, target.Host).
-		WithSecretMasking("key")
+		WithSecretMasking("key").WithResults(TracesTable())
 }
