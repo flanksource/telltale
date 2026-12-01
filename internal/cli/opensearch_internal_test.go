@@ -14,7 +14,7 @@ var _ = Describe("spans host seam arguments", func() {
 		run.bind(command, false)
 		schema, err := spans.NewKind(nil).Schema()
 		Expect(err).NotTo(HaveOccurred())
-		params, err := bindParamFlags(command.Flags(), schema)
+		params, err := bindParamFlags(command.Flags(), schema, paramFlagOptions{})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(command.ParseFlags([]string{"--seam", "host", "--opensearch-connection", "traces", "--follow", "--opensearch-follow-index", "--opensearch-search", `{"sort":[{"field":"@timestamp","order":"desc"}]}`})).To(Succeed())
 		raw, err := params.params()

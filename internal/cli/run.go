@@ -127,7 +127,7 @@ func newRunKindCommand(registration traces.Registration, plugin tracing.TracePlu
 			panic(fmt.Sprintf("trace kind %s command %v: %v", registration.Name, preset.Path, err))
 		}
 	}
-	params, err := bindParamFlags(cmd.Flags(), schema)
+	params, err := bindParamFlags(cmd.Flags(), schema, paramFlagOptions{})
 	if err != nil {
 		panic(fmt.Sprintf("trace kind %s: %v", registration.Name, err))
 	}

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/flanksource/telltale"
 	"github.com/flanksource/telltale/internal/cli"
@@ -188,12 +189,12 @@ var _ = Describe("telltale run <kind>", func() {
 })
 
 var _ = Describe("telltale trace run", func() {
-	It("lists every registered kind and its params in its help", func() {
+	It("lists every registered kind and its params as flags in its help", func() {
 		page := help("trace", "run")
 		for _, registration := range traces.Registrations() {
-			Expect(page).To(ContainSubstring(registration.Name))
+			Expect(page).To(ContainSubstring("--"+strings.ReplaceAll(registration.Name, "_", "-")+" "), registration.Name)
 		}
-		Expect(page).To(ContainSubstring("mode string (connect|mitm)"))
+		Expect(page).To(ContainSubstring("--http-proxy-mode string (connect|mitm)"))
 		Expect(page).To(ContainSubstring("HOW IT WORKS"))
 		Expect(page).To(ContainSubstring("--trace stringArray"))
 	})

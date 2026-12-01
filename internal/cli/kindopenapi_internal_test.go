@@ -110,7 +110,7 @@ var _ = Describe("kind argument OpenAPI", func() {
 			"name":     {Type: "string", Description: "Capture name"},
 			"count":    {Type: "integer", Default: 0},
 			"features": {Type: "array", Items: &rpc.OpenAPISchema{Type: "string", Enum: []any{"http", "sql"}}, Default: []string{"http"}},
-		}})
+		}}, paramFlagOptions{})
 		Expect(err).NotTo(HaveOccurred())
 		root.AddCommand(command)
 		schema := kindOpenAPI(root).Paths["/api/v1/capture"]["post"].RequestBody.Content["application/json"].Schema

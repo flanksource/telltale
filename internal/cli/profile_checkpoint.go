@@ -20,7 +20,7 @@ func bindProfileCheckpoint(flags *pflag.FlagSet, defaults goprof.CheckpointParam
 	for _, name := range []string{"profile", "seconds", "source"} {
 		selected.Properties[name] = schema.Properties[name]
 	}
-	bound, err := bindParamFlags(flags, selected)
+	bound, err := bindParamFlags(flags, selected, paramFlagOptions{})
 	if err != nil {
 		panic(fmt.Sprintf("trace kind goprof checkpoint params: %v", err))
 	}
