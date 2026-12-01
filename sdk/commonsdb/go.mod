@@ -3,8 +3,8 @@ module github.com/flanksource/telltale/sdk/commonsdb
 go 1.27.4
 
 require (
-	github.com/flanksource/commons v1.65.0
-	github.com/flanksource/commons-db v0.1.92
+	github.com/flanksource/commons v1.65.2
+	github.com/flanksource/commons-db v0.1.98
 	github.com/flanksource/telltale/sdk v0.0.6
 	github.com/onsi/ginkgo/v2 v2.33.1
 	github.com/onsi/gomega v1.44.0
@@ -41,8 +41,8 @@ require (
 	github.com/eko/gocache/store/go_cache/v4 v4.2.5 // indirect
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
-	github.com/flanksource/clicky v1.21.101 // indirect
-	github.com/flanksource/gomplate/v4 v4.0.4 // indirect
+	github.com/flanksource/clicky v1.21.102-0.20261129140204-82bb1bf45d4a // indirect
+	github.com/flanksource/gomplate/v4 v4.0.6 // indirect
 	github.com/flanksource/is-healthy v1.0.93 // indirect
 	github.com/flanksource/kubectl-neat v1.0.4 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.1 // indirect
@@ -112,7 +112,7 @@ require (
 	github.com/oklog/ulid/v2 v2.1.2 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/orcaman/concurrent-map/v2 v2.0.1 // indirect
-	github.com/patrickmn/go-cache v2.1.0+incompatible // indirect
+	github.com/patrickmn/go-cache v2.1.1-0.20191004192108-46f407853014+incompatible // indirect
 	github.com/peterbourgon/diskv v2.0.1+incompatible // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect

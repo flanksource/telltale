@@ -3,7 +3,7 @@ module github.com/flanksource/telltale/sdk/captain
 go 1.27.4
 
 require (
-	github.com/flanksource/captain v0.0.97
+	github.com/flanksource/captain v0.0.101
 	github.com/flanksource/telltale/sdk v0.0.6
 	github.com/onsi/ginkgo/v2 v2.33.1
 	github.com/onsi/gomega v1.44.0
