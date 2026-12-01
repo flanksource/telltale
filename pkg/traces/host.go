@@ -24,6 +24,8 @@ import (
 	"github.com/flanksource/commons-db/query/profilestore"
 	"github.com/flanksource/commons-db/recordstore"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
+	"github.com/flanksource/commons-db/recordstore/sqlite"
+	"github.com/flanksource/telltale/internal/storage"
 	"github.com/flanksource/telltale/pkg/traceserve"
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/process"
@@ -33,7 +35,7 @@ import (
 )
 
 // Dir is where a data dir keeps its runs' trace stores, one directory each.
-const Dir = "traces"
+const Dir = storage.TracesDir
 
 const (
 	// pollEvery is how often a capture's records are committed, and so how
@@ -58,6 +60,7 @@ type Host struct {
 	// releases are what the run's kinds hold beyond their captures, released
 	// by Close after the captures stop.
 	releases []func(context.Context) error
+	writer   func() error
 }
 
 // OpenOptions name the run a Host is opened for.
@@ -183,7 +186,11 @@ func Open(options OpenOptions) (*Host, error) {
 		return nil, err
 	}
 	runtime.PollEvery = pollEvery
-	return &Host{runID: name, dir: dir, runtime: runtime, dumpers: dumpers, ctx: ctx, releases: releases}, nil
+	writer, err := storage.LeaseWriter(sqlite.VersionedPath(storage.RecordsPath(dir)))
+	if err != nil {
+		return nil, errors.Join(err, runtime.Results.Close())
+	}
+	return &Host{runID: name, dir: dir, runtime: runtime, dumpers: dumpers, ctx: ctx, releases: releases, writer: writer}, nil
 }
 
 // RegisterDumper adds a stack transport the run's stacks are dumped over,
@@ -407,7 +414,7 @@ func (h *Host) Close(ctx context.Context) error {
 	for _, release := range h.releases {
 		errs = append(errs, release(ctx))
 	}
-	return errors.Join(append(errs, h.runtime.Results.Close())...)
+	return errors.Join(append(errs, h.runtime.Results.Close(), h.writer())...)
 }
 
 // highSeq is the seq stream has committed through: 0 for one that never

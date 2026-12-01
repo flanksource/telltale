@@ -1,6 +1,7 @@
 package otelreceiver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/flanksource/commons-db/recordstore/recordresults"
 	"github.com/flanksource/commons-db/recordstore/sampleframe"
 	"github.com/flanksource/commons-db/recordstore/sqlite"
+	"github.com/flanksource/telltale/internal/storage"
 	"github.com/flanksource/telltale/pkg/traceserve"
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/httptop"
@@ -58,7 +60,7 @@ type Store struct {
 
 // StorePath is the receiver's spans store under the data dir.
 func StorePath(dataDir string) string {
-	return filepath.Join(dataDir, "otel", "spans", "records.sqlite")
+	return storage.ReceiverPath(dataDir)
 }
 
 // lockPath is the lock the writing receiver holds, beside the stores of every
@@ -99,11 +101,15 @@ func OpenStore(options StoreOptions) (_ *Store, err error) {
 	}
 	store.results, err = recordresults.Open(recordresults.OpenOptions{
 		Prefix: "traces", ConnectionName: "receiver",
+		TrackIngestion: true, OnQuery: storage.ObserveQuery,
 		Settings: recordstore.Settings{Prefix: "receiver", Backend: recordstore.BackendSQLite, Dir: dir, TTL: options.Retention},
 		Register: func(registry *recordresults.Registry) error {
 			resultType := spans.ResultType()
 			resultType.Retention = recordstore.RetainRows
 			if err := recordresults.RegisterResultType(registry, resultType); err != nil {
+				return err
+			}
+			if err := recordresults.RegisterResultType(registry, spans.TracesType()); err != nil {
 				return err
 			}
 			if err := recordresults.RegisterResultType(registry, httptop.ResultType()); err != nil {
@@ -155,6 +161,9 @@ func OpenStore(options StoreOptions) (_ *Store, err error) {
 		SessionStore: sessionStore,
 	}
 	if options.Writable {
+		if err := store.backfillSummaries(context.Background(), defaultBackfill); err != nil {
+			return nil, err
+		}
 		if options.SessionStore != nil {
 			if err := traceserve.Recover(store.runtime); err != nil {
 				return nil, err

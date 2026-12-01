@@ -10,6 +10,7 @@ import (
 
 	"github.com/flanksource/commons-db/recordstore"
 	"github.com/flanksource/telltale/internal/livestream"
+	"github.com/flanksource/telltale/internal/storage"
 )
 
 type EventFilter struct {
@@ -43,6 +44,7 @@ func (s *Service) FollowEvents(ctx context.Context, filter EventFilter, cursor s
 		if generation != "" && (generation != meta.Generation || after > meta.HighSeq || after < meta.LowSeq-1) {
 			return fmt.Errorf("rule event cursor expired; reload the event history")
 		}
+		storage.ObserveQuery(ctx, j.path)
 		update := EventUpdate{Events: []Event{}, Reset: generation == ""}
 		if meta.HighSeq != after {
 			err := j.backend.Scan(ctx, "monitor", after, func(seq int64, row recordstore.Row) error {

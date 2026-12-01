@@ -3,15 +3,17 @@ package tracequery
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/flanksource/commons-db/query/tracequery"
 	"github.com/flanksource/commons-db/recordstore"
 	"github.com/flanksource/telltale"
 	"github.com/flanksource/telltale/pkg/traces"
-	"github.com/flanksource/telltale/pkg/traces/read"
 	"github.com/flanksource/telltale/pkg/tracing"
+	"github.com/flanksource/telltale/pkg/tracing/spans"
 	sdk "github.com/flanksource/telltale/sdk"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -59,15 +61,67 @@ var _ = Describe("recorded trace search", func() {
 		Expect(detail.Spans).To(HaveLen(2))
 		Expect(detail.Spans[1].Attributes).To(HaveKeyWithValue("order.id", "example"))
 	})
-	It("pushes the window, or the trace IDs a search found, down to the store", func() {
-		from, until := "2026-10-05T09:00:00Z", "2026-10-05T10:00:00.5Z"
-		windowed, err := recordedQuery(Request{From: from, Until: until}, nil)
+	It("pushes the window down as fixed-width UTC bounds and names a bound that is not RFC 3339", func() {
+		query, err := windowView(Request{From: "2026-10-05T11:00:00+02:00", Until: "2026-10-05T10:00:00.5Z"}, spans.WindowTraceIDsView)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(windowed).To(Equal(read.Query{All: true, From: time.Date(2026, 10, 5, 9, 0, 0, 0, time.UTC), Until: time.Date(2026, 10, 5, 10, 0, 0, 5e8, time.UTC)}))
-		traced, err := recordedQuery(Request{}, []string{"trace-a", "trace-b"})
-		Expect(err).NotTo(HaveOccurred())
-		Expect(traced).To(Equal(read.Query{All: true, Filters: []string{"traceId=trace-a,trace-b"}}))
-		_, err = recordedQuery(Request{From: "yesterday"}, nil)
+		Expect(query.View).To(Equal(spans.WindowTraceIDsView))
+		Expect(query.ViewParams).To(Equal(map[string]any{spans.WindowFromParam: "2026-10-05T09:00:00.000000000Z", spans.WindowUntilParam: "2026-10-05T10:00:00.500000000Z"}))
+		_, err = windowView(Request{From: "yesterday", Until: "2026-10-05T10:00:00Z"}, spans.WindowTracesView)
 		Expect(err).To(MatchError(ContainSubstring("from")))
+		_, err = windowView(Request{From: "2026-10-05T09:00:00Z", Until: "tomorrow"}, spans.WindowTracesView)
+		Expect(err).To(MatchError(ContainSubstring("until")))
+	})
+	It("returns every span of a trace that starts in the window in one store and continues, out of window, in another run", func() {
+		ctx := context.Background()
+		dir := GinkgoT().TempDir()
+		at := time.Date(2026, 10, 5, 9, 30, 0, 0, time.UTC)
+		span := func(trace, id string, started time.Time) sdk.Span {
+			return recordedSpan(sdk.Span{TraceID: trace, SpanID: id, Service: "store", Operation: id, StartedAt: started, DurationMs: 5})
+		}
+		writeRun(ctx, dir, "run-a", "a-spans", at, []sdk.Span{span("trace-x", "a1", at)})
+		writeRun(ctx, dir, "run-b", "b-spans", at, []sdk.Span{span("trace-x", "b1", at.Add(-10*time.Minute)), span("trace-x", "b2", at.Add(-20*time.Minute)), span("trace-y", "y1", at.Add(-10*time.Minute))})
+		service := Service{DataDir: dir}
+		request := Request{Source: "records", From: at.Add(-time.Second).Format(time.RFC3339Nano), Until: at.Add(time.Second).Format(time.RFC3339Nano)}
+		found, err := service.recorded(ctx, request, tracequery.ReadOptions{Traces: true})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(ConsistOf(HaveField("SpanID", "a1"), HaveField("SpanID", "b1"), HaveField("SpanID", "b2")))
+		result, err := service.Search(ctx, request)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(result.Traces).To(HaveExactElements(And(HaveField("TraceID", "trace-x"), HaveField("SpanCount", 3))))
+	})
+	It("reads more distinct traces than SQLite binds variables, by window and by ID", func() {
+		ctx := context.Background()
+		dir := GinkgoT().TempDir()
+		at := time.Date(2026, 10, 5, 9, 30, 0, 0, time.UTC)
+		const traces = 33000
+		batch := make([]sdk.Span, traces)
+		ids := make([]string, traces)
+		for i := range batch {
+			ids[i] = fmt.Sprintf("trace-%05d", i)
+			batch[i] = recordedSpan(sdk.Span{TraceID: ids[i], SpanID: "root", Service: "store", Operation: "load", StartedAt: at.Add(time.Duration(i) * time.Millisecond), DurationMs: 1})
+		}
+		writeRun(ctx, dir, "run-big", "big-spans", at, batch)
+		service := Service{DataDir: dir}
+		request := Request{Source: "records", From: at.Format(time.RFC3339Nano), Until: at.Add(time.Hour).Format(time.RFC3339Nano)}
+		byWindow, err := service.recorded(ctx, request, tracequery.ReadOptions{Traces: true})
+		Expect(err).NotTo(HaveOccurred())
+		byID, err := service.recorded(ctx, Request{Source: "records"}, tracequery.ReadOptions{IDs: ids})
+		Expect(err).NotTo(HaveOccurred())
+		Expect([]int{len(byWindow), len(byID)}).To(Equal([]int{traces, traces}))
 	})
 })
+
+func writeRun(ctx context.Context, dir, runID, stream string, at time.Time, spans []sdk.Span) {
+	GinkgoHelper()
+	host, err := traces.Open(traces.OpenOptions{DataDir: dir, RunID: runID})
+	Expect(err).NotTo(HaveOccurred())
+	_, err = recordstore.AppendTyped(ctx, host.Runtime().Results.Backend, stream, "spans", spans)
+	Expect(err).NotTo(HaveOccurred())
+	info := telltale.Result{RunID: host.RunID(), Dir: host.Dir(), StartedAt: at, EndedAt: at, Captures: []telltale.CaptureResult{
+		{Kind: "spans", Ref: tracing.TraceRef{Kind: "spans", Stream: stream}},
+	}}
+	data, err := json.Marshal(info)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(os.WriteFile(filepath.Join(host.Dir(), telltale.ManifestFile), data, 0600)).To(Succeed())
+	Expect(host.Close(ctx)).To(Succeed())
+}

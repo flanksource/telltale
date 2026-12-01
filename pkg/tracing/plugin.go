@@ -371,6 +371,8 @@ func (h *Handler[P, R]) Schema() (*rpc.OpenAPISchema, error) {
 		}
 		provider.DescribeSchema(schema)
 	}
+	// After DescribeSchema, which may replace a param's extensions.
+	markParamSeams(schema, reflect.TypeFor[P](), nil)
 	return schema, nil
 }
 
@@ -440,6 +442,47 @@ func jsonField(t reflect.Type, name string) (reflect.StructField, bool) {
 		}
 	}
 	return reflect.StructField{}, false
+}
+
+// paramSeamsTag names the seams a param is read on, as `seams:"proxy"` or
+// `seams:"self,agent"`; a param without it is read on every seam. On an
+// embedded struct it marks each param the struct holds.
+const paramSeamsTag = "seams"
+
+// markParamSeams sets x-telltale-seams on each of schema's params whose field
+// of t, or the embedded struct holding it, carries paramSeamsTag.
+func markParamSeams(schema *rpc.OpenAPISchema, t reflect.Type, inherited []target.Seam) {
+	t = indirect(t)
+	if t.Kind() != reflect.Struct {
+		return
+	}
+	for index := range t.NumField() {
+		field := t.Field(index)
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "-" || (!field.IsExported() && !field.Anonymous) {
+			continue
+		}
+		seams := inherited
+		if tag, ok := field.Tag.Lookup(paramSeamsTag); ok {
+			seams = nil
+			for _, seam := range strings.Split(tag, ",") {
+				seams = append(seams, target.Seam(strings.TrimSpace(seam)))
+			}
+		}
+		if field.Anonymous && name == "" {
+			markParamSeams(schema, field.Type, seams)
+			continue
+		}
+		if name == "" {
+			name = field.Name
+		}
+		if property := schema.Properties[name]; property != nil && len(seams) > 0 {
+			if property.Extensions == nil {
+				property.Extensions = map[string]any{}
+			}
+			property.Extensions["x-telltale-seams"] = slices.Clone(seams)
+		}
+	}
 }
 
 func indirect(t reflect.Type) reflect.Type {

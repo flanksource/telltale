@@ -1,7 +1,7 @@
 import { fetchJSON } from "@flanksource/clicky-ui/profiles";
 import { otelSearchParams as searchParams } from "@flanksource/clicky-ui/data";
 import type { OtelSearchValues as SearchValues, OtelSearchResult as SearchResult, OtelTrace as Trace, OtelSource as Source, OtelSearchForm as SearchForm } from "@flanksource/clicky-ui/data";
-export { otelSearchParams as searchParams, readOtelSearchValues as readSearchValues } from "@flanksource/clicky-ui/data";
+export { otelSearchParams as searchParams, otelBrowserHref as locationHref, readOtelBrowserLocation as readLocation } from "@flanksource/clicky-ui/data";
 export type { OtelSearchValues as SearchValues, OtelSearchResult as SearchResult, OtelTrace as Trace, OtelSource as Source, OtelSearchForm as SearchForm } from "@flanksource/clicky-ui/data";
 
 export const fetchSources = () => fetchJSON<Source[]>("/api/otel/sources");

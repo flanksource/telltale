@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RouterProvider, useMemoryRouter } from "@flanksource/clicky-ui/rpc";
+import { RouterProvider, useBrowserRouter, useMemoryRouter } from "@flanksource/clicky-ui/rpc";
 import OtelPage from "./OtelPage";
 import { matchRoute } from "../routes";
 import { inBody, inSlot, SlotHost } from "../top/testSlots";
@@ -42,7 +42,7 @@ const detail = {
     {
       traceId: summary.traceId, spanId: "child", parentId: "root", service: "payments", operation: "charge", startedAt: summary.startedAt, durationMs: 40, status: "error",
       attributes: { "http.status_code": 500 }, resource: { replicas: 3 },
-      otlp: { resourceSpans: [{ scopeSpans: [{ scope: { name: "example-sdk" }, spans: [{ events: [{ name: "declined" }] }] }] }] },
+      otlp: { traceId: summary.traceId, spanId: "child", "scope.name": "example-sdk", events: [{ name: "declined" }] },
     },
   ],
 };
@@ -154,6 +154,27 @@ describe("trace search", () => {
     await waitFor(() => expect(lastSearch(fetchMock).has("minSpans")).toBe(false));
   });
 
+  it("keeps Hide single-span traces off through the browser router's navigation and a reload", async () => {
+    const fetchMock = serve();
+    window.history.replaceState(null, "", "/otel");
+    function BrowserHarness() {
+      return <RouterProvider adapter={useBrowserRouter()}><SlotHost><OtelPage /></SlotHost></RouterProvider>;
+    }
+    const page = () => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><BrowserHarness /></QueryClientProvider>;
+    const { unmount } = render(page());
+    await screen.findByRole("link", { name: /POST \/orders/ });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hide single-span traces" }));
+    await waitFor(() => expect(lastSearch(fetchMock).has("minSpans")).toBe(false));
+    expect(screen.getByRole("checkbox", { name: "Hide single-span traces" })).not.toBeChecked();
+    expect(new URLSearchParams(window.location.search).get("minSpans")).toBe("");
+
+    unmount();
+    render(page());
+    await screen.findByRole("link", { name: /POST \/orders/ });
+    expect(screen.getByRole("checkbox", { name: "Hide single-span traces" })).not.toBeChecked();
+    expect(lastSearch(fetchMock).has("minSpans")).toBe(false);
+  });
+
   it("searches the receiver run when Received is chosen", async () => {
     const fetchMock = serve();
     renderPage();
@@ -194,12 +215,9 @@ describe("trace detail", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /charge.*40 ms/ }));
     expect(await screen.findByText("http.status_code")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "OpenTelemetry metadata" }));
-    // The metadata's JSON opens two levels deep: resourceSpans and its first item are shown, scopeSpans is not.
-    fireEvent.click(screen.getByRole("button", { name: "Expand scopeSpans" }));
-    fireEvent.click(screen.getByRole("button", { name: "Expand value" }));
-    fireEvent.click(screen.getByRole("button", { name: "Expand scope" }));
-    expect(await screen.findByText('"example-sdk"')).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "OpenTelemetry metadata" })).toBeInTheDocument();
+    expect(await screen.findByText("scope.name")).toBeInTheDocument();
+    expect(screen.getByText("example-sdk")).toBeInTheDocument();
   });
 
   it("shows a failed trace read with a Retry that reads it again", async () => {

@@ -89,7 +89,7 @@ func init() {
 			Summary:     "Record SQL statements from an agent or a local Postgres proxy",
 			Description: "Observes instrumented connections in telltale or an agent, or routes a command through a Postgres proxy.",
 			Exports:     sqlExports,
-			Examples:    []Example{{Args: "--connections self -- true", Says: "record telltale's database statements"}, {Args: "--seam proxy --dsn postgres://app@localhost:5432/orders -- ./migrate up", Says: "record a command through the Postgres proxy"}},
+			Examples:    []Example{{Args: "--connections self -- true", Says: "record telltale's database statements"}, {Args: "--pid 4242 --duration 30s", Says: "record every connection of a running process with the telltale SDK"}, {Args: "--seam proxy --dsn postgres://app@localhost:5432/orders -- ./migrate up", Says: "record a command through the Postgres proxy"}},
 			New:         func(KindDeps) tracing.TracePlugin { return pgproxy.UnifiedKind(nil) },
 		},
 		{

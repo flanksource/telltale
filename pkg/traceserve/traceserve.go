@@ -19,6 +19,7 @@ import (
 	"github.com/flanksource/commons-db/recordstore"
 	"github.com/flanksource/commons-db/recordstore/probe"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
+	"github.com/flanksource/telltale/internal/storage"
 	"github.com/flanksource/telltale/pkg/tracing"
 )
 
@@ -63,6 +64,7 @@ func Open(options OpenOptions) (*tracing.Runtime, func() error, error) {
 	}
 	results, err := recordresults.Open(recordresults.OpenOptions{
 		Prefix: Prefix, ConnectionName: Prefix, Register: options.Kinds.RegisterResultTypes,
+		TrackIngestion: true, OnQuery: storage.ObserveQuery,
 		Schemas:  schemas,
 		Settings: recordstore.Settings{Prefix: Prefix, Backend: recordstore.BackendSQLite, Dir: options.Dir, TTL: options.Retention},
 	})

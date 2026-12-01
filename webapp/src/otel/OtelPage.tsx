@@ -8,8 +8,8 @@ import {
   fetchSpanRuns,
   fetchTrace,
   fetchTraces,
-  readSearchValues,
-  searchParams,
+  locationHref,
+  readLocation,
   type SearchValues,
   type Source,
 } from "./api";
@@ -27,16 +27,16 @@ function Title({ backTo }: { backTo?: string }) {
   </div></PageSlot>;
 }
 
-function TraceSearch({ sources, traceId, initial }: { sources: Source[]; traceId?: string; initial: SearchValues }) {
+function TraceSearch({ sources, traceId, defaults, initial }: { sources: Source[]; traceId?: string; defaults: SearchValues; initial: SearchValues }) {
   const { navigate } = useRouter();
   const client = useQueryClient();
   const [value, setValue] = useState<SearchValues>(initial);
   const [selectedSpan, setSelectedSpan] = useState(() => new URLSearchParams(window.location.search).get("span"));
   useEffect(() => {
-    const restore = () => { setSelectedSpan(new URLSearchParams(window.location.search).get("span")); setValue({ ...initial, ...readSearchValues() }); };
+    const restore = () => { setSelectedSpan(new URLSearchParams(window.location.search).get("span")); setValue({ ...defaults, ...readLocation(window.location.search).values }); };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [initial]);
+  }, [defaults]);
   const runs = useQuery({ queryKey: ["otel-span-runs"], queryFn: fetchSpanRuns, enabled: !traceId, retry: false });
   const search = useQuery({
     queryKey: ["otel-search", value],
@@ -54,14 +54,15 @@ function TraceSearch({ sources, traceId, initial }: { sources: Source[]; traceId
   const update = (next: Partial<SearchValues>) => {
     const merged = { ...value, ...next };
     setValue(merged);
-    navigate(`/otel?${searchParams(merged)}`, { replace: true });
+    navigate(searchHref("/otel", merged), { replace: true });
   };
-  const href = (id: string) => `/otel/${encodeURIComponent(id)}?${searchParams(value)}`;
+  const searchHref = (pathname: string, values: SearchValues) => locationHref({ pathname, search: "", values, pinned: {}, defaults });
+  const href = (id: string) => searchHref(`/otel/${encodeURIComponent(id)}`, value);
 
   if (traceId)
     return (
       <>
-        <Title backTo={`/otel?${searchParams(value)}`} />
+        <Title backTo={searchHref("/otel", value)} />
         {detail.isPending && <Loading variant="centered" label="Loading trace…" />}
         {detail.error && <InlineError title="Could not load the trace" error={detail.error} retrying={detail.isFetching} onRetry={() => void detail.refetch()} />}
         {detail.data && <div className="min-h-0 min-w-0 flex-1 overflow-auto"><TraceDetail trace={detail.data} {...(selectedSpan ? { selectedSpanId: selectedSpan } : {})} onSelectSpan={id => { setSelectedSpan(id); const params = new URLSearchParams(window.location.search); params.set("span", id); navigate(`/otel/${encodeURIComponent(traceId)}?${params}`, { replace: true }); }} /></div>}
@@ -70,7 +71,7 @@ function TraceSearch({ sources, traceId, initial }: { sources: Source[]; traceId
   return (
     <>
       <Title />
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
         <OtelTraceSearch value={value} sources={sources} runs={runs.data ?? []} {...(search.data ? { result: search.data } : {})} loading={search.isFetching} {...(search.error ? { error: search.error.message } : {})} onChange={update} onOpen={id => navigate(href(id))} href={href} onCancel={() => void client.cancelQueries({ queryKey: ["otel-search", value] })} onRetry={() => void search.refetch()} />
       </div>
     </>
@@ -92,7 +93,7 @@ export default function OtelPage({ traceId }: { traceId?: string }) {
   if (!form.data || !sources.data) return <Page><Title /><Loading variant="centered" label="Loading trace search…" /></Page>;
   let initial: SearchValues;
   try {
-    initial = { ...form.data.defaults, ...readSearchValues() };
+    initial = { ...form.data.defaults, ...readLocation(window.location.search).values };
     durationOf(initial);
   } catch (error) {
     return (
@@ -103,5 +104,5 @@ export default function OtelPage({ traceId }: { traceId?: string }) {
       </Page>
     );
   }
-  return <Page><TraceSearch key={traceId ?? "search"} sources={sources.data} traceId={traceId} initial={initial} /></Page>;
+  return <Page><TraceSearch key={traceId ?? "search"} sources={sources.data} traceId={traceId} defaults={form.data.defaults} initial={initial} /></Page>;
 }
