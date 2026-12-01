@@ -45,7 +45,7 @@ var _ = Describe("capture coverage", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(coverage).To(ContainElement(evidence{Kind: "prometheus", Meaningful: true}))
 	})
-	It("validates parameters for every registered kind before starting workloads", func() {
+	It("validates parameters for every demo workload before starting captures", func() {
 		specs, err := demoSpecs("http://127.0.0.1:43210", "telltale_demo_test", 12345)
 		Expect(err).NotTo(HaveOccurred())
 		kinds, err := traces.Kinds()

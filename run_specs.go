@@ -168,6 +168,9 @@ func (c *checkpoints) failed() []string {
 // process, as their root is this process's tree.
 func (r *Run) checkpoint(ctx context.Context, reason string) {
 	for index, capture := range r.captures {
+		if reason == "interval" && ctx.Err() != nil {
+			return
+		}
 		spec := r.specs[index]
 		if spec.checkpoint == nil || capture.Finished() {
 			continue

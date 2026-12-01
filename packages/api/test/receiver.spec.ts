@@ -202,30 +202,24 @@ describe.sequential("OTLP receiver API", () => {
     expect(detail.spans[0]).toMatchObject({
       resource: { replicas: 3 },
       otlp: {
-        resourceSpans: [
-          {
-            scopeSpans: [
-              {
-                scope: { name: "example-api" },
-                spans: [{ events: [{ name: "charged" }] }],
-              },
-            ],
-          },
-        ],
+        traceId,
+        "scope.name": "example-api",
+        events: [{ name: "charged" }],
       },
     });
+    expect(detail.spans[0].otlp).not.toHaveProperty("resourceSpans");
     expect(JSON.stringify(detail)).not.toContain("private-resource-value");
   });
   it("reports the receiver inventory and durable ingestion and query rates", async () => {
     const inventory = await (await fetch(`${apiURL}/api/v1/storage`)).json();
     const [receiver] = inventory;
     expect(receiver).toMatchObject({
-      id: expect.stringMatching(/^receiver:v\d+$/), active: true, archived: false, recordCount: 2,
-      kinds: [{ kind: "spans", count: 2 }], sizeBytes: expect.any(Number),
+      id: expect.stringMatching(/^receiver:v\d+$/), active: true, archived: false, recordCount: 3,
+      kinds: [{ kind: "spans", count: 2 }, { kind: "spans_traces", count: 1 }], sizeBytes: expect.any(Number),
     });
     const dataDir = join(testDir, "cache", "telltale");
     const printed = execFileSync(resolve(".bin/telltale"), ["storage", "--data-dir", dataDir, "--format", "json"], { encoding: "utf8" });
-    expect(JSON.parse(printed)[0]).toMatchObject({ id: receiver.id, active: true, recordCount: 2, kinds: receiver.kinds });
+    expect(JSON.parse(printed)[0]).toMatchObject({ id: receiver.id, active: true, recordCount: 3, kinds: receiver.kinds });
 
     const path = `/api/v1/storage/${encodeURIComponent(receiver.id)}/history`;
     const history = await (await fetch(`${apiURL}${path}`)).json();
@@ -290,7 +284,7 @@ describe.sequential("OTLP receiver API", () => {
     await stop();
     await start(false);
     expect(await (await fetch(`${apiURL}/api/v1/storage`)).json()).toContainEqual(
-      expect.objectContaining({ id: receiver.id, active: false, recordCount: 2 }),
+      expect.objectContaining({ id: receiver.id, active: false, recordCount: 3, kinds: receiver.kinds }),
     );
     const range = new URLSearchParams({ from: saved.from, until: saved.until });
     expect(await (await fetch(`${apiURL}${historyPath}?${range}`)).json()).toEqual(saved);

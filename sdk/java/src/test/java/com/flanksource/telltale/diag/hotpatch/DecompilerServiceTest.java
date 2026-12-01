@@ -104,7 +104,7 @@ final class DecompilerServiceTest {
       Iterable<? extends JavaFileObject> units =
           files.getJavaFileObjectsFromFiles(Collections.singletonList(source.toFile()));
       // Java 8 bytecode (major 52) is what CFR 0.152 sees in the application JVM.
-      List<String> options = Arrays.asList("--release", "8", "-g", "-d", classes.toString());
+      List<String> options = Arrays.asList("-source", "8", "-target", "8", "-g", "-d", classes.toString());
       boolean compiled = compiler.getTask(null, files, diagnostics, options, null, units).call();
       assertTrue(compiled, "fixture compilation failed: " + diagnostics.getDiagnostics());
     }

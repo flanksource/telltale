@@ -33,7 +33,7 @@ function TraceSearch({ sources, traceId, defaults, initial }: { sources: Source[
   const [value, setValue] = useState<SearchValues>(initial);
   const [selectedSpan, setSelectedSpan] = useState(() => new URLSearchParams(window.location.search).get("span"));
   useEffect(() => {
-    const restore = () => { setSelectedSpan(new URLSearchParams(window.location.search).get("span")); setValue({ ...defaults, ...readLocation(window.location.search).values }); };
+    const restore = () => { setSelectedSpan(new URLSearchParams(window.location.search).get("span")); setValue(readLocation(window.location.search, defaults)); };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, [defaults]);
@@ -56,7 +56,7 @@ function TraceSearch({ sources, traceId, defaults, initial }: { sources: Source[
     setValue(merged);
     navigate(searchHref("/otel", merged), { replace: true });
   };
-  const searchHref = (pathname: string, values: SearchValues) => locationHref({ pathname, search: "", values, pinned: {}, defaults });
+  const searchHref = (pathname: string, values: SearchValues) => locationHref(pathname, values, defaults);
   const href = (id: string) => searchHref(`/otel/${encodeURIComponent(id)}`, value);
 
   if (traceId)
@@ -93,7 +93,7 @@ export default function OtelPage({ traceId }: { traceId?: string }) {
   if (!form.data || !sources.data) return <Page><Title /><Loading variant="centered" label="Loading trace search…" /></Page>;
   let initial: SearchValues;
   try {
-    initial = { ...form.data.defaults, ...readLocation(window.location.search).values };
+    initial = readLocation(window.location.search, form.data.defaults);
     durationOf(initial);
   } catch (error) {
     return (

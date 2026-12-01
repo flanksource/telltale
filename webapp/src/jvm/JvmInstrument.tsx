@@ -51,8 +51,12 @@ function InstrumentForm({ agent, recordings, targets, setTargets, onStarted }: T
   const { start } = recordings;
   const invalidFilter = filterError(options);
   const invalidDuration = durationError(duration);
-  const ready = consent.allowed && !invalidFilter && !invalidDuration && complete(targets);
-  return <form className="space-y-4" onSubmit={event => { event.preventDefault(); start.mutate(methodCaptureRequest({ agent, targets, options, duration, allowed: consent.allowed }), { onSuccess: run => onStarted(run.runId) }); }}>
+  const canSubmit = consent.allowed && !invalidFilter && !invalidDuration && complete(targets) && !start.isPending;
+  return <form className="space-y-4" onSubmit={event => {
+    event.preventDefault();
+    if (!canSubmit) return;
+    start.mutate(methodCaptureRequest({ agent, targets, options, duration, allowed: consent.allowed }), { onSuccess: run => onStarted(run.runId) });
+  }}>
     <RecentMethods agent={agent} onPick={setTargets} />
     <JvmMethodTargets agent={agent} targets={targets} onChange={setTargets} />
     <ProbeMode options={options} onChange={setOptions} />
@@ -63,7 +67,7 @@ function InstrumentForm({ agent, recordings, targets, setTargets, onStarted }: T
     </div>
     <JvmCallFilters filters={options} error={invalidFilter} onChange={filters => setOptions(current => ({ ...current, ...filters }))} />
     {start.error && <InlineError title="Could not start the capture" error={start.error} />}
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3"><p className="text-xs text-muted-foreground">Methods run their original bodies and report values and timings.</p><Button type="submit" disabled={!ready || start.isPending} loading={start.isPending}>{targets.length > 1 ? `Instrument ${targets.length} methods` : "Instrument method"}</Button></div>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3"><p className="text-xs text-muted-foreground">Methods run their original bodies and report values and timings.</p><Button type="submit" disabled={!canSubmit} loading={start.isPending}>{targets.length > 1 ? `Instrument ${targets.length} methods` : "Instrument method"}</Button></div>
   </form>;
 }
 

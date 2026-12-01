@@ -10,15 +10,15 @@
         "filter": "connection",
         "searchParam": "__lookup_q",
         "url": "/api/v1/connection"
-      }
+      },
+      "x-telltale-seams": [
+        "proxy"
+      ]
     },
     "connections": {
       "type": "array",
       "title": "Connections",
-      "description": "Connections to observe",
-      "default": [
-        "self"
-      ],
+      "description": "Connections to observe; left out: self in telltale and every connection (* and self) of an attached process",
       "items": {
         "type": "string"
       }
@@ -26,19 +26,28 @@
     "dsn": {
       "type": "string",
       "title": "Upstream DSN",
-      "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL"
+      "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL",
+      "x-telltale-seams": [
+        "proxy"
+      ]
     },
     "env": {
       "type": "string",
       "title": "DSN variable",
-      "description": "Variable the command reads its DSN from; the upstream is read from it and the proxied DSN exported under it"
+      "description": "Variable the command reads its DSN from; the upstream is read from it and the proxied DSN exported under it",
+      "x-telltale-seams": [
+        "proxy"
+      ]
     },
     "maxStatements": {
       "type": "integer",
       "title": "Maximum statements",
       "format": "int32",
       "description": "Most statements one capture stores before it is marked truncated",
-      "default": 20000
+      "default": 20000,
+      "x-telltale-seams": [
+        "proxy"
+      ]
     },
     "minDuration": {
       "type": "string",
@@ -48,7 +57,10 @@
     "params": {
       "type": "boolean",
       "title": "Capture bind values",
-      "description": "Keep bind parameter values which carry row data and may hold secrets"
+      "description": "Keep bind parameter values which carry row data and may hold secrets",
+      "x-telltale-seams": [
+        "proxy"
+      ]
     },
     "target": {
       "properties": {

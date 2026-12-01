@@ -181,10 +181,10 @@ describe("App", () => {
   it("groups the sidebar into Observe, Capture, Targets and Explore, each destination with an icon", () => {
     renderApp("/");
     const links = within(sidebar()).getAllByRole("link");
-    expect(links.map(link => link.textContent)).toEqual(["Overview", "Top", "Traces", "Arm captures", "Definitions", "Agents", "Connections", "Query"]);
-    expect(links.map(link => link.getAttribute("href"))).toEqual(["/", "/top", "/otel", "/arm", "/definitions", "/agents", "/connections", "/query"]);
+    expect(links.map(link => link.textContent)).toEqual(["Overview", "Top", "Traces", "Arm captures", "Definitions", "Agents", "Connections", "Query", "Storage"]);
+    expect(links.map(link => link.getAttribute("href"))).toEqual(["/", "/top", "/otel", "/arm", "/definitions", "/agents", "/connections", "/query", "/storage"]);
     expect(links.filter(link => !link.querySelector("svg"))).toEqual([]);
-    expect(sidebar().textContent).toMatch(/Observe.*Overview.*Top.*Traces.*Capture.*Arm captures.*Definitions.*Targets.*Agents.*Connections.*Explore.*Query/);
+    expect(sidebar().textContent).toMatch(/Observe.*Overview.*Top.*Traces.*Capture.*Arm captures.*Definitions.*Targets.*Agents.*Connections.*Explore.*Query.*Storage/);
   });
 
   it("keeps the sidebar collapsed state across reloads", () => {
@@ -247,7 +247,7 @@ describe("a page that throws", () => {
     expect(alert).toHaveTextContent('Unknown topSort "bogus"');
     expect(alert).toHaveTextContent("This page could not be shown");
     expect(screen.getByRole("main")).toContainElement(alert);
-    expect(within(sidebar()).getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(["/", "/top", "/otel", "/arm", "/definitions", "/agents", "/connections", "/query"]);
+    expect(within(sidebar()).getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(["/", "/top", "/otel", "/arm", "/definitions", "/agents", "/connections", "/query", "/storage"]);
     expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(within(alert).getByRole("link", { name: "Back to the overview" })).toHaveAttribute("href", "/");
   });

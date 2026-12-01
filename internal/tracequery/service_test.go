@@ -2,9 +2,11 @@ package tracequery
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,12 +27,23 @@ var _ = Describe("trace source dispatch", func() {
 	It("searches and opens traces from the configured OpenSearch source", func() {
 		at := time.Now().UTC().Add(-time.Minute)
 		backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer GinkgoRecover()
 			w.Header().Set("Content-Type", "application/json")
 			switch {
 			case r.Method == http.MethodHead:
 				w.WriteHeader(http.StatusOK)
 			case strings.HasSuffix(r.URL.Path, "/_field_caps"):
-				_, _ = fmt.Fprintf(w, `{"fields":{%q:{"date":{"searchable":true,"aggregatable":true}}}}`, r.URL.Query().Get("fields"))
+				requested := strings.Split(r.URL.Query().Get("fields"), ",")
+				fields := map[string]any{}
+				for name, fieldType := range map[string]string{
+					"@timestamp": "date", "trace_id": "keyword", "span_id": "keyword",
+					"service": "keyword", "operation": "keyword", "duration_ms": "double",
+				} {
+					if slices.Contains(requested, "*") || slices.Contains(requested, name) {
+						fields[name] = map[string]any{fieldType: map[string]bool{"searchable": true, "aggregatable": true}}
+					}
+				}
+				Expect(json.NewEncoder(w).Encode(map[string]any{"fields": fields})).To(Succeed())
 			case strings.Contains(r.URL.Path, "/_mapping/field/"):
 				_, _ = fmt.Fprint(w, `{"spans":{"mappings":{"@timestamp":{"full_name":"@timestamp","mapping":{"@timestamp":{"type":"date"}}}}}}`)
 			case strings.HasSuffix(r.URL.Path, "/_search/point_in_time"):

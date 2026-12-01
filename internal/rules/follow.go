@@ -23,7 +23,7 @@ type EventUpdate struct {
 	Reset  bool    `json:"reset,omitempty"`
 }
 
-var endEventWindow = errors.New("end of event window")
+var errEndEventWindow = errors.New("end of event window")
 
 func (s *Service) FollowEvents(ctx context.Context, filter EventFilter, cursor string, emit func(string, EventUpdate) error) error {
 	j, ok := s.options.Journal.(*journal)
@@ -49,7 +49,7 @@ func (s *Service) FollowEvents(ctx context.Context, filter EventFilter, cursor s
 		if meta.HighSeq != after {
 			err := j.backend.Scan(ctx, "monitor", after, func(seq int64, row recordstore.Row) error {
 				if seq > meta.HighSeq {
-					return endEventWindow
+					return errEndEventWindow
 				}
 				event, err := readEvent(row)
 				if err != nil {
@@ -65,7 +65,7 @@ func (s *Service) FollowEvents(ctx context.Context, filter EventFilter, cursor s
 				}
 				return nil
 			})
-			if err != nil && !errors.Is(err, endEventWindow) {
+			if err != nil && !errors.Is(err, errEndEventWindow) {
 				return err
 			}
 		}

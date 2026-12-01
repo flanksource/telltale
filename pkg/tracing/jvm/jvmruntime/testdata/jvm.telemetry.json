@@ -1,0 +1,19 @@
+{
+  "capturedAt": "2026-11-16T15:00:00Z",
+  "applications": [
+    {
+      "loader": "app",
+      "label": "Checkout",
+      "status": {"armed": true, "mode": "boot", "otelMode": "active", "seriesCount": 1, "extensionVersion": "1.0"},
+      "histograms": [
+        {
+          "name": "activity_processing_seconds",
+          "labels": {"outcome": "success"},
+          "count": 9007199254740993,
+          "sumSeconds": 0.25,
+          "buckets": {"0.1": 0, "+Inf": 9007199254740993}
+        }
+      ]
+    }
+  ]
+}

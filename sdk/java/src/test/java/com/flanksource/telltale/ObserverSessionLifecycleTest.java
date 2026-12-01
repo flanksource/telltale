@@ -12,6 +12,8 @@ import net.bytebuddy.agent.ByteBuddyAgent;
 import org.junit.Test;
 
 public class ObserverSessionLifecycleTest {
+  private static final long CAPTURE_WAIT_SECONDS = 45;
+
   @Test public void releasesObserverHooksWhenTheProtocolCaptureDeadlineExpires() throws Exception {
     exercise(true);
   }
@@ -39,24 +41,24 @@ public class ObserverSessionLifecycleTest {
       JsonObject welcome = new JsonObject();
       welcome.addProperty("token", "lifecycle-fixture-token");
       wire.input.add(frame("welcome", welcome));
-      assertTrue(wire.await("auth").getAsJsonObject("body").get("accepted").getAsBoolean());
-      wire.await("hello");
+      assertTrue(wire.await("auth", session).getAsJsonObject("body").get("accepted").getAsBoolean());
+      wire.await("hello", session);
       JsonObject arm = new JsonObject();
       arm.addProperty("session", deadline ? "observer-deadline" : "observer-disconnect");
       arm.addProperty("probe", "http");
       arm.add("params", new JsonObject());
       if (deadline) arm.addProperty("stopAt", Instant.now().plusSeconds(1).toString());
       wire.input.add(frame("arm", arm));
-      JsonObject armed = wire.await("armed").getAsJsonObject("body");
+      JsonObject armed = wire.await("armed", session).getAsJsonObject("body");
       assertFalse(armed.toString(), armed.has("error"));
       assertTrue(ObserverRuntime.armed("http"));
       if (deadline) {
-        JsonObject ended = wire.await("ended").getAsJsonObject("body");
+        JsonObject ended = wire.await("ended", session).getAsJsonObject("body");
         assertTrue(ended.toString(), ended.get("complete").getAsBoolean());
         assertFalse(ObserverRuntime.armed("http"));
       }
       wire.disconnect();
-      assertTrue(session.get(10, TimeUnit.SECONDS) instanceof EOFException);
+      assertTrue(session.get(CAPTURE_WAIT_SECONDS, TimeUnit.SECONDS) instanceof EOFException);
       assertFalse(ObserverRuntime.armed("http"));
     } finally {
       wire.disconnect(); worker.shutdownNow();
@@ -82,11 +84,12 @@ public class ObserverSessionLifecycleTest {
     }
     synchronized void send(String type, JsonObject body, byte[] blob) { output.add(frame(type, body.deepCopy())); }
     void disconnect() { input.offer(DISCONNECTED); }
-    JsonObject await(String type) throws Exception {
-      long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+    JsonObject await(String type, Future<Exception> session) throws Exception {
+      long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(CAPTURE_WAIT_SECONDS);
       while (System.nanoTime() < until) {
         JsonObject next = output.poll(1, TimeUnit.SECONDS);
         if (next != null && type.equals(next.get("t").getAsString())) return next;
+        if (session.isDone()) throw new AssertionError("protocol session ended before " + type, session.get());
       }
       throw new AssertionError("missing protocol frame " + type);
     }

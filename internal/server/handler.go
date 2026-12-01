@@ -107,18 +107,15 @@ func routes(options HandlerOptions, ui http.Handler) (http.Handler, error) {
 	root.Handle("/api", http.NotFoundHandler())
 	root.Handle("/health", api)
 	root.Handle("/", ui)
-	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		root.ServeHTTP(w, r.WithContext(storage.WithQuery(r.Context())))
-	})
+	var handler http.Handler = root
 	if options.RequireAPIAuth {
-		open := handler
-		protected := hub.Authorize(apitoken.ScopeAPI, open)
+		protected := hub.Authorize(apitoken.ScopeAPI, root)
 		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if (r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/")) && r.URL.Path != "/api/agents/connect" {
 				protected.ServeHTTP(w, r)
 				return
 			}
-			open.ServeHTTP(w, r)
+			root.ServeHTTP(w, r)
 		})
 	}
 	if options.SelfTrace != nil {
@@ -131,6 +128,10 @@ func routes(options HandlerOptions, ui http.Handler) (http.Handler, error) {
 			traced.ServeHTTP(w, r)
 		})
 	}
+	next := handler
+	handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(storage.WithQuery(r.Context())))
+	})
 	build := options.Version
 	if build == "" {
 		build = "dev"
