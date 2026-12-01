@@ -16,6 +16,7 @@ import (
 	"github.com/flanksource/telltale/internal/lifetime"
 	"github.com/flanksource/telltale/internal/otelreceiver"
 	"github.com/flanksource/telltale/internal/rules"
+	"github.com/flanksource/telltale/internal/selfagent"
 	"github.com/flanksource/telltale/pkg/datadir"
 	"github.com/flanksource/telltale/pkg/definition"
 	"github.com/flanksource/telltale/pkg/traces"
@@ -131,6 +132,14 @@ func Run(ctx context.Context, options Options) (err error) {
 	}
 	if err != nil {
 		return err
+	}
+	stopAgent, err := selfagent.Start(true, options.Version)
+	if err != nil {
+		return err
+	}
+	if stopAgent != nil {
+		defer stopAgent()
+		handler = selfagent.Handler(handler)
 	}
 	telemetry.start(cancel)
 	dataDir, err := filepath.Abs(options.DataDir)

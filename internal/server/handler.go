@@ -15,6 +15,7 @@ import (
 	"github.com/flanksource/telltale"
 	"github.com/flanksource/telltale/internal/rules"
 	"github.com/flanksource/telltale/internal/selftrace"
+	"github.com/flanksource/telltale/internal/storage"
 	"github.com/flanksource/telltale/internal/tracequery"
 	"github.com/flanksource/telltale/pkg/agentclient"
 	"github.com/flanksource/telltale/pkg/credentials/apitoken"
@@ -64,7 +65,7 @@ func routes(options HandlerOptions, ui http.Handler) (http.Handler, error) {
 	}
 	api := http.NewServeMux()
 	rpc.NewSwaggerServer(&rpc.ServeConfig{Version: options.Version}, options.Root,
-		&rpc.OpenAPIConfig{Title: "Telltale", Version: options.Version, Extensions: []func(*rpc.OpenAPISpec){addRulesPaths, connections.AddConnectionsOpenAPI, addConnectionPaths, addOtelPaths, addReceiverPath, addFeedPaths, addJVMSnapshotPath, addJVMTopPath, addTopPaths}}).RegisterRoutes(route.NewRouter(api))
+		&rpc.OpenAPIConfig{Title: "Telltale", Version: options.Version, Extensions: []func(*rpc.OpenAPISpec){addRulesPaths, connections.AddConnectionsOpenAPI, addConnectionPaths, addOtelPaths, addReceiverPath, addFeedPaths, addJVMSnapshotPath, addJVMTopPath, addTopPaths, addStoragePaths}}).RegisterRoutes(route.NewRouter(api))
 	root := http.NewServeMux()
 	if options.OTLP == nil {
 		options.OTLP = http.NotFoundHandler()
@@ -85,6 +86,7 @@ func routes(options HandlerOptions, ui http.Handler) (http.Handler, error) {
 	otel := otelHandler(tracequery.Service{DataDir: options.DataDir, Connections: options.Connections})
 	root.Handle("/api/otel", otel)
 	root.Handle("/api/otel/", otel)
+	registerStorage(root, options.DataDir)
 	root.Handle("/api/v1/connection", connectionAPI)
 	root.Handle("/api/v1/connection/", connectionAPI)
 	root.Handle("/api/v1/connections/", connectionAPI)
@@ -105,19 +107,29 @@ func routes(options HandlerOptions, ui http.Handler) (http.Handler, error) {
 	root.Handle("/api", http.NotFoundHandler())
 	root.Handle("/health", api)
 	root.Handle("/", ui)
-	var handler http.Handler = root
+	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		root.ServeHTTP(w, r.WithContext(storage.WithQuery(r.Context())))
+	})
 	if options.RequireAPIAuth {
-		protected := hub.Authorize(apitoken.ScopeAPI, root)
+		open := handler
+		protected := hub.Authorize(apitoken.ScopeAPI, open)
 		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if (r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/")) && r.URL.Path != "/api/agents/connect" {
 				protected.ServeHTTP(w, r)
 				return
 			}
-			root.ServeHTTP(w, r)
+			open.ServeHTTP(w, r)
 		})
 	}
 	if options.SelfTrace != nil {
-		handler = options.SelfTrace.Handler(handler)
+		untraced, traced := handler, options.SelfTrace.Handler(handler)
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == storageMount || strings.HasPrefix(r.URL.Path, storageMount+"/") {
+				untraced.ServeHTTP(w, r)
+				return
+			}
+			traced.ServeHTTP(w, r)
+		})
 	}
 	build := options.Version
 	if build == "" {
@@ -144,7 +156,7 @@ func assetHandler(assets fs.FS) http.Handler {
 		info, err := fs.Stat(assets, path)
 		// A client route is the page: any path without an extension, and the
 		// /top/<program> pages, whose program names may hold dots.
-		if errors.Is(err, fs.ErrNotExist) && (!strings.Contains(path, ".") || strings.HasPrefix(path, "top/") || strings.HasPrefix(path, "arm/") || strings.HasPrefix(path, "records/") || strings.HasPrefix(path, "jvm/")) && !strings.HasPrefix(path, "assets/") {
+		if errors.Is(err, fs.ErrNotExist) && (!strings.Contains(path, ".") || strings.HasPrefix(path, "top/") || strings.HasPrefix(path, "arm/") || strings.HasPrefix(path, "records/") || strings.HasPrefix(path, "jvm/") || strings.HasPrefix(path, "storage/")) && !strings.HasPrefix(path, "assets/") {
 			path = "index.html"
 		} else if err != nil || info.IsDir() {
 			http.NotFound(w, r)
