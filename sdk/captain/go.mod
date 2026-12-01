@@ -96,7 +96,7 @@ require (
 	github.com/envoyproxy/protoc-gen-validate v1.3.3 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/flanksource/clicky v1.21.101 // indirect
-	github.com/flanksource/commons v1.65.0 // indirect
+	github.com/flanksource/commons v1.65.2 // indirect
 	github.com/flanksource/commons-db v0.1.87 // indirect
 	github.com/flanksource/gomplate/v4 v4.0.3 // indirect
 	github.com/flanksource/is-healthy v1.0.93 // indirect
