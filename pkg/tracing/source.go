@@ -87,10 +87,12 @@ type source struct {
 	capture func(dbcontext.Context) error
 	// checkpoint takes the kind's reading at a checkpoint, refusing params
 	// it leaves unread, as every one a kind that takes no readings is given.
-	checkpoint func(context.Context) error
-	release    func() error
-	cancel     context.CancelFunc
-	done       chan struct{}
+	checkpoint      func(context.Context) error
+	checkpointReads sync.WaitGroup
+	closing         bool
+	release         func() error
+	cancel          context.CancelFunc
+	done            chan struct{}
 }
 
 func newSource(generation string, capacity, maxBytes int, key string, replace bool) *source {
@@ -127,6 +129,10 @@ func (s *source) start() {
 }
 
 func (s *source) end(err error) {
+	s.mu.Lock()
+	s.closing = true
+	s.mu.Unlock()
+	s.checkpointReads.Wait()
 	if s.release != nil {
 		err = errors.Join(err, s.release())
 	}
@@ -429,15 +435,17 @@ func (s *source) wait(ctx context.Context) error {
 	}
 }
 
-// takeCheckpoint takes the kind's reading while the capture runs; a capture
-// that ended takes none.
+// takeCheckpoint takes the kind's reading while the capture accepts checkpoints.
+// Shutdown waits for admitted readings to finish before releasing the capture.
 func (s *source) takeCheckpoint(ctx context.Context) error {
 	s.mu.Lock()
-	running := s.running
-	s.mu.Unlock()
-	if !running || s.checkpoint == nil {
+	if s.frozen || s.closing || s.checkpoint == nil {
+		s.mu.Unlock()
 		return nil
 	}
+	s.checkpointReads.Add(1)
+	s.mu.Unlock()
+	defer s.checkpointReads.Done()
 	return s.checkpoint(ctx)
 }
 
