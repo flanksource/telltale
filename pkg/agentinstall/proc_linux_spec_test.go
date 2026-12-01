@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,6 +25,11 @@ var _ = Describe("live Linux Java discovery", func() {
 		child := exec.Command(java, "-cp", directory, "Workload")
 		Expect(child.Start()).To(Succeed())
 		DeferCleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
+		pidEntry := strconv.Itoa(child.Process.Pid)
+		executable, err := os.Readlink(filepath.Join("/proc", pidEntry, "exe"))
+		Expect(err).NotTo(HaveOccurred())
+		root := filepath.Join(directory, "proc")
+		writeProcFixture(root, map[string]string{"1": "/sbin/init", pidEntry: executable})
 		tools := filepath.Join(directory, "tools")
 		Expect(os.Mkdir(tools, 0o700)).To(Succeed())
 		for _, name := range []string{"sh", "readlink", "cat"} {
@@ -34,7 +40,7 @@ var _ = Describe("live Linux Java discovery", func() {
 		GinkgoT().Setenv("PATH", tools)
 		GinkgoT().Setenv("JAVA_HOME", "/not-the-running-jvm")
 		transport := CommandTransport{Destination: Destination{Kind: "local"}}
-		pid, err := javaPID(context.Background(), transport)
+		pid, err := javaPID(context.Background(), procFixtureTransport{Transport: transport, root: root})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(pid).To(Equal(child.Process.Pid))
 		home, err := targetJavaHome(context.Background(), transport, pid)
