@@ -122,47 +122,71 @@ func kindHelp(cmd *cobra.Command, registration traces.Registration) helpText {
 		flags(cmd)
 }
 
-func traceRunHelp(cmd *cobra.Command) helpText {
+func traceRunHelp(cmd *cobra.Command, kinds *kindSelection) helpText {
 	h := newHelp("Run a command under trace, recording its traffic and process tree into the data dir.").
 		section("Usage").
-		command("telltale trace run [flags] -- command [args...]", "").
+		command("telltale trace run [--<kind>…] [--trace kind:{json}…] -- command [args...]", "").
 		section("How it works").
-		paragraph("Each --trace arms one capture before the command starts. A proxy capture exports the variables that point the command at it.").
+		paragraph("Each --<kind> flag, and each --trace, arms one capture before the command starts; with neither, the http proxy is armed. A proxy capture exports the variables that point the command at it.").
 		paragraph("The process tree under telltale, which holds the command, is always recorded with its samples and stacks.").
 		paragraph("Everything is kept in a store at <data-dir>/traces/<run id> (--data-dir defaults to $XDG_CACHE_HOME/telltale or the OS cache dir); the newest 20 runs are kept.").
-		paragraph("The command's exit code is the run's: a command that fails fails trace run.").
-		section("Trace kinds").
-		paragraph("Arm one as --trace kind, or with params as --trace 'kind:{\"param\": value}'.")
-	kinds, err := traces.Kinds()
-	if err != nil {
-		panic(fmt.Sprintf("trace kind catalog: %v", err))
-	}
-	width := kindNameWidth()
-	for _, registration := range traces.Registrations() {
-		h = h.term(registration.Name, registration.Summary, width)
-		plugin, err := traces.Lookup(kinds, registration.Name)
-		if err != nil {
-			panic(err)
-		}
-		schema, err := plugin.Schema()
-		if err != nil {
-			panic(fmt.Sprintf("trace kind %s params: %v", registration.Name, err))
-		}
-		if params := paramSummary(schema, ""); len(params) > 0 {
-			h = helpText{h.Append(strings.Repeat(" ", width+4)).Append("params: "+strings.Join(params, ", "), codeStyle).NewLine()}
-		}
-	}
-	return h.section("Examples").
+		paragraph("The command's exit code is the run's: a command that fails fails trace run.")
+	return kindFlagTerms(h, kinds).section("Examples").
 		command("telltale trace run -- curl -sS https://example.com", "record the tunnel to example.com through the HTTP proxy").
-		command(`telltale trace run --trace 'http:{"target":{"seam":"proxy"},"mode":"mitm"}' -- curl -sS https://example.com`, "decrypt and record the exchange in full").
-		command(`telltale trace run --trace 'http:{"target":{"seam":"proxy"}}' --trace 'sql:{"target":{"seam":"proxy"},"env":"ORDERS_DB_URL"}' -- go test ./...`, "record the tests' HTTP and SQL").
+		command("telltale trace run --http-proxy --process -- ./server", "record a server's HTTP through the proxy and its process resources").
+		command("telltale trace run --http-proxy-mode mitm -- curl -sS https://example.com", "decrypt and record the exchange in full").
+		command(`telltale trace run --http-proxy --trace 'pg_proxy:{"env":"ORDERS_DB_URL"}' -- go test ./...`, "record the tests' HTTP and SQL").
 		command("telltale trace run --facets -- make build", "record every process's open files, sockets and environment").
 		section("See also").
+		command("telltale trace attach --help", "several kinds of a running process").
 		command("telltale run <kind> --help", "one kind, its params as flags").
 		command("telltale trace list --status failed --since 2h", "the runs recorded").
 		command("telltale records spans --run receiver --filter service=checkout", "the spans telltale serve --otlp received").
 		command("telltale serve", "browse the runs in the web UI").
 		flags(cmd)
+}
+
+func traceAttachHelp(cmd *cobra.Command, kinds *kindSelection) helpText {
+	h := newHelp("Attach several trace kinds to a running process, recording into the data dir.").
+		section("Usage").
+		command("telltale trace attach [--<kind>…] [--trace kind:{json}…] PID|NAME", "").
+		command("telltale trace attach [--<kind>…] -i", "choose the process from a list").
+		section("How it works").
+		paragraph("Each --<kind> flag, and each --trace, arms one capture of the process: through the telltale agent it embeds, or by observing it. Name at least one.").
+		paragraph("The process is a pid, or a name: the one process whose executable has it, else the one whose command line holds it, ignoring case. A name several processes match lists them. -i, like tab completion, lists your processes to choose from.").
+		paragraph("The process's tree is always recorded. The run lasts until Ctrl+C, --duration, or the process exits, and is kept in a store at <data-dir>/traces/<run id>.")
+	return kindFlagTerms(h, kinds).section("Examples").
+		command("telltale trace attach --sql --http --llm --duration 1m orders-api", "a Go process's SQL, HTTP and LLM calls through its telltale agent, by name").
+		command("telltale trace attach --logs --sql-min-duration 50ms 4242", "its logs and its statements that ran at least 50ms").
+		command("telltale trace attach --stacks --process --every 10s 4242", "its stacks and resources every 10 seconds").
+		section("See also").
+		command("telltale trace run --help", "several kinds of a command telltale starts").
+		command("telltale run --definition <name|file.yaml> --pid 4242", "the captures a trace definition names").
+		command("telltale agents list", "the processes that embed a telltale agent").
+		flags(cmd)
+}
+
+// kindFlagTerms is the kinds section of a trace command: each kind's --<kind>
+// flag and the --<kind>-<param> flags that arm it with params.
+func kindFlagTerms(h helpText, selection *kindSelection) helpText {
+	h = h.section("Trace kinds").
+		paragraph("Arm one with its flag at its defaults, or with params by its param flags, such as --http-proxy-mode mitm, or as --trace 'kind:{\"param\": value}'.")
+	width := kindNameWidth() + len("--")
+	for _, kind := range selection.kinds {
+		h = h.term("--"+kindFlagName(kind.registration.Name), kind.registration.Summary, width)
+		var params []string
+		for _, param := range kind.params.bound {
+			usage := "--" + param.flag.Name + " " + describeType(param.schema)
+			if choices := paramChoices(param.schema); len(choices) > 0 {
+				usage += " (" + strings.Join(choices, "|") + ")"
+			}
+			params = append(params, usage)
+		}
+		if len(params) > 0 {
+			h = helpText{h.Append(strings.Repeat(" ", width+4)).Append(strings.Join(params, ", "), codeStyle).NewLine()}
+		}
+	}
+	return h
 }
 
 // paramSummary lists schema's params as name type (choices), an object's

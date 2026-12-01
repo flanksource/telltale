@@ -65,7 +65,7 @@ func bindJVMOperation(cmd *cobra.Command, operation jvm.Operation) {
 		cmd.Long += " It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed."
 		cmd.Flags().BoolVar(&request.AllowMutation, "allow-mutation", false, "Allow this call to change the runtime")
 	}
-	params, err := bindParamFlags(cmd.Flags(), operation.Params)
+	params, err := bindParamFlags(cmd.Flags(), operation.Params, paramFlagOptions{})
 	if err != nil {
 		panic(fmt.Sprintf("JVM operation %s: %v", operation.Name, err))
 	}

@@ -13,39 +13,42 @@ import (
 
 func newTraceCommand() *cobra.Command {
 	trace := &cobra.Command{Use: "trace", Short: "Record what a command does"}
-	trace.AddCommand(newTraceRunCommand(), newTraceListCommand(), newTraceReplayCommand())
+	trace.AddCommand(newTraceRunCommand(), newTraceAttachCommand(), newTraceListCommand(), newTraceReplayCommand())
 	return trace
 }
 
 func newTraceRunCommand() *cobra.Command {
 	options := telltale.StartOptions{}
-	var specs []string
+	var kinds *kindSelection
 	run := &cobra.Command{
-		Use:   "run [flags] -- command [args...]",
+		Use:   "run [--<kind>…] [--trace kind:{json}…] -- command [args...]",
 		Short: "Run a command under trace, recording its traffic and process tree into the data dir",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			options.Command = args
 			var err error
-			if options.Traces, err = parseTraceSpecs(specs); err != nil {
+			if options.Traces, err = kinds.traceSpecs(options.PID); err != nil {
 				return err
 			}
-			return runTraced(cmd, options, telltale.Start)
+			return runTraced(cmd, options, startKindRun)
 		},
 	}
-	run.Flags().StringArrayVar(&specs, "trace", []string{`http:{"target":{"seam":"proxy"}}`}, `Capture to arm, as kind or kind:{json params}, e.g. http:{"target":{"seam":"proxy"},"mode":"mitm"}`)
 	run.Flags().BoolVar(&options.Tree.Facets, "facets", false, "Read every process's facets and environment into the process tree")
 	bindDataDir(run.Flags(), &options.DataDir)
 	run.Flags().DurationVar(&options.Duration, "duration", 0, "Stop the command after this long, e.g. 30s")
 	run.Flags().DurationVar(&options.Every, "every", 0, "Read the checkpointed captures this often, e.g. 10s")
 	bindFollow(run)
-	setHelp(run, func(cmd *cobra.Command) api.Text { return traceRunHelp(cmd).Text })
+	kinds = bindKindFlags(run, kindFlagOptions{Keep: everyKind, Defaults: []string{`http:{"target":{"seam":"proxy"}}`}})
+	setHelp(run, func(cmd *cobra.Command) api.Text { return traceRunHelp(cmd, kinds).Text })
 	return run
 }
 
 // parseTraceSpecs reads each --trace, refusing a kind the catalog does not
-// serve or params it would refuse before any run store is made.
-func parseTraceSpecs(values []string) ([]telltale.TraceSpec, error) {
+// serve or params it would refuse before any run store is made. Attached to
+// pid, only the kind is checked: a capture's params name no target until the
+// run aims them at the pid, and it checks them then, as `run <kind> --pid`
+// leaves them to it.
+func parseTraceSpecs(values []string, pid int) ([]telltale.TraceSpec, error) {
 	kinds, err := traces.Kinds()
 	if err != nil {
 		return nil, err
@@ -56,7 +59,12 @@ func parseTraceSpecs(values []string) ([]telltale.TraceSpec, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := traces.Validate(kinds, spec.Kind, spec.Params); err != nil {
+		if pid != 0 {
+			_, err = traces.Registered(spec.Kind)
+		} else {
+			err = traces.Validate(kinds, spec.Kind, spec.Params)
+		}
+		if err != nil {
 			return nil, err
 		}
 		specs = append(specs, spec)

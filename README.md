@@ -16,11 +16,15 @@ Open `http://localhost:8080`. The server exposes `/health` and `/api/openapi.jso
 
 ## Tracing a command
 
-`telltale trace run` runs a command under trace and keeps what it recorded in a run store at `traces/<run id>` under the data dir: `--data-dir`, by default `$XDG_CACHE_HOME/telltale`, else the OS cache dir (`~/Library/Caches/telltale` on macOS, `~/.cache/telltale` on Linux). Telltale writes nothing relative to the working directory; see [Where telltale keeps its data](#where-telltale-keeps-its-data). Each `--trace kind[:{json params}]` arms one capture and points the command at it through the environment it exports; the default is the `http` proxy seam. The process tree under telltale is always recorded.
+`telltale trace run` runs a command under trace and keeps what it recorded in a run store at `traces/<run id>` under the data dir: `--data-dir`, by default `$XDG_CACHE_HOME/telltale`, else the OS cache dir (`~/Library/Caches/telltale` on macOS, `~/.cache/telltale` on Linux). Telltale writes nothing relative to the working directory; see [Where telltale keeps its data](#where-telltale-keeps-its-data). Each `--<kind>` flag (`--http-proxy`, `--process`, …) arms one capture at its defaults; its `--<kind>-<param>` flags (`--http-proxy-mode mitm`, `--sql-min-duration 50ms`) arm it with those params, and `--trace kind[:{json params}]` takes them as JSON; a proxy capture points the command at it through the environment it exports. With neither, the `http` proxy seam is armed. The process tree under telltale is always recorded.
+
+`telltale trace attach` arms several kinds of a running process instead, through the telltale agent it embeds or by observing it: `telltale trace attach --sql --http --llm 4242`. The process is a pid or a name (`telltale trace attach --sql orders-api`): the one process whose executable has the name, else whose command line holds it; a name several processes match lists them. `-i` instead lists your processes to choose from. It takes the same `--<kind>` and `--trace` flags, limited to the kinds and params that reach a process, and runs until Ctrl+C, `--duration`, or the process exits.
 
 ```sh
 # Record TLS traffic in full: the proxy terminates TLS with an ephemeral CA it exports to curl.
-telltale trace run --trace 'http:{"target":{"seam":"proxy"},"mode":"mitm"}' -- curl -sS https://example.com
+telltale trace run --http-proxy-mode mitm -- curl -sS https://example.com
+telltale trace run --http-proxy --process -- ./server
+telltale trace attach --sql --sql-min-duration 50ms --http --llm --duration 1m 4242
 telltale trace list --status failed --since 2h
 telltale serve
 ```
@@ -283,6 +287,19 @@ Telltale never stores anything relative to the working directory. Trace data liv
 | `victoriametrics/targets` | the file discovery targets of running `prometheus` captures |
 
 Config is read from the working directory's `.telltale`, then the global config dir, `$XDG_CONFIG_HOME/telltale` or `~/.config/telltale`; the first that has a file wins. That covers `groups.yaml` and the hub tokens in `agent-tokens/`. `telltale agents token create` writes to the global config dir. `telltale serve` prints every path it uses when it starts. Data under an older `./.telltale/traces`, `./.telltale/otel` or `./.telltale/monitor` is not read or migrated; delete it once it is no longer needed.
+
+### Record store inventory
+
+Open **Explore → Storage** or run `telltale storage` to see active writers, historical stores, and archived SQLite catalog copies. The inventory reports retained rows by kind, the size of each database with its WAL and shared-memory files, and rates averaged over up to five completed minutes.
+
+```sh
+telltale storage --format json
+telltale storage history receiver:v6 --format json
+```
+
+Use the store ID from the inventory to open its history. The HTTP endpoints are `GET /api/v1/storage` and `GET /api/v1/storage/{storeId}/history`. History accepts `from` and `until` in RFC3339. It defaults to one hour ending at the current minute for active stores or at the last observed minute for historical stores.
+
+Ingestion counts committed rows, and query activity counts each CLI invocation or HTTP request that reaches a validated record read once per store. Each SQLite store keeps ingestion buckets in its own database and query buckets beside it in `records.activity.sqlite` or `events.activity.sqlite`. History covers up to 30 days. **No data** means the metric has no observations for the period.
 
 ### Connections
 
