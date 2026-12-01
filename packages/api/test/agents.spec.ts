@@ -16,6 +16,7 @@ let token: string;
 const env = () => ({ ...process.env, XDG_CONFIG_HOME: join(testDir, "config") });
 
 beforeAll(async () => {
+  await mkdir(".tmp", { recursive: true });
   testDir = await mkdtemp(join(process.cwd(), ".tmp", "agents-"));
   token = (await run(".bin/telltale", ["agents", "token", "create", "api-test"], { env: env() })).stdout.trim();
   server = spawn(".bin/telltale", ["serve", "--port", "0", "--data-dir", testDir], { env: env() });
