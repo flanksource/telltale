@@ -12,12 +12,12 @@ require (
 	github.com/ebitengine/purego v0.10.2
 	github.com/elazarl/goproxy v1.7.2
 	github.com/flanksource/captain v0.0.101
-	github.com/flanksource/clicky v1.21.102-0.20261129140204-82bb1bf45d4a
+	github.com/flanksource/clicky v1.21.102
 	github.com/flanksource/clicky/valkey v1.21.101
 	github.com/flanksource/commons v1.65.2
 	github.com/flanksource/commons-db v0.1.101
-	github.com/flanksource/commons-db/cmd/query v0.1.98
-	github.com/flanksource/commons-db/recordstore v0.1.98
+	github.com/flanksource/commons-db/cmd/query v0.1.101
+	github.com/flanksource/commons-db/recordstore v0.1.101
 	github.com/flanksource/deps v1.0.54
 	github.com/flanksource/gavel/sdk v0.1.0
 	github.com/flanksource/gomplate/v3 v3.24.91

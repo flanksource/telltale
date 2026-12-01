@@ -3,12 +3,10 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
 	flagmeta "github.com/flanksource/clicky/flags"
-	"github.com/flanksource/clicky/rpc"
 	"github.com/flanksource/telltale/pkg/definition"
 	"github.com/flanksource/telltale/pkg/traces"
 	"github.com/flanksource/telltale/pkg/tracing/target"
@@ -187,25 +185,6 @@ func kindFlagTerms(h helpText, selection *kindSelection) helpText {
 		}
 	}
 	return h
-}
-
-// paramSummary lists schema's params as name type (choices), an object's
-// prefixed by its name.
-func paramSummary(schema *rpc.OpenAPISchema, prefix string) []string {
-	var params []string
-	for _, name := range slices.Sorted(maps.Keys(schema.Properties)) {
-		property := schema.Properties[name]
-		if property.Type == "object" {
-			params = append(params, paramSummary(property, prefix+name+".")...)
-			continue
-		}
-		param := prefix + name + " " + describeType(property)
-		if choices := enumOf(property); len(choices) > 0 {
-			param += " (" + strings.Join(choices, "|") + ")"
-		}
-		params = append(params, param)
-	}
-	return params
 }
 
 func presetHelp(cmd *cobra.Command, def *definition.TraceDefinition) helpText {

@@ -55,10 +55,13 @@ class ServletAttachTest {
         assertEquals("firstsecond", bytes.toString("UTF-8"));
       }
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-      while (!top.snapshot().isEmpty() && System.nanoTime() < deadline) Thread.yield();
-      assertTrue(top.snapshot().isEmpty());
       List<Map<String, Object>> records = capture.drain();
+      while (records.isEmpty() && System.nanoTime() < deadline) {
+        Thread.sleep(10);
+        records = capture.drain();
+      }
       assertEquals(1, records.size());
+      assertTrue(top.snapshot().isEmpty());
       Map<?, ?> response = (Map<?, ?>) records.get(0).get("response");
       assertEquals(200, response.get("status"));
       assertEquals("firstsecond", ((Map<?, ?>) response.get("content")).get("text"));

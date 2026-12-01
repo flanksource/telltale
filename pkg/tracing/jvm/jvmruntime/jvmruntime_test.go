@@ -26,8 +26,8 @@ func lines(text interface{ String() string }) []string {
 
 var _ = Describe("registry", func() {
 	It("decodes every runtime operation", func() {
-		Expect(jvmruntime.Results).To(HaveLen(8))
-		for _, op := range []string{jvmruntime.StatusOp, jvmruntime.MetricsOp, jvmruntime.ThreadsOp, jvmruntime.ThreadDumpOp, jvmruntime.ThreadStackOp, jvmruntime.SettingsOp, jvmruntime.ResourcesOp, jvmruntime.FlagsOp} {
+		Expect(jvmruntime.Results).To(HaveLen(9))
+		for _, op := range []string{jvmruntime.StatusOp, jvmruntime.MetricsOp, jvmruntime.TelemetryOp, jvmruntime.ThreadsOp, jvmruntime.ThreadDumpOp, jvmruntime.ThreadStackOp, jvmruntime.SettingsOp, jvmruntime.ResourcesOp, jvmruntime.FlagsOp} {
 			Expect(jvmruntime.Results).To(HaveKey(op))
 			_, err := jvmruntime.Results[op](json.RawMessage(`{}`))
 			Expect(err).To(HaveOccurred(), op)
@@ -42,6 +42,20 @@ var _ = Describe("registry", func() {
 			Expect(err).NotTo(HaveOccurred(), op)
 			Expect(result.(interface{ Pretty() api.Text }).Pretty().String()).NotTo(BeEmpty(), op)
 		}
+	})
+})
+
+var _ = Describe("native telemetry", func() {
+	It("keeps extension fields and exact histogram counts in JSON output", func() {
+		raw, err := os.ReadFile("testdata/jvm.telemetry.json")
+		Expect(err).NotTo(HaveOccurred())
+		result, err := jvmruntime.DecodeTelemetry(raw)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(result.Applications).To(HaveExactElements(HaveField("Histograms", HaveExactElements(HaveField("Count", int64(9007199254740993))))))
+		encoded, err := json.Marshal(result)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(encoded).To(MatchJSON(raw))
+		Expect(string(encoded)).To(ContainSubstring("9007199254740993"))
 	})
 })
 

@@ -81,12 +81,11 @@ describe("the page commands", () => {
     const [pages] = searchGroups({ query: "", navigate: vi.fn() });
     expect(pages!.heading).toBe("Pages");
     const catalog = PAGE_SECTIONS.flatMap(section => section.items);
-    expect(catalog).toHaveLength(8);
     expect(pages!.items.map(item => [item.label, item.id, item.keywords])).toEqual(catalog.map(page => [page.label, `page:${page.to}`, [...page.keywords]]));
   });
 
   it.each([
-    ["page:/", "/"], ["page:/otel", "/otel"], ["page:/arm", "/arm"], ["page:/query", "/query"],
+    ["page:/", "/"], ["page:/otel", "/otel"], ["page:/arm", "/arm"], ["page:/query", "/query"], ["page:/storage", "/storage"],
   ])("opens %s", (id, to) => {
     const navigate = vi.fn();
     const item = searchGroups({ query: "", navigate })[0]!.items.find(candidate => candidate.id === id)!;

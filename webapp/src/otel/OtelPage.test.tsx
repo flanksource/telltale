@@ -215,7 +215,7 @@ describe("trace detail", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /charge.*40 ms/ }));
     expect(await screen.findByText("http.status_code")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "OpenTelemetry metadata" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "OpenTelemetry metadata" }));
     expect(await screen.findByText("scope.name")).toBeInTheDocument();
     expect(screen.getByText("example-sdk")).toBeInTheDocument();
   });

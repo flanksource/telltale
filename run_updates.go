@@ -21,7 +21,7 @@ var runChanged sse.Notifier
 
 // ServeRunUpdates streams the current list and its changes from local and peer runs.
 func ServeRunUpdates(w http.ResponseWriter, r *http.Request, dataDir string, allowed []string, read func() (RunsList, error)) {
-	livestream.Serve(w, r, func(ctx context.Context, send entity.StreamSend) error {
+	livestream.Serve(w, r, func(ctx context.Context, send entity.StreamSend) (err error) {
 		root, err := filepath.Abs(filepath.Join(dataDir, traces.Dir))
 		if err != nil {
 			return err
@@ -30,7 +30,11 @@ func ServeRunUpdates(w http.ResponseWriter, r *http.Request, dataDir string, all
 		if err != nil {
 			return err
 		}
-		defer watcher.Close()
+		defer func() {
+			if closeErr := watcher.Close(); closeErr != nil {
+				err = errors.Join(err, closeErr)
+			}
+		}()
 		wake, unsubscribe := runChanged.Subscribe()
 		defer unsubscribe()
 		var previous []byte

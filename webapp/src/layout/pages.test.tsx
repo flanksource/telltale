@@ -10,7 +10,7 @@ describe("the page catalog", () => {
       ["Observe", ["/", "/top", "/otel"]],
       ["Capture", ["/arm", "/definitions"]],
       ["Targets", ["/agents", "/connections"]],
-      ["Explore", ["/query"]],
+      ["Explore", ["/query", "/storage"]],
     ]);
   });
 

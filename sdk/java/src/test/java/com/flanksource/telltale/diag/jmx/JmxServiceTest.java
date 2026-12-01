@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.management.ManagementFactory;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import javax.management.MBeanServer;
@@ -71,6 +72,12 @@ final class JmxServiceTest {
                 attribute ->
                     "Limit".equals(attribute.get("name"))
                         && Integer.valueOf(5).equals(attribute.get("value"))));
+  }
+
+  @Test
+  void representsNonFiniteFloatingPointValuesAsTextInJson() {
+    Object values = JmxService.simplify(new Number[] {1.5, Double.NaN, Float.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY});
+    assertEquals(Arrays.asList(1.5, "NaN", "Infinity", "-Infinity"), values);
   }
 
   @Test

@@ -273,16 +273,20 @@ var _ = Describe("a host run", func() {
 })
 
 var _ = Describe("a run of a command with checkpointed captures", func() {
-	It("reads them of the command every interval", func() {
+	It("publishes the command's stack checkpoints on successive intervals", func() {
+		checkpoint, err := json.Marshal(stacks.CheckpointParams{Dump: &stacks.Dump{
+			Format: stacks.FormatNative, Text: "main → run", CollectedAt: time.Now(),
+		}})
+		Expect(err).NotTo(HaveOccurred())
 		run, err := telltale.Start(context.Background(), telltale.StartOptions{
-			DataDir: GinkgoT().TempDir(), Command: []string{"sleep", "3"}, Every: time.Second, TraceRoot: telltale.TraceRootCommand,
-			Traces: []telltale.TraceSpec{{Kind: stacks.Kind}},
+			DataDir: GinkgoT().TempDir(), Command: []string{"sleep", "3"}, Every: 500 * time.Millisecond, TraceRoot: telltale.TraceRootCommand,
+			Traces: []telltale.TraceSpec{{Kind: stacks.Kind, Checkpoint: checkpoint}},
 		})
 		Expect(err).ToNot(HaveOccurred())
 		result, err := run.Wait()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(result.CheckpointErrors).To(BeEmpty())
-		Expect(result.Captures).To(ConsistOf(HaveField("Summary", HaveKeyWithValue("count", BeNumerically(">", 0)))))
+		Expect(result.Captures).To(ConsistOf(HaveField("Summary", HaveKeyWithValue("checkpoints", BeNumerically(">=", 2)))))
 	})
 
 	It("does not fail a read that races the command's exit", func() {
