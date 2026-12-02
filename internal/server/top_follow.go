@@ -11,18 +11,25 @@ import (
 	"github.com/flanksource/telltale/internal/livestream"
 )
 
-func (h *TopHandler) follow(w http.ResponseWriter, r *http.Request, choice topChoice, project topRead) {
-	minimum := int64(1000)
-	if r.URL.Path == TopFacetsPath {
-		minimum = 5000
+// followEvery is the interval a follow request asks for (everyMs=), at least
+// minimum.
+func followEvery(r *http.Request, minimum time.Duration) (time.Duration, error) {
+	requested := r.URL.Query().Get("everyMs")
+	if requested == "" {
+		return minimum, nil
 	}
-	if requested := r.URL.Query().Get("everyMs"); requested != "" {
-		value, err := strconv.ParseInt(requested, 10, 64)
-		if err != nil || value <= 0 || value > 60000 {
-			http.Error(w, "everyMs must be between 1 and 60000", http.StatusBadRequest)
-			return
-		}
-		minimum = max(minimum, value)
+	value, err := strconv.ParseInt(requested, 10, 64)
+	if err != nil || value <= 0 || value > 60000 {
+		return 0, fmt.Errorf("everyMs must be between 1 and 60000")
+	}
+	return max(minimum, time.Duration(value)*time.Millisecond), nil
+}
+
+func (h *TopHandler) follow(w http.ResponseWriter, r *http.Request, choice topChoice, project topRead) {
+	every, err := followEvery(r, time.Second)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 	livestream.Serve(w, r, func(ctx context.Context, send entity.StreamSend) error {
 		var next time.Time
@@ -44,8 +51,7 @@ func (h *TopHandler) follow(w http.ResponseWriter, r *http.Request, choice topCh
 			if err != nil {
 				return err
 			}
-			last = tick
-			next = time.Now().Add(time.Duration(minimum) * time.Millisecond)
+			last, next = tick, time.Now().Add(every)
 			return send(entity.StreamEvent{Data: value})
 		})
 	})

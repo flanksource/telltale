@@ -106,16 +106,18 @@ var _ = Describe("Top", func() {
 		_, err = top.Tick(ctx)
 		Expect(err).NotTo(HaveOccurred())
 
-		self, err := top.Facets(ctx, os.Getpid())
+		self, err := top.FacetsHeader(ctx, os.Getpid())
 		Expect(err).NotTo(HaveOccurred())
-		Expect(self.Descriptors).To(HaveKeyWithValue(process.FacetPorts, ContainElement(HaveField("Port", port))))
-		Expect(self.Descriptors).To(HaveKey(process.FacetOpenFiles))
+		descriptors, err := groups.LsofDescriptors(ctx, self.PID)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(descriptors).To(HaveKeyWithValue(process.FacetPorts, ContainElement(HaveField("Port", port))))
+		Expect(descriptors).To(HaveKey(process.FacetOpenFiles))
 
-		sleeper, err := top.Facets(ctx, child.Process.Pid)
+		sleeper, err := top.FacetsHeader(ctx, child.Process.Pid)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(sleeper.Environment).To(Equal(map[string]string{"ACME_REGION": region, "ACME_API_TOKEN": "****"}))
 
-		_, err = top.Facets(ctx, 1<<22)
+		_, err = top.FacetsHeader(ctx, 1<<22)
 		Expect(err).To(MatchError(groups.ErrNotListed))
 	})
 

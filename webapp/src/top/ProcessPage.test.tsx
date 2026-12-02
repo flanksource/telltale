@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { RouterProvider, useMemoryRouter } from "@flanksource/clicky-ui/rpc";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { HostUsage, ProcessFacets, ProcessSample, TopProcesses } from "./api";
+import type { FacetFrame, HostUsage, ProcessFacetsHeader, ProcessSample, TopProcesses } from "./api";
 import ProcessPage from "./ProcessPage";
 import { filterProcesses, metricSeries, parseTarget, sortProcesses, sumProcesses } from "./processes";
 import { inBody, inSlot, SlotHost } from "./testSlots";
@@ -50,28 +50,49 @@ const sortOf = (column: string) => screen.getByRole("columnheader", { name: new 
 
 const SESSION_TITLE = "Fix the flaky acme login test";
 
-/** pid 101 in a named claude session and cmux workspace, listening on one port, its token masked. */
-function facetsOf(pid: number): ProcessFacets {
+/** pid 101 in a named claude session and cmux workspace, its token masked. */
+function headerOf(pid: number): ProcessFacetsHeader {
   return {
-    pid, key: `${pid}@${STARTED}`, name: "claude", command: "claude --session-id 5f0c3a52-acme", readAt: "2026-10-25T10:00:05Z",
+    pid, key: `${pid}@${STARTED}`, name: "claude", command: "claude --session-id 5f0c3a52-acme",
     context: {
       repo: "/work/acme-api", branch: "main", agent: "claude", session: "5f0c3a52-acme", sessionTitle: SESSION_TITLE,
       workspace: "8E1C7A10-ACME", workspaceTitle: "acme-api", surface: "B2D4-ACME", surfaceTitle: "claude · login fix",
     },
     environment: { ACME_REGION: "eu", ACME_API_TOKEN: "****" },
-    descriptors: {
-      openFiles: [{ fd: "3r", type: "REG", name: "/work/acme-api/go.mod" }],
-      sockets: [{ fd: "7u", type: "IPv4", name: "localhost:8080", protocol: "TCP", state: "LISTEN", localAddr: "127.0.0.1:8080", port: 8080 }],
-      ports: [{ fd: "7u", type: "IPv4", name: "localhost:8080", protocol: "TCP", state: "LISTEN", localAddr: "127.0.0.1:8080", port: 8080 }],
-      connections: [],
-    },
   };
 }
 
-/** Answers the processes and the facets routes, each with its own reading. */
+const LISTENING = { fd: "7u", type: "IPv4", name: "localhost:8080", protocol: "TCP", state: "LISTEN", localAddr: "127.0.0.1:8080", port: 8080 };
+
+/** The facets stream's one reading of a pid, listening on one port: a reset and nothing after. */
+function resetOf(pid: number): FacetFrame {
+  return {
+    op: "reset", readAt: "2026-10-25T10:00:05Z", header: headerOf(pid), complete: true,
+    counts: { openFiles: 1, sockets: 1, ports: 1, connections: 0 },
+    rows: { openFiles: [{ fd: "3r", type: "REG", name: "/work/acme-api/go.mod" }], sockets: [LISTENING], ports: [LISTENING] },
+  };
+}
+
+/** Answers the facets streams the page opens with each pid's reset. */
+function stubFacetsStream() {
+  const opened: string[] = [];
+  vi.stubGlobal("EventSource", class extends EventTarget {
+    readyState = 1;
+    constructor(readonly url: string) {
+      super();
+      opened.push(url);
+      const pid = Number(new URLSearchParams(url.split("?")[1]).get("pid"));
+      if (url.startsWith("/api/top/facets?")) setTimeout(() => this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(resetOf(pid)) })));
+    }
+    close() {}
+  });
+  return opened;
+}
+
+/** Answers the processes and the facets header routes, each with its own reading. */
 function routed(processes: TopProcesses = reading()) {
   return vi.fn((url: string) => Promise.resolve(url.startsWith("/api/top/facets?")
-    ? json(facetsOf(Number(new URLSearchParams(url.split("?")[1]).get("pid"))))
+    ? json(headerOf(Number(new URLSearchParams(url.split("?")[1]).get("pid"))))
     : json(processes)));
 }
 
@@ -180,16 +201,23 @@ describe("ProcessPage", () => {
     const fetchMock = routed();
     vi.stubGlobal("fetch", fetchMock);
     renderPage("101");
-    expect(await screen.findByRole("heading", { name: "Process 101 and those under it" })).toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/top/processes?pid=101&all=true", expect.anything()));
+    const heading = await screen.findByRole("heading", { name: "launchd 101" });
+    expect(within(heading).getByText("101")).toHaveClass("text-muted-foreground");
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    fireEvent.click(screen.getByRole("button", { name: "Copy pid" }));
+    expect(writeText).toHaveBeenCalledWith("101");
   });
 
   it("shows a pid's session, cmux workspace and surface by name, and its environment and descriptors by facet", async () => {
     const fetchMock = routed();
     vi.stubGlobal("fetch", fetchMock);
+    const streams = stubFacetsStream();
     renderPage("101");
     const panel = await screen.findByRole("region", { name: "Process 101" });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/top/facets?pid=101&all=true", expect.anything()));
+    expect(streams).toContain("/api/top/facets?pid=101&all=true&follow=1&everyMs=1000");
     const list = await within(panel).findByLabelText("Context");
     expect(list).toHaveTextContent(`claude session${SESSION_TITLE}`);
     expect(list).toHaveTextContent("cmux workspaceacme-api");
@@ -474,7 +502,7 @@ describe("ProcessPage actions", () => {
         return Promise.resolve(answer.clone());
       }
       const processes = killed ? { ...reading(), processes: [reading().processes[0]!] } : reading();
-      return Promise.resolve(url.startsWith("/api/top/facets?") ? json(facetsOf(0)) : json(processes));
+      return Promise.resolve(url.startsWith("/api/top/facets?") ? json(headerOf(0)) : json(processes));
     });
     vi.stubGlobal("fetch", fetchMock);
     return fetchMock;

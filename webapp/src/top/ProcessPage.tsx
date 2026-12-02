@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Button, DetailEmptyState, FilterBar, HelpTip, Loading, SplitPane } from "@flanksource/clicky-ui/components";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Button, CopyButton, DetailEmptyState, FilterBar, HelpTip, Loading, SplitPane } from "@flanksource/clicky-ui/components";
 import { UiChevronRight } from "@flanksource/clicky-ui/icons";
 import { InlineError, useRouter } from "@flanksource/clicky-ui/rpc";
 import { PageSlot } from "../layout/PageSlot";
@@ -39,7 +39,7 @@ function useProcessReadings(target: ProcessTarget, { q, sort, dir }: ProcessStat
 }
 
 /** The breadcrumb and help, the gauges and the status with the refresh control: what the shell shows around the page. */
-function ProcessChrome({ heading, readings }: { heading: string; readings: ReturnType<typeof useProcessReadings> }) {
+function ProcessChrome({ heading, copy, readings }: { heading: ReactNode; copy?: { value: string; label: string }; readings: ReturnType<typeof useProcessReadings> }) {
   const { renderLink } = useRouter();
   const { latest, total, series } = readings;
   return (
@@ -49,6 +49,7 @@ function ProcessChrome({ heading, readings }: { heading: string; readings: Retur
           {renderLink({ to: "/top", className: "whitespace-nowrap text-muted-foreground underline-offset-4 hover:underline", children: "Process groups" })}
           <UiChevronRight aria-hidden className="shrink-0 text-muted-foreground" />
           <h1 className="truncate text-sm font-semibold">{heading}</h1>
+          {copy && <CopyButton value={copy.value} label={copy.label} />}
         </nav>
         <HelpTip label="processes" help={PROCESSES_HELP} placement="bottom" />
       </PageSlot>
@@ -88,7 +89,13 @@ function ProcessView({ target }: { target: string }) {
     : latest?.processes.find(process => process.key === state.key);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <ProcessChrome heading={"pid" in parsed ? `Process ${parsed.pid} and those under it` : parsed.name} readings={readings} />
+      {"pid" in parsed
+        ? <ProcessChrome
+          heading={<>{latest?.processes.find(process => process.pid === parsed.pid)?.name ?? "Process"} <span className="font-normal tabular-nums text-muted-foreground">{parsed.pid}</span></>}
+          copy={{ value: String(parsed.pid), label: "Copy pid" }}
+          readings={readings}
+        />
+        : <ProcessChrome heading={parsed.name} readings={readings} />}
       <FilterBar search={{ value: state.q, onChange: q => setState({ q }), debounceMs: 0, ariaLabel: "Filter", placeholder: "Name, command, owner or origin" }} />
       <ProcessActionOutcomes actions={actions} />
       <ProcessActionDialogs actions={actions} />
