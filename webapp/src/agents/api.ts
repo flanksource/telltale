@@ -132,7 +132,18 @@ export function installLocalJava({ pid, directory, service, allowMutation, dryRu
   }, "Install the Java agent");
 }
 
-/** Deploys a Deployer document (YAML) to the pods it selects; a dry run only lists them. */
-export async function deployAgents({ deployer, dryRun }: { deployer: string; dryRun: boolean }): Promise<DeployedTarget[]> {
-  return runCommand<DeployedTarget[]>("jvm/deploy", { deployer, ...(dryRun ? { "dry-run": true } : {}) }, dryRun ? "Preview the deployer" : "Deploy the agent", []);
+/** The kubeconfig file and context a deploy reaches its cluster through; empty fields use the server's defaults. */
+export interface KubeCluster {
+  kubeconfig?: string;
+  kubecontext?: string;
+}
+
+/** Deploys a Deployer document (YAML) to the pods it selects in the cluster; a dry run only lists them. */
+export async function deployAgents({ deployer, dryRun, cluster }: { deployer: string; dryRun: boolean; cluster: KubeCluster }): Promise<DeployedTarget[]> {
+  return runCommand<DeployedTarget[]>("jvm/deploy", {
+    deployer,
+    ...(dryRun ? { "dry-run": true } : {}),
+    ...(cluster.kubeconfig ? { kubeconfig: cluster.kubeconfig } : {}),
+    ...(cluster.kubecontext ? { context: cluster.kubecontext } : {}),
+  }, dryRun ? "Preview the deployer" : "Deploy the agent", []);
 }

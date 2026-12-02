@@ -6,7 +6,8 @@ import { UiLoader } from "@flanksource/clicky-ui/icons";
 import { InlineError } from "@flanksource/clicky-ui/rpc";
 import { useConnections } from "../definitions/api";
 import { ProcessPicker } from "../arm/ProcessPicker";
-import { agentKeys, deployAgents, installLocalJava, type DeployedTarget } from "./api";
+import { ConnectionKubernetesContext } from "@flanksource/clicky-ui/connections";
+import { agentKeys, deployAgents, installLocalJava, type DeployedTarget, type KubeCluster } from "./api";
 import { failure } from "../traces/api";
 import { DEFAULT_ATTACH_FORM, DEPLOYER_KINDS, attachDeployerYaml, attachFormErrors, pickedWorkload, type AttachDeployerForm, type JWKSChoice, type JWKSMode, type PickerKind } from "./deployer";
 
@@ -99,20 +100,33 @@ const JWKS_HELP: Record<JWKSMode, string> = {
   publish: "Each deploy writes the issuer's JWKS to this Secret or ConfigMap, creating it if needed, then provisions it.",
 };
 
+const CONNECTIONS_API = "/api/v1";
+
+/** A commons-db connections API path, in the picked cluster. */
+function clusterURL(path: string, cluster: KubeCluster, params: Record<string, string> = {}): string {
+  const query = new URLSearchParams(params);
+  if (cluster.kubeconfig) query.set("kubeconfig", cluster.kubeconfig);
+  if (cluster.kubecontext) query.set("kubecontext", cluster.kubecontext);
+  return query.size ? `${CONNECTIONS_API}/connections/${path}?${query}` : `${CONNECTIONS_API}/connections/${path}`;
+}
+
+async function readJSON<T>(url: string, what: string): Promise<T> {
+  const response = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!response.ok) throw await failure(response, what);
+  return response.json() as Promise<T>;
+}
+
 /** The Secrets or ConfigMaps of a namespace and their keys (commons-db connections API). */
-function secretLoader(namespace: string | undefined) {
+function secretLoader(namespace: string | undefined, cluster: KubeCluster) {
   return async (kind: SecretKind): Promise<SecretResource[]> => {
     if (!namespace) throw new Error("Pick the workload first: the JWKS object lives in its namespace");
-    const query = new URLSearchParams({ kind, namespace });
-    const response = await fetch(`/api/v1/connections/secrets?${query}`, { headers: { Accept: "application/json" } });
-    if (!response.ok) throw await failure(response, `List ${kind}s in ${namespace}`);
-    return response.json() as Promise<SecretResource[]>;
+    return readJSON<SecretResource[]>(clusterURL("secrets", cluster, { kind, namespace }), `List ${kind}s in ${namespace}`);
   };
 }
 
 /** Where the agents' JWKS comes from, and the Secret or ConfigMap key when it is the cluster. */
-function JWKSField({ value, namespace, error, onChange }: { value: JWKSChoice; namespace: string | undefined; error: string | undefined; onChange: (next: JWKSChoice) => void }) {
-  const loadResources = useMemo(() => secretLoader(namespace), [namespace]);
+function JWKSField({ value, namespace, cluster, error, onChange }: { value: JWKSChoice; namespace: string | undefined; cluster: KubeCluster; error: string | undefined; onChange: (next: JWKSChoice) => void }) {
+  const loadResources = useMemo(() => secretLoader(namespace, cluster), [namespace, cluster]);
   const ref = value.ref ?? { kind: "configmap" as const, name: "", key: "jwks.json" };
   return (
     <Field label="Token keys (JWKS)" error={error} helper={JWKS_HELP[value.mode]}>
@@ -132,20 +146,36 @@ function JWKSField({ value, namespace, error, onChange }: { value: JWKSChoice; n
   );
 }
 
-/** Namespaces and workloads of the server's current kube context (commons-db connections API). */
-const loadNamespaces = async (): Promise<string[]> => {
-  const response = await fetch("/api/v1/connections/namespaces", { headers: { Accept: "application/json" } });
-  if (!response.ok) throw await failure(response, "List namespaces");
-  return response.json() as Promise<string[]>;
-};
+/** Namespaces and workloads of the picked cluster (commons-db connections API). */
+function clusterLoaders(cluster: KubeCluster) {
+  return {
+    loadNamespaces: () => readJSON<string[]>(clusterURL("namespaces", cluster), "List namespaces"),
+    loadWorkloads: async (kinds: WorkloadKind[], namespace?: string) => {
+      if (!namespace) throw new Error("Pick a namespace to list its workloads");
+      return readJSON<Partial<Record<WorkloadKind, WorkloadResource[]>>>(clusterURL("workloads", cluster, { namespace, kinds: kinds.join(",") }), `List workloads in ${namespace}`);
+    },
+  };
+}
 
-const loadWorkloads = async (kinds: WorkloadKind[], namespace?: string): Promise<Partial<Record<WorkloadKind, WorkloadResource[]>>> => {
-  if (!namespace) throw new Error("Pick a namespace to list its workloads");
-  const query = new URLSearchParams({ namespace, kinds: kinds.join(",") });
-  const response = await fetch(`/api/v1/connections/workloads?${query}`, { headers: { Accept: "application/json" } });
-  if (!response.ok) throw await failure(response, `List workloads in ${namespace}`);
-  return response.json() as Promise<Partial<Record<WorkloadKind, WorkloadResource[]>>>;
-};
+const fetchConnectionsJSON = <T,>(url: string) => readJSON<T>(url, "Read the kubeconfig");
+
+/** The kubeconfig file and context the deploy reaches its cluster through, edited in place. */
+function ClusterPicker({ cluster, onChange }: { cluster: KubeCluster; onChange: (next: KubeCluster) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-sm font-medium">Cluster</span>
+      <ConnectionKubernetesContext
+        rootValue={{ properties: cluster }}
+        onRootChange={next => {
+          const properties = (next.properties ?? {}) as KubeCluster;
+          onChange({ ...(properties.kubeconfig ? { kubeconfig: properties.kubeconfig } : {}), ...(properties.kubecontext ? { kubecontext: properties.kubecontext } : {}) });
+        }}
+        apiBase={CONNECTIONS_API}
+        fetcher={fetchConnectionsJSON}
+      />
+    </div>
+  );
+}
 
 function TargetList({ targets }: { targets: DeployedTarget[] }) {
   if (targets.length === 0) return <p className="text-sm text-muted-foreground">No running pod matches the selector.</p>;
@@ -169,19 +199,26 @@ function KubernetesDeployer({ onDeployed }: { onDeployed: (agents: string[]) => 
   const queryClient = useQueryClient();
   const connections = useConnections();
   const [form, setForm] = useState<AttachDeployerForm>(DEFAULT_ATTACH_FORM);
+  const [cluster, setCluster] = useState<KubeCluster>({});
+  const loaders = useMemo(() => clusterLoaders(cluster), [cluster]);
   const [tried, setTried] = useState(false);
   const errors = attachFormErrors(form);
   const valid = Object.keys(errors).length === 0;
   const yaml = valid ? attachDeployerYaml(form) : "";
-  const preview = useMutation({ mutationFn: (deployer: string) => deployAgents({ deployer, dryRun: true }) });
+  const preview = useMutation({ mutationFn: (deployer: string) => deployAgents({ deployer, dryRun: true, cluster }) });
   const deploy = useMutation({
-    mutationFn: (deployer: string) => deployAgents({ deployer, dryRun: false }),
+    mutationFn: (deployer: string) => deployAgents({ deployer, dryRun: false, cluster }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: agentKeys.deployed }),
   });
   const set = (patch: Partial<AttachDeployerForm>) => {
     setForm({ ...form, ...patch });
     preview.reset();
     deploy.reset();
+  };
+  // Another cluster has other namespaces and workloads: the picked one no longer applies.
+  const changeCluster = (next: KubeCluster) => {
+    setCluster(next);
+    set({ workload: DEFAULT_ATTACH_FORM.workload });
   };
   const shown = (key: keyof AttachDeployerForm) => (tried ? errors[key] : undefined);
   const text = (key: "name" | "container" | "directory" | "service", label: string, helper: string, placeholder?: string) => (
@@ -196,15 +233,17 @@ function KubernetesDeployer({ onDeployed }: { onDeployed: (agents: string[]) => 
   const deployed = (deploy.data ?? []).filter(target => target.state === "deployed").map(target => target.target);
   return (
     <div className="space-y-3">
+      <ClusterPicker cluster={cluster} onChange={changeCluster} />
       <p className="text-sm text-muted-foreground">
-        Attaches the agent to the JVM in each running pod of the workload you pick, as <code>telltale jvm deploy</code> does, with the server's kubeconfig. Executions reach each pod through a port-forward with tokens the issuer signs; no hub is needed.
+        Attaches the agent to the JVM in each running pod of the workload you pick, as <code>telltale jvm deploy</code> does, through the cluster above. Executions reach each pod through a port-forward with tokens the issuer signs; no hub is needed.
       </p>
-      <Field label="Workload" required error={shown("workload")} helper="The Deployment, StatefulSet or pod whose running pods get the agent, from the server's kubeconfig">
+      <Field label="Workload" required error={shown("workload")} helper="The Deployment, StatefulSet or pod whose running pods get the agent, in the cluster above">
         <WorkloadPicker
+          key={`${cluster.kubeconfig ?? ""}|${cluster.kubecontext ?? ""}`}
           value={form.workload}
           onChange={workload => set({ workload })}
-          loadNamespaces={loadNamespaces}
-          loadWorkloads={loadWorkloads}
+          loadNamespaces={loaders.loadNamespaces}
+          loadWorkloads={loaders.loadWorkloads}
           kinds={WORKLOAD_KINDS}
           allowNamespaceSelection
           allowCustomValue={false}
@@ -236,7 +275,7 @@ function KubernetesDeployer({ onDeployed }: { onDeployed: (agents: string[]) => 
           />
         </Field>
       </div>
-      <JWKSField value={form.jwks} namespace={pickedWorkload(form.workload)?.namespace} error={shown("jwks")} onChange={jwks => set({ jwks })} />
+      <JWKSField value={form.jwks} namespace={pickedWorkload(form.workload)?.namespace} cluster={cluster} error={shown("jwks")} onChange={jwks => set({ jwks })} />
       <Checkbox checked={form.allowMutation} onChange={allowMutation => set({ allowMutation })} label="Allow mutations; each call still opts in" />
       {yaml && (
         <details className="text-xs">
