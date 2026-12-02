@@ -1,6 +1,48 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyProcessAction, fetchTopFrame, fetchTopProcesses, framesFromRecords } from "./api";
+import { applyProcessAction, fetchTopFrame, fetchTopProcesses, framesFromRecords, mergeFacetFrame, topFacetsStream, type FacetFrame, type ProcessFacetsHeader } from "./api";
 import { sampleFrame } from "./testFrames";
+
+describe("mergeFacetFrame", () => {
+  const header: ProcessFacetsHeader = { pid: 42, key: "42@1", name: "acme", command: "acme serve", context: {} };
+  const file = (fd: number) => ({ fd: `${fd}r`, type: "REG", name: `/work/acme/file-${fd}` });
+  const listening = { fd: "7u", type: "IPv4", name: "localhost:8080", protocol: "TCP", state: "LISTEN", localAddr: "127.0.0.1:8080", port: 8080 };
+  const counts = (openFiles: number) => ({ openFiles, sockets: 1, ports: 1, connections: 0 });
+  const reset: FacetFrame = { op: "reset", readAt: "2026-12-02T10:00:00Z", header, counts: counts(3), rows: { openFiles: [file(1), file(2)], sockets: [listening] }, complete: false };
+
+  it("holds a reset's rows, appends each page's, and is complete with the reading's last page", () => {
+    const first = mergeFacetFrame(undefined, reset);
+    expect(first).toEqual({ header, readAt: reset.readAt, counts: counts(3), complete: false, descriptors: { openFiles: [file(1), file(2)], sockets: [listening], ports: [], connections: [] } });
+    const whole = mergeFacetFrame(first, { op: "page", readAt: reset.readAt, rows: { openFiles: [file(3)], ports: [listening] }, complete: true });
+    expect(whole.descriptors).toEqual({ openFiles: [file(1), file(2), file(3)], sockets: [listening], ports: [listening], connections: [] });
+    expect(whole.complete).toBe(true);
+  });
+
+  it("applies a delta by removing one held occurrence of each removed row and appending the added, keeping the header it did not resend", () => {
+    const held = mergeFacetFrame(undefined, { ...reset, rows: { openFiles: [file(1), file(2), file(2)] }, complete: true });
+    const next = mergeFacetFrame(held, { op: "delta", readAt: "2026-12-02T10:00:05Z", counts: counts(3), removed: { openFiles: [file(2)] }, rows: { openFiles: [file(4)] }, complete: true });
+    expect(next.descriptors.openFiles).toEqual([file(1), file(2), file(4)]);
+    expect(next.header).toBe(header);
+    expect(next.readAt).toBe("2026-12-02T10:00:05Z");
+  });
+
+  it.each<[string, FacetFrame]>([
+    ["a page before any reset", { op: "page", readAt: reset.readAt, rows: { openFiles: [file(1)] }, complete: true }],
+    ["a delta before any reset", { op: "delta", readAt: reset.readAt, counts: counts(1), complete: true }],
+    ["a reset with no header", { op: "reset", readAt: reset.readAt, counts: counts(0), complete: true }],
+  ])("refuses %s", (_name, frame) => {
+    expect(() => mergeFacetFrame(undefined, frame)).toThrow(/before any reset|no header/);
+  });
+
+  it("refuses a delta removing a row it does not hold", () => {
+    const held = mergeFacetFrame(undefined, { ...reset, complete: true });
+    expect(() => mergeFacetFrame(held, { op: "delta", readAt: reset.readAt, counts: counts(2), removed: { openFiles: [file(9)] }, complete: true })).toThrow(/does not hold/);
+  });
+
+  it("follows at the refresh interval, and reads once and ends while refresh is paused", () => {
+    expect(topFacetsStream(42, 5000)).toBe("/api/top/facets?pid=42&all=true&follow=1&everyMs=5000");
+    expect(topFacetsStream(42, false)).toBe("/api/top/facets?pid=42&all=true&follow=1&once=1");
+  });
+});
 
 afterEach(() => vi.unstubAllGlobals());
 

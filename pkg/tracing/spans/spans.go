@@ -62,7 +62,7 @@ func (p Params) Validate() error {
 func ResultType() recordresults.ResultType[telltale.Span] {
 	return recordresults.ResultType[telltale.Span]{
 		Kind: Kind, Title: "Spans", TimeColumn: "startedAt", KeyColumn: "key", Follow: true,
-		Compressed: []string{"native"}, Views: []recordresults.ResultView{windowTracesView(), windowTraceIDsView(), traceCountView(), byTraceIDsView[telltale.Span]()},
+		Compressed: []string{"native"}, Views: []recordresults.ResultView{windowTracesView(), windowTraceIDsView(),byTraceIDsView[telltale.Span]()},
 		Indexes: []recordstore.IndexDef{{Columns: []string{"traceId"}}, {Columns: []string{"service", "startedAt"}}},
 	}
 }

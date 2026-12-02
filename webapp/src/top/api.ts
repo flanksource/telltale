@@ -231,28 +231,96 @@ export async function applyProcessAction(request: ProcessAction): Promise<void> 
 
 export const TOP_FACETS_ENDPOINT = `${TOP_ENDPOINT}/facets`;
 
-/** What a process holds and runs with at one reading (groups.Facets): its context, its environment with secrets masked, and its open descriptors by facet. */
-export interface ProcessFacets {
+/** What a process runs with (groups.FacetsHeader): its context and its environment with secrets masked. Read without lsof, so it answers at once. */
+export interface ProcessFacetsHeader {
   pid: number;
   key: string;
   name: string;
   command: string;
-  readAt: string;
   context: GroupContext;
   environment?: ProcessEnv;
   environmentError?: string;
-  descriptors: Record<ProcessSampleFacet, ProcessDescriptor[]>;
 }
 
-/** Reads the facets of a process the latest tick listed; a 404 means it did not list it. */
-export async function fetchTopFacets(pid: number, signal?: AbortSignal): Promise<ProcessFacets> {
+export const FACET_NAMES: ProcessSampleFacet[] = ["openFiles", "sockets", "ports", "connections"];
+
+type FacetRows = Partial<Record<ProcessSampleFacet, ProcessDescriptor[]>>;
+
+/** One step of a process's descriptors on the facets stream (groups.FacetFrame): a reset replaces what is held, a page appends rows, a delta removes and appends rows of a new reading; the last frame of a reading is complete. */
+export interface FacetFrame {
+  op: "reset" | "page" | "delta";
+  readAt: string;
+  header?: ProcessFacetsHeader;
+  counts?: Record<ProcessSampleFacet, number>;
+  rows?: FacetRows;
+  removed?: FacetRows;
+  complete: boolean;
+}
+
+/** A process's header and the descriptors of its latest reading, as far as the stream has delivered them: complete once every page arrived, counts being the reading's sizes. */
+export interface ProcessFacets {
+  header: ProcessFacetsHeader;
+  readAt?: string;
+  counts?: Record<ProcessSampleFacet, number>;
+  descriptors: Record<ProcessSampleFacet, ProcessDescriptor[]>;
+  complete: boolean;
+}
+
+/** Reads the header of a process the latest tick listed; a 404 means it did not list it. */
+export async function fetchTopFacetsHeader(pid: number, signal?: AbortSignal): Promise<ProcessFacetsHeader> {
   const res = await fetch(topFacetsUrl(pid), { headers: { Accept: "application/json" }, ...(signal ? { signal } : {}) });
-  if (!res.ok) throw await failure(res, `read the facets of pid ${pid}`);
-  return res.json() as Promise<ProcessFacets>;
+  if (!res.ok) throw await failure(res, `read process ${pid}`);
+  return res.json() as Promise<ProcessFacetsHeader>;
 }
 
 export function topFacetsUrl(pid: number) {
   return `${TOP_FACETS_ENDPOINT}?${new URLSearchParams({ pid: String(pid), all: "true" })}`;
+}
+
+/** The facets stream of a process: followed every everyMs, or, while refresh is paused, one reading and then the end. */
+export function topFacetsStream(pid: number, everyMs: number | false): string {
+  return everyMs === false ? `${topFacetsUrl(pid)}&follow=1&once=1` : topFollow(topFacetsUrl(pid), everyMs)!;
+}
+
+/** A descriptor's identity: every field, as the server compares rows. */
+const descriptorKey = (d: ProcessDescriptor) => [d.fd, d.type, d.name, d.protocol ?? "", d.state ?? "", d.localAddr ?? "", d.remoteAddr ?? "", d.port ?? 0].join("\u001f");
+
+function withoutRows(rows: ProcessDescriptor[], removed: ProcessDescriptor[]): ProcessDescriptor[] {
+  const pending = new Map<string, number>();
+  for (const row of removed) pending.set(descriptorKey(row), (pending.get(descriptorKey(row)) ?? 0) + 1);
+  const kept = rows.filter(row => {
+    const left = pending.get(descriptorKey(row)) ?? 0;
+    if (left === 0) return true;
+    pending.set(descriptorKey(row), left - 1);
+    return false;
+  });
+  const missing = [...pending.entries()].filter(([, left]) => left > 0);
+  if (missing.length > 0) throw new Error(`facets delta removes ${missing.length} descriptor(s) this page does not hold, e.g. ${missing[0]![0]}`);
+  return kept;
+}
+
+/** Applies one facets stream frame to what is held; a page or delta before any reset is a broken stream. */
+export function mergeFacetFrame(previous: ProcessFacets | undefined, frame: FacetFrame): ProcessFacets {
+  if (frame.op === "reset") {
+    if (!frame.header || !frame.counts) throw new Error("facets reset frame has no header or counts");
+    previous = { header: frame.header, descriptors: { openFiles: [], sockets: [], ports: [], connections: [] }, complete: false };
+  } else if (!previous?.readAt) {
+    throw new Error(`facets ${frame.op} frame arrived before any reset`);
+  }
+  const descriptors = { ...previous.descriptors };
+  for (const facet of FACET_NAMES) {
+    const removed = frame.removed?.[facet];
+    if (removed?.length) descriptors[facet] = withoutRows(descriptors[facet], removed);
+    const rows = frame.rows?.[facet];
+    if (rows?.length) descriptors[facet] = [...descriptors[facet], ...rows];
+  }
+  return {
+    header: frame.header ?? previous.header,
+    readAt: frame.readAt,
+    counts: frame.counts ?? previous.counts!,
+    descriptors,
+    complete: frame.complete,
+  };
 }
 
 /** Rebuilds frames from a process_groups capture's rows: those of one tick make one frame, oldest first, rows in the order the capture holds them. */

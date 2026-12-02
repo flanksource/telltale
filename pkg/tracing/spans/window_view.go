@@ -16,8 +16,6 @@ const (
 	WindowTracesView = "window_traces"
 	// WindowTraceIDsView reads only the IDs of those traces.
 	WindowTraceIDsView = "window_trace_ids"
-	// TraceCountView counts the distinct traces of a stream.
-	TraceCountView   = "trace_count"
 	WindowFromParam  = "windowFrom"
 	WindowUntilParam = "windowUntil"
 	// WindowTimeLayout is the fixed-width form the store keeps startedAt in, so
@@ -29,17 +27,6 @@ const (
 	windowTracesPageSize   = 5000
 	windowTraceIDsPageSize = 50000
 )
-
-// traceCountView is how many distinct traces a stream holds, from the traceId index alone.
-func traceCountView() recordresults.ResultView {
-	return recordresults.ResultView{
-		Name:    TraceCountView,
-		Title:   "Distinct traces held",
-		Query:   `SELECT COUNT(DISTINCT traceId) AS traces, 1 AS seq FROM stream_rows`,
-		Columns: []query.ColumnDef{{Name: "traces", Type: query.ColumnTypeNumber}, {Name: "seq", Type: query.ColumnTypeNumber}},
-		Order:   query.Order{{Column: "seq", Unique: true}},
-	}
-}
 
 // windowTraceIDsView is the distinct IDs of the traces with a span starting in
 // a window, from the (traceId) and (stream, startedAt) indexes alone.

@@ -20,8 +20,12 @@ func addTopPaths(spec *rpc.OpenAPISpec) {
 			{Name: "pid", In: "query", Schema: &rpc.OpenAPISchema{Type: "integer"}},
 			{Name: "q", In: "query", Schema: &rpc.OpenAPISchema{Type: "string"}},
 		}},
-		{TopFacetsPath, "Read a process's context and facets", rpc.SchemaForStruct(groups.Facets{}), []rpc.OpenAPIParameter{
+		{TopFacetsPath, "Read a process's context and environment, a page of one facet's descriptors, or follow its descriptors as reset, page and delta frames", rpc.SchemaForStruct(groups.FacetsHeader{}), []rpc.OpenAPIParameter{
 			{Name: "pid", In: "query", Required: true, Schema: &rpc.OpenAPISchema{Type: "integer"}},
+			{Name: "facet", In: "query", Description: "Answer a page (groups.FacetPage) of this facet's descriptors: openFiles, sockets, ports or connections", Schema: &rpc.OpenAPISchema{Type: "string"}},
+			{Name: "offset", In: "query", Description: "First descriptor of the page", Schema: &rpc.OpenAPISchema{Type: "integer"}},
+			{Name: "limit", In: "query", Description: "Descriptors in the page, 1000 by default and at most 10000", Schema: &rpc.OpenAPISchema{Type: "integer"}},
+			{Name: "once", In: "query", Description: "With follow=1, end the stream after the first whole reading", Schema: &rpc.OpenAPISchema{Type: "boolean"}},
 		}},
 	}
 	for _, path := range paths {
