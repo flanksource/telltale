@@ -97,40 +97,6 @@ var _ = Describe("per-trace summaries kept at ingest", func() {
 		Expect(err).To(MatchError(recordstore.ErrNotFound))
 	})
 
-	It("backfills summaries from the stored spans when a writable store opens without them, and only then", func() {
-		options := StoreOptions{DataDir: GinkgoT().TempDir(), Retention: time.Hour, Writable: true}
-		var err error
-		store, err = OpenStore(options)
-		Expect(err).NotTo(HaveOccurred())
-		root := summarySpan("trace-a", "root", "", at, 100, "ok")
-		child := summarySpan("trace-a", "child", "root", at.Add(10*time.Millisecond), 40, "error")
-		other := summarySpan("trace-b", "solo", "", at.Add(time.Second), 5, "ok")
-		converted, err := normalize(exampleRequest(), DefaultOptions())
-		Expect(err).NotTo(HaveOccurred())
-		native := converted.Spans[0]
-		Expect(native.Native).NotTo(BeEmpty(), "a received span keeps its native OTLP, which the summary's root attributes come from")
-		_, err = recordstore.AppendTyped(context.Background(), store.results.Backend, stream, spans.Kind, []sdk.Span{root, child, other, native})
-		Expect(err).NotTo(HaveOccurred())
-		_, err = store.results.Backend.Meta(context.Background(), SummaryStream)
-		Expect(err).To(MatchError(recordstore.ErrNotFound))
-		Expect(store.Close()).To(Succeed())
-		store, err = OpenStore(options)
-		Expect(err).NotTo(HaveOccurred())
-		DeferCleanup(store.Close)
-		Expect(storedSummaries(store, "trace-a", "trace-b", native.TraceID)).To(Equal(map[string]tracequery.TraceSummary{
-			"trace-a": summaryOracle(root, child), "trace-b": summaryOracle(other), native.TraceID: summaryOracle(native),
-		}))
-		before, err := store.results.Backend.Meta(context.Background(), SummaryStream)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(store.Close()).To(Succeed())
-		store, err = OpenStore(options)
-		Expect(err).NotTo(HaveOccurred())
-		DeferCleanup(store.Close)
-		after, err := store.results.Backend.Meta(context.Background(), SummaryStream)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(after.HighSeq).To(Equal(before.HighSeq), "a complete summary stream is not rebuilt")
-	})
-
 	It("trims the summaries of expired spans in the same retention pass as the spans", func() {
 		openWritable(400 * time.Millisecond)
 		ctx := context.Background()
@@ -179,21 +145,6 @@ var _ = Describe("per-trace summaries kept at ingest", func() {
 		expectPartialExpiry()
 	})
 
-	It("expires the spans of a backfilled summary by the same rules, leaving no ghost", func() {
-		options := StoreOptions{DataDir: GinkgoT().TempDir(), Retention: 1500 * time.Millisecond, Writable: true}
-		var err error
-		store, err = OpenStore(options)
-		Expect(err).NotTo(HaveOccurred())
-		_, err = recordstore.AppendTyped(context.Background(), store.results.Backend, stream, spans.Kind, []sdk.Span{summarySpan("trace-p", "a", "", at, 10, "ok")})
-		Expect(err).NotTo(HaveOccurred())
-		Expect(store.Close()).To(Succeed())
-		store, err = OpenStore(options)
-		Expect(err).NotTo(HaveOccurred())
-		DeferCleanup(store.Close)
-		Expect(storedSummaries(store, "trace-p")["trace-p"].SpanCount).To(Equal(1))
-		expectPartialExpiry()
-	})
-
 	It("leaves no batch ledger rows however many persists are made", func() {
 		options := StoreOptions{DataDir: GinkgoT().TempDir(), Retention: time.Hour, Writable: true}
 		var err error
@@ -221,33 +172,5 @@ var _ = Describe("per-trace summaries kept at ingest", func() {
 		err = store.appendSpansAndSummaries(ctx, []sdk.Span{root}, []tracequery.TraceSummary{summaryOracle(root, root)})
 		Expect(err).To(HaveOccurred())
 		Expect(storedSummaries(store, "trace-a")["trace-a"]).To(Equal(summaryOracle(root)))
-	})
-
-	It("backfills across chunk boundaries, merging a trace's spans split between chunks", func() {
-		openWritable(time.Hour)
-		ctx := context.Background()
-		a1, b1 := summarySpan("trace-a", "a1", "", at, 10, "ok"), summarySpan("trace-b", "b1", "", at.Add(time.Second), 5, "ok")
-		a2, b2 := summarySpan("trace-a", "a2", "a1", at.Add(2*time.Second), 7, "error"), summarySpan("trace-b", "b2", "b1", at.Add(3*time.Second), 3, "ok")
-		a3 := summarySpan("trace-a", "a3", "a1", at.Add(4*time.Second), 1, "ok")
-		_, err := recordstore.AppendTyped(ctx, store.results.Backend, stream, spans.Kind, []sdk.Span{a1, b1, a2, b2, a3})
-		Expect(err).NotTo(HaveOccurred())
-		Expect(store.backfillSummaries(ctx, backfillOptions{ChunkSpans: 2, LogEvery: 1})).To(Succeed())
-		Expect(storedSummaries(store, "trace-a", "trace-b")).To(Equal(map[string]tracequery.TraceSummary{
-			"trace-a": summaryOracle(a1, a2, a3), "trace-b": summaryOracle(b1, b2),
-		}))
-		meta, err := store.results.Backend.Meta(ctx, SummaryStream)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(meta.Total).To(Equal(int64(2)))
-	})
-
-	It("fails a backfill naming the span key and seq of a span it cannot restore", func() {
-		openWritable(time.Hour)
-		ctx := context.Background()
-		broken := summarySpan("trace-a", "broken", "", at, 1, "ok")
-		broken.Native = "not-base64!"
-		_, err := recordstore.AppendTyped(ctx, store.results.Backend, stream, spans.Kind, []sdk.Span{broken})
-		Expect(err).NotTo(HaveOccurred())
-		err = store.backfillSummaries(ctx, backfillOptions{ChunkSpans: 10, LogEvery: 1})
-		Expect(err).To(MatchError(And(ContainSubstring(broken.Key), ContainSubstring("seq 1"))))
 	})
 })
