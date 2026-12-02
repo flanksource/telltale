@@ -22,11 +22,11 @@ require (
 	github.com/flanksource/gavel/sdk v0.1.0
 	github.com/flanksource/gomplate/v3 v3.24.91
 	github.com/flanksource/sqlglot-go v1.7.3
-	github.com/flanksource/telltale/sdk v0.0.6
-	github.com/flanksource/telltale/sdk/captain v0.0.6
-	github.com/flanksource/telltale/sdk/clicky v0.0.6
-	github.com/flanksource/telltale/sdk/commonsdb v0.0.6
-	github.com/flanksource/telltale/sdk/commonslog v0.0.6
+	github.com/flanksource/telltale/sdk v0.0.7
+	github.com/flanksource/telltale/sdk/captain v0.0.7
+	github.com/flanksource/telltale/sdk/clicky v0.0.7
+	github.com/flanksource/telltale/sdk/commonsdb v0.0.7
+	github.com/flanksource/telltale/sdk/commonslog v0.0.7
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gofrs/flock v0.13.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
@@ -375,17 +375,3 @@ require (
 )
 
 replace github.com/glebarez/sqlite => github.com/clarkmcc/gorm-sqlite v0.0.0-20240426202654-00ed082c0311
-
-replace github.com/flanksource/telltale/sdk/auto => ./sdk/auto
-
-replace github.com/flanksource/telltale/sdk/captain => ./sdk/captain
-
-replace github.com/flanksource/telltale/sdk/clicky => ./sdk/clicky
-
-replace github.com/flanksource/telltale/sdk/commonsdb => ./sdk/commonsdb
-
-replace github.com/flanksource/telltale/sdk/commonslog => ./sdk/commonslog
-
-replace github.com/flanksource/telltale/sdk/otel => ./sdk/otel
-
-replace github.com/flanksource/telltale/sdk => ./sdk

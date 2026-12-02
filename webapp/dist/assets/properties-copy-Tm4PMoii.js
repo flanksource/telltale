@@ -1,0 +1,1 @@
+import{tn as e}from"./data-table-filter-values-C4zCgOZ7.js";function t(e){return typeof e==`string`?e:JSON.stringify(e,null,2)??String(e)}function n(n={}){return{id:`copy`,icon:e,label:e=>`Copy ${e}`,...n,onClick:(e,n)=>{if(!navigator.clipboard?.writeText)throw Error(`Clipboard is unavailable`);navigator.clipboard.writeText(t(n))}}}export{n as t};
