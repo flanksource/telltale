@@ -1,7 +1,6 @@
 package otelreceiver
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -161,9 +160,6 @@ func OpenStore(options StoreOptions) (_ *Store, err error) {
 		SessionStore: sessionStore,
 	}
 	if options.Writable {
-		if err := store.backfillSummaries(context.Background(), defaultBackfill); err != nil {
-			return nil, err
-		}
 		if options.SessionStore != nil {
 			if err := traceserve.Recover(store.runtime); err != nil {
 				return nil, err
