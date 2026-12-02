@@ -84,7 +84,7 @@ describe("AppRoutes", () => {
   it("renders the process page at /top/123, reading the pid", async () => {
     const fetchMock = serve();
     renderAt("/top/123");
-    expect(await screen.findByRole("heading", { name: "Process 123 and those under it" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "node 123" })).toBeInTheDocument();
     expect(await screen.findByRole("row", { name: /node server\.js/ })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith("/api/top/processes?pid=123&all=true", expect.anything());
   });
@@ -130,7 +130,8 @@ describe("AppRoutes", () => {
     renderAt("/top");
     fireEvent.click(await screen.findByRole("link", { name: "vitest" }));
     expect(screen.getByTestId("path")).toHaveTextContent("/top/2");
-    expect(await screen.findByRole("heading", { name: "Process 2 and those under it" })).toBeInTheDocument();
+    // The served reading holds no pid 2, so the heading has no program name to show.
+    expect(await screen.findByRole("heading", { name: "Process 2" })).toBeInTheDocument();
   });
 });
 
@@ -226,7 +227,7 @@ describe("App", () => {
     render(
       <ThemeProvider><DensityProvider><QueryClientProvider client={new QueryClient()}><App /></QueryClientProvider></DensityProvider></ThemeProvider>,
     );
-    expect(await screen.findByRole("heading", { name: "Process 123 and those under it" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "node 123" })).toBeInTheDocument();
     const top = screen.getAllByRole("link", { name: "Top" })[0]!;
     expect(top).toHaveAttribute("href", "/top");
     expect(top).toHaveClass("bg-sidebar-accent");
