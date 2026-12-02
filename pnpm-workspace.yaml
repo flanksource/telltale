@@ -1,7 +1,7 @@
 packages:
   - webapp
 minimumReleaseAgeExclude:
-  - '@flanksource/clicky-ui@0.3.52 || 0.3.56 || 0.3.58'
+  - '@flanksource/clicky-ui@0.3.52 || 0.3.56 || 0.3.58 || 0.3.86'
 
 allowBuilds:
   "@flanksource/clicky-ui": true
