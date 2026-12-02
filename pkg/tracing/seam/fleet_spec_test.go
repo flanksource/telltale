@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	dbcontext "github.com/flanksource/commons-db/context"
@@ -38,8 +39,12 @@ var _ = Describe("dial-out fleet", func() {
 		registry := testRegistry()
 		server := httptest.NewServer(agentclient.NewHub(registry, store))
 		DeferCleanup(server.Close)
+		child := filepath.Join(GinkgoT().TempDir(), "hubchild")
+		build := exec.Command("go", "build", "-race", "-o", child, "./testdata/hubchild")
+		build.Stdout, build.Stderr = GinkgoWriter, GinkgoWriter
+		Expect(build.Run()).To(Succeed())
 		start := func(pod string) {
-			cmd := exec.Command("go", "run", "-race", "./testdata/hubchild")
+			cmd := exec.Command(child)
 			cmd.Env = append(os.Environ(), "TELLTALE_URL="+server.URL, "TELLTALE_TOKEN="+token.Secret.Value(), "POD_NAME="+pod, "AGENT_CONFIG_DIR="+GinkgoT().TempDir())
 			cmd.Stderr = GinkgoWriter
 			stdin, err := cmd.StdinPipe()
