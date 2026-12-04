@@ -1,0 +1,24 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: TraceDefinition
+metadata:
+  name: agent-egress
+spec:
+  description: Egress for a sandboxed agent. The github connection authenticates the reads it permits; the agent only holds a placeholder, and everything is recorded.
+  connections:
+    - connection://github # a github connection: spec.github.personalAccessToken
+  proxy:
+    http:
+      - name: egress
+        mode: mitm
+        endpoints:
+          - name: github
+            connection: connection://github
+            # The default inject mode swaps the endpoint's placeholder for the
+            # real token only where the agent sends it.
+            rules:
+              - actions: [user:read, "flanksource/*:read", graphql:read]
+              # A bare operation, named as GitHub's OpenAPI description names
+              # it, covers every repository; writes no rule names get 403.
+              - actions: [pulls/create, pulls/update, issues/create-comment]
+              - effect: forbid
+                actions: [repos/delete, repos/update, "gists/*", "orgs/*"]

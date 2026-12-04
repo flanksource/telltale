@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/flanksource/commons-db/query"
+	"github.com/flanksource/telltale/pkg/proxy/egress"
+	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 
@@ -72,6 +74,10 @@ type Options struct {
 	// Export renames the variables the proxy is exported under, so two
 	// proxies in one run each point the command at their own.
 	Export Export `json:"export,omitzero" clicky:"title=Export,desc=Variable names the proxy and its CA are exported under" seams:"proxy"`
+	// Endpoints route requests to connections, which authenticate them: a
+	// client holds only each endpoint's placeholder. They are enforced apart
+	// from hosts and paths, which only choose what is recorded.
+	Endpoints []endpoint.Policy `json:"endpoints,omitempty" clicky:"title=Endpoints,desc=Routes to connections that authenticate the requests they forward" seams:"proxy"`
 }
 
 // Export names the variables a proxy capture exports. An empty name keeps the
@@ -108,8 +114,15 @@ func (p Options) Validate() error {
 	if p.Export.CA != "" && p.Mode != ModeMITM {
 		return fmt.Errorf("export.ca applies only to mode %q: a %q proxy has no CA to export", ModeMITM, p.Mode)
 	}
+	if len(p.Endpoints) > 0 && p.Mode != ModeMITM {
+		return fmt.Errorf("endpoints apply only to mode %q: a %q tunnel cannot be inspected", ModeMITM, p.Mode)
+	}
+	var endpoints []error
+	for _, policy := range p.Endpoints {
+		endpoints = append(endpoints, egress.ValidateEndpoint(policy))
+	}
 	return errors.Join(globs("hosts", p.Hosts), globs("paths", p.Paths), names("redact", p.Redact), names("noProxy", p.NoProxy),
-		tracing.ValidateListen(p.Listen), p.Export.validate())
+		tracing.ValidateListen(p.Listen), p.Export.validate(), errors.Join(endpoints...))
 }
 
 // listenAddress is the address the proxy binds.
@@ -122,7 +135,9 @@ func (p Options) listenAddress() string {
 
 // configured reports whether any proxy-only option is set, which only the
 // proxy seam honours.
-func (p Options) configured() bool { return p.Listen != "" || p.Export != Export{} }
+func (p Options) configured() bool {
+	return p.Listen != "" || p.Export != Export{} || len(p.Endpoints) > 0
+}
 
 func (e Export) validate() error {
 	var errs []error
