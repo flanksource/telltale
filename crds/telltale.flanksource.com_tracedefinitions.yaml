@@ -4097,6 +4097,55 @@ spec:
                               type: string
                           title: CA
                           type: object
+                        endpoints:
+                          description: Routes to connections that authenticate the
+                            requests they forward
+                          items:
+                            properties:
+                              auth:
+                                properties:
+                                  mode:
+                                    type: string
+                                type: object
+                              connection:
+                                type: string
+                              inject:
+                                properties:
+                                  mode:
+                                    type: string
+                                type: object
+                              match:
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              name:
+                                type: string
+                              placeholder:
+                                type: string
+                              rules:
+                                items:
+                                  properties:
+                                    actions:
+                                      items:
+                                        type: string
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                    effect:
+                                      type: string
+                                    name:
+                                      type: string
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - name
+                            - auth
+                            - inject
+                            type: object
+                          title: Endpoints
+                          type: array
+                          x-kubernetes-list-type: atomic
                         export:
                           description: Variable names the proxy and its CA are exported
                             under

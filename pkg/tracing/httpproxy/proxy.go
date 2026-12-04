@@ -16,6 +16,7 @@ import (
 
 	"github.com/elazarl/goproxy"
 
+	"github.com/flanksource/telltale/pkg/proxy/egress"
 	"github.com/flanksource/telltale/pkg/tracing"
 	tracehttp "github.com/flanksource/telltale/pkg/tracing/http"
 )
@@ -40,6 +41,8 @@ type recorder struct {
 	// ca is set only in mitm mode.
 	ca   *authority
 	emit func(tracehttp.Exchange)
+	// dispatcher enforces the endpoints; nil records only.
+	dispatcher *egress.Dispatcher
 
 	mu      sync.Mutex
 	conns   map[net.Conn]struct{}
@@ -53,7 +56,7 @@ type recorder struct {
 // listen starts a recorder on the address its options name, by default a
 // loopback port it keeps, so nothing can take the port between choosing and
 // binding it.
-func listen(params Params, rules policy, ca *authority, emit func(tracehttp.Exchange), warn func(string)) (*recorder, error) {
+func listen(params Params, rules policy, ca *authority, dispatcher *egress.Dispatcher, emit func(tracehttp.Exchange), warn func(string)) (*recorder, error) {
 	roots, err := upstreamRoots(params.UpstreamCA)
 	if err != nil {
 		return nil, err
@@ -63,7 +66,7 @@ func listen(params Params, rules policy, ca *authority, emit func(tracehttp.Exch
 		return nil, err
 	}
 	r := &recorder{
-		params: params, rules: rules, listener: listener, ca: ca, emit: emit,
+		params: params, rules: rules, listener: listener, ca: ca, emit: emit, dispatcher: dispatcher,
 		conns: map[net.Conn]struct{}{}, streams: map[*streamCapture]tracehttp.Exchange{},
 	}
 	proxy := goproxy.NewProxyHttpServer()
@@ -117,13 +120,15 @@ func matchesAny(patterns []string, value string) bool {
 // leaves goproxy's half-close handling exactly as it is. A host out of scope
 // stays encrypted and unrecorded, so hosts bounds what mitm decrypts.
 func (r *recorder) handleConnect(host string, ctx *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
+	// A host an endpoint routes is decrypted whether or not it is recorded,
+	// so each request in its tunnel is judged.
+	if r.dispatcher != nil && r.dispatcher.Routes(host) || r.records(host) && r.ca != nil {
+		ctx.RoundTripper = goproxy.RoundTripperFunc(roundTripMITM)
+		return &goproxy.ConnectAction{Action: goproxy.ConnectMitm, TLSConfig: goproxy.TLSConfigFromCA(&r.ca.cert)}, host
+	}
 	if !r.records(host) {
 		ctx.Dialer = func(_ context.Context, network, addr string) (net.Conn, error) { return r.dial(network, addr) }
 		return goproxy.OkConnect, host
-	}
-	if r.ca != nil {
-		ctx.RoundTripper = goproxy.RoundTripperFunc(roundTripMITM)
-		return &goproxy.ConnectAction{Action: goproxy.ConnectMitm, TLSConfig: goproxy.TLSConfigFromCA(&r.ca.cert)}, host
 	}
 	started := time.Now()
 	ctx.Dialer = func(_ context.Context, network, addr string) (net.Conn, error) {
@@ -142,7 +147,13 @@ func (r *recorder) handleConnect(host string, ctx *goproxy.ProxyCtx) (*goproxy.C
 // exchange would go unrecorded and the client see only a reset: the failure is
 // kept on ctx for onResponse and the client answered 502 with its cause.
 func roundTripMITM(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
-	resp, err := ctx.Proxy.Tr.RoundTrip(req)
+	return roundTripVia(ctx.Proxy.Tr, req, ctx)
+}
+
+// roundTripVia relays req through transport, answering a failure as
+// roundTripMITM does.
+func roundTripVia(transport http.RoundTripper, req *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
+	resp, err := transport.RoundTrip(req)
 	if err == nil {
 		return resp, nil
 	}
@@ -170,7 +181,24 @@ func (r *recorder) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Re
 		r.rules.capturePostData(req, &state)
 	}
 	ctx.UserData = state
-	return req, nil
+	if r.dispatcher == nil {
+		return req, nil
+	}
+	// The request the client sent stays ctx.Req, which is what is recorded,
+	// placeholder and all; only an authenticated copy goes upstream.
+	decision := r.dispatcher.Decide(req)
+	state.comment = joinComments(state.comment, "endpoint: "+decision.Reason)
+	ctx.UserData = state
+	if decision.Status != 0 {
+		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, decision.Status, "telltale-proxy: "+decision.Reason+"\n")
+	}
+	if decision.Upstream == nil {
+		return req, nil
+	}
+	ctx.RoundTripper = goproxy.RoundTripperFunc(func(upstream *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
+		return roundTripVia(decision.Transport, upstream, ctx)
+	})
+	return decision.Upstream, nil
 }
 
 func (r *recorder) onResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *http.Response {

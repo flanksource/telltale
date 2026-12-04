@@ -4,15 +4,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/flanksource/commons-db/connection"
+	"github.com/flanksource/commons-db/connection/crd"
+	"github.com/flanksource/commons-db/types"
 	"github.com/flanksource/telltale"
 	"github.com/flanksource/telltale/pkg/traces"
 	"github.com/flanksource/telltale/pkg/tracing/httpproxy"
@@ -21,6 +26,7 @@ import (
 	"github.com/flanksource/telltale/pkg/tracing/target"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 var _ = Describe("parsing a trace spec", func() {
@@ -80,6 +86,58 @@ var _ = Describe("running a command under trace", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(stored.Captures[0].Target).To(Equal(result.Captures[0].Target))
 		Expect(result.Captures[0].Summary).To(HaveKeyWithValue("count", BeNumerically("==", 1)))
+	})
+
+	It("authenticates the requests an endpoint permits with its connection's bearer token", func() {
+		const token = "good-token"
+		var mu sync.Mutex
+		var received []string
+		upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			received = append(received, r.Header.Get("Authorization"))
+			mu.Unlock()
+			if r.Header.Get("Authorization") != "Bearer "+token {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte("authorized"))
+		}))
+		DeferCleanup(upstream.Close)
+		params, err := json.Marshal(map[string]any{
+			"target": map[string]string{"seam": "proxy"}, "mode": "mitm",
+			"endpoints": []map[string]any{{
+				"name": "api", "connection": "connection://api", "inject": map[string]any{"mode": "add"},
+				"rules": []map[string]any{{"actions": []string{"/hello:read"}}},
+			}},
+		})
+		Expect(err).ToNot(HaveOccurred())
+
+		// The client holds no credential, and reaches the server through the
+		// proxy telltale exports.
+		client := `curl -sS -o /dev/null -w '%{http_code}|' "$0/hello"; curl -sS -o /dev/null -w '%{http_code}' "$0/other"`
+		output := &bytes.Buffer{}
+		started, err := telltale.Start(context.Background(), telltale.StartOptions{
+			DataDir: GinkgoT().TempDir(), Command: []string{"sh", "-c", client, upstream.URL}, Stdout: output, Stderr: output,
+			Traces: []telltale.TraceSpec{{Kind: httpproxy.Kind, Params: params}},
+			// The connection holds the token and how to reach the server: its
+			// own client authenticates what the endpoint forwards.
+			RunConnections: []crd.Connection{{
+				TypeMeta: metav1.TypeMeta{APIVersion: crd.APIVersion, Kind: crd.Kind}, ObjectMeta: metav1.ObjectMeta{Name: "api"},
+				Spec: crd.ConnectionSpec{HTTP: &crd.ConnectionHTTP{
+					URL: upstream.URL, Bearer: types.EnvVar{ValueStatic: token},
+					TLS: connection.TLSConfig{CA: types.EnvVar{ValueStatic: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: upstream.Certificate().Raw}))}},
+				}},
+			}},
+		})
+		Expect(err).ToNot(HaveOccurred())
+		result, err := started.Wait()
+		Expect(err).ToNot(HaveOccurred(), output.String())
+		Expect(result.ExitCode).To(Equal(0), output.String())
+
+		Expect(output.String()).To(Equal("200|403"), "the permitted path reaches the server authorized; another path is denied by the endpoint's rules")
+		mu.Lock()
+		defer mu.Unlock()
+		Expect(received).To(Equal([]string{"Bearer " + token}), "only the granted request reached the server, carrying the real token")
 	})
 
 	It("points the command at two proxies, each on its own fixed port and under its own variables", func() {
