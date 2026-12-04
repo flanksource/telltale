@@ -17,5 +17,8 @@ spec:
             # real token only where the agent sends it.
             rules:
               - actions: [user:read, "flanksource/*:read", graphql:read]
+              # A bare operation, named as GitHub's OpenAPI description names
+              # it, covers every repository; writes no rule names get 403.
+              - actions: [pulls/create, pulls/update, issues/create-comment]
               - effect: forbid
-                actions: ["flanksource/*:write"]
+                actions: [repos/delete, repos/update, "gists/*", "orgs/*"]

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -28,6 +29,11 @@ type family struct {
 	prefix     string
 	defaultURL string
 	verbs      []string
+	// operations are the operation names a rule may use as its verb, beside
+	// verbs; a bare action (no target) must name one.
+	operations []string
+	// caseless targets are compared lowercased, as the upstream treats them.
+	caseless bool
 	// scheme prefixes the credential when the dispatcher sets the header
 	// itself; http connections set it through their own transport.
 	scheme string
@@ -45,7 +51,7 @@ var families = map[string]*family{
 	models.ConnectionTypeGithub: {
 		target: "github", header: "Authorization", prefix: "ghp_", scheme: "Bearer",
 		defaultURL: "https://api.github.com",
-		verbs:      []string{"read", "write"}, access: githubAccess,
+		verbs:      []string{"read", "write"}, operations: githubOperationIDs(), caseless: true, access: githubAccess,
 	},
 	models.ConnectionTypeAnthropic: {
 		target: "ai", header: "X-Api-Key", prefix: "sk-ant-api03-",
@@ -87,8 +93,10 @@ func methodVerb(method string) string {
 }
 
 // githubAccess decodes a REST route to its repository (owner/repo), user,
-// gist or org:<owner>, and a GraphQL document to a read or a write by its
-// operation type, never by the client-chosen operationName.
+// gist or org:<owner> and, when the operation table has it, its operation;
+// a GraphQL document to a read or a write by its operation type, never by the
+// client-chosen operationName. Segments are unescaped and lowercased as
+// GitHub resolves them, so FlankSource or flanksourc%65 is flanksource.
 func githubAccess(r *http.Request, rel string, body []byte) (string, string, string) {
 	if rel == "/graphql" {
 		var request struct {
@@ -101,6 +109,12 @@ func githubAccess(r *http.Request, rel string, body []byte) (string, string, str
 		return "graphql", verb, ""
 	}
 	parts := strings.Split(strings.TrimPrefix(rel, "/"), "/")
+	for i, part := range parts {
+		if unescaped, err := url.PathUnescape(part); err == nil {
+			part = unescaped
+		}
+		parts[i] = strings.ToLower(part)
+	}
 	target := "github"
 	switch {
 	case len(parts) >= 3 && parts[0] == "repos":
@@ -112,7 +126,7 @@ func githubAccess(r *http.Request, rel string, body []byte) (string, string, str
 	case len(parts) >= 2 && parts[0] == "orgs":
 		target = "org:" + parts[1]
 	}
-	return target, methodVerb(r.Method), ""
+	return target, methodVerb(r.Method), githubOperationID(r.Method, parts)
 }
 
 // graphqlQuery reports whether document defines only queries and
@@ -195,9 +209,35 @@ func segmentsMatch(pattern, target []string) bool {
 	return err == nil && ok && segmentsMatch(pattern[1:], target[1:])
 }
 
-func validVerb(f *family, verb string) error {
-	if verb == "*" || slices.Contains(f.verbs, verb) {
+// targetMatch matches a rule or match target against a decoded one.
+func (f *family) targetMatch(pattern, target string) bool {
+	if f.caseless {
+		pattern = strings.ToLower(pattern)
+	}
+	return globMatch(pattern, target)
+}
+
+// validAction is what an endpoint refuses of an action at load: a verb its
+// connection type does not know, or a bare action that names no operation.
+func validAction(f *family, target, verb string) error {
+	if target == "" {
+		if !f.namesOperation(verb) {
+			return fmt.Errorf("a bare action must name an operation, such as %s:%s or %s", f.target, verb, firstOr(f.operations, "an operation"))
+		}
 		return nil
 	}
-	return fmt.Errorf("verb %q is not one of %s (operation names need an operation table telltale does not have yet)", verb, strings.Join(append([]string{"*"}, f.verbs...), ", "))
+	if verb == "*" || slices.Contains(f.verbs, verb) || f.namesOperation(verb) {
+		return nil
+	}
+	if len(f.operations) > 0 {
+		return fmt.Errorf("verb %q is not one of %s, nor an operation telltale knows", verb, strings.Join(append([]string{"*"}, f.verbs...), ", "))
+	}
+	return fmt.Errorf("verb %q is not one of %s", verb, strings.Join(append([]string{"*"}, f.verbs...), ", "))
+}
+
+func firstOr(values []string, fallback string) string {
+	if len(values) == 0 {
+		return fallback
+	}
+	return values[0]
 }

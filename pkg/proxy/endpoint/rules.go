@@ -49,10 +49,15 @@ type Rule struct {
 	Actions []string `json:"actions"`
 }
 
-// SplitAction is an action's target and verb, split at its last colon.
+// SplitAction is an action's target and verb, split at its last colon. An
+// action without a colon is a bare operation, such as pulls/create: its
+// target is empty, meaning every target of the endpoint.
 func SplitAction(action string) (target, verb string, ok bool) {
 	i := strings.LastIndex(action, ":")
-	if i <= 0 || i == len(action)-1 {
+	if i < 0 {
+		return "", action, strings.TrimSpace(action) != ""
+	}
+	if i == 0 || i == len(action)-1 {
 		return "", "", false
 	}
 	return action[:i], action[i+1:], true
@@ -77,7 +82,7 @@ func validateRules(rules []Rule) error {
 		}
 		for _, action := range rule.Actions {
 			if _, _, ok := SplitAction(action); !ok {
-				errs = append(errs, fmt.Errorf("%s: action %q is not <target>:<verb>", label, action))
+				errs = append(errs, fmt.Errorf("%s: action %q is not <target>:<verb> or an operation", label, action))
 			}
 		}
 	}
