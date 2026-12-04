@@ -5,6 +5,10 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
+
+	"github.com/flanksource/telltale/pkg/proxy/egress"
+	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 
 	"github.com/flanksource/telltale/pkg/tracing/httpproxy"
 	"github.com/flanksource/telltale/pkg/tracing/pgproxy"
@@ -22,6 +26,19 @@ func (p *ProxyHTTP) options(Located) (any, any, error) { return p.Options, nil, 
 func (p *ProxyHTTP) exports() []string { return p.ExportNames() }
 
 func (p *ProxyHTTP) listen() string { return p.Listen }
+
+// defaultEndpoints gives a mitm proxy that lists no endpoints one per
+// default connection an endpoint can route to, named after it.
+func (p *ProxyHTTP) defaultEndpoints(defaults connectionSet) {
+	if p.Mode != httpproxy.ModeMITM || len(p.Endpoints) > 0 {
+		return
+	}
+	for _, candidate := range defaults {
+		if slices.Contains(egress.Types(), candidate.connType) {
+			p.Endpoints = append(p.Endpoints, endpoint.Policy{Name: strings.TrimPrefix(candidate.reference, referencePrefix), Connection: candidate.reference})
+		}
+	}
+}
 
 // ProxyPostgres is a Postgres proxy in front of the DSN the command reads
 // from Env, exporting the proxied DSN under Env alone.

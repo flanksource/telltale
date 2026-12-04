@@ -99,6 +99,9 @@ func resolve(def *TraceDefinition, options Options) (*Resolved, *ValidationError
 			refusals.add(at.Pointer()+"/name", fmt.Errorf("%q is also the name of %s", at.Name, first.Pointer()))
 		}
 		byName[at.Name] = *at
+		if proxy, ok := at.Entry.(*ProxyHTTP); ok {
+			proxy.defaultEndpoints(defaults)
+		}
 		if carrier, ok := at.Entry.(connectionEntry); ok {
 			refusals.add(at.Pointer()+"/connection", defaults.fill(carrier.connection(*at), def.adhoc))
 		}
