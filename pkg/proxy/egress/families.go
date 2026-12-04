@@ -1,0 +1,190 @@
+// Package egress is the http-family credential dispatcher an HTTP proxy
+// enforces: each endpoint routes requests to a connection, which
+// authenticates them upstream. A client holds only the endpoint's
+// placeholder; a placeholder anywhere but the endpoint's credential header,
+// or sent to another endpoint, is rejected as exfiltration, never stripped.
+package egress
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/flanksource/commons-db/models"
+)
+
+// family is what telltale knows of one connection type: the header its
+// credential travels in and how a request decodes to an access.
+type family struct {
+	// target is the bare target an action names to cover every target.
+	target     string
+	header     string
+	defaultURL string
+	verbs      []string
+	// scheme prefixes the credential when the dispatcher sets the header
+	// itself; http connections set it through their own transport.
+	scheme string
+	access func(r *http.Request, rel string, body []byte) (target, verb, operation string)
+}
+
+var families = map[string]*family{
+	models.ConnectionTypeHTTP: {
+		target: "http", header: "Authorization",
+		verbs: []string{"read", "write", "GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"},
+		access: func(r *http.Request, rel string, _ []byte) (string, string, string) {
+			return rel, methodVerb(r.Method), r.Method
+		},
+	},
+	models.ConnectionTypeGithub: {
+		target: "github", header: "Authorization", scheme: "Bearer",
+		defaultURL: "https://api.github.com",
+		verbs:      []string{"read", "write"}, access: githubAccess,
+	},
+	models.ConnectionTypeAnthropic: {
+		target: "ai", header: "X-Api-Key",
+		defaultURL: "https://api.anthropic.com",
+		verbs:      []string{"read", "write", "call"}, access: aiAccess,
+	},
+	models.ConnectionTypeOpenAI: {
+		target: "ai", header: "Authorization", scheme: "Bearer",
+		defaultURL: "https://api.openai.com",
+		verbs:      []string{"read", "write", "call"}, access: aiAccess,
+	},
+}
+
+// Types are the connection types an http proxy endpoint can route to.
+func Types() []string {
+	var types []string
+	for name := range families {
+		types = append(types, name)
+	}
+	slices.Sort(types)
+	return types
+}
+
+func methodVerb(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return "read"
+	}
+	return "write"
+}
+
+// githubAccess decodes a REST route to its repository (owner/repo), user,
+// gist or org:<owner>, and a GraphQL document to a read or a write by its
+// operation type, never by the client-chosen operationName.
+func githubAccess(r *http.Request, rel string, body []byte) (string, string, string) {
+	if rel == "/graphql" {
+		var request struct {
+			Query string `json:"query"`
+		}
+		verb := "write"
+		if json.Unmarshal(body, &request) == nil && graphqlQuery(request.Query) {
+			verb = "read"
+		}
+		return "graphql", verb, ""
+	}
+	parts := strings.Split(strings.TrimPrefix(rel, "/"), "/")
+	target := "github"
+	switch {
+	case len(parts) >= 3 && parts[0] == "repos":
+		target = parts[1] + "/" + parts[2]
+	case parts[0] == "user":
+		target = "user"
+	case parts[0] == "gists":
+		target = "gist"
+	case len(parts) >= 2 && parts[0] == "orgs":
+		target = "org:" + parts[1]
+	}
+	return target, methodVerb(r.Method), ""
+}
+
+// graphqlQuery reports whether document defines only queries and
+// fragments: every top-level definition is a bare selection set or starts
+// with query or fragment, strings and comments skipped.
+func graphqlQuery(document string) bool {
+	depth, operations := 0, 0
+	for i := 0; i < len(document); i++ {
+		switch c := document[i]; {
+		case c == '#':
+			for i < len(document) && document[i] != '\n' {
+				i++
+			}
+		case c == '"':
+			for i++; i < len(document) && document[i] != '"'; i++ {
+				if document[i] == '\\' {
+					i++
+				}
+			}
+		case c == '{' || c == '(':
+			if depth == 0 && c == '{' {
+				operations++
+			}
+			depth++
+		case c == '}' || c == ')':
+			depth--
+		case depth == 0 && (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'):
+			start := i
+			for i < len(document) && (document[i] >= 'a' && document[i] <= 'z' || document[i] >= 'A' && document[i] <= 'Z' || document[i] >= '0' && document[i] <= '9' || document[i] == '_') {
+				i++
+			}
+			if word := document[start:i]; word == "mutation" || word == "subscription" {
+				return false
+			}
+			i--
+		}
+	}
+	return operations > 0 && depth == 0
+}
+
+// aiAccess decodes a request to the model its body names: inference is a
+// call, a listing a read.
+func aiAccess(r *http.Request, _ string, body []byte) (string, string, string) {
+	var request struct {
+		Model string `json:"model"`
+	}
+	target := "ai"
+	if json.Unmarshal(body, &request) == nil && request.Model != "" {
+		target = "model/" + request.Model
+	}
+	verb := methodVerb(r.Method)
+	if r.Method == http.MethodPost {
+		verb = "call"
+	}
+	return target, verb, ""
+}
+
+// globMatch matches target against pattern segment by segment: * and other
+// path.Match globs within one segment, ** across any number of them.
+func globMatch(pattern, target string) bool {
+	return segmentsMatch(strings.Split(strings.Trim(pattern, "/"), "/"), strings.Split(strings.Trim(target, "/"), "/"))
+}
+
+func segmentsMatch(pattern, target []string) bool {
+	if len(pattern) == 0 {
+		return len(target) == 0
+	}
+	if pattern[0] == "**" {
+		for i := 0; i <= len(target); i++ {
+			if segmentsMatch(pattern[1:], target[i:]) {
+				return true
+			}
+		}
+		return false
+	}
+	if len(target) == 0 {
+		return false
+	}
+	ok, err := path.Match(pattern[0], target[0])
+	return err == nil && ok && segmentsMatch(pattern[1:], target[1:])
+}
+
+func validVerb(f *family, verb string) error {
+	if verb == "*" || slices.Contains(f.verbs, verb) {
+		return nil
+	}
+	return fmt.Errorf("verb %q is not one of %s (operation names need an operation table telltale does not have yet)", verb, strings.Join(append([]string{"*"}, f.verbs...), ", "))
+}
