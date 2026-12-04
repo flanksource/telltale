@@ -8,6 +8,8 @@ Each YAML file is a complete `TraceDefinition`. Pass its path to `telltale run -
 | Go | [go-app.yaml](go-app.yaml): gops goroutine dumps, heap profiles, process resources and descriptors | [go-build.yaml](go-build.yaml): compiler, linker and cgo process tree and resource samples |
 | Node | [node-app.yaml](node-app.yaml): process tree, resources, open files and network sockets | [node-build.yaml](node-build.yaml): bundler, type checker and worker process tree and resource samples |
 
+[agent-egress.yaml](agent-egress.yaml) enforces egress instead of only recording it. Each `endpoints` entry routes requests to a connection, which authenticates them, while the client holds only a placeholder. `rules` permit or forbid `<target>:<verb>` actions, such as `flanksource/*:read` or `graphql:read`; anything an endpoint routes that no rule permits gets 403. Run it without a command (`telltale run --definition ./examples/definitions/agent-egress.yaml`) to serve the proxy until stopped.
+
 ```sh
 telltale definitions validate ./examples/definitions/java-app.yaml
 telltale run --definition ./examples/definitions/java-app.yaml --pid 1234 --duration 1m
