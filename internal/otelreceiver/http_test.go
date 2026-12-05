@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 
+	"github.com/flanksource/commons/logger"
 	"github.com/flanksource/telltale/pkg/agentclient"
 	"github.com/flanksource/telltale/pkg/credentials/apitoken"
 	"github.com/flanksource/telltale/pkg/datadir"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
 	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
 )
 
@@ -29,6 +31,25 @@ func testReceiver(options Options) (*Receiver, *Store) {
 }
 
 var _ = Describe("OTLP HTTP receiver", func() {
+	DescribeTable("logs an accepted export only at debug level", func(level logger.LogLevel, wantLog bool) {
+		receiver, _ := testReceiver(DefaultOptions())
+		body, err := exampleRequest().MarshalJSON()
+		Expect(err).NotTo(HaveOccurred())
+		root := logger.StandardLogger()
+		DeferCleanup(root.SetLogLevel, root.GetLevel())
+		DeferCleanup(logger.SetOutput, logger.GetOutput())
+		logs := gbytes.NewBuffer()
+		logger.SetOutput(logs)
+		root.SetLogLevel(level)
+
+		post := httptest.NewRequest(http.MethodPost, "/v1/traces", bytes.NewReader(body))
+		post.Header.Set("Content-Type", jsonType)
+		response := httptest.NewRecorder()
+		receiver.HTTPHandler(false).ServeHTTP(response, post)
+		Expect(response.Code).To(Equal(http.StatusOK), response.Body.String())
+		Expect(bytes.Contains(logs.Contents(), []byte("OTLP export accepted=1 duplicates=0 rejected=0"))).To(Equal(wantLog))
+	}, Entry("info", logger.Info, false), Entry("debug", logger.Debug, true))
+
 	DescribeTable("validates envelopes without persisting spans", func(method, format, encoding, body string, code int) {
 		receiver, store := testReceiver(DefaultOptions())
 		post := httptest.NewRequest(method, "/v1/traces", bytes.NewBufferString(body))
