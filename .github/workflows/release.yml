@@ -95,7 +95,19 @@ jobs:
           .bin/telltale --version
           # Compile what the API specs go run up front: cold, it outlasts their deadlines.
           go build ./internal/tracequery/testdata/seed ./pkg/tracing/seam/testdata/hubchild
-          pnpm exec vitest run --project api
+      - name: Test the tagged release candidate through the API
+        uses: flanksource/gavel@2e5754072aa51deaac48a3af398c38e3026859c1 # v0.0.155
+        env:
+          GOWORK: "off"
+          GOPROXY: direct
+          GONOSUMDB: github.com/flanksource/telltale
+          GOFLAGS: -mod=readonly
+        with:
+          version: v0.0.155
+          args: test --framework vitest --recursive=false --extra-args=--project=api,--maxWorkers=2 --timeout 15m --test-timeout 10m
+          timeout-minutes: 18
+          comment: "false"
+          artifact-name: telltale-tests-release-api
       - name: Push root version tag
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}

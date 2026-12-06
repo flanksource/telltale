@@ -1,0 +1,7 @@
+kind: Fixture
+steps:
+  - id: java-integrations
+    kind: exec
+    exec: ./gradlew
+    args: [--no-daemon, test, testModern, shadowJar, war, extensionApiJar, exampleExtensionJar]
+    timeout: 25m

@@ -205,19 +205,25 @@ describe("trace search", () => {
 });
 
 describe("trace detail", () => {
-  it("opens a trace's span hierarchy and attributes from its row, with a way back in the nav slot", async () => {
+  it("opens a trace from its row and adds a way back in the nav slot", async () => {
     serve();
     renderPage();
     fireEvent.click(await screen.findByRole("link", { name: /POST \/orders/ }));
     expect(await screen.findByText("charge")).toBeInTheDocument();
     expect(inSlot("nav").getByRole("link", { name: "Back to trace search" })).toHaveAttribute("href", "/otel?source=records&lookback=1h&limit=100&minSpans=2");
     expect(inSlot("nav").getByRole("heading", { name: "OpenTelemetry traces", level: 1 })).toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: /charge.*40 ms/ }));
+  it("shows the selected child span's attributes and OpenTelemetry metadata", async () => {
+    serve();
+    renderPage(`/otel/${summary.traceId}`);
+    fireEvent.click(await screen.findByRole("button", { name: /charge.*40 ms/ }));
     expect(await screen.findByText("http.status_code")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "OpenTelemetry metadata" }));
-    expect(await screen.findByText("scope.name")).toBeInTheDocument();
+    expect(screen.getByText("scope.name")).toBeInTheDocument();
     expect(screen.getByText("example-sdk")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "OpenTelemetry metadata" }));
+    expect(screen.queryByText("scope.name")).not.toBeInTheDocument();
   });
 
   it("shows a failed trace read with a Retry that reads it again", async () => {

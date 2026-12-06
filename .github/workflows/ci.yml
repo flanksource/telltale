@@ -56,9 +56,8 @@ jobs:
             pkg/agentinstall/java/assets
             sdk/java/build/libs
 
-  # test runs the suites in parallel shards. --ignore pkg keeps the root
-  # module's own packages; the SDK modules are their own roots, so that shard
-  # runs them too. Together the shards hold every Go package once.
+  # The root shard also discovers the nested SDK modules. The other Go shards
+  # divide pkg, and the Vitest shards select the projects in the root config.
   test:
     needs: build
     runs-on: ubuntu-latest
@@ -76,18 +75,33 @@ jobs:
         include:
           - shard: root
             args: test --framework go,ginkgo --ignore pkg
+            binary: true
           - shard: tracing
             args: test --framework go,ginkgo ./pkg/tracing
+            binary: true
             java: true
           - shard: pkg
             args: test --framework go,ginkgo --ignore pkg/tracing ./pkg
+            binary: true
+            java: true
+          - shard: web-1
+            args: test --framework vitest --recursive=false --extra-args=--project=unit,--project=config,--maxWorkers=2,--shard=1/2
+            node: true
+          - shard: web-2
+            args: test --framework vitest --recursive=false --extra-args=--project=unit,--project=config,--maxWorkers=2,--shard=2/2
+            node: true
+          - shard: api
+            args: test --framework vitest --recursive=false --extra-args=--project=api,--maxWorkers=2
+            binary: true
+            node: true
             java: true
     name: test (${{ matrix.shard }})
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - if: matrix.binary
+        uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - if: matrix.java
@@ -95,50 +109,33 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/download-artifact@v4
+      - if: matrix.node
+        uses: pnpm/action-setup@v4
+      - if: matrix.node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - if: matrix.node
+        run: pnpm install --frozen-lockfile
+      - if: matrix.binary
+        uses: actions/download-artifact@v4
         with:
           name: build
-      - run: chmod +x .bin/telltale
-      - uses: flanksource/gavel@8dc4ca1683f51291054191af96d87aae4bdf565f # v0.0.121
+      - if: matrix.binary
+        run: chmod +x .bin/telltale
+      # The API specs run Go and JVM helpers. Compile the Go helpers before
+      # Vitest starts so cold compilation does not count against the specs.
+      - if: matrix.shard == 'api'
+        name: Warm the Go build cache for the spec helpers
+        run: go build ./internal/tracequery/testdata/seed ./pkg/tracing/seam/testdata/hubchild
+      - uses: flanksource/gavel@2e5754072aa51deaac48a3af398c38e3026859c1 # v0.0.155
         with:
-          version: v0.0.68
+          version: v0.0.155
           args: ${{ matrix.args }} --timeout 15m --test-timeout 10m
           timeout-minutes: 18
           comment-header: gavel-${{ matrix.shard }}
           artifact-name: telltale-tests-${{ matrix.shard }}
-
-  # Run directly: gavel takes each SDK module as another root and fails a
-  # --framework vitest run on the first, which has none.
-  test-web:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      GOWORK: ${{ github.workspace }}/go.work.ci
-    steps:
-      - uses: actions/checkout@v4
-      # The API specs go run seed programs and drive a JVM.
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
-        with:
-          name: build
-      - run: chmod +x .bin/telltale
-      # Compile what the specs go run up front: cold, it outlasts their deadlines.
-      - name: Warm the Go build cache for the spec helpers
-        run: go build ./internal/tracequery/testdata/seed ./pkg/tracing/seam/testdata/hubchild
-      - run: pnpm exec vitest run
 
   lint:
     needs: build
@@ -178,12 +175,18 @@ jobs:
 
   java-compatibility:
     runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      pull-requests: write
     strategy:
       fail-fast: false
       matrix:
         java: ['8', '11', '17', '21', '25']
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         id: fixture-java
         with:
@@ -200,7 +203,14 @@ jobs:
           java-version: '17'
       - name: Test Java integrations
         if: matrix.java == '17'
-        run: ./sdk/java/gradlew -p sdk/java test testModern shadowJar war extensionApiJar exampleExtensionJar
+        uses: flanksource/gavel@2e5754072aa51deaac48a3af398c38e3026859c1 # v0.0.155
+        with:
+          version: v0.0.155
+          working-directory: sdk/java
+          args: test --fixtures --fixture-files java-integrations.fixture.yaml --timeout 27m
+          timeout-minutes: 28
+          comment-header: gavel-java-integrations
+          artifact-name: telltale-tests-java-integrations
       - uses: actions/upload-artifact@v4
         if: always() && matrix.java == '17'
         with:
@@ -210,14 +220,17 @@ jobs:
             sdk/java/build/test-results/test
             sdk/java/build/test-results/testModern
       - name: Verify captures in the selected JVM without restart
+        uses: flanksource/gavel@2e5754072aa51deaac48a3af398c38e3026859c1 # v0.0.155
         env:
           FIXTURE_JAVA: ${{ steps.fixture-java.outputs.path }}/bin/java
           FIXTURE_JAVA_VERSION: ${{ matrix.java == '8' && '1.8' || matrix.java }}
-        run: |
-          ./sdk/java/gradlew -p sdk/java test \
-            --tests com.flanksource.telltale.observer.NoRestartOtelTest \
-            "-Dtelltale.gate.fixtureJava=$FIXTURE_JAVA" \
-            "-Dtelltale.gate.expectedJava=$FIXTURE_JAVA_VERSION"
+        with:
+          version: v0.0.155
+          working-directory: sdk/java
+          args: test --fixtures --fixture-files java-compatibility.fixture.yaml --timeout 17m
+          timeout-minutes: 18
+          comment-header: gavel-java-${{ matrix.java }}
+          artifact-name: telltale-tests-java-${{ matrix.java }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -226,7 +239,7 @@ jobs:
           path: sdk/java/build/test-results/test
 
   release:
-    needs: [build, test, test-web, lint, java-compatibility]
+    needs: [build, test, lint, java-compatibility]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write

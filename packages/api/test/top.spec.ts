@@ -268,24 +268,32 @@ describe("processes of a program or a process", () => {
 });
 
 describe("facets of a process", () => {
-  interface Facets {
+  interface FacetsHeader {
     pid: number;
     name: string;
-    context: { cwd?: string };
     environment?: Record<string, string>;
-    descriptors: Record<"openFiles" | "sockets" | "ports" | "connections", Array<{ fd: string; type: string; port?: number }>>;
+  }
+
+  async function facetPage(facet: "ports" | "openFiles") {
+    const response = await fetch(`${apiURL}/api/top/facets?pid=${server.pid}&facet=${facet}`);
+    expect(response.status).toBe(200);
+    const page = await response.json() as { facet: string; rows: Array<{ port?: number }> };
+    expect(page.facet).toBe(facet);
+    return page.rows;
   }
 
   it("serves the server's own facets: the port it listens on, its open files and its environment", async () => {
-    const response = await fetch(`${apiURL}/api/top/facets?pid=${server.pid}&all=true`);
+    const response = await fetch(`${apiURL}/api/top/facets?pid=${server.pid}`);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/json");
-    const facets = await response.json() as Facets;
+    const facets = await response.json() as FacetsHeader;
     expect(facets.pid).toBe(server.pid);
     expect(facets.name).toBe("telltale");
-    expect(facets.descriptors.ports.map(port => port.port)).toContain(Number(new URL(apiURL).port));
-    expect(facets.descriptors.openFiles.length).toBeGreaterThan(0);
     expect(Object.keys(facets.environment ?? {})).toContain("PATH");
+
+    const ports = await facetPage("ports");
+    expect(ports.map(port => port.port)).toContain(Number(new URL(apiURL).port));
+    expect(await facetPage("openFiles")).not.toHaveLength(0);
   });
 
   it("answers 404 for a process the latest frame did not list", async () => {

@@ -1,0 +1,11 @@
+kind: Fixture
+steps:
+  - id: no-restart-capture
+    kind: exec
+    timeout: 15m
+    script: |
+      set -eu
+      exec ./gradlew --no-daemon test \
+        --tests com.flanksource.telltale.observer.NoRestartOtelTest \
+        "-Dtelltale.gate.fixtureJava=${FIXTURE_JAVA:?select the fixture JVM executable}" \
+        "-Dtelltale.gate.expectedJava=${FIXTURE_JAVA_VERSION:?set the expected java.version prefix}"
