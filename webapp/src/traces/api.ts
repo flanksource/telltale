@@ -43,9 +43,20 @@ export interface CaptureResult {
   target?: TraceTarget;
 }
 
-export type RunStatus = "running" | "succeeded" | "failed" | "unfinished" | "standing";
+/** The files a run's command output was recorded to, by name within the run's directory (telltale.OutputRefs). */
+export interface OutputRefs {
+  stdout: string;
+  stderr: string;
+}
 
-export const RUN_STATUSES: RunStatus[] = ["running", "succeeded", "failed", "unfinished", "standing"];
+/** The trace definition a run was started from, as it was then (telltale.DefinitionRef). */
+export interface DefinitionRef {
+  name: string;
+  resourceVersion?: string;
+  spec: unknown;
+}
+
+export type RunStatus = "running" | "succeeded" | "failed" | "unfinished" | "standing";
 
 /** One run as the browser reaches it (telltale.MountedRun). */
 export interface RunTraces {
@@ -61,6 +72,8 @@ export interface RunTraces {
   exitCode?: number;
   captures?: CaptureResult[];
   process?: ProcessTraceRefs;
+  output?: OutputRefs;
+  definition?: DefinitionRef;
   /** Set while the run is running, with the sessions a checkpoint names. */
   live?: { sessions: { tree: string; samples: string; stacks: string } };
   /** Why an unfinished run has nothing to read. */
@@ -102,7 +115,7 @@ export interface StartForm {
 
 /** Where a capture is armed. */
 export interface TraceTarget {
-  seam?: "self" | "agent" | "process" | "proxy" | "host";
+  seam?: "self" | "agent" | "process" | "proxy" | "host" | "connection";
   pid?: number;
   agent?: string;
   selector?: Record<string, string>;
@@ -164,9 +177,32 @@ export interface TraceKindInfo {
 // (or does not exist): the export answers 404.
 export class TraceStreamNotFound extends Error {}
 
-export async function failure(res: Response, what: string): Promise<Error> {
+/** A refused request, carrying the HTTP status that refused it. */
+export class HttpError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+export async function failure(res: Response, what: string): Promise<HttpError> {
   const text = (await res.text()).trim();
-  return new Error(`${what} failed (${res.status})${text ? `: ${text}` : ""}`);
+  return new HttpError(`${what} failed (${res.status})${text ? `: ${text}` : ""}`, res.status);
+}
+
+const TRANSIENT_CLIENT_STATUSES: readonly number[] = [
+  408, // the server gave up waiting for the request: sending it again can succeed
+  429, // the server asks for the request again later
+];
+const MAX_RETRIES = 3;
+
+/**
+ * react-query `retry`, saying what is transient: a network failure (`fetch` rejects with a TypeError), an HTTP 5xx, 408 or 429.
+ * Everything else is deterministic and fails the same way again, so it is not retried: any other 4xx, a validation error,
+ * an abort, and the client's own refusals such as `InstrumentationNotAttachedError`.
+ * A TypeError thrown by a bug is retried like a network failure, then surfaces after the last attempt.
+ */
+export function retryTransient(failureCount: number, error: Error): boolean {
+  if (failureCount >= MAX_RETRIES) return false;
+  if (error instanceof HttpError) return error.status >= 500 || TRANSIENT_CLIENT_STATUSES.includes(error.status);
+  return error instanceof TypeError;
 }
 
 /** The run stores the server serves, newest first. */

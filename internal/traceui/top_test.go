@@ -2,6 +2,7 @@ package traceui
 
 import (
 	"context"
+	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/flanksource/commons-db/query"
@@ -15,6 +16,21 @@ import (
 )
 
 var _ = Describe("sample navigation", func() {
+	It("renders OpenSearch gauges and a compact header for the selected sample", func() {
+		frame := sampleframe.Frame{Source: "search", Summary: map[string]any{"clusterMetrics": map[string]any{
+			"cluster": "logs", "status": "yellow", "activeShardsPercent": 80.0, "cpuPercent": 0.0, "searchQueue": 3.0,
+		}}}
+		top := &sampledTab{ref: read.Ref{TraceRef: tracing.TraceRef{Kind: "opensearch_top"}}, result: &read.TopResult{Frame: frame}}
+		model := Model{tabs: []tab{{name: "opensearch_top", top: top}}, width: 80, height: 20}
+		view := ansi.Strip(model.sampleView().Content)
+		Expect(view).To(And(ContainSubstring("telltale top · OpenSearch · live"), ContainSubstring("logs · yellow"),
+			ContainSubstring("Active shards [████"), ContainSubstring("80%"), ContainSubstring("Peak node CPU [░░"),
+			ContainSubstring("0%"), ContainSubstring("Peak search queue 3"), Not(ContainSubstring("Peak node heap"))))
+		for _, line := range strings.Split(view, "\n") {
+			Expect(ansi.StringWidth(line)).To(BeNumerically("<=", 80))
+		}
+	})
+
 	It("renders server gauges for the selected SQL sample without including later readings", func() {
 		frame := sampleframe.Frame{ID: "before", Source: "example", Summary: map[string]any{"engine": "sqlserver", "serverMetrics": map[string]any{
 			"cpuPercent": float64(0), "pageLifeExpectancySeconds": float64(540), "readIOPS": float64(10),

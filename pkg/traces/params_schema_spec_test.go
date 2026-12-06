@@ -24,7 +24,7 @@ var schemaGoldens = map[string][]string{
 	// query's golden is commons-db's own query kind's schema: telltale's
 	// takes the same params, plus the host target every telltale kind has,
 	// and its provider, the same type, is marked one JSON value for the CLI.
-	"query": {"target", "provider"},
+	"query": {"target", "provider", "opensearchActivity"},
 }
 
 // schemaProperties reads a params schema as its JSON properties, so two

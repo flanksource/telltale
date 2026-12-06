@@ -20,7 +20,7 @@ import (
 type UnifiedParams struct {
 	Params
 	Direction     tracehttp.Direction `json:"direction,omitempty" clicky:"title=Direction,desc=Incoming requests outgoing clients or both"`
-	Features      []string            `json:"features,omitempty" clicky:"title=Features,desc=HTTP features to observe"`
+	Features      []string            `json:"features,omitempty" clicky:"title=Features,desc=HTTP features to observe" seams:"self,agent"`
 	DedupWindow   string              `json:"dedupWindow,omitempty" clicky:"title=Dedup window,desc=Store identical exchanges only once within this duration"`
 	dedupDuration time.Duration
 }

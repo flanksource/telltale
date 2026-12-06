@@ -56,8 +56,8 @@ type Options struct {
 
 // Params are a capture's Options on the seam it is armed through.
 type Params struct {
-	Options
-	Target target.Target `json:"target,omitzero"`
+	Options `seams:"proxy"`
+	Target  target.Target `json:"target,omitzero"`
 }
 
 // Validate is the static check of a proxy's options: it reads no environment,

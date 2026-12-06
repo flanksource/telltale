@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
@@ -8,6 +8,7 @@ import { expect, it } from "vitest";
 const run = promisify(execFile);
 
 it("reads live JVM Top through RPC and remote CLI and inspects a sampled thread", async () => {
+  await mkdir(".tmp", { recursive: true });
   const dir = await mkdtemp(join(process.cwd(), ".tmp", "jvm-top-"));
   const env = { ...process.env, XDG_CONFIG_HOME: join(dir, "config") };
   const children: ChildProcess[] = [];

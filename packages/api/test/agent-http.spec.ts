@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { once } from "node:events";
-import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
@@ -9,6 +9,7 @@ import { expect, it } from "vitest";
 const run = promisify(execFile);
 
 it("keeps the JVM identity while upgrading the runtime behind its HTTP API", async () => {
+  await mkdir(".tmp", { recursive: true });
   const dir = await mkdtemp(join(process.cwd(), ".tmp", "agent-http-"));
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const issuer = "http-fixture";

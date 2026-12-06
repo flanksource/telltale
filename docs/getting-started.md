@@ -23,7 +23,7 @@ In another terminal, run:
 .bin/telltale trace list
 ```
 
-The default capture uses the HTTP proxy seam, and Telltale also records the process tree. Open the web workspace to inspect the run. Add `--follow --format ndjson` to print captured records as they arrive, or run `.bin/telltale trace run --help` for the available capture kinds and parameters.
+The default capture uses the HTTP proxy seam, and Telltale also records the process tree. Open the web workspace to inspect the run. Add `--follow --format ndjson` to print captured records as they arrive, or run `.bin/telltale trace run --help` for the available capture kinds and parameters. Arm several kinds with their flags, such as `--http-proxy --process`; to record a process that is already running, use `.bin/telltale trace attach --sql --http <pid or name>`, or `-i` to choose it from a list.
 
 Run `.bin/telltale explain` to list trace kinds, or `.bin/telltale explain http` to inspect a kind's parameters and record schema. Add `--json` for structured output.
 

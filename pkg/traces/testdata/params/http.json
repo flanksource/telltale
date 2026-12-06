@@ -21,7 +21,11 @@
       ],
       "items": {
         "type": "string"
-      }
+      },
+      "x-telltale-seams": [
+        "self",
+        "agent"
+      ]
     },
     "hosts": {
       "type": "array",
@@ -39,7 +43,10 @@
         "mitm"
       ],
       "title": "Mode",
-      "type": "string"
+      "type": "string",
+      "x-telltale-seams": [
+        "proxy"
+      ]
     },
     "noProxy": {
       "type": "array",
@@ -47,7 +54,10 @@
       "description": "host:port addresses the command reaches directly",
       "items": {
         "type": "string"
-      }
+      },
+      "x-telltale-seams": [
+        "proxy"
+      ]
     },
     "paths": {
       "type": "array",
@@ -118,7 +128,10 @@
     "upstreamCA": {
       "type": "string",
       "title": "Upstream CA file",
-      "description": "PEM file of authorities the proxy trusts beside the system roots under mitm"
+      "description": "PEM file of authorities the proxy trusts beside the system roots under mitm",
+      "x-telltale-seams": [
+        "proxy"
+      ]
     }
   }
 }

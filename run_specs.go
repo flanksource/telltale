@@ -1,6 +1,7 @@
 package telltale
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,6 +55,11 @@ func (o StartOptions) host() bool { return len(o.Command) == 0 && o.PID == 0 }
 func aimedSpecs(options StartOptions) ([]aimedSpec, error) {
 	specs := make([]aimedSpec, 0, len(options.Traces))
 	for _, spec := range options.Traces {
+		// A kind armed at its defaults, as `trace run --process` arms it,
+		// gives no params: they are the empty object every later step reads.
+		if len(bytes.TrimSpace(spec.Params)) == 0 {
+			spec.Params = json.RawMessage(`{}`)
+		}
 		registration, err := traces.Registered(spec.Kind)
 		if err != nil {
 			return nil, err
@@ -162,6 +168,9 @@ func (c *checkpoints) failed() []string {
 // process, as their root is this process's tree.
 func (r *Run) checkpoint(ctx context.Context, reason string) {
 	for index, capture := range r.captures {
+		if reason == "interval" && ctx.Err() != nil {
+			return
+		}
 		spec := r.specs[index]
 		if spec.checkpoint == nil || capture.Finished() {
 			continue

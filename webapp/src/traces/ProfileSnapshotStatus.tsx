@@ -1,4 +1,4 @@
-import type { SampleFrame } from "@flanksource/clicky-ui/data";
+import { Callout, type SampleFrame } from "@flanksource/clicky-ui/data";
 
 export interface ProfileFrame extends SampleFrame {
   tick?: number;
@@ -24,10 +24,12 @@ export function ProfileSnapshotStatus({ frames, live, now = Date.now() }: { fram
     if (summary.complete === false) messages.push("Incomplete snapshot; some active operations may be missing.");
     if (summary.dropped) messages.push(`${summary.dropped} observations dropped.`);
     if (frame.limit > 0 && frame.observed > frame.limit) messages.push(`Top limit: showing ${frame.retained} of ${frame.observed} active operations.`);
-    if (live && summary.receivedAt && summary.pollIntervalMs && now - Date.parse(summary.receivedAt) > summary.pollIntervalMs * 2) {
-      messages.push("Snapshot is stale; waiting for a new observation.");
-    }
-    return messages.length ? [<p key={frame.id} role="status" className="shrink-0 text-sm text-muted-foreground">{frame.source}: {messages.join(" ")}</p>] : [];
+    const stale = live && !!summary.receivedAt && !!summary.pollIntervalMs && now - Date.parse(summary.receivedAt) > summary.pollIntervalMs * 2;
+    if (stale) messages.push("Snapshot is stale; waiting for a new observation.");
+    const lossy = summary.complete === false || !!summary.dropped || stale;
+    return messages.length ? [<div key={frame.id} role="status" className="shrink-0">
+      <Callout variant={lossy ? "warning" : "note"} label="Snapshot" source={frame.source} className="my-0">{messages.join(" ")}</Callout>
+    </div>] : [];
   });
   return <>{notices}</>;
 }

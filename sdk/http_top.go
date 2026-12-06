@@ -154,7 +154,7 @@ func (a *httpActivity) sample(options httpTopOptions) (time.Time, int, []profile
 	a.Unlock()
 	slices.SortFunc(operations, func(a, b activeHTTPRequest) int { return a.started.Compare(b.started) })
 	observed := len(operations)
-	operations = operations[:min(options.Limit, observed)]
+	operations = operations[:max(0, min(options.Limit, observed))]
 	rows := make([]profiles.Row, 0, len(operations))
 	for _, operation := range operations {
 		rows = append(rows, profiles.Row{OperationID: strconv.FormatUint(operation.id, 10), ElapsedNS: now.Sub(operation.started).Nanoseconds(), SampledAt: now,

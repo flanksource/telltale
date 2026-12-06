@@ -10,6 +10,7 @@ import (
 
 	"github.com/flanksource/commons-db/recordstore"
 	"github.com/flanksource/telltale/internal/livestream"
+	"github.com/flanksource/telltale/internal/storage"
 )
 
 type EventFilter struct {
@@ -22,7 +23,7 @@ type EventUpdate struct {
 	Reset  bool    `json:"reset,omitempty"`
 }
 
-var endEventWindow = errors.New("end of event window")
+var errEndEventWindow = errors.New("end of event window")
 
 func (s *Service) FollowEvents(ctx context.Context, filter EventFilter, cursor string, emit func(string, EventUpdate) error) error {
 	j, ok := s.options.Journal.(*journal)
@@ -43,11 +44,12 @@ func (s *Service) FollowEvents(ctx context.Context, filter EventFilter, cursor s
 		if generation != "" && (generation != meta.Generation || after > meta.HighSeq || after < meta.LowSeq-1) {
 			return fmt.Errorf("rule event cursor expired; reload the event history")
 		}
+		storage.ObserveQuery(ctx, j.path)
 		update := EventUpdate{Events: []Event{}, Reset: generation == ""}
 		if meta.HighSeq != after {
 			err := j.backend.Scan(ctx, "monitor", after, func(seq int64, row recordstore.Row) error {
 				if seq > meta.HighSeq {
-					return endEventWindow
+					return errEndEventWindow
 				}
 				event, err := readEvent(row)
 				if err != nil {
@@ -63,7 +65,7 @@ func (s *Service) FollowEvents(ctx context.Context, filter EventFilter, cursor s
 				}
 				return nil
 			})
-			if err != nil && !errors.Is(err, endEventWindow) {
+			if err != nil && !errors.Is(err, errEndEventWindow) {
 				return err
 			}
 		}

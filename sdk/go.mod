@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/felixge/httpsnoop v1.1.0
-	github.com/flanksource/commons v1.65.0
+	github.com/flanksource/commons v1.65.2
 	github.com/google/uuid v1.6.1-0.20241114170450-2d3c2a9cc518
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
 	github.com/onsi/ginkgo/v2 v2.33.1

@@ -1,54 +1,102 @@
-import { Select, InputField, Checkbox } from "@flanksource/clicky-ui/components";
-import { useContext, useState } from "react";
-import { Button, SegmentedControl, Workspace } from "@flanksource/clicky-ui/components";
-import { defaultProbeOptions, filterError, methodCaptureRequest, readMethodTargets, writeMethodTargets } from "./captures";
+import { useState } from "react";
+import { Button, Field, Panel, Select } from "@flanksource/clicky-ui/components";
+import { Callout } from "@flanksource/clicky-ui/data";
+import { InlineError } from "@flanksource/clicky-ui/rpc";
+import { defaultProbeOptions, filterError, goDurationMs, methodCaptureRequest, readMethodTargets, recentTargets, type MethodTarget, type ProbeOptions } from "./captures";
+import { CaptureDuration, ProbeLimits, ProbeMode, ProbeToggles } from "./InstrumentOptions";
+import { InstrumentationGate } from "./InstrumentationGate";
 import { JvmCallFilters } from "./JvmCallFilters";
-import { fieldClass } from "./diagnostics";
-import { MutationChoice } from "./MutationChoice";
-import { JvmMethodTargets } from "./JvmMethodTargets";
 import { JvmCaptureResults } from "./JvmCaptureResults";
-import { JvmRuntime } from "./runtime";
-import { persistFilter, persistSearch } from "./api";
+import { JvmMethodTargets } from "./JvmMethodTargets";
+import { useSearchState } from "./state";
+import { StoredStateNotice } from "./StoredStateNotice";
+import { useMethodTargets } from "./useMethodTargets";
+import { useMutationConsent } from "./useMutationConsent";
 import { useRecordings } from "./useRecordings";
 
-export function JvmInstrument({ agent }: { agent: string }) {
-  const [targets, setTargets] = useState(() => readMethodTargets(window.location.search));
-  const [options, setOptions] = useState(defaultProbeOptions);
+const KEYS = ["recording"] as const;
+/** The `recording` that says none is selected, so a capture that is armed is not selected for the operator. */
+const NO_RECORDING = "none";
+
+function durationError(duration: string): string | undefined {
+  try { goDurationMs(duration); return undefined; } catch (error) { return (error as Error).message; }
+}
+
+const complete = (targets: MethodTarget[]) => targets.length > 0 && targets.every(row => row.class.trim() && row.method.trim() && !row.loader.startsWith("~"));
+
+function RecentMethods({ agent, onPick }: { agent: string; onPick: (targets: MethodTarget[]) => void }) {
+  const [, rerender] = useState(0);
+  let recent: string[];
+  try { recent = recentTargets(agent); } catch (error) { return <StoredStateNotice title="Recent methods unavailable" error={error} onForgotten={() => rerender(count => count + 1)} />; }
+  if (recent.length === 0) return null;
+  return <Field label="Recent methods" htmlFor="recent-methods">
+    <Select id="recent-methods" value="" options={[{ value: "", label: "Choose a recent method" }, ...recent.map(value => ({ value, label: value }))]} onChange={event => event.target.value && onPick(readMethodTargets(`?${new URLSearchParams({ target: event.target.value })}`))} />
+  </Field>;
+}
+
+function IdleExplanation() {
+  return <Callout variant="note" label="What instrumenting does" className="my-0">
+    Instrumenting rewrites the selected methods inside the running JVM so they report their arguments, return values, exceptions and timings. They still run their original bodies, and the original bytecode returns when the capture stops, reaches its event budget or its duration ends. It affects every application in this JVM.
+  </Callout>;
+}
+
+type Recordings = ReturnType<typeof useRecordings>;
+
+type Targets = { targets: MethodTarget[]; setTargets: (targets: MethodTarget[]) => void };
+
+function InstrumentForm({ agent, recordings, targets, setTargets, onStarted }: Targets & { agent: string; recordings: Recordings; onStarted: (runId: string) => void }) {
+  const [options, setOptions] = useState<ProbeOptions>(defaultProbeOptions);
   const [duration, setDuration] = useState("5m");
-  const [allowed, setAllowed] = useState(false);
-  const [selected, setSelected] = useState(() => new URLSearchParams(window.location.search).get("recording") ?? "");
-  const { query, recordings, start, stop } = useRecordings(agent, "jvm_trace");
-  const active = recordings.find(row => row.run.runId === selected);
-  const recent: unknown = JSON.parse(localStorage.getItem(`telltale.jvm.${agent}.recent-targets`) ?? "[]");
-  if (!Array.isArray(recent) || recent.some(value => typeof value !== "string")) throw new Error("Invalid recent method targets");
-  const runtime = useContext(JvmRuntime);
+  const consent = useMutationConsent("Allow method instrumentation");
+  const { start } = recordings;
   const invalidFilter = filterError(options);
-  const ready = runtime === true && allowed && !invalidFilter && !!duration.trim() && targets.length > 0 && targets.every(row => row.class.trim() && row.method.trim() && !row.loader.startsWith("~"));
-  const configuration = <form className="space-y-4" onSubmit={event => { event.preventDefault(); start.mutate(methodCaptureRequest({ agent, targets, options, duration, allowed }), { onSuccess: run => setSelected(run.runId) }); }}>
-    {recent.length > 0 && <label className="block text-sm">Recent methods<Select value="" onChange={event => { const next = readMethodTargets(`?${new URLSearchParams({ target: event.target.value })}`); setTargets(next); persistSearch(writeMethodTargets(window.location.search, next)); }}><option value="">Choose a recent method</option>{recent.map(value => <option key={String(value)} value={String(value)}>{String(value)}</option>)}</Select></label>}
-    <JvmMethodTargets agent={agent} targets={targets} onChange={next => { setTargets(next); persistSearch(writeMethodTargets(window.location.search, next)); }} />
-    <div className="space-y-2"><h3 className="text-sm font-medium">Mode</h3><SegmentedControl aria-label="Instrumentation mode" value={options.calls ? "trace" : "watch"} options={[{ id: "watch", label: "Watch values" }, { id: "trace", label: "Trace nested calls" }]} onChange={mode => setOptions(current => ({ ...current, calls: mode === "trace", args: mode === "watch", return: mode === "watch", platform: false }))} /></div>
+  const invalidDuration = durationError(duration);
+  const canSubmit = consent.allowed && !invalidFilter && !invalidDuration && complete(targets) && !start.isPending;
+  return <form className="space-y-4" onSubmit={event => {
+    event.preventDefault();
+    if (!canSubmit) return;
+    start.mutate(methodCaptureRequest({ agent, targets, options, duration, allowed: consent.allowed }), { onSuccess: run => onStarted(run.runId) });
+  }}>
+    <RecentMethods agent={agent} onPick={setTargets} />
+    <JvmMethodTargets agent={agent} targets={targets} onChange={setTargets} />
+    <ProbeMode options={options} onChange={setOptions} />
     <div className="grid gap-4 md:grid-cols-3">
-      <fieldset className="space-y-2"><legend className="mb-2 text-sm font-medium">What to record</legend>{(["args", "return", "exception", "calls", "platform", "gc", "alloc"] as const).map(key => <label key={key} className="flex items-start gap-2 text-sm"><Checkbox checked={options[key]} disabled={key === "platform" && !options.calls} onChange={value => setOptions(current => ({ ...current, [key]: value, ...(key === "calls" && !value ? { platform: false } : {}) }))} /><span>{({ args: "Arguments", return: "Return value", exception: "Exceptions", calls: "Nested calls", platform: "Platform calls", gc: "GC counters", alloc: "Allocation counters" })[key]}{["platform", "gc", "alloc"].includes(key) && <span className="block text-xs text-muted-foreground">{key === "platform" ? "Includes JDK calls; can generate many events." : key === "gc" ? "Process-wide collection count and pause deltas during each call." : "Bytes allocated by the calling thread during each call."}</span>}</span></label>)}</fieldset>
-      <fieldset className="space-y-3"><legend className="mb-2 text-sm font-medium">Limits</legend>
-        <label className="block text-sm">Stop after calls<Select className={fieldClass} value={options.events} onChange={event => setOptions({ ...options, events: Number(event.target.value) })}>{[1, 10, 100, 1000, 2147483647].map(value => <option key={value} value={value}>{value === 2147483647 ? "Until duration ends" : value}</option>)}</Select></label>
-        <label className="block text-sm">Expand values<Select className={fieldClass} value={options.expand} onChange={event => setOptions({ ...options, expand: Number(event.target.value) })}>{Array.from({ length: 10 }, (_, index) => index + 1).map(value => <option key={value} value={value}>{value} levels</option>)}</Select></label>
-        <label className="block text-sm">String character limit<Select className={fieldClass} value={options.chars} onChange={event => setOptions({ ...options, chars: Number(event.target.value) })}>{[1024, 4096, 16384, 65536].map(value => <option key={value}>{value}</option>)}</Select></label>
-      </fieldset>
-      <fieldset className="space-y-3"><legend className="mb-2 text-sm font-medium">Automatic restore</legend><label className="block text-sm">Capture duration<InputField required value={duration} onChange={setDuration} /></label><p className="text-xs text-muted-foreground">For example, 30s or 5m. Original bytecode returns when the capture stops, reaches its budget or its duration ends. Closing this page leaves the server-owned capture running.</p><MutationChoice label="Allow method instrumentation" checked={allowed} onChange={setAllowed} /></fieldset>
+      <ProbeToggles options={options} onChange={setOptions} />
+      <ProbeLimits options={options} onChange={setOptions} />
+      <fieldset className="space-y-3"><legend className="mb-2 text-sm font-medium">Automatic restore</legend><CaptureDuration duration={duration} error={invalidDuration} onChange={setDuration} />{consent.gate}</fieldset>
     </div>
-    <JvmCallFilters filters={options} onChange={filters => setOptions(current => ({ ...current, ...filters }))} />
-    {invalidFilter && <p role="alert" className="text-sm">{invalidFilter}</p>}
-    {start.error && <p role="alert" className="text-sm">{start.error.message}</p>}
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3"><p className="text-xs text-muted-foreground">Methods run their original bodies and report values and timings.</p><Button type="submit" disabled={!ready || start.isPending}>{start.isPending ? "Instrumenting…" : targets.length > 1 ? `Instrument ${targets.length} methods` : "Instrument method"}</Button></div>
+    <JvmCallFilters filters={options} error={invalidFilter} onChange={filters => setOptions(current => ({ ...current, ...filters }))} />
+    {start.error && <InlineError title="Could not start the capture" error={start.error} />}
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3"><p className="text-xs text-muted-foreground">Methods run their original bodies and report values and timings.</p><Button type="submit" disabled={!canSubmit} loading={start.isPending}>{targets.length > 1 ? `Instrument ${targets.length} methods` : "Instrument method"}</Button></div>
   </form>;
-  return <div className="flex h-full min-h-0 min-w-0 flex-col gap-3">
+}
+
+function InstrumentConfiguration({ agent, recordings, armed, onStarted }: { agent: string; recordings: Recordings; armed: boolean; onStarted: (runId: string) => void }) {
+  const { targets, setTargets, invalid, dropInvalid } = useMethodTargets();
+  return <div className="space-y-4">
+    {!armed && <IdleExplanation />}
+    {recordings.bookkeeping !== undefined && <StoredStateNotice title="The capture is running, but this browser could not remember it" error={recordings.bookkeeping} onForgotten={recordings.forgetBookkeeping} />}
+    {invalid !== undefined ? <div className="space-y-2"><InlineError title="A method in the address cannot be read" error={invalid} /><Button type="button" size="sm" variant="outline" onClick={dropInvalid}>Drop the method from the address</Button></div>
+      : <InstrumentationGate agent={agent} what="Instrument"><InstrumentForm agent={agent} recordings={recordings} targets={targets} setTargets={setTargets} onStarted={onStarted} /></InstrumentationGate>}
+  </div>;
+}
+
+export function JvmInstrument({ agent }: { agent: string }) {
+  const [url, change] = useSearchState(KEYS, KEYS);
+  const selected = url.recording ?? "";
+  const recordings = useRecordings(agent, "jvm_trace");
+  const { query, stop, stoppingId, stopFailure } = recordings;
+  const active = selected === NO_RECORDING ? undefined : selected ? recordings.recordings.find(row => row.run.runId === selected) : recordings.recordings.find(row => row.run.status === "running");
+  const options = [{ value: NO_RECORDING, label: "Choose a recorded capture" }, ...recordings.recordings.map(row => ({ value: row.run.runId, label: `${row.run.runId} · ${row.run.status}` }))];
+  const results = <Panel title="Recorded method events"><div className="flex h-[32rem] min-h-0 flex-col overflow-hidden"><JvmCaptureResults agent={agent} recording={active} stop={run => stop.mutate(run)} stopping={stoppingId === active?.run.runId} stopFailure={stopFailure} /></div></Panel>;
+  return <div className="flex min-w-0 flex-col gap-3">
     <p className="text-sm text-muted-foreground">Instrument methods without compiling replacement source. Targets stay in the URL so you can reload or share this selection.</p>
-    <label className="block text-sm">Recorded capture<Select className={fieldClass} value={selected} onChange={event => { setSelected(event.target.value); persistFilter("recording", event.target.value); }}><option value="">Choose a recorded capture</option>{recordings.map(row => <option key={row.run.runId} value={row.run.runId}>{row.run.runId} · {row.run.status}</option>)}</Select></label>
-    {query.error && <p role="alert" className="text-sm">{query.error.message}</p>}
-    <Workspace storageKey={`telltale.jvm.${agent}.instrument`} className="h-full min-h-0 flex-1 rounded border" panes={[
-      { id: "configuration", label: "Method instrumentation", location: "center", collapsible: false, contentClassName: "overflow-auto p-3", content: configuration },
-      { id: "results", label: "Recorded method events", location: "bottom", height: 400, contentClassName: "flex min-h-0 flex-col overflow-hidden p-3", content: <JvmCaptureResults recording={active} stop={run => stop.mutate(run)} stopping={stop.isPending} error={stop.error} /> },
-    ]} />
+    <Field label="Recorded capture" htmlFor="recorded-capture">
+      <Select id="recorded-capture" value={active?.run.runId ?? NO_RECORDING} options={options} onChange={event => change({ recording: event.target.value })} />
+    </Field>
+    {query.error && <InlineError title="Recordings unavailable" error={query.error} onRetry={() => void query.refetch()} retrying={query.isFetching} />}
+    {active && results}
+    <Panel title="Method instrumentation"><InstrumentConfiguration agent={agent} recordings={recordings} armed={active?.run.status === "running"} onStarted={recording => change({ recording })} /></Panel>
+    {!active && results}
   </div>;
 }

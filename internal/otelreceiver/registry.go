@@ -55,7 +55,7 @@ func standingInfo(dataDir string) (telltale.RunInfo, bool, error) {
 		return telltale.RunInfo{}, false, err
 	}
 	status := telltale.StatusStanding
-	running, err := receiving(dataDir)
+	running, err := Receiving(dataDir)
 	if err != nil {
 		return telltale.RunInfo{}, false, err
 	}
@@ -101,9 +101,9 @@ func standingCaptures(dataDir string) ([]telltale.CaptureResult, error) {
 	return captures, closeStore()
 }
 
-// receiving reports a receiver holding dataDir's store: this process, or a
+// Receiving reports a receiver holding dataDir's store: this process, or a
 // live process on this host that published itself as the lock's owner.
-func receiving(dataDir string) (bool, error) {
+func Receiving(dataDir string) (bool, error) {
 	if store, err := servingStore(dataDir); err != nil || store != nil {
 		return store != nil, err
 	}

@@ -45,7 +45,7 @@ const defaultListen = "127.0.0.1:0"
 // Options configure the recording proxy a capture's processes are pointed at.
 // Plain (non-TLS) exchanges are recorded in full in either mode.
 type Options struct {
-	Mode Mode `json:"mode,omitempty" clicky:"title=Mode,desc=connect records HTTPS tunnels by host; mitm decrypts and records each exchange"`
+	Mode Mode `json:"mode,omitempty" clicky:"title=Mode,desc=connect records HTTPS tunnels by host; mitm decrypts and records each exchange" seams:"proxy"`
 	// Hosts are host globs (path.Match), without a port, limiting what is
 	// recorded and, under mitm, what is decrypted; empty records every host.
 	Hosts []string `json:"hosts,omitempty" clicky:"title=Hosts,desc=Host globs without a port to record and decrypt; empty records every host"`
@@ -61,17 +61,17 @@ type Options struct {
 	Redact []string `json:"redact,omitempty" clicky:"title=Redact headers,desc=Headers to blank beside the credential headers that are always blanked"`
 	// NoProxy are host:port addresses the processes reach directly, such as a
 	// server the host started, beside the proxy itself.
-	NoProxy []string `json:"noProxy,omitempty" clicky:"title=No proxy,desc=host:port addresses the command reaches directly"`
+	NoProxy []string `json:"noProxy,omitempty" clicky:"title=No proxy,desc=host:port addresses the command reaches directly" seams:"proxy"`
 	// UpstreamCA is a PEM file of authorities the proxy trusts beside the
 	// system roots when, under mitm, it connects to the real server, such as a
 	// local test server's own certificate. It is read when the capture starts.
-	UpstreamCA string `json:"upstreamCA,omitempty" clicky:"title=Upstream CA file,desc=PEM file of authorities the proxy trusts beside the system roots under mitm"`
+	UpstreamCA string `json:"upstreamCA,omitempty" clicky:"title=Upstream CA file,desc=PEM file of authorities the proxy trusts beside the system roots under mitm" seams:"proxy"`
 	// Listen is the host:port the proxy binds; empty is a free loopback port.
 	// A port another process holds fails the start.
-	Listen string `json:"listen,omitempty" clicky:"title=Listen,desc=host:port the proxy listens on such as 127.0.0.1:18080; empty takes a free loopback port"`
+	Listen string `json:"listen,omitempty" clicky:"title=Listen,desc=host:port the proxy listens on such as 127.0.0.1:18080; empty takes a free loopback port" seams:"proxy"`
 	// Export renames the variables the proxy is exported under, so two
 	// proxies in one run each point the command at their own.
-	Export Export `json:"export,omitzero" clicky:"title=Export,desc=Variable names the proxy and its CA are exported under"`
+	Export Export `json:"export,omitzero" clicky:"title=Export,desc=Variable names the proxy and its CA are exported under" seams:"proxy"`
 }
 
 // Export names the variables a proxy capture exports. An empty name keeps the

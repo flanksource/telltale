@@ -33,13 +33,61 @@ type paramFlags struct {
 type paramScope struct {
 	path     []string
 	required bool
+	// prefix starts every flag name, as a kind's name does where several
+	// kinds' params share one command.
+	prefix string
+}
+
+// paramFlagOptions shape the flags bindParamFlags defines.
+type paramFlagOptions struct {
+	// Prefix starts every flag name (`http-proxy-` makes mode
+	// --http-proxy-mode) for a command arming several kinds: none of its
+	// flags is required, as the kind is not, and target.pid is left to the
+	// run's own pid.
+	Prefix string
+	// Attached binds only what a run attached to a pid reads: no target
+	// beyond the agent and process seams the pid is reached through, and no
+	// param marked (x-telltale-seams) for other seams alone.
+	Attached bool
+}
+
+// attachedSeams are the seams a run attached to a pid reaches it through.
+var attachedSeams = []target.Seam{target.Agent, target.Process}
+
+// attachedParams is schema without what an attached run does not read.
+func attachedParams(schema *rpc.OpenAPISchema) {
+	for name, property := range schema.Properties {
+		seams, _ := property.Extensions["x-telltale-seams"].([]target.Seam)
+		if name != "target" && len(seams) > 0 && !slices.ContainsFunc(seams, func(seam target.Seam) bool { return slices.Contains(attachedSeams, seam) }) {
+			delete(schema.Properties, name)
+		}
+	}
+	selection := schema.Properties["target"]
+	if selection == nil {
+		return
+	}
+	for _, field := range []string{"pid", "agent", "selector", "wait"} {
+		delete(selection.Properties, field)
+	}
+	seam := selection.Properties["seam"]
+	if seam == nil {
+		return
+	}
+	choices := slices.DeleteFunc(slices.Clone(seam.Enum), func(value any) bool { return !slices.Contains(attachedSeams, target.Seam(fmt.Sprint(value))) })
+	if len(choices) < 2 {
+		delete(selection.Properties, "seam")
+		return
+	}
+	field := *seam
+	field.Enum, field.Default = choices, nil
+	selection.Properties["seam"] = &field
 }
 
 // bindParamFlags defines a typed flag on flags for each param schema
 // describes: strings, booleans, integers and string lists, an object's params
 // prefixed by its name. A param of another type, or one whose flag another
 // flag already defines, is an error.
-func bindParamFlags(flags *pflag.FlagSet, schema *rpc.OpenAPISchema) (paramFlags, error) {
+func bindParamFlags(flags *pflag.FlagSet, schema *rpc.OpenAPISchema, options paramFlagOptions) (paramFlags, error) {
 	if schema == nil {
 		return paramFlags{}, fmt.Errorf("missing parameter schema")
 	}
@@ -47,9 +95,15 @@ func bindParamFlags(flags *pflag.FlagSet, schema *rpc.OpenAPISchema) (paramFlags
 	projected.Properties = maps.Clone(schema.Properties)
 	if target := projected.Properties["target"]; target != nil {
 		field := targetFlagSchema(target)
+		if options.Prefix != "" {
+			delete(field.Properties, "pid")
+		}
 		projected.Properties["target"] = &field
 	}
-	bound, err := bindParams(flags, &projected, paramScope{required: true})
+	if options.Attached {
+		attachedParams(&projected)
+	}
+	bound, err := bindParams(flags, &projected, paramScope{required: options.Prefix == "", prefix: options.Prefix})
 	return paramFlags{bound: bound, schema: &projected}, err
 }
 
@@ -69,14 +123,14 @@ func bindParams(flags *pflag.FlagSet, schema *rpc.OpenAPISchema, scope paramScop
 		}
 		required := scope.required && slices.Contains(schema.Required, name)
 		if property.Type == "object" && property.AdditionalProperties == nil && property.Format != "json" {
-			nested, err := bindParams(flags, &property, paramScope{path: path, required: required || (scope.required && property.Default != nil)})
+			nested, err := bindParams(flags, &property, paramScope{path: path, required: required || (scope.required && property.Default != nil), prefix: scope.prefix})
 			if err != nil {
 				return nil, err
 			}
 			bound = append(bound, nested...)
 			continue
 		}
-		param, err := bindParam(flags, &property, path)
+		param, err := bindParam(flags, &property, path, scope.prefix)
 		if err != nil {
 			return nil, err
 		}
@@ -113,8 +167,8 @@ func targetFlagSchema(schema *rpc.OpenAPISchema) rpc.OpenAPISchema {
 	return projected
 }
 
-func bindParam(flags *pflag.FlagSet, schema *rpc.OpenAPISchema, path []string) (paramFlag, error) {
-	name := flagName(path)
+func bindParam(flags *pflag.FlagSet, schema *rpc.OpenAPISchema, path []string, prefix string) (paramFlag, error) {
+	name := prefix + flagName(path)
 	if flags.Lookup(name) != nil {
 		return paramFlag{}, fmt.Errorf("param %s: its flag --%s is already defined", strings.Join(path, "."), name)
 	}
@@ -335,10 +389,10 @@ func (p paramFlag) read() (any, error) {
 		}
 		return readJSONParam(value.(string), p.flag.Name)
 	}
-	if p.flag.Name == "selector" && len(p.path) == 2 && p.path[0] == "target" {
+	if len(p.path) == 2 && p.path[0] == "target" && p.path[1] == "selector" {
 		selector, err := target.ParseSelector(value.(string))
 		if err != nil {
-			return nil, fmt.Errorf("--selector: %w", err)
+			return nil, fmt.Errorf("--%s: %w", p.flag.Name, err)
 		}
 		return selector, nil
 	}

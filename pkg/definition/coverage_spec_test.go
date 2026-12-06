@@ -33,8 +33,9 @@ var sqlEngines = []string{"sql", "postgres", "mysql", "sqlserver", "clickhouse",
 // source a definition reads: the trace store and the XE sessions
 // instrument.sqlserver.xevent and collect.sqlserver.systemHealth record, read
 // back by telltale's own kinds, and the profile store's legacy-trace
-// provider, which keeps old trace profiles listable and executes nothing.
-var kindProviders = []string{"recordstore", "sqlserver-xevent", "legacy-trace"}
+// provider, which keeps old trace profiles listable and executes nothing. The
+// exec provider runs commands, outside the read-only collect lists.
+var kindProviders = []string{"recordstore", "sqlserver-xevent", "legacy-trace", "exec"}
 
 var _ = Describe("the typed lists", func() {
 	lists := definition.Lists()

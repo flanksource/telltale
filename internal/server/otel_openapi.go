@@ -21,7 +21,7 @@ func addOtelPaths(spec *rpc.OpenAPISpec) {
 			}
 		}
 		if suffix == "/trace/{id}" {
-			response.Properties["spans"].Items.Properties["otlp"] = &rpc.OpenAPISchema{Type: "object", Description: "Redacted native OTLP ExportTraceServiceRequest for this span, including its resource and scope"}
+			response.Properties["spans"].Items.Properties["otlp"] = &rpc.OpenAPISchema{Type: "object", Description: "Redacted native OTLP metadata of this span as one flat object: traceId, spanId, parentSpanId, flags, traceState, start/endTimeUnixNano, status.message, dropped counts, scope.name/version/attributes/schemaUrl, resource.schemaUrl, events and links; empty values are omitted"}
 			for _, field := range []string{"attributes", "resource"} {
 				response.Properties["spans"].Items.Properties[field].AdditionalProperties = &rpc.OpenAPISchema{}
 			}

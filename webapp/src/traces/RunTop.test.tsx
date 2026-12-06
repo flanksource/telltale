@@ -26,7 +26,52 @@ beforeEach(()=>{
 afterEach(()=> { vi.useRealTimers(); vi.unstubAllGlobals(); });
 function renderTop(currentRun = run){return render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><RunTop run={currentRun}/></QueryClientProvider>);}
 
+describe("run Top states",()=>{
+  it("shows the shared loading indicator while reading sample capabilities",()=>{
+    vi.stubGlobal("fetch",vi.fn(()=>new Promise<Response>(()=>{})));
+    renderTop();
+    expect(screen.getByRole("status",{name:"Loading"})).toHaveTextContent("Reading sample capabilities…");
+  });
+
+  it("reports sample capabilities that failed to load and reads them again on retry",async()=>{
+    const baseFetch=globalThis.fetch;
+    let kinds=0;
+    vi.stubGlobal("fetch",vi.fn(async(input:string,init?:RequestInit)=>{
+      if(new URL(input,window.location.origin).pathname.endsWith("/kinds")&&++kinds===1) return new Response("catalog unreadable",{status:500});
+      return baseFetch(input,init);
+    }));
+    renderTop();
+    expect(await screen.findByRole("alert")).toHaveTextContent("list trace kinds failed (500): catalog unreadable");
+    fireEvent.click(screen.getByRole("button",{name:"Retry"}));
+    expect(await screen.findByText("session 12")).toBeInTheDocument();
+  });
+
+  it("says a run without sampled captures has nothing to show here and points to History",async()=>{
+    renderTop({...run,captures:[]});
+    expect(await screen.findByText("This run has no sampled captures. Open History to inspect its records.")).toBeInTheDocument();
+  });
+});
+
 describe("run Top integration",()=>{
+  it("shows OpenSearch cluster health and measured zero CPU on an idle frame", async () => {
+    const idle = { ...frame, observed: 0, retained: 0, summary: { clusterMetrics: { cluster: "search", status: "yellow", cpuPercent: 0 } } };
+    const baseFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, window.location.origin);
+      if (url.pathname.endsWith("/kinds")) return Response.json([{ name: "opensearch_top", title: "OpenSearch top", exportFormats: [], top: { identity: ["identity"] } }]);
+      if (url.searchParams.get("view") === "frames") return Response.json([idle]);
+      if ((init?.headers as Record<string, string>)?.Accept === "application/schema+json") return baseFetch(input, init);
+      return Response.json({ selection: idle.id, frame: idle, rows: [], count: 0, table: { ...table, node: { ...table.node, rows: [] } } });
+    }));
+    renderTop({ ...run, captures: [{ kind: "opensearch_top", ref: { kind: "opensearch_top", stream: "search-stream" } }] });
+    const activity = within(await screen.findByRole("region", { name: "OpenSearch activity" }));
+    expect(activity.getByText("yellow")).toBeInTheDocument();
+    expect(activity.getByText("0%")).toBeInTheDocument();
+    const cpu = activity.getByText("Peak node CPU").closest("[data-metric]");
+    expect(cpu?.querySelector("[data-metric-bar]")).toHaveStyle({ width: "0%" });
+    expect(activity.queryByText("Peak node heap")).not.toBeInTheDocument();
+  });
+
   it("shows server metrics on empty SQL samples and ends each trend at the selected frame", async () => {
     const readings = [15, 32, 78].map((cpuPercent, index) => ({
       ...frame, id: `poll-${index + 1}`, tick: index + 1, completedAt: `2026-11-11T10:00:0${index + 1}Z`, retained: 0, observed: 0,
@@ -111,7 +156,7 @@ describe("run Top integration",()=>{
         table: empty ? { ...sqlTable, node: { ...sqlTable.node, rows: [] } } : sqlTable });
     }));
     renderTop();
-    expect(await screen.findByRole("progressbar", { name: "Rollback progress" })).toHaveAttribute("value", "0");
+    expect(await screen.findByRole("progressbar", { name: "Rollback progress" })).toHaveAttribute("aria-valuenow", "0");
     const server = within(screen.getByRole("region", { name: "Database server metrics" }));
     expect(server.getByText("Page life expectancy")).toBeInTheDocument();
     expect(server.getByText("345 s")).toBeInTheDocument();

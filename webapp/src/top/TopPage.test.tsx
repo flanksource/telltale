@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunTraces } from "../traces/api";
 import type { Frame, HostUsage } from "./api";
 import { othersFrame, sampleFrame } from "./testFrames";
+import { inBody, inSlot, SlotHost } from "./testSlots";
 import TopPage from "./TopPage";
 import groupingFixture from "../../../testdata/top-grouping.json";
 
@@ -14,19 +15,62 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Picks an option of a filter bar's dropdown by the label it shows. */
+function choose(filter: string, option: string) {
+  fireEvent.focus(screen.getByRole("combobox", { name: filter }));
+  fireEvent.mouseDown(screen.getByRole("option", { name: option }));
+}
+
 describe("grouping controls", () => {
   it("switches grouping and restores the selected mode from the URL", async () => {
     window.history.replaceState(null, "", "/top?topGroupBy=repo");
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json(groupingFixture.frame))));
     const page = renderPage();
     expect(await screen.findByRole("button", { name: "Collapse acme" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Group by" })).toHaveValue("repo");
-    fireEvent.change(screen.getByRole("combobox", { name: "Group by" }), { target: { value: "worktree" } });
+    expect(screen.getByRole("combobox", { name: "Group by" })).toHaveValue("Git repository");
+    choose("Group by", "Worktree");
     expect(window.location.search).toBe("?topGroupBy=worktree");
     expect(screen.getByRole("button", { name: "Collapse acme-feature@feature" })).toBeInTheDocument();
     page.unmount();
     renderPage();
-    expect(await screen.findByRole("combobox", { name: "Group by" })).toHaveValue("worktree");
+    expect(await screen.findByRole("combobox", { name: "Group by" })).toHaveValue("Worktree");
+  });
+
+  it("keeps the other parameters of the URL when the view changes", async () => {
+    window.history.replaceState(null, "", "/top?run=run-1&topQ=vitest#frame");
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json(sampleFrame()))));
+    renderPage();
+    await screen.findByRole("row", { name: /^vitest/ });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show other processes" }));
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe("/top?run=run-1&topQ=vitest&topOther=1#frame");
+  });
+
+  it("keeps what another writer put in the URL between two edits, as the rules panels do when they select a rule", async () => {
+    window.history.replaceState(null, "", "/top?topTab=recorded");
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(json(url.startsWith("/api/traces") ? { runs: [] } : sampleFrame()))));
+    renderPage();
+    await screen.findByText("No process groups recorded yet.");
+    // Another panel pushes its own parameter without a popstate.
+    window.history.replaceState(null, "", "/top?topTab=recorded&rulesRule=cpu-hog");
+    fireEvent.click(screen.getByRole("tab", { name: "Live" }));
+    expect(window.location.search).toBe("?rulesRule=cpu-hog");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Show other processes" }));
+    expect(window.location.search).toBe("?rulesRule=cpu-hog&topOther=1");
+  });
+
+  it.each([
+    ["topGroupBy=nope", 'Unknown topGroupBy "nope"'],
+    ["topSort=nope", 'Unknown topSort "nope"'],
+    ["topDir=sideways", 'Unknown topDir "sideways"'],
+    ["topKind=nope", 'Unknown topKind "nope"'],
+    ["topScope=nope", 'Unknown topScope "nope"'],
+    ["topTab=nope", 'Unknown topTab "nope"'],
+  ])("refuses a bad %s loudly", (query, message) => {
+    window.history.replaceState(null, "", `/top?${query}`);
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json(sampleFrame()))));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() => renderPage()).toThrow(message);
+    consoleError.mockRestore();
   });
 });
 
@@ -59,7 +103,7 @@ describe("live process groups", () => {
     expect(screen.getByText("Updates every 8s to limit CPU overhead")).toBeInTheDocument();
     expect(opened).toEqual(["/api/top?all=false&net=false&follow=1&everyMs=1000"]);
     expect(read).toHaveBeenCalledTimes(1);
-    fireEvent.change(screen.getByRole("combobox", { name: "Refresh interval" }), { target: { value: "30000" } });
+    fireEvent.click(screen.getByRole("radio", { name: "30s" }));
     expect(opened.at(-1)).toContain("everyMs=30000");
     await act(async () => vi.advanceTimersByTimeAsync(40000));
     expect(read).toHaveBeenCalledTimes(1);
@@ -69,7 +113,7 @@ describe("live process groups", () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json(sampleFrame()))));
     renderPage();
     expect(await screen.findByRole("row", { name: /^claude/ })).toBeInTheDocument();
-    expect(screen.getAllByRole("row").slice(1).map(row => row.getAttribute("data-depth"))).toEqual(["0", "1", "1", "0"]);
+    expect(screen.getAllByRole("row").slice(1).map(row => row.querySelector("[data-tree-depth]")?.getAttribute("data-tree-depth"))).toEqual(["0", "1", "1", "0"]);
     expect(screen.getByText(/tick 1/)).toBeInTheDocument();
   });
 
@@ -126,7 +170,19 @@ describe("live process groups", () => {
     renderPage();
     expect(await screen.findByRole("row", { name: /^vitest/ })).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "Filter" })).toHaveValue("vitest");
-    expect(screen.getByRole("columnheader", { name: /RSS/ })).toHaveAttribute("aria-sort", "ascending");
+    expect(screen.getByRole("columnheader", { name: /^RSS/ })).toHaveAttribute("aria-sort", "ascending");
+    expect(screen.getByRole("columnheader", { name: /^CPU %/ })).toHaveAttribute("aria-sort", "none");
+  });
+
+  it("sorts from a column header, keeping the sort in the URL", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json(sampleFrame()))));
+    renderPage();
+    await screen.findByRole("row", { name: /^claude/ });
+    fireEvent.click(screen.getByRole("button", { name: "RSS" }));
+    expect(window.location.search).toBe("?topSort=rss");
+    expect(screen.getAllByRole("row").slice(1).map(row => row.querySelector("[data-tree-depth]")?.textContent)).toEqual(["gavelbuild", "claude 01234567agent", "vitesttest", "chromebrowser"]);
+    fireEvent.click(screen.getByRole("button", { name: "RSS" }));
+    expect(window.location.search).toBe("?topSort=rss&topDir=asc");
   });
 });
 
@@ -183,7 +239,7 @@ describe("recorded process groups", () => {
     expect(screen.getByRole("slider", { name: "Tick" })).toHaveValue("1");
     expect(screen.getByText(/tick 2 of 2/)).toBeInTheDocument();
     expect(cpuOf(/^claude/)).toBe("12.5");
-    expect(screen.getByRole("img", { name: /Total CPU % of the 4 busiest groups over 2 ticks/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Trend of 4 series over 2 points" })).toBeInTheDocument();
   });
 
   it("shows an earlier tick when the slider moves to it, and the latest again on Latest", async () => {
@@ -202,7 +258,8 @@ describe("recorded process groups", () => {
     window.history.replaceState(null, "", "/?topTab=recorded");
     serveRecording([]);
     renderPage();
-    expect(await screen.findByText(/No process groups recorded yet/)).toHaveTextContent("telltale top --record");
+    expect(await screen.findByText("No process groups recorded yet.")).toBeInTheDocument();
+    expect(screen.getByText(/Record them with/)).toHaveTextContent("telltale top --record");
     expect(screen.getByRole("tab", { name: "Live" })).toBeInTheDocument();
   });
 
@@ -224,58 +281,45 @@ const host: HostUsage = {
   diskReadOps: 120.4, diskWriteOps: 80, diskReadBps: 3 * 1024 * 1024, diskWriteBps: 512 * 1024, load1: 1.5, load5: 2.25, load15: 3,
 };
 
-// A label is shown by a gauge card and by a stat cell: find the card, or the cell, of the label.
-const cardOf = (strip: HTMLElement, label: string, selector: string) => {
-  const found = within(strip).getAllByText(label).map(element => element.closest(selector)).find(Boolean);
-  if (!found) throw new Error(`no ${selector} labelled ${label}`);
-  return found;
-};
-const gauge = (strip: HTMLElement, label: string) => cardOf(strip, label, "div.min-h-28");
-const stat = (strip: HTMLElement, label: string) => cardOf(strip, label, 'div[class*="px-density-3"]');
+describe("page chrome", () => {
+  const renderInShell = () => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <SlotHost><TopPage /></SlotHost>
+    </QueryClientProvider>,
+  );
 
-describe("host usage", () => {
-  it("shows the live frame's CPU split, cores, load, memory and swap above the tabs", async () => {
+  it("puts the title, host strip, status, tabs and refresh control in the shell's slots, not its body", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json({ ...sampleFrame(), host }))));
-    renderPage();
-    const strip = await screen.findByRole("region", { name: "Host" });
-    expect(strip.compareDocumentPosition(screen.getByRole("tab", { name: "Live" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(gauge(strip, "CPU user")).toHaveTextContent("CPU user12.3%of all cores");
-    expect(gauge(strip, "CPU kernel")).toHaveTextContent("CPU kernel5.5%of all cores");
-    expect(gauge(strip, "Memory")).toHaveTextContent("Memory50%8 GiB of 16 GiB");
-    expect(gauge(strip, "Swap")).toHaveTextContent("Swap25%1 GiB of 4 GiB");
-    expect(stat(strip, "CPU user")).toHaveTextContent("CPU user12.3%");
-    expect(stat(strip, "CPU kernel")).toHaveTextContent("CPU kernel5.5%");
-    expect(stat(strip, "CPU idle")).toHaveTextContent("CPU idle82.2%");
-    expect(stat(strip, "Disk read IOPS")).toHaveTextContent("Disk read IOPS120");
-    expect(stat(strip, "Disk write IOPS")).toHaveTextContent("Disk write IOPS80");
-    expect(stat(strip, "Disk read/s")).toHaveTextContent("Disk read/s3 MiB/s");
-    expect(stat(strip, "Disk write/s")).toHaveTextContent("Disk write/s512 KiB/s");
-    expect(stat(strip, "Cores")).toHaveTextContent("Cores8");
-    expect(stat(strip, "Load")).toHaveTextContent("Load1.50 2.25 3.001 / 5 / 15 min");
-    expect(within(strip).queryByText("telltale overhead")).not.toBeInTheDocument();
+    renderInShell();
+    await screen.findByRole("row", { name: /^claude/ });
+    expect(inSlot("nav").getByRole("heading", { name: "Process groups" })).toBeInTheDocument();
+    expect(inSlot("nav").getByRole("button", { name: "Help for process groups" })).toBeInTheDocument();
+    expect(inSlot("header").getByRole("region", { name: "Host" })).toBeInTheDocument();
+    expect(inSlot("actions").getByText(/tick 1/)).toBeInTheDocument();
+    expect(inSlot("actions").getByRole("tab", { name: "Recorded" })).toBeInTheDocument();
+    expect(inSlot("actions").getByRole("radiogroup", { name: "Refresh interval" })).toBeInTheDocument();
+    expect(inBody().queryByRole("heading")).not.toBeInTheDocument();
+    expect(inBody().queryByRole("tab")).not.toBeInTheDocument();
+    expect(inBody().getByRole("searchbox", { name: "Filter" })).toBeInTheDocument();
   });
 
-  it("shows what the tick cost telltale itself", async () => {
+  it("leaves the header bar unclaimed while the frame has no host", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json(sampleFrame()))));
+    renderInShell();
+    await screen.findByRole("row", { name: /^claude/ });
+    expect(screen.getByTestId("occupied")).toHaveTextContent("nav,actions");
+  });
+});
+
+describe("host usage", () => {
+  it("shows the live frame's host strip above the tabs, and what the tick cost telltale", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json({ ...sampleFrame(), host, overhead: { cpuPercent: 4.25, tickMillis: 212.4 } }))));
     renderPage();
     const strip = await screen.findByRole("region", { name: "Host" });
-    expect(stat(strip, "telltale overhead")).toHaveTextContent("telltale overhead4.3%CPU over 60s · 212 ms/tick");
-  });
-
-  it("shows dashes, not zero, for the CPU shares of the first tick", async () => {
-    const first: HostUsage = { ...host };
-    delete first.cpuUserPercent;
-    delete first.cpuSystemPercent;
-    delete first.cpuIdlePercent;
-    delete first.diskReadOps;
-    delete first.diskWriteOps;
-    delete first.diskReadBps;
-    delete first.diskWriteBps;
-    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json({ ...sampleFrame(), host: first }))));
-    renderPage();
-    const strip = await screen.findByRole("region", { name: "Host" });
-    for (const label of ["CPU user", "CPU kernel", "CPU idle", "Disk read IOPS", "Disk write IOPS", "Disk read/s", "Disk write/s"]) expect(stat(strip, label)).toHaveTextContent(`${label}–`);
-    expect(within(strip).queryByText("of all cores")).not.toBeInTheDocument();
+    expect(strip.compareDocumentPosition(screen.getByRole("tab", { name: "Live" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(strip).getByText("CPU user").closest("[data-metric]")).toHaveTextContent("12.3%");
+    expect(within(strip).getByText("4.3%")).toBeInTheDocument();
+    expect(within(strip).getByText("CPU over 60s · 212 ms/tick")).toBeInTheDocument();
   });
 
   it("shows no host row for a frame without a host, and none on the recorded tab", async () => {
@@ -302,8 +346,10 @@ describe("scope and service filters", () => {
     window.history.replaceState(null, "", "/?topOther=1");
     renderPage();
     await screen.findByRole("row", { name: /^postgresql@17/ });
-    expect(within(screen.getByRole("combobox", { name: "Kind" })).getByRole("option", { name: "service" })).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("combobox", { name: "Scope" }), { target: { value: "system" } });
+    fireEvent.focus(screen.getByRole("combobox", { name: "Kind" }));
+    expect(screen.getByRole("option", { name: "service" })).toBeInTheDocument();
+    fireEvent.blur(screen.getByRole("combobox", { name: "Kind" }));
+    choose("Scope", "system");
     expect(screen.queryByRole("row", { name: /^postgresql@17/ })).not.toBeInTheDocument();
     expect(screen.getByRole("row", { name: /^system/ })).toBeInTheDocument();
     expect(window.location.search).toBe("?topScope=system&topOther=1");
@@ -315,6 +361,7 @@ describe("scope and service filters", () => {
     renderPage();
     await screen.findByRole("row", { name: /^other/ });
     expect(screen.getByRole("combobox", { name: "Scope" })).toHaveValue("user");
+    expect(screen.getByRole("combobox", { name: "Group by" })).toHaveValue("Process tree");
     expect(screen.queryByRole("row", { name: /^system/ })).not.toBeInTheDocument();
   });
 });

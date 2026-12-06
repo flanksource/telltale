@@ -193,6 +193,29 @@ var _ = Describe("sqlite read side", func() {
 		_, err = query.CollectRows(read.Rows(context.Background(), s.Refs, read.Query{Where: "row.value +"}))
 		Expect(err).To(HaveOccurred())
 	})
+	It("returns every row exactly once, in profile order, across more than one page", func() {
+		const total = 1234
+		dir := GinkgoT().TempDir()
+		_, c := fixture(dir, "run-pages")
+		base := time.Now().UTC().Truncate(time.Second)
+		want := make([]any, 0, total)
+		for i := range total {
+			appendRow(c, reading{At: base.Add(time.Duration(i) * time.Millisecond), Value: float64(i), Label: "paged"})
+			want = append([]any{HaveKeyWithValue("value", BeNumerically("==", i))}, want...)
+		}
+		s, err := read.Resolve("read_fixture", read.Scope{DataDir: dir})
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(s.Close)
+		rows, err := query.CollectRows(read.Rows(context.Background(), s.Refs, read.Query{All: true}))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(rows).To(HaveExactElements(want...))
+		rows, err = query.CollectRows(read.Rows(context.Background(), s.Refs, read.Query{All: true, Sort: "seq"}))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(rows).To(HaveLen(total))
+		for i, row := range rows {
+			Expect(row).To(HaveKeyWithValue("value", BeNumerically("==", i)))
+		}
+	})
 	It("follows appends through the read-only opener, then drains and ends on capture seal", func() {
 		dir := GinkgoT().TempDir()
 		_, c := fixture(dir, "run-follow")

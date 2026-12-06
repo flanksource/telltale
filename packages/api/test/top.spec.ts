@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:c
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 let testDir: string;
 let server: ChildProcessWithoutNullStreams;
@@ -34,15 +34,22 @@ beforeAll(async () => {
     spec: { postgres: { url: { value: postgresMetricsURL ?? "postgres://localhost/example" } } },
   }));
   await writeFile(join(connections, "metrics.yaml"), "apiVersion: mission-control.flanksource.com/v1\nkind: Connection\nmetadata: {name: metrics}\nspec: {type: prometheus, url: {value: 'http://localhost:9090'}}\n");
+});
+
+// Independent tests sample the host without consuming each other's rolling CPU budget.
+beforeEach(async () => {
   apiURL = await serve();
 });
 
-afterAll(async () => {
-  if (server?.exitCode === null) {
+afterEach(async () => {
+  if (server?.exitCode === null && server.signalCode === null) {
     const stopped = once(server, "exit");
     server.kill("SIGTERM");
     expect(await stopped).toEqual([0, null]);
   }
+});
+
+afterAll(async () => {
   await rm(testDir, { recursive: true, force: true });
 });
 

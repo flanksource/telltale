@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/flanksource/commons-db/query"
-	"github.com/flanksource/commons-db/recordstore"
-	"github.com/flanksource/commons-db/recordstore/sqlite"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/flanksource/commons-db/query"
+	"github.com/flanksource/commons-db/recordstore"
+	"github.com/flanksource/commons-db/recordstore/sqlite"
+	"github.com/flanksource/telltale/internal/storage"
 )
 
 type Journal interface {
@@ -18,11 +20,15 @@ type Journal interface {
 	Events(context.Context) ([]Event, error)
 	Close() error
 }
-type journal struct{ backend *recordstore.Notifier }
+type journal struct {
+	backend *recordstore.Notifier
+	path    string
+	writer  func() error
+}
 
 // JournalPath is the rule event journal of dataDir.
 func JournalPath(dataDir string) string {
-	return filepath.Join(dataDir, "monitor", "events.sqlite")
+	return storage.RulesPath(dataDir)
 }
 
 func OpenJournal(dataDir string) (Journal, error) {
@@ -33,7 +39,7 @@ func OpenJournal(dataDir string) (Journal, error) {
 	if err := schemas.Register("rule_event", []query.ColumnDef{{Name: "event", Type: query.ColumnTypeString}}, recordstore.KindOptions{}); err != nil {
 		return nil, err
 	}
-	backend, err := sqlite.Open(sqlite.Options{Path: JournalPath(dataDir), Schema: schemas.Kind, SweepInterval: time.Hour})
+	backend, err := sqlite.Open(sqlite.Options{Path: JournalPath(dataDir), Schema: schemas.Kind, SweepInterval: time.Hour, TrackIngestion: true})
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +50,11 @@ func OpenJournal(dataDir string) (Journal, error) {
 	if _, err := watch.Append(context.Background(), "monitor", "rule_event", nil); err != nil {
 		return nil, errors.Join(err, watch.Close())
 	}
-	return &journal{backend: watch}, nil
+	writer, err := storage.LeaseWriter(backend.Path())
+	if err != nil {
+		return nil, errors.Join(err, watch.Close())
+	}
+	return &journal{backend: watch, path: backend.Path(), writer: writer}, nil
 }
 func (j *journal) Append(ctx context.Context, event Event) error {
 	data, err := json.Marshal(event)
@@ -67,6 +77,9 @@ func (j *journal) Events(ctx context.Context) ([]Event, error) {
 	if errors.Is(err, recordstore.ErrNotFound) {
 		return events, nil
 	}
+	if err == nil {
+		storage.ObserveQuery(ctx, j.path)
+	}
 	return events, err
 }
 
@@ -79,4 +92,4 @@ func readEvent(row recordstore.Row) (Event, error) {
 	err := json.Unmarshal([]byte(data), &event)
 	return event, err
 }
-func (j *journal) Close() error { return j.backend.Close() }
+func (j *journal) Close() error { return errors.Join(j.backend.Close(), j.writer()) }

@@ -1212,6 +1212,56 @@ spec:
                         title: Spans
                         type: array
                         x-kubernetes-list-type: atomic
+                      top:
+                        items:
+                          properties:
+                            connection:
+                              description: Saved OpenSearch connection to monitor
+                              title: Connection
+                              type: string
+                            name:
+                              description: Names the capture's session; empty takes
+                                <definition>-<section>-<group>-<type>-<n>
+                              title: Name
+                              type: string
+                            params:
+                              description: Values for the saved query profile
+                              title: Profile parameters
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            poll:
+                              description: Interval for connection monitoring; defaults
+                                to 5s
+                              title: Poll
+                              type: string
+                            profile:
+                              description: Saved OpenSearch-backed query profile to
+                                run once
+                              title: Profile
+                              type: string
+                            queryId:
+                              description: Match this exact X-Opaque-Id on the connection
+                              title: Query ID
+                              type: string
+                            runId:
+                              description: Telltale query run started with --opensearch-activity
+                              title: Source run ID
+                              type: string
+                            stream:
+                              description: Activity stream to follow when a source
+                                run contains several
+                              title: Source stream
+                              type: string
+                            top:
+                              description: Number of active searches to retain per
+                                cluster sample; defaults to 50
+                              format: int32
+                              title: Top
+                              type: integer
+                          type: object
+                        title: Search activity
+                        type: array
+                        x-kubernetes-list-type: atomic
                     title: OpenSearch
                     type: object
                   postgres:
@@ -1773,6 +1823,11 @@ spec:
                                 <definition>-<section>-<group>-<type>-<n>
                               title: Name
                               type: string
+                            opensearchActivity:
+                              description: Retain task samples and progress for OpenSearch-backed
+                                reads
+                              title: Record OpenSearch activity
+                              type: boolean
                             pagingMode:
                               type: string
                             pagingThreshold:
@@ -2033,6 +2088,13 @@ spec:
                                 <definition>-<section>-<group>-<type>-<n>
                               title: Name
                               type: string
+                            opensearchActivity:
+                              description: Retain task samples and progress for OpenSearch-backed
+                                reads
+                              title: Record OpenSearch activity
+                              type: boolean
+                            operationField:
+                              type: string
                             pagingMode:
                               type: string
                             pagingThreshold:
@@ -2044,6 +2106,10 @@ spec:
                               title: Params
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
+                            parentIdField:
+                              type: string
+                            parentRefType:
+                              type: string
                             query:
                               title: Query
                               type: string
@@ -2247,7 +2313,16 @@ spec:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
+                            serviceField:
+                              type: string
                             sourceExcludes:
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            spanIdField:
+                              type: string
+                            statusFields:
                               items:
                                 type: string
                               type: array
@@ -2256,11 +2331,26 @@ spec:
                               description: End of the window; empty is now
                               title: To
                               type: string
+                            traceIdField:
+                              type: string
                             untilStopped:
                               description: Read once when the run stops over the whole
                                 run
                               title: Until stopped
                               type: boolean
+                            unwrap:
+                              items:
+                                properties:
+                                  as:
+                                    type: string
+                                  field:
+                                    type: string
+                                required:
+                                - field
+                                - as
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
                           type: object
                         title: OpenTelemetry
                         type: array
@@ -2341,6 +2431,11 @@ spec:
                                 <definition>-<section>-<group>-<type>-<n>
                               title: Name
                               type: string
+                            opensearchActivity:
+                              description: Retain task samples and progress for OpenSearch-backed
+                                reads
+                              title: Record OpenSearch activity
+                              type: boolean
                             params:
                               description: The query's params by name
                               title: Params
@@ -2518,8 +2613,8 @@ spec:
                               type: array
                               x-kubernetes-list-type: atomic
                             from:
-                              description: Historical window start in RFC3339; empty
-                                follows from now
+                              description: Historical window start as a timestamp
+                                or date math; empty follows from now
                               title: From
                               type: string
                             name:
@@ -2532,8 +2627,8 @@ spec:
                               title: Poll
                               type: string
                             to:
-                              description: Historical window end in RFC3339; empty
-                                uses server time
+                              description: Historical window end as a timestamp or
+                                date math; empty uses server time
                               title: To
                               type: string
                           type: object
@@ -3201,6 +3296,7 @@ spec:
                               title: OGNL expression
                               type: string
                             intervalMs:
+                              description: Defaults to 1000
                               format: int32
                               title: Interval in milliseconds
                               type: integer
@@ -3212,6 +3308,10 @@ spec:
                                 <definition>-<section>-<group>-<type>-<n>
                               title: Name
                               type: string
+                            untilStopped:
+                              description: Evaluate at explicit checkpoints only
+                              title: Until stopped
+                              type: boolean
                           required:
                           - expression
                           type: object

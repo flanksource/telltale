@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/flanksource/commons-db/cmd/query/sessionstore"
 	"github.com/flanksource/commons-db/query"
 
 	// A store's result profiles page through the sqlite provider.
@@ -19,6 +18,7 @@ import (
 	"github.com/flanksource/commons-db/recordstore"
 	"github.com/flanksource/commons-db/recordstore/probe"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
+	"github.com/flanksource/telltale/internal/storage"
 	"github.com/flanksource/telltale/pkg/tracing"
 )
 
@@ -54,27 +54,21 @@ func Open(options OpenOptions) (*tracing.Runtime, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	sessionStore := options.SessionStore
-	if sessionStore == nil {
-		sessionStore, err = sessionstore.NewMemoryKVStore(sessionstore.KVStoreOptions{})
-		if err != nil {
-			return nil, nil, err
-		}
-	}
 	results, err := recordresults.Open(recordresults.OpenOptions{
 		Prefix: Prefix, ConnectionName: Prefix, Register: options.Kinds.RegisterResultTypes,
+		TrackIngestion: true, OnQuery: storage.ObserveQuery,
 		Schemas:  schemas,
 		Settings: recordstore.Settings{Prefix: Prefix, Backend: recordstore.BackendSQLite, Dir: options.Dir, TTL: options.Retention},
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("open trace store %s: %w", options.Dir, err)
 	}
-	options.Registry.Store = sessionStore
+	options.Registry.Store = options.SessionStore
 	options.Registry.BeforeRead = results.Registry.BeforeRead
 	return &tracing.Runtime{
 		Kinds: options.Kinds, Results: results,
 		Probes:   probe.NewManager(probe.ManagerOptions{LockDir: filepath.Join(options.Dir, "locks")}),
-		Sessions: query.NewSessionRegistry(options.Registry), SessionStore: sessionStore,
+		Sessions: query.NewSessionRegistry(options.Registry), SessionStore: options.SessionStore,
 	}, results.Close, nil
 }
 
