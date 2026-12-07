@@ -95,7 +95,7 @@ func newRoute(ctx Connections, policy endpoint.Policy) (*route, error) {
 	for _, rule := range policy.Rules {
 		for _, action := range rule.Actions {
 			_, verb, _ := endpoint.SplitAction(action)
-			if err := validVerb(f, verb); err != nil {
+			if err := validAction(f, verb); err != nil {
 				return nil, fmt.Errorf("action %s: %w", action, err)
 			}
 		}
@@ -288,7 +288,7 @@ func (r *route) authorize(target, verb, operation string) (string, bool) {
 
 func (r *route) matchesAction(action, target, verb, operation string) bool {
 	ruleTarget, ruleVerb, _ := endpoint.SplitAction(action)
-	if ruleVerb != "*" && ruleVerb != verb && (operation == "" || ruleVerb != operation) {
+	if ruleVerb != "*" && ruleVerb != verb && (operation == "" || !operationMatch(ruleVerb, operation)) {
 		return false
 	}
 	return ruleTarget == r.family.target || r.family.targetMatch(ruleTarget, target)

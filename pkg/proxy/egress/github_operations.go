@@ -1,6 +1,10 @@
 package egress
 
-import "strings"
+import (
+	"path"
+	"slices"
+	"strings"
+)
 
 //go:generate go run ../../../hack/githubops
 
@@ -36,6 +40,15 @@ var githubRoutes = func() map[string][]githubRoute {
 	return routes
 }()
 
+// githubOperationIDs are the operation names a github rule may use.
+func githubOperationIDs() []string {
+	var ids []string
+	for _, op := range githubOperations {
+		ids = append(ids, op.id)
+	}
+	return ids
+}
+
 // githubOperationID is the operation a request's lowercased path segments
 // route to, or "" when no template matches. A literal segment beats a
 // parameter, so /pulls/comments is never read as pull number "comments".
@@ -57,4 +70,15 @@ func githubOperationID(method string, segments []string) string {
 		}
 	}
 	return best
+}
+
+// operationMatch reports whether a rule's verb glob names operation.
+func operationMatch(pattern, operation string) bool {
+	ok, err := path.Match(pattern, operation)
+	return err == nil && ok
+}
+
+// namesOperation reports whether pattern matches at least one operation.
+func (f *family) namesOperation(pattern string) bool {
+	return slices.ContainsFunc(f.operations, func(id string) bool { return operationMatch(pattern, id) })
 }

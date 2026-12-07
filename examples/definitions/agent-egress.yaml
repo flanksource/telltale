@@ -16,5 +16,9 @@ spec:
             placeholder: ghp_FLANKSOURCE00000000000000000000000000
             rules:
               - actions: [user:read, "flanksource/*:read", graphql:read]
+              # An operation, named as GitHub's OpenAPI description names it,
+              # applies to the repositories its target names; github: names
+              # every target. Writes no rule names get 403.
+              - actions: ["flanksource/*:pulls/create", "flanksource/*:pulls/update", "flanksource/*:issues/create-comment"]
               - effect: forbid
-                actions: ["flanksource/*:write"]
+                actions: ["github:repos/delete", "github:repos/update", "github:gists/*", "github:orgs/*"]

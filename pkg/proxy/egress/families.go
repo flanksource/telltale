@@ -27,6 +27,9 @@ type family struct {
 	header     string
 	defaultURL string
 	verbs      []string
+	// operations are the operation names a rule may use as its verb, beside
+	// verbs.
+	operations []string
 	// caseless targets are compared lowercased, as the upstream treats them.
 	caseless bool
 	// scheme prefixes the credential when the dispatcher sets the header
@@ -46,7 +49,7 @@ var families = map[string]*family{
 	models.ConnectionTypeGithub: {
 		target: "github", header: "Authorization", scheme: "Bearer",
 		defaultURL: "https://api.github.com",
-		verbs:      []string{"read", "write"}, caseless: true, access: githubAccess,
+		verbs:      []string{"read", "write"}, operations: githubOperationIDs(), caseless: true, access: githubAccess,
 	},
 	models.ConnectionTypeAnthropic: {
 		target: "ai", header: "X-Api-Key",
@@ -173,6 +176,7 @@ func segmentsMatch(pattern, target []string) bool {
 	return err == nil && ok && segmentsMatch(pattern[1:], target[1:])
 }
 
+// targetMatch matches a rule or match target against a decoded one.
 func (f *family) targetMatch(pattern, target string) bool {
 	if f.caseless {
 		pattern = strings.ToLower(pattern)
@@ -181,9 +185,14 @@ func (f *family) targetMatch(pattern, target string) bool {
 	return globMatch(pattern, target)
 }
 
-func validVerb(f *family, verb string) error {
-	if verb == "*" || slices.Contains(f.verbs, verb) {
+// validAction is what an endpoint refuses of an action at load: a verb its
+// connection type does not know.
+func validAction(f *family, verb string) error {
+	if verb == "*" || slices.Contains(f.verbs, verb) || f.namesOperation(verb) {
 		return nil
 	}
-	return fmt.Errorf("verb %q is not one of %s (operation names need an operation table telltale does not have yet)", verb, strings.Join(append([]string{"*"}, f.verbs...), ", "))
+	if len(f.operations) > 0 {
+		return fmt.Errorf("verb %q is not one of %s, nor an operation telltale knows", verb, strings.Join(append([]string{"*"}, f.verbs...), ", "))
+	}
+	return fmt.Errorf("verb %q is not one of %s", verb, strings.Join(append([]string{"*"}, f.verbs...), ", "))
 }
