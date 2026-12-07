@@ -95,7 +95,7 @@ func newRoute(ctx Connections, policy endpoint.Policy) (*route, error) {
 	for _, rule := range policy.Rules {
 		for _, action := range rule.Actions {
 			_, verb, _ := endpoint.SplitAction(action)
-			if err := validVerb(f, verb); err != nil {
+			if err := validAction(f, verb); err != nil {
 				return nil, fmt.Errorf("action %s: %w", action, err)
 			}
 		}
@@ -208,7 +208,7 @@ func (d *Dispatcher) Decide(r *http.Request) Decision {
 		return refuse(name, "request path is not canonical")
 	}
 	if reason, ok := route.authorize(target, verb, operation); !ok {
-		return refuse(name, "%s:%s %s", target, verb, reason)
+		return refuse(name, "%s:%s %s", target, verbOf(verb, operation), reason)
 	}
 	header := r.Header.Get(route.family.header)
 	authenticate := false
@@ -221,12 +221,12 @@ func (d *Dispatcher) Decide(r *http.Request) Decision {
 		authenticate = true
 	}
 	if !authenticate {
-		return Decision{Endpoint: name, Reason: fmt.Sprintf("%s:%s permitted by %s; forwarded with the client's own credentials", target, verb, name)}
+		return Decision{Endpoint: name, Reason: fmt.Sprintf("%s:%s permitted by %s; forwarded with the client's own credentials", target, verbOf(verb, operation), name)}
 	}
 	upstream := r.Clone(r.Context())
 	upstream.Header.Del(route.family.header)
 	return Decision{Endpoint: name, Upstream: upstream, Transport: route.transport,
-		Reason: fmt.Sprintf("%s:%s permitted by %s; authenticated by %s", target, verb, name, route.policy.Connection)}
+		Reason: fmt.Sprintf("%s:%s permitted by %s; authenticated by %s", target, verbOf(verb, operation), name, route.policy.Connection)}
 }
 
 // matchRoute finds the endpoint that routes r, and the access r decodes to
@@ -288,7 +288,7 @@ func (r *route) authorize(target, verb, operation string) (string, bool) {
 
 func (r *route) matchesAction(action, target, verb, operation string) bool {
 	ruleTarget, ruleVerb, _ := endpoint.SplitAction(action)
-	if ruleVerb != "*" && ruleVerb != verb && (operation == "" || ruleVerb != operation) {
+	if ruleVerb != "*" && ruleVerb != verb && (operation == "" || !operationMatch(ruleVerb, operation)) {
 		return false
 	}
 	return ruleTarget == r.family.target || r.family.targetMatch(ruleTarget, target)
@@ -310,6 +310,14 @@ func (r *route) matchesCredentialHeader(name, value string) bool {
 // containsPlaceholder reports whether text holds any endpoint's placeholder.
 func (d *Dispatcher) containsPlaceholder(text string) bool {
 	return text != "" && slices.ContainsFunc(d.routes, func(r *route) bool { return r.placeholder != "" && strings.Contains(text, r.placeholder) })
+}
+
+// verbOf is how a decision names an access: by its operation when known.
+func verbOf(verb, operation string) string {
+	if operation != "" {
+		return operation
+	}
+	return verb
 }
 
 func endpointName(r *route) string {
