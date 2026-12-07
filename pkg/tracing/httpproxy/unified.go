@@ -61,7 +61,7 @@ func (p *UnifiedParams) Validate() error {
 		return p.Options.Validate()
 	}
 	if p.configured() {
-		return fmt.Errorf("listen and export configure the proxy: they apply only to the %s seam, not %s", target.Proxy, p.Target.Seam)
+		return fmt.Errorf("listen, export and ca configure the proxy: they apply only to the %s seam, not %s", target.Proxy, p.Target.Seam)
 	}
 	return p.httpParams().Validate()
 }

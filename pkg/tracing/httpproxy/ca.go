@@ -72,6 +72,27 @@ func newAuthority() (*authority, error) {
 	}, nil
 }
 
+// loadAuthority reads a CA a proxy keeps across starts. It must be a CA,
+// valid now, and its key must match its certificate.
+func loadAuthority(certPath, keyPath string) (*authority, error) {
+	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("ca: %w", err)
+	}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		return nil, fmt.Errorf("ca %s: %w", certPath, err)
+	}
+	if !leaf.IsCA || leaf.KeyUsage&x509.KeyUsageCertSign == 0 {
+		return nil, fmt.Errorf("ca %s is not a certificate authority that can sign certificates", certPath)
+	}
+	if now := time.Now(); now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
+		return nil, fmt.Errorf("ca %s is valid only from %s to %s", certPath, leaf.NotBefore.Format(time.RFC3339), leaf.NotAfter.Format(time.RFC3339))
+	}
+	cert.Leaf = leaf
+	return &authority{cert: cert, certPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf.Raw})}, nil
+}
+
 // writeCert writes the authority's certificate, and only it, as ca.pem in a
 // new temporary directory the capture removes once it ends.
 func (a *authority) writeCert() (dir, path string, err error) {

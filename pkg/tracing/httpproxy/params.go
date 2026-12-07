@@ -66,12 +66,22 @@ type Options struct {
 	// system roots when, under mitm, it connects to the real server, such as a
 	// local test server's own certificate. It is read when the capture starts.
 	UpstreamCA string `json:"upstreamCA,omitempty" clicky:"title=Upstream CA file,desc=PEM file of authorities the proxy trusts beside the system roots under mitm" seams:"proxy"`
+	// CA is a CA certificate and key a mitm proxy signs with on every start,
+	// in place of one generated per run, so a long-lived gateway's clients
+	// trust it once. Both files are read when the capture starts.
+	CA CAFiles `json:"ca,omitzero" clicky:"title=CA,desc=PEM CA certificate and key files to sign with instead of a per-run CA" seams:"proxy"`
 	// Listen is the host:port the proxy binds; empty is a free loopback port.
 	// A port another process holds fails the start.
 	Listen string `json:"listen,omitempty" clicky:"title=Listen,desc=host:port the proxy listens on such as 127.0.0.1:18080; empty takes a free loopback port" seams:"proxy"`
 	// Export renames the variables the proxy is exported under, so two
 	// proxies in one run each point the command at their own.
 	Export Export `json:"export,omitzero" clicky:"title=Export,desc=Variable names the proxy and its CA are exported under" seams:"proxy"`
+}
+
+// CAFiles are the PEM files of a CA a mitm proxy keeps across starts.
+type CAFiles struct {
+	Cert string `json:"cert,omitempty" clicky:"title=Certificate file"`
+	Key  string `json:"key,omitempty" clicky:"title=Key file"`
 }
 
 // Export names the variables a proxy capture exports. An empty name keeps the
@@ -105,6 +115,15 @@ func (p Options) Validate() error {
 	if p.UpstreamCA != "" && p.Mode != ModeMITM {
 		return fmt.Errorf("upstreamCA applies only to mode %q: a %q tunnel is verified by its client", ModeMITM, p.Mode)
 	}
+	if (p.CA.Cert != "" && strings.TrimSpace(p.CA.Cert) == "") || (p.CA.Key != "" && strings.TrimSpace(p.CA.Key) == "") {
+		return errors.New("ca cert and key must not be blank")
+	}
+	if p.CA != (CAFiles{}) && p.Mode != ModeMITM {
+		return fmt.Errorf("ca applies only to mode %q: a %q proxy decrypts nothing", ModeMITM, p.Mode)
+	}
+	if (p.CA.Cert == "") != (p.CA.Key == "") {
+		return errors.New("ca needs both cert and key")
+	}
 	if p.Export.CA != "" && p.Mode != ModeMITM {
 		return fmt.Errorf("export.ca applies only to mode %q: a %q proxy has no CA to export", ModeMITM, p.Mode)
 	}
@@ -122,7 +141,9 @@ func (p Options) listenAddress() string {
 
 // configured reports whether any proxy-only option is set, which only the
 // proxy seam honours.
-func (p Options) configured() bool { return p.Listen != "" || p.Export != Export{} }
+func (p Options) configured() bool {
+	return p.Listen != "" || p.Export != Export{} || p.CA != CAFiles{}
+}
 
 func (e Export) validate() error {
 	var errs []error
