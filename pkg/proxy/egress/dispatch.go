@@ -57,7 +57,7 @@ func New(ctx Connections, policies []endpoint.Policy) (*Dispatcher, error) {
 			return nil, fmt.Errorf("endpoint %s: %w", policy.Name, err)
 		}
 		for _, other := range d.routes {
-			if reason := overlap(other, r); reason != "" {
+			if reason := overlapReason(other, r); reason != "" {
 				return nil, fmt.Errorf("endpoints %s and %s route the same requests at equal precedence: %s", other.policy.Name, r.policy.Name, reason)
 			}
 		}
@@ -291,7 +291,7 @@ func (r *route) covers(action, target, verb, operation string) bool {
 	if ruleVerb != "*" && ruleVerb != verb && (operation == "" || ruleVerb != operation) {
 		return false
 	}
-	return ruleTarget == r.family.target || globMatch(ruleTarget, target)
+	return ruleTarget == r.family.target || r.family.targetMatch(ruleTarget, target)
 }
 
 // carriesIn reports whether value is this endpoint's placeholder in its

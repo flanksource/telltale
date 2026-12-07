@@ -14,7 +14,7 @@ func (r *route) specificity(target string) int {
 		rank = 0
 	}
 	for _, pattern := range r.policy.Match {
-		if !globMatch(pattern, target) {
+		if !r.family.targetMatch(pattern, target) {
 			continue
 		}
 		if hasMeta(pattern) {
@@ -29,9 +29,9 @@ func (r *route) specificity(target string) int {
 	return (len(r.prefix)+1)*3 + rank
 }
 
-// overlap is why two endpoints could route one request at equal precedence,
+// overlapReason is why two endpoints could route one request at equal precedence,
 // or "" when one always wins or they never meet.
-func overlap(a, b *route) string {
+func overlapReason(a, b *route) string {
 	if a.scheme != b.scheme || a.hostport != b.hostport || a.prefix != b.prefix {
 		return ""
 	}
@@ -40,6 +40,9 @@ func overlap(a, b *route) string {
 	}
 	for _, x := range a.policy.Match {
 		for _, y := range b.policy.Match {
+			if a.family.caseless || b.family.caseless {
+				x, y = strings.ToLower(x), strings.ToLower(y)
+			}
 			if hasMeta(x) == hasMeta(y) && mayOverlap(x, y) {
 				return fmt.Sprintf("match %q and %q can both cover one target", x, y)
 			}

@@ -9,11 +9,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
 
 	"github.com/flanksource/commons-db/models"
+	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/parser"
 )
 
 // family is what telltale knows of one connection type: the header its
@@ -24,6 +27,8 @@ type family struct {
 	header     string
 	defaultURL string
 	verbs      []string
+	// caseless targets are compared lowercased, as the upstream treats them.
+	caseless bool
 	// scheme prefixes the credential when the dispatcher sets the header
 	// itself; http connections set it through their own transport.
 	scheme string
@@ -41,7 +46,7 @@ var families = map[string]*family{
 	models.ConnectionTypeGithub: {
 		target: "github", header: "Authorization", scheme: "Bearer",
 		defaultURL: "https://api.github.com",
-		verbs:      []string{"read", "write"}, access: githubAccess,
+		verbs:      []string{"read", "write"}, caseless: true, access: githubAccess,
 	},
 	models.ConnectionTypeAnthropic: {
 		target: "ai", header: "X-Api-Key",
@@ -88,6 +93,12 @@ func githubAccess(r *http.Request, rel string, body []byte) (string, string, str
 		return "graphql", verb, ""
 	}
 	parts := strings.Split(strings.TrimPrefix(rel, "/"), "/")
+	for i, part := range parts {
+		if unescaped, err := url.PathUnescape(part); err == nil {
+			part = unescaped
+		}
+		parts[i] = strings.ToLower(part)
+	}
 	target := "github"
 	switch {
 	case len(parts) >= 3 && parts[0] == "repos":
@@ -102,42 +113,20 @@ func githubAccess(r *http.Request, rel string, body []byte) (string, string, str
 	return target, methodVerb(r.Method), ""
 }
 
-// graphqlQuery reports whether document defines only queries and
-// fragments: every top-level definition is a bare selection set or starts
-// with query or fragment, strings and comments skipped.
+// graphqlQuery reports whether document parses cleanly and defines only
+// query operations (plus any fragments), rejecting mutations, subscriptions,
+// empty documents, and syntax errors.
 func graphqlQuery(document string) bool {
-	depth, operations := 0, 0
-	for i := 0; i < len(document); i++ {
-		switch c := document[i]; {
-		case c == '#':
-			for i < len(document) && document[i] != '\n' {
-				i++
-			}
-		case c == '"':
-			for i++; i < len(document) && document[i] != '"'; i++ {
-				if document[i] == '\\' {
-					i++
-				}
-			}
-		case c == '{' || c == '(':
-			if depth == 0 && c == '{' {
-				operations++
-			}
-			depth++
-		case c == '}' || c == ')':
-			depth--
-		case depth == 0 && (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'):
-			start := i
-			for i < len(document) && (document[i] >= 'a' && document[i] <= 'z' || document[i] >= 'A' && document[i] <= 'Z' || document[i] >= '0' && document[i] <= '9' || document[i] == '_') {
-				i++
-			}
-			if word := document[start:i]; word == "mutation" || word == "subscription" {
-				return false
-			}
-			i--
+	doc, err := parser.ParseQuery(&ast.Source{Input: document})
+	if err != nil || len(doc.Operations) == 0 {
+		return false
+	}
+	for _, op := range doc.Operations {
+		if op.Operation != ast.Query {
+			return false
 		}
 	}
-	return operations > 0 && depth == 0
+	return true
 }
 
 // aiAccess decodes a request to the model its body names: inference is a
@@ -180,6 +169,14 @@ func segmentsMatch(pattern, target []string) bool {
 	}
 	ok, err := path.Match(pattern[0], target[0])
 	return err == nil && ok && segmentsMatch(pattern[1:], target[1:])
+}
+
+func (f *family) targetMatch(pattern, target string) bool {
+	if f.caseless {
+		pattern = strings.ToLower(pattern)
+		target = strings.ToLower(target)
+	}
+	return globMatch(pattern, target)
 }
 
 func validVerb(f *family, verb string) error {
