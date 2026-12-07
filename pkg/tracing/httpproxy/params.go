@@ -115,6 +115,9 @@ func (p Options) Validate() error {
 	if p.UpstreamCA != "" && p.Mode != ModeMITM {
 		return fmt.Errorf("upstreamCA applies only to mode %q: a %q tunnel is verified by its client", ModeMITM, p.Mode)
 	}
+	if (p.CA.Cert != "" && strings.TrimSpace(p.CA.Cert) == "") || (p.CA.Key != "" && strings.TrimSpace(p.CA.Key) == "") {
+		return errors.New("ca cert and key must not be blank")
+	}
 	if p.CA != (CAFiles{}) && p.Mode != ModeMITM {
 		return fmt.Errorf("ca applies only to mode %q: a %q proxy decrypts nothing", ModeMITM, p.Mode)
 	}
