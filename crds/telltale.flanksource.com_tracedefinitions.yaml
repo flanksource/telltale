@@ -4085,6 +4085,18 @@ spec:
                             (at most 4MiB; 0 keeps none)
                           title: Bodies
                           type: string
+                        ca:
+                          description: PEM CA certificate and key files to sign with
+                            instead of a per-run CA
+                          properties:
+                            cert:
+                              title: Certificate file
+                              type: string
+                            key:
+                              title: Key file
+                              type: string
+                          title: CA
+                          type: object
                         export:
                           description: Variable names the proxy and its CA are exported
                             under

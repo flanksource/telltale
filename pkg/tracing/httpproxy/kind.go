@@ -44,7 +44,7 @@ func (proxy) Prepare(ctx dbcontext.Context, params Params, records tracing.Emitt
 	if err != nil {
 		return ctx, nil, err
 	}
-	ca, caDir, caPath, err := mitmAuthority(params.Mode)
+	ca, caDir, caPath, err := mitmAuthority(params.Mode, params.CA)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -64,11 +64,16 @@ func (proxy) Prepare(ctx dbcontext.Context, params Params, records tracing.Emitt
 	return ctx, func() error { return errors.Join(rec.close(), removeDir(caDir)) }, nil
 }
 
-// mitmAuthority generates a mitm capture's CA and writes its certificate; a
-// connect capture has none.
-func mitmAuthority(mode Mode) (ca *authority, dir, path string, err error) {
+// mitmAuthority is a mitm capture's CA and the certificate file its
+// processes trust: the configured one as it is, or one generated and written
+// for this run; a connect capture has none.
+func mitmAuthority(mode Mode, files CAFiles) (ca *authority, dir, path string, err error) {
 	if mode != ModeMITM {
 		return nil, "", "", nil
+	}
+	if files.Cert != "" {
+		ca, err = loadAuthority(files.Cert, files.Key)
+		return ca, "", files.Cert, err
 	}
 	if ca, err = newAuthority(); err != nil {
 		return nil, "", "", err
