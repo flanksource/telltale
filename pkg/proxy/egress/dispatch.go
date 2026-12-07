@@ -56,6 +56,11 @@ func New(ctx Connections, policies []endpoint.Policy) (*Dispatcher, error) {
 		if err != nil {
 			return nil, fmt.Errorf("endpoint %s: %w", policy.Name, err)
 		}
+		for _, other := range d.routes {
+			if reason := overlap(other, r); reason != "" {
+				return nil, fmt.Errorf("endpoints %s and %s route the same requests at equal precedence: %s", other.policy.Name, r.policy.Name, reason)
+			}
+		}
 		d.routes = append(d.routes, r)
 	}
 	return d, nil
@@ -224,14 +229,16 @@ func (d *Dispatcher) Decide(r *http.Request) Decision {
 		Reason: fmt.Sprintf("%s:%s permitted by %s; authenticated by %s", target, verb, name, route.policy.Connection)}
 }
 
-// route is the endpoint that routes r, and the access r decodes to there: an
-// endpoint whose match covers the target before one with no match.
+// route is the endpoint that routes r, and the access r decodes to there:
+// the most specific one, by path prefix and then by match. New refuses
+// endpoints that could tie.
 func (d *Dispatcher) route(r *http.Request, body []byte) (found *route, target, verb, operation string) {
 	hostport := withPort(r.URL.Host, r.URL.Scheme)
 	requestPath := r.URL.EscapedPath()
 	if requestPath == "" {
 		requestPath = "/"
 	}
+	best := 0
 	for _, candidate := range d.routes {
 		if candidate.scheme != r.URL.Scheme || candidate.hostport != hostport {
 			continue
@@ -244,13 +251,8 @@ func (d *Dispatcher) route(r *http.Request, body []byte) (found *route, target, 
 			rel = "/"
 		}
 		t, v, op := candidate.family.access(r, rel, body)
-		switch {
-		case len(candidate.policy.Match) == 0 && found == nil:
-			found, target, verb, operation = candidate, t, v, op
-		case slices.ContainsFunc(candidate.policy.Match, func(m string) bool { return globMatch(m, t) }):
-			if found == nil || len(found.policy.Match) == 0 {
-				found, target, verb, operation = candidate, t, v, op
-			}
+		if rank := candidate.specificity(t); rank > best {
+			best, found, target, verb, operation = rank, candidate, t, v, op
 		}
 	}
 	return found, target, verb, operation
