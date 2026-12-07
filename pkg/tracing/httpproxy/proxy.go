@@ -44,8 +44,8 @@ type recorder struct {
 	emit func(tracehttp.Exchange)
 	// dispatcher enforces the endpoints; nil records only.
 	dispatcher *egress.Dispatcher
-	// identity verifies every caller; nil admits anyone who reaches the port.
-	identity *identity.Verifier
+	// identityVerifier checks every caller's token; nil admits anyone who reaches the port.
+	identityVerifier *identity.Verifier
 
 	mu      sync.Mutex
 	conns   map[net.Conn]struct{}
@@ -73,7 +73,7 @@ func listen(params Params, rules policy, ca *authority, dispatcher *egress.Dispa
 		conns: map[net.Conn]struct{}{}, streams: map[*streamCapture]tracehttp.Exchange{},
 	}
 	if params.Auth.identifies() {
-		if r.identity, err = identity.New(*params.Auth.OIDC, roots); err != nil {
+		if r.identityVerifier, err = identity.New(*params.Auth.OIDC, roots); err != nil {
 			return nil, errors.Join(err, listener.Close())
 		}
 	}
@@ -163,14 +163,14 @@ func (r *recorder) handleConnect(host string, ctx *goproxy.ProxyCtx) (*goproxy.C
 // authenticate is the caller a request to the proxy names in
 // Proxy-Authorization, or nil when the proxy verifies no identity.
 func (r *recorder) authenticate(req *http.Request) (*identity.Caller, error) {
-	if r.identity == nil {
+	if r.identityVerifier == nil {
 		return nil, nil
 	}
 	token, ok := identity.FromProxyAuthorization(req.Header.Get("Proxy-Authorization"))
 	if !ok {
 		return nil, errors.New("proxy authentication required: put a workload identity token in the proxy URL")
 	}
-	caller, err := r.identity.Verify(token)
+	caller, err := r.identityVerifier.Verify(token)
 	if err != nil {
 		return nil, fmt.Errorf("proxy authentication failed: %w", err)
 	}
