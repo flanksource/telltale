@@ -79,8 +79,10 @@ func methodVerb(method string) string {
 }
 
 // githubAccess decodes a REST route to its repository (owner/repo), user,
-// gist or org:<owner>, and a GraphQL document to a read or a write by its
-// operation type, never by the client-chosen operationName.
+// gist or org:<owner> and, when the operation table has it, its operation;
+// a GraphQL document to a read or a write by its operation type, never by the
+// client-chosen operationName. Segments are unescaped and lowercased as
+// GitHub resolves them, so FlankSource or flanksourc%65 is flanksource.
 func githubAccess(r *http.Request, rel string, body []byte) (string, string, string) {
 	if rel == "/graphql" {
 		var request struct {
@@ -110,7 +112,7 @@ func githubAccess(r *http.Request, rel string, body []byte) (string, string, str
 	case len(parts) >= 2 && parts[0] == "orgs":
 		target = "org:" + parts[1]
 	}
-	return target, methodVerb(r.Method), ""
+	return target, methodVerb(r.Method), githubOperationID(r.Method, parts)
 }
 
 // graphqlQuery reports whether document parses cleanly and defines only
