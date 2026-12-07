@@ -17,6 +17,7 @@ import (
 	"github.com/elazarl/goproxy"
 
 	"github.com/flanksource/telltale/pkg/proxy/egress"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/tracing"
 	tracehttp "github.com/flanksource/telltale/pkg/tracing/http"
 )
@@ -43,6 +44,8 @@ type recorder struct {
 	emit func(tracehttp.Exchange)
 	// dispatcher enforces the endpoints; nil records only.
 	dispatcher *egress.Dispatcher
+	// identityVerifier checks every caller's token; nil admits anyone who reaches the port.
+	identityVerifier *identity.Verifier
 
 	mu      sync.Mutex
 	conns   map[net.Conn]struct{}
@@ -68,6 +71,11 @@ func listen(params Params, rules policy, ca *authority, dispatcher *egress.Dispa
 	r := &recorder{
 		params: params, rules: rules, listener: listener, ca: ca, emit: emit, dispatcher: dispatcher,
 		conns: map[net.Conn]struct{}{}, streams: map[*streamCapture]tracehttp.Exchange{},
+	}
+	if params.Auth.identifies() {
+		if r.identityVerifier, err = identity.New(*params.Auth.OIDC, roots); err != nil {
+			return nil, errors.Join(err, listener.Close())
+		}
 	}
 	proxy := goproxy.NewProxyHttpServer()
 	proxy.Logger = silentLogger{}
@@ -120,6 +128,16 @@ func matchesAny(patterns []string, value string) bool {
 // leaves goproxy's half-close handling exactly as it is. A host out of scope
 // stays encrypted and unrecorded, so hosts bounds what mitm decrypts.
 func (r *recorder) handleConnect(host string, ctx *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
+	// The caller is verified once per tunnel; goproxy hands ctx.UserData to
+	// every request decrypted from it.
+	caller, err := r.authenticate(ctx.Req)
+	if err != nil {
+		if r.records(host) {
+			r.add(connectExchange(host, "", time.Now(), 0, 0, 0, err))
+		}
+		return refuseConnect(err), host
+	}
+	ctx.UserData = caller
 	// A host an endpoint routes is decrypted whether or not it is recorded,
 	// so each request in its tunnel is judged.
 	if r.dispatcher != nil && r.dispatcher.Routes(host) || r.records(host) && r.ca != nil {
@@ -140,6 +158,32 @@ func (r *recorder) handleConnect(host string, ctx *goproxy.ProxyCtx) (*goproxy.C
 		return r.track(newCountingConn(conn, r, host, started)), nil
 	}
 	return goproxy.OkConnect, host
+}
+
+// authenticate is the caller a request to the proxy names in
+// Proxy-Authorization, or nil when the proxy verifies no identity.
+func (r *recorder) authenticate(req *http.Request) (*identity.Caller, error) {
+	if r.identityVerifier == nil {
+		return nil, nil
+	}
+	token, ok := identity.FromProxyAuthorization(req.Header.Get("Proxy-Authorization"))
+	if !ok {
+		return nil, errors.New("proxy authentication required: put a workload identity token in the proxy URL")
+	}
+	caller, err := r.identityVerifier.Verify(token)
+	if err != nil {
+		return nil, fmt.Errorf("proxy authentication failed: %w", err)
+	}
+	return caller, nil
+}
+
+// refuseConnect answers a CONNECT 407 and closes the connection.
+func refuseConnect(cause error) *goproxy.ConnectAction {
+	return &goproxy.ConnectAction{Action: goproxy.ConnectHijack, Hijack: func(_ *http.Request, client net.Conn, _ *goproxy.ProxyCtx) {
+		defer client.Close()
+		body := "telltale-proxy: " + cause.Error() + "\n"
+		_, _ = fmt.Fprintf(client, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"telltale\"\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(body), body)
+	}}
 }
 
 // roundTripMITM relays a decrypted request. goproxy drops the client's
@@ -176,11 +220,27 @@ func (r *recorder) dial(network, addr string) (net.Conn, error) {
 // onRequest stamps the request's start and captures its body before the
 // transport consumes it; goproxy hands the same ProxyCtx to onResponse.
 func (r *recorder) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
+	caller, tunnelled := ctx.UserData.(*identity.Caller)
+	var authErr error
+	if !tunnelled {
+		caller, authErr = r.authenticate(req)
+	}
+	req.Header.Del("Proxy-Authorization")
 	state := exchangeState{started: time.Now()}
+	if caller != nil {
+		state.comment = "caller: " + caller.Subject
+	}
 	if r.rules.bodies > 0 && req.Body != nil && r.recordsExchange(req.URL) {
 		r.rules.capturePostData(req, &state)
 	}
 	ctx.UserData = state
+	if authErr != nil {
+		state.comment = joinComments(state.comment, "proxy authentication: "+authErr.Error())
+		ctx.UserData = state
+		resp := goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusProxyAuthRequired, "telltale-proxy: "+authErr.Error()+"\n")
+		resp.Header.Set("Proxy-Authenticate", `Basic realm="telltale"`)
+		return req, resp
+	}
 	if r.dispatcher == nil {
 		return req, nil
 	}
