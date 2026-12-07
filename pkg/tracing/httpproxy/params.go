@@ -3,12 +3,14 @@ package httpproxy
 import (
 	"errors"
 	"fmt"
+	"net"
 	"path"
 	"strings"
 
 	"github.com/flanksource/commons-db/query"
 	"github.com/flanksource/telltale/pkg/proxy/egress"
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 
@@ -72,6 +74,10 @@ type Options struct {
 	// in place of one generated per run, so a long-lived gateway's clients
 	// trust it once. Both files are read when the capture starts.
 	CA CAFiles `json:"ca,omitzero" clicky:"title=CA,desc=PEM CA certificate and key files to sign with instead of a per-run CA" seams:"proxy"`
+	// Auth is how the proxy identifies its callers, once per tunnel, before
+	// any endpoint is chosen. passthrough admits whoever reaches its port, so
+	// endpoints on a non-loopback listen require another mode.
+	Auth Auth `json:"auth,omitzero" clicky:"title=Auth,desc=How the proxy identifies its callers" seams:"proxy"`
 	// Listen is the host:port the proxy binds; empty is a free loopback port.
 	// A port another process holds fails the start.
 	Listen string `json:"listen,omitempty" clicky:"title=Listen,desc=host:port the proxy listens on such as 127.0.0.1:18080; empty takes a free loopback port" seams:"proxy"`
@@ -83,6 +89,43 @@ type Options struct {
 	// from hosts and paths, which only choose what is recorded.
 	Endpoints []endpoint.Policy `json:"endpoints,omitempty" clicky:"title=Endpoints,desc=Routes to connections that authenticate the requests they forward" seams:"proxy"`
 }
+
+// AuthMode is the scheme a proxy identifies its callers by.
+type AuthMode string
+
+const (
+	// AuthPassthrough identifies no caller: whoever reaches the port is admitted.
+	AuthPassthrough AuthMode = "passthrough"
+	// AuthOIDC verifies a workload identity JWT each caller puts in the proxy URL.
+	AuthOIDC AuthMode = "oidc"
+)
+
+// Auth is how a proxy identifies its callers: Mode the scheme, and the
+// field named after it that scheme's settings.
+type Auth struct {
+	Mode AuthMode `json:"mode,omitempty" clicky:"title=Mode,desc=passthrough (default) or oidc"`
+	// OIDC is the issuer whose tokens callers present under mode oidc.
+	OIDC *identity.Config `json:"oidc,omitempty" clicky:"title=OIDC,desc=Issuer whose workload identity tokens callers must present"`
+}
+
+func (a Auth) validate() error {
+	switch a.Mode {
+	case "", AuthPassthrough:
+		if a.OIDC != nil {
+			return errors.New("auth.oidc applies only to auth.mode oidc")
+		}
+		return nil
+	case AuthOIDC:
+		if a.OIDC == nil {
+			return errors.New("auth.mode oidc needs auth.oidc: the issuer whose tokens callers present")
+		}
+		return a.OIDC.Validate()
+	}
+	return fmt.Errorf("auth.mode %q is not %s or %s", a.Mode, AuthPassthrough, AuthOIDC)
+}
+
+// identifies reports whether the proxy verifies who its callers are.
+func (a Auth) identifies() bool { return a.Mode == AuthOIDC }
 
 // CAFiles are the PEM files of a CA a mitm proxy keeps across starts.
 type CAFiles struct {
@@ -139,10 +182,34 @@ func (p Options) Validate() error {
 	var endpoints []error
 	for _, policy := range p.Endpoints {
 		endpoints = append(endpoints, egress.ValidateEndpoint(policy))
+		if len(policy.Principals) > 0 && !p.Auth.identifies() {
+			endpoints = append(endpoints, fmt.Errorf("endpoint %s names principals, which need auth.mode oidc on its proxy", policy.Name))
+		}
 	}
+	if len(p.Endpoints) > 0 && !p.Auth.identifies() && !loopback(p.Listen) {
+		endpoints = append(endpoints, fmt.Errorf("listen %s is reachable beyond this host: endpoints there need auth.mode oidc, or anyone who reaches the port uses their credentials", p.Listen))
+	}
+	endpoints = append(endpoints, p.Auth.validate())
 	endpoints = append(endpoints, endpoint.ValidatePlaceholders(p.Endpoints))
 	return errors.Join(globs("hosts", p.Hosts), globs("paths", p.Paths), names("redact", p.Redact), names("noProxy", p.NoProxy),
 		tracing.ValidateListen(p.Listen), p.Export.validate(), errors.Join(endpoints...))
+}
+
+// loopback reports whether a listen address binds only this host; empty is
+// the loopback default.
+func loopback(listen string) bool {
+	if listen == "" {
+		return true
+	}
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // listenAddress is the address the proxy binds.
@@ -156,7 +223,7 @@ func (p Options) listenAddress() string {
 // configured reports whether any proxy-only option is set, which only the
 // proxy seam honours.
 func (p Options) configured() bool {
-	return p.Listen != "" || p.Export != Export{} || p.CA != CAFiles{} || len(p.Endpoints) > 0
+	return p.Listen != "" || p.Export != Export{} || p.CA != CAFiles{} || p.Auth != Auth{} || len(p.Endpoints) > 0
 }
 
 func (e Export) validate() error {

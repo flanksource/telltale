@@ -4080,6 +4080,35 @@ spec:
                   http:
                     items:
                       properties:
+                        auth:
+                          description: How the proxy identifies its callers
+                          properties:
+                            mode:
+                              description: passthrough (default) or oidc
+                              title: Mode
+                              type: string
+                            oidc:
+                              description: Issuer whose workload identity tokens callers
+                                must present
+                              nullable: true
+                              properties:
+                                audience:
+                                  description: An aud the caller's token must carry
+                                  title: Audience
+                                  type: string
+                                issuer:
+                                  description: The iss a caller's token must carry
+                                  title: Issuer
+                                  type: string
+                                jwks:
+                                  description: URL or file of the issuer's keys; empty
+                                    discovers them from the issuer
+                                  title: JWKS
+                                  type: string
+                              title: OIDC
+                              type: object
+                          title: Auth
+                          type: object
                         bodies:
                           description: How much of each body to keep such as 64KiB
                             (at most 4MiB; 0 keeps none)
@@ -4118,6 +4147,13 @@ spec:
                                 type: string
                               placeholder:
                                 type: string
+                              principals:
+                                items:
+                                  additionalProperties:
+                                    type: string
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
                               rules:
                                 items:
                                   properties:
