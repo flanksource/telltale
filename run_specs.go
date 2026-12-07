@@ -76,7 +76,9 @@ func aimedSpecs(options StartOptions) ([]aimedSpec, error) {
 		if err != nil {
 			return nil, fmt.Errorf("trace %s params: %w", spec.Kind, err)
 		}
-		if options.host() && resolved.Seam != target.Host && resolved.Seam != target.Self && resolved.Seam != target.Agent && resolved.Seam != target.Connection {
+		// A host run serves its proxies until it is stopped: a long-lived
+		// gateway for clients telltale does not start.
+		if options.host() && resolved.Seam != target.Host && resolved.Seam != target.Proxy && resolved.Seam != target.Self && resolved.Seam != target.Agent && resolved.Seam != target.Connection {
 			return nil, fmt.Errorf("%s observes a command or a process: give a command or a pid to attach to", spec.Kind)
 		}
 		armed := aimedSpec{TraceSpec: spec, target: resolved.Seam, checkpoint: spec.Checkpoint}
