@@ -182,9 +182,6 @@ func (p Options) Validate() error {
 	var endpoints []error
 	for _, policy := range p.Endpoints {
 		endpoints = append(endpoints, egress.ValidateEndpoint(policy))
-		if len(policy.Principals) > 0 && !p.Auth.identifies() {
-			endpoints = append(endpoints, fmt.Errorf("endpoint %s names principals, which need auth.mode oidc on its proxy", policy.Name))
-		}
 	}
 	if len(p.Endpoints) > 0 && !p.Auth.identifies() && !loopback(p.Listen) {
 		endpoints = append(endpoints, fmt.Errorf("listen %s is reachable beyond this host: endpoints there need auth.mode oidc, or anyone who reaches the port uses their credentials", p.Listen))

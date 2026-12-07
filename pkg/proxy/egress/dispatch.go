@@ -16,7 +16,6 @@ import (
 	"github.com/flanksource/commons-db/models"
 
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
-	"github.com/flanksource/telltale/pkg/proxy/identity"
 )
 
 // maxScannedBody bounds how much of a request body is scanned for a
@@ -175,10 +174,9 @@ func refuse(endpoint string, format string, args ...any) Decision {
 	return Decision{Status: http.StatusForbidden, Endpoint: endpoint, Reason: fmt.Sprintf(format, args...)}
 }
 
-// Decide routes, authorizes and authenticates one request from caller, nil
-// when the proxy verifies no identity. Its URL must be absolute: a request
-// decrypted from a tunnel carries its destination.
-func (d *Dispatcher) Decide(r *http.Request, caller *identity.Caller) Decision {
+// Decide routes, authorizes and authenticates one request. Its URL must be
+// absolute: a request decrypted from a tunnel carries its destination.
+func (d *Dispatcher) Decide(r *http.Request) Decision {
 	body := scanBody(r)
 	for _, raw := range []string{r.URL.String(), r.RequestURI, r.Host} {
 		if d.containsPlaceholder(raw) {
@@ -205,9 +203,6 @@ func (d *Dispatcher) Decide(r *http.Request, caller *identity.Caller) Decision {
 	name := route.policy.Name
 	if requestPath := r.URL.EscapedPath(); requestPath != "" && cleanPath(requestPath) != requestPath {
 		return refuse(name, "request path is not canonical")
-	}
-	if len(route.policy.Principals) > 0 && (caller == nil || !slices.ContainsFunc(route.policy.Principals, func(p endpoint.Principal) bool { return p.Matches(caller.Claims) })) {
-		return refuse(name, "caller %s is not a principal of %s", subject(caller), name)
 	}
 	if reason, ok := route.authorize(target, verb, operation); !ok {
 		return refuse(name, "%s:%s %s", target, verbOf(verb, operation), reason)
@@ -320,13 +315,6 @@ func verbOf(verb, operation string) string {
 		return operation
 	}
 	return verb
-}
-
-func subject(caller *identity.Caller) string {
-	if caller == nil {
-		return "(unidentified)"
-	}
-	return caller.Subject
 }
 
 func endpointName(r *route) string {

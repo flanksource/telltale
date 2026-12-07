@@ -246,7 +246,7 @@ func (r *recorder) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Re
 	}
 	// The request the client sent stays ctx.Req, which is what is recorded,
 	// placeholder and all; only an authenticated copy goes upstream.
-	decision := r.dispatcher.Decide(req, caller)
+	decision := r.dispatcher.Decide(req)
 	state.comment = joinComments(state.comment, "endpoint: "+decision.Reason)
 	ctx.UserData = state
 	if decision.Status != 0 {

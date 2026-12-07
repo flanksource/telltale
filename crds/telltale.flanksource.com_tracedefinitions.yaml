@@ -4147,13 +4147,6 @@ spec:
                                 type: string
                               placeholder:
                                 type: string
-                              principals:
-                                items:
-                                  additionalProperties:
-                                    type: string
-                                  type: object
-                                type: array
-                                x-kubernetes-list-type: atomic
                               rules:
                                 items:
                                   properties:

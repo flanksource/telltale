@@ -20,8 +20,6 @@ spec:
         endpoints:
           - name: github
             connection: connection://github # a github connection: spec.github.personalAccessToken
-            principals: # callers by their token's claims; any one may use the endpoint
-              - sub: "system:serviceaccount:sandboxes:*"
             # The default inject mode swaps this for the real token only where
             # a sandbox sends it as its token; shape it as the client expects.
             placeholder: ghp_FLANKSOURCE00000000000000000000000000

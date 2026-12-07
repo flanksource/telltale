@@ -3,56 +3,9 @@ package endpoint
 import (
 	"errors"
 	"fmt"
-	"path"
 	"strings"
 	"unicode"
 )
-
-// Principal matches a verified caller by its token's top-level claims, each
-// a path.Match glob that the claim, or one element of a list claim, must
-// match; all of them must. For example {sub: "system:serviceaccount:sandboxes:*"}
-// matches every service account in the sandboxes namespace.
-type Principal map[string]string
-
-// Matches reports whether claims satisfy every entry of p.
-func (p Principal) Matches(claims map[string]any) bool {
-	for name, pattern := range p {
-		if !claimMatches(pattern, claims[name]) {
-			return false
-		}
-	}
-	return true
-}
-
-func claimMatches(pattern string, value any) bool {
-	switch value := value.(type) {
-	case string:
-		ok, err := path.Match(pattern, value)
-		return err == nil && ok
-	case []any:
-		for _, element := range value {
-			if claimMatches(pattern, element) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func validatePrincipals(principals []Principal) error {
-	var errs []error
-	for i, principal := range principals {
-		if len(principal) == 0 {
-			errs = append(errs, fmt.Errorf("principals[%d]: name at least one claim", i))
-		}
-		for name, pattern := range principal {
-			if _, err := path.Match(pattern, ""); err != nil || name == "" || pattern == "" {
-				errs = append(errs, fmt.Errorf("principals[%d]: %s: %q is not a glob", i, name, pattern))
-			}
-		}
-	}
-	return errors.Join(errs...)
-}
 
 // InjectMode is when an endpoint authenticates a request with its
 // connection's credential.
