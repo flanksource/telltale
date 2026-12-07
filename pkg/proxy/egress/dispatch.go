@@ -52,7 +52,7 @@ func New(ctx Connections, policies []endpoint.Policy) (*Dispatcher, error) {
 	}
 	d := &Dispatcher{}
 	for _, policy := range policies {
-		r, err := arm(ctx, policy)
+		r, err := newRoute(ctx, policy)
 		if err != nil {
 			return nil, fmt.Errorf("endpoint %s: %w", policy.Name, err)
 		}
@@ -66,7 +66,7 @@ func New(ctx Connections, policies []endpoint.Policy) (*Dispatcher, error) {
 	return d, nil
 }
 
-func arm(ctx Connections, policy endpoint.Policy) (*route, error) {
+func newRoute(ctx Connections, policy endpoint.Policy) (*route, error) {
 	if err := ValidateEndpoint(policy); err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func arm(ctx Connections, policy endpoint.Policy) (*route, error) {
 		policy: policy, family: f, scheme: u.Scheme, hostport: withPort(u.Host, u.Scheme),
 		prefix: strings.TrimSuffix(u.EscapedPath(), "/"), placeholder: policy.Placeholder,
 	}
-	if r.transport, err = authenticating(ctx, *conn, f); err != nil {
+	if r.transport, err = newAuthTransport(ctx, *conn, f); err != nil {
 		return nil, fmt.Errorf("connection %s: %w", policy.Connection, err)
 	}
 	return r, nil
@@ -128,10 +128,10 @@ func ValidateEndpoint(policy endpoint.Policy) error {
 	return nil
 }
 
-// authenticating is the transport an authenticated request goes upstream
+// newAuthTransport builds the transport an authenticated request goes upstream
 // through: an http connection's own commons-db client, or, for types
 // commons-db has no client for yet, one that sets the credential header.
-func authenticating(ctx Connections, conn models.Connection, f *family) (http.RoundTripper, error) {
+func newAuthTransport(ctx Connections, conn models.Connection, f *family) (http.RoundTripper, error) {
 	if conn.Type == models.ConnectionTypeHTTP {
 		client, err := connection.NewHTTPConnection(ctx, conn)
 		if err != nil {
@@ -182,20 +182,20 @@ func refuse(endpoint string, format string, args ...any) Decision {
 func (d *Dispatcher) Decide(r *http.Request) Decision {
 	body := scanBody(r)
 	for _, raw := range []string{r.URL.String(), r.RequestURI, r.Host} {
-		if d.carries(raw) {
+		if d.containsPlaceholder(raw) {
 			return refuse("", "credential placeholder in the URL is an exfiltration attempt")
 		}
 	}
-	if d.carries(string(body)) {
+	if d.containsPlaceholder(string(body)) {
 		return refuse("", "credential placeholder in the request body is an exfiltration attempt")
 	}
-	route, target, verb, operation := d.route(r, body)
+	route, target, verb, operation := d.matchRoute(r, body)
 	for name, values := range r.Header {
 		for _, value := range values {
-			if !d.carries(value) {
+			if !d.containsPlaceholder(value) {
 				continue
 			}
-			if route == nil || len(values) > 1 || !route.carriesIn(name, value) {
+			if route == nil || len(values) > 1 || !route.matchesCredentialHeader(name, value) {
 				return refuse(endpointName(route), "credential placeholder in header %s is not this endpoint's", name)
 			}
 		}
@@ -214,9 +214,9 @@ func (d *Dispatcher) Decide(r *http.Request) Decision {
 	authenticate := false
 	switch route.policy.Inject.Mode {
 	case "", endpoint.InjectPlaceholder:
-		authenticate = route.carriesIn(route.family.header, header)
+		authenticate = route.matchesCredentialHeader(route.family.header, header)
 	case endpoint.InjectAdd:
-		authenticate = header == "" || route.carriesIn(route.family.header, header)
+		authenticate = header == "" || route.matchesCredentialHeader(route.family.header, header)
 	case endpoint.InjectReplace:
 		authenticate = true
 	}
@@ -229,10 +229,10 @@ func (d *Dispatcher) Decide(r *http.Request) Decision {
 		Reason: fmt.Sprintf("%s:%s permitted by %s; authenticated by %s", target, verb, name, route.policy.Connection)}
 }
 
-// route is the endpoint that routes r, and the access r decodes to there:
-// the most specific one, by path prefix and then by match. New refuses
+// matchRoute finds the endpoint that routes r, and the access r decodes to
+// there: the most specific one, by path prefix and then by match. New refuses
 // endpoints that could tie.
-func (d *Dispatcher) route(r *http.Request, body []byte) (found *route, target, verb, operation string) {
+func (d *Dispatcher) matchRoute(r *http.Request, body []byte) (found *route, target, verb, operation string) {
 	hostport := withPort(r.URL.Host, r.URL.Scheme)
 	requestPath := r.URL.EscapedPath()
 	if requestPath == "" {
@@ -266,7 +266,7 @@ func (r *route) authorize(target, verb, operation string) (string, bool) {
 	}
 	var permit string
 	for i, rule := range r.policy.Rules {
-		if !slices.ContainsFunc(rule.Actions, func(action string) bool { return r.covers(action, target, verb, operation) }) {
+		if !slices.ContainsFunc(rule.Actions, func(action string) bool { return r.matchesAction(action, target, verb, operation) }) {
 			continue
 		}
 		name := rule.Name
@@ -286,7 +286,7 @@ func (r *route) authorize(target, verb, operation string) (string, bool) {
 	return "", true
 }
 
-func (r *route) covers(action, target, verb, operation string) bool {
+func (r *route) matchesAction(action, target, verb, operation string) bool {
 	ruleTarget, ruleVerb, _ := endpoint.SplitAction(action)
 	if ruleVerb != "*" && ruleVerb != verb && (operation == "" || ruleVerb != operation) {
 		return false
@@ -294,9 +294,9 @@ func (r *route) covers(action, target, verb, operation string) bool {
 	return ruleTarget == r.family.target || r.family.targetMatch(ruleTarget, target)
 }
 
-// carriesIn reports whether value is this endpoint's placeholder in its
-// credential header, bare or after one scheme such as Bearer or token.
-func (r *route) carriesIn(name, value string) bool {
+// matchesCredentialHeader reports whether value is this endpoint's placeholder
+// in its credential header, bare or after one scheme such as Bearer or token.
+func (r *route) matchesCredentialHeader(name, value string) bool {
 	if r.placeholder == "" || !strings.EqualFold(name, r.family.header) {
 		return false
 	}
@@ -307,8 +307,8 @@ func (r *route) carriesIn(name, value string) bool {
 	return ok && scheme != "" && token == r.placeholder
 }
 
-// carries reports whether text holds any endpoint's placeholder.
-func (d *Dispatcher) carries(text string) bool {
+// containsPlaceholder reports whether text holds any endpoint's placeholder.
+func (d *Dispatcher) containsPlaceholder(text string) bool {
 	return text != "" && slices.ContainsFunc(d.routes, func(r *route) bool { return r.placeholder != "" && strings.Contains(text, r.placeholder) })
 }
 
