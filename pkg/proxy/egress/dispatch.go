@@ -122,9 +122,6 @@ func ValidateEndpoint(policy endpoint.Policy) error {
 	if !strings.HasPrefix(policy.Connection, "connection://") {
 		return errors.New("connection is required: a connection://<name> reference")
 	}
-	if policy.Auth.Mode == "token" {
-		return errors.New("auth.mode token is not supported on http proxy endpoints yet: nothing mints proxy-scoped tokens")
-	}
 	return nil
 }
 

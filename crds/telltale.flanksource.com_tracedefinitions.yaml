@@ -4102,11 +4102,6 @@ spec:
                             requests they forward
                           items:
                             properties:
-                              auth:
-                                properties:
-                                  mode:
-                                    type: string
-                                type: object
                               connection:
                                 type: string
                               inject:
@@ -4140,7 +4135,6 @@ spec:
                                 x-kubernetes-list-type: atomic
                             required:
                             - name
-                            - auth
                             - inject
                             type: object
                           title: Endpoints
