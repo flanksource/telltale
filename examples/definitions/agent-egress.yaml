@@ -11,12 +11,14 @@ spec:
         listen: 0.0.0.0:18080
         # Every caller puts its workload identity token in the proxy URL,
         # HTTPS_PROXY=http://sandbox:<token>@telltale:18080; here a projected
-        # Kubernetes service account token with audience telltale.
+        # Kubernetes service account token with audience telltale. List more
+        # issuers to accept tokens from each.
         auth:
           mode: oidc
           oidc:
-            issuer: https://kubernetes.default.svc.cluster.local
-            audience: telltale
+            - name: k8s
+              issuer: https://kubernetes.default.svc.cluster.local
+              audience: telltale
         endpoints:
           - name: github
             connection: connection://github # a github connection: spec.github.personalAccessToken

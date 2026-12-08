@@ -28,8 +28,11 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// Config names the issuer a proxy trusts.
+// Config names an issuer a proxy trusts.
 type Config struct {
+	// Name is how EgressPolicy principals refer to this issuer (provider:
+	// <name>); empty names it by its Issuer.
+	Name string `json:"name,omitempty" clicky:"title=Name,desc=Name EgressPolicy principals refer to this issuer by; defaults to the issuer"`
 	// Issuer is the token's iss, such as
 	// https://kubernetes.default.svc.cluster.local.
 	Issuer string `json:"issuer" clicky:"title=Issuer,desc=The iss a caller's token must carry"`
@@ -56,10 +59,92 @@ func (c Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// Caller is a verified caller: its subject and every claim of its token.
+// ProviderName is how EgressPolicy principals and records name this issuer.
+func (c Config) ProviderName() string {
+	if c.Name != "" {
+		return c.Name
+	}
+	return c.Issuer
+}
+
+// ValidateConfigs is Validate of each issuer, refusing two by one name.
+func ValidateConfigs(configs []Config) error {
+	var errs []error
+	seen := map[string]bool{}
+	for i, c := range configs {
+		if err := c.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("auth.oidc[%d]: %w", i, err))
+		}
+		if name := c.ProviderName(); seen[name] {
+			errs = append(errs, fmt.Errorf("auth.oidc[%d]: name %q is used twice", i, name))
+		}
+		seen[c.ProviderName()] = true
+	}
+	return errors.Join(errs...)
+}
+
+// Caller is a verified caller: the issuer that verified it, by its provider
+// name, its subject, every claim of its token, and when the token expires.
 type Caller struct {
-	Subject string
-	Claims  jwt.MapClaims
+	Provider  string
+	Subject   string
+	Claims    jwt.MapClaims
+	ExpiresAt time.Time
+}
+
+// Expired reports whether the caller's token has expired at now.
+func (c *Caller) Expired(now time.Time) bool {
+	return c != nil && !c.ExpiresAt.IsZero() && !now.Before(c.ExpiresAt)
+}
+
+// Registry verifies tokens against every issuer a proxy trusts.
+type Registry struct {
+	byIssuer map[string][]*Verifier
+}
+
+// NewRegistry reads every issuer's keys now, so a wrong issuer fails the
+// start rather than every caller. roots are as New's.
+func NewRegistry(configs []Config, roots *x509.CertPool) (*Registry, error) {
+	if err := ValidateConfigs(configs); err != nil {
+		return nil, err
+	}
+	r := &Registry{byIssuer: map[string][]*Verifier{}}
+	for _, c := range configs {
+		v, err := New(c, roots)
+		if err != nil {
+			return nil, fmt.Errorf("auth.oidc %s: %w", c.ProviderName(), err)
+		}
+		r.byIssuer[c.Issuer] = append(r.byIssuer[c.Issuer], v)
+	}
+	return r, nil
+}
+
+// Verify checks raw against the issuers it claims to be from. The unverified
+// iss only picks which keys to check it with, so a token never makes another
+// issuer's keys be read again.
+func (r *Registry) Verify(raw string) (*Caller, error) {
+	verifiers := r.byIssuer[unverifiedIssuer(raw)]
+	if len(verifiers) == 0 {
+		return nil, errors.New("token issuer is not one auth.oidc trusts")
+	}
+	var errs []error
+	for _, v := range verifiers {
+		caller, err := v.Verify(raw)
+		if err == nil {
+			return caller, nil
+		}
+		errs = append(errs, err)
+	}
+	return nil, errors.Join(errs...)
+}
+
+func unverifiedIssuer(raw string) string {
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(raw, claims); err != nil {
+		return ""
+	}
+	iss, _ := claims.GetIssuer()
+	return iss
 }
 
 // refreshAfter is how long keys are trusted before they are read again;
@@ -110,7 +195,11 @@ func (v *Verifier) Verify(raw string) (*Caller, error) {
 	if subject == "" {
 		return nil, errors.New("token has no sub")
 	}
-	return &Caller{Subject: subject, Claims: claims}, nil
+	caller := &Caller{Provider: v.config.ProviderName(), Subject: subject, Claims: claims}
+	if exp, err := claims.GetExpirationTime(); err == nil && exp != nil {
+		caller.ExpiresAt = exp.Time
+	}
+	return caller, nil
 }
 
 // key is the issuer key a token names by kid, reading the keys again when

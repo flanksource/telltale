@@ -96,7 +96,8 @@ type AuthMode string
 const (
 	// AuthPassthrough identifies no caller: whoever reaches the port is admitted.
 	AuthPassthrough AuthMode = "passthrough"
-	// AuthOIDC verifies a workload identity JWT each caller puts in the proxy URL.
+	// AuthOIDC verifies a workload identity JWT each caller puts in the proxy
+	// URL against any of the issuers auth.oidc lists.
 	AuthOIDC AuthMode = "oidc"
 )
 
@@ -104,22 +105,22 @@ const (
 // field named after it that scheme's settings.
 type Auth struct {
 	Mode AuthMode `json:"mode,omitempty" clicky:"title=Mode,desc=passthrough (default) or oidc"`
-	// OIDC is the issuer whose tokens callers present under mode oidc.
-	OIDC *identity.Config `json:"oidc,omitempty" clicky:"title=OIDC,desc=Issuer whose workload identity tokens callers must present"`
+	// OIDC are the issuers whose tokens callers may present under mode oidc.
+	OIDC []identity.Config `json:"oidc,omitempty" clicky:"title=OIDC,desc=Issuers whose workload identity tokens callers may present"`
 }
 
 func (a Auth) validate() error {
 	switch a.Mode {
 	case "", AuthPassthrough:
-		if a.OIDC != nil {
+		if len(a.OIDC) > 0 {
 			return errors.New("auth.oidc applies only to auth.mode oidc")
 		}
 		return nil
 	case AuthOIDC:
-		if a.OIDC == nil {
-			return errors.New("auth.mode oidc needs auth.oidc: the issuer whose tokens callers present")
+		if len(a.OIDC) == 0 {
+			return errors.New("auth.mode oidc needs auth.oidc: the issuers whose tokens callers present")
 		}
-		return a.OIDC.Validate()
+		return identity.ValidateConfigs(a.OIDC)
 	}
 	return fmt.Errorf("auth.mode %q is not %s or %s", a.Mode, AuthPassthrough, AuthOIDC)
 }
@@ -220,7 +221,7 @@ func (p Options) listenAddress() string {
 // configured reports whether any proxy-only option is set, which only the
 // proxy seam honours.
 func (p Options) configured() bool {
-	return p.Listen != "" || p.Export != Export{} || p.CA != CAFiles{} || p.Auth != Auth{} || len(p.Endpoints) > 0
+	return p.Listen != "" || p.Export != Export{} || p.CA != CAFiles{} || p.Auth.Mode != "" || len(p.Auth.OIDC) > 0 || len(p.Endpoints) > 0
 }
 
 func (e Export) validate() error {
