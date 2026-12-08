@@ -11,6 +11,7 @@ import (
 	"github.com/flanksource/telltale/pkg/proxy/egress"
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	egresspolicy "github.com/flanksource/telltale/pkg/proxy/policy"
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 
@@ -237,10 +238,23 @@ func (e Export) validate() error {
 	return errors.Join(errs...)
 }
 
-// Params are a capture's Options on the seam it is armed through.
+// Params are a capture's Options on the seam it is armed through, and the
+// EgressPolicies that authorize callers on its endpoints.
 type Params struct {
 	Options
-	Target target.Target `json:"target,omitzero"`
+	Policies []egresspolicy.EgressPolicy `json:"policies,omitempty" clicky:"title=Egress policies,desc=EgressPolicy resources that say which callers may do what through the endpoints" seams:"proxy"`
+	Target   target.Target               `json:"target,omitzero"`
+}
+
+// validatePolicies is the static check of each EgressPolicy.
+func (p Params) validatePolicies() error {
+	var errs []error
+	for _, pol := range p.Policies {
+		if err := pol.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("egress policy %s: %w", pol.Name, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // bodyLimit is how many bytes of each body the capture keeps.

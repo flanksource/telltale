@@ -16,6 +16,8 @@ import (
 	"github.com/flanksource/commons-db/models"
 
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
+	egresspolicy "github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
 // maxScannedBody bounds how much of a request body is scanned for a
@@ -29,9 +31,11 @@ type Connections interface {
 }
 
 // Dispatcher is a proxy's endpoints, armed: each with its connection's
-// address, placeholder and authenticating transport.
+// address, placeholder and authenticating transport, and the EgressPolicies
+// that say which callers may do what through them.
 type Dispatcher struct {
-	routes []*route
+	routes   []*route
+	policies []egresspolicy.EgressPolicy
 }
 
 type route struct {
@@ -44,13 +48,14 @@ type route struct {
 	transport   http.RoundTripper
 }
 
-// New arms policies, hydrating each connection now so a missing one fails
-// the start rather than a request.
-func New(ctx Connections, policies []endpoint.Policy) (*Dispatcher, error) {
+// New arms policies and the EgressPolicies that authorize them, hydrating
+// each connection now so a missing one, or an action its type has no verb
+// for, fails the start rather than a request.
+func New(ctx Connections, policies []endpoint.Policy, egressPolicies []egresspolicy.EgressPolicy) (*Dispatcher, error) {
 	if err := endpoint.ValidatePlaceholders(policies); err != nil {
 		return nil, err
 	}
-	d := &Dispatcher{}
+	d := &Dispatcher{policies: egressPolicies}
 	for _, policy := range policies {
 		r, err := newRoute(ctx, policy)
 		if err != nil {
@@ -63,7 +68,32 @@ func New(ctx Connections, policies []endpoint.Policy) (*Dispatcher, error) {
 		}
 		d.routes = append(d.routes, r)
 	}
+	for _, pol := range egressPolicies {
+		if err := d.validActions(pol); err != nil {
+			return nil, fmt.Errorf("egress policy %s: %w", pol.Name, err)
+		}
+	}
 	return d, nil
+}
+
+// validActions refuses an action an endpoint's connection type cannot
+// decode. Endpoints the proxy does not have are left to the definition's
+// static check: a policy may name another proxy's endpoints.
+func (d *Dispatcher) validActions(pol egresspolicy.EgressPolicy) error {
+	for _, rule := range pol.Spec.Rules {
+		for _, r := range d.routes {
+			if !rule.MatchesEndpoint(r.policy.Name) {
+				continue
+			}
+			for _, action := range rule.Actions {
+				_, verb, _ := endpoint.SplitAction(action)
+				if err := validAction(r.family, verb); err != nil {
+					return fmt.Errorf("endpoint %s action %s: %w", r.policy.Name, action, err)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func newRoute(ctx Connections, policy endpoint.Policy) (*route, error) {
@@ -91,14 +121,6 @@ func newRoute(ctx Connections, policy endpoint.Policy) (*route, error) {
 	}
 	if u.Scheme != "https" {
 		return nil, fmt.Errorf("connection %s url %s is not https: credentials only travel over TLS", policy.Connection, u.Redacted())
-	}
-	for _, rule := range policy.Rules {
-		for _, action := range rule.Actions {
-			_, verb, _ := endpoint.SplitAction(action)
-			if err := validAction(f, verb); err != nil {
-				return nil, fmt.Errorf("action %s: %w", action, err)
-			}
-		}
 	}
 	r := &route{
 		policy: policy, family: f, scheme: u.Scheme, hostport: withPort(u.Host, u.Scheme),
@@ -174,9 +196,10 @@ func refuse(endpoint string, format string, args ...any) Decision {
 	return Decision{Status: http.StatusForbidden, Endpoint: endpoint, Reason: fmt.Sprintf(format, args...)}
 }
 
-// Decide routes, authorizes and authenticates one request. Its URL must be
-// absolute: a request decrypted from a tunnel carries its destination.
-func (d *Dispatcher) Decide(r *http.Request) Decision {
+// Decide routes one request, authorizes it for caller (nil when the proxy
+// identifies no caller), and authenticates it. Its URL must be absolute: a
+// request decrypted from a tunnel carries its destination.
+func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
 	body := scanBody(r)
 	for _, raw := range []string{r.URL.String(), r.RequestURI, r.Host} {
 		if d.containsPlaceholder(raw) {
@@ -204,7 +227,8 @@ func (d *Dispatcher) Decide(r *http.Request) Decision {
 	if requestPath := r.URL.EscapedPath(); requestPath != "" && cleanPath(requestPath) != requestPath {
 		return refuse(name, "request path is not canonical")
 	}
-	if reason, ok := route.authorize(target, verb, operation); !ok {
+	permittedBy, reason := d.authorize(caller, route, target, verb, operation)
+	if permittedBy == "" {
 		return refuse(name, "%s:%s %s", target, verbOf(verb, operation), reason)
 	}
 	header := r.Header.Get(route.family.header)
@@ -218,12 +242,12 @@ func (d *Dispatcher) Decide(r *http.Request) Decision {
 		authenticate = true
 	}
 	if !authenticate {
-		return Decision{Endpoint: name, Reason: fmt.Sprintf("%s:%s permitted by %s; forwarded with the client's own credentials", target, verbOf(verb, operation), name)}
+		return Decision{Endpoint: name, Reason: fmt.Sprintf("%s:%s permitted by %s; forwarded with the client's own credentials", target, verbOf(verb, operation), permittedBy)}
 	}
 	upstream := r.Clone(r.Context())
 	upstream.Header.Del(route.family.header)
 	return Decision{Endpoint: name, Upstream: upstream, Transport: route.transport,
-		Reason: fmt.Sprintf("%s:%s permitted by %s; authenticated by %s", target, verbOf(verb, operation), name, route.policy.Connection)}
+		Reason: fmt.Sprintf("%s:%s permitted by %s; authenticated by %s", target, verbOf(verb, operation), permittedBy, route.policy.Connection)}
 }
 
 // matchRoute finds the endpoint that routes r, and the access r decodes to
@@ -255,32 +279,31 @@ func (d *Dispatcher) matchRoute(r *http.Request, body []byte) (found *route, tar
 	return found, target, verb, operation
 }
 
-// authorize is Cedar's decision over one access: permitted when no rule
-// forbids it and a rule permits it, or when the endpoint has no rules.
-func (r *route) authorize(target, verb, operation string) (string, bool) {
-	if len(r.policy.Rules) == 0 {
-		return "", true
-	}
-	var permit string
-	for i, rule := range r.policy.Rules {
-		if !slices.ContainsFunc(rule.Actions, func(action string) bool { return r.matchesAction(action, target, verb, operation) }) {
+// authorize is Cedar's decision over one access by caller, across the rules
+// of every EgressPolicy whose principals match it: forbidden when any rule
+// forbids it, else permitted by the first rule that permits it, else denied.
+// permittedBy names that rule; it is empty when reason says why not.
+func (d *Dispatcher) authorize(caller *identity.Caller, r *route, target, verb, operation string) (permittedBy, reason string) {
+	for _, pol := range d.policies {
+		if !pol.MatchesCaller(caller) {
 			continue
 		}
-		name := rule.Name
-		if name == "" {
-			name = fmt.Sprintf("%s#%d", r.policy.Name, i)
-		}
-		if rule.Effect == endpoint.Forbid {
-			return "is forbidden by " + name, false
-		}
-		if permit == "" {
-			permit = name
+		for i, rule := range pol.Spec.Rules {
+			if !rule.MatchesEndpoint(r.policy.Name) || !slices.ContainsFunc(rule.Actions, func(action string) bool { return r.matchesAction(action, target, verb, operation) }) {
+				continue
+			}
+			if rule.Effect == endpoint.Forbid {
+				return "", "is forbidden by " + pol.RuleName(i)
+			}
+			if permittedBy == "" {
+				permittedBy = pol.RuleName(i)
+			}
 		}
 	}
-	if permit == "" {
-		return "is not permitted by any rule of " + r.policy.Name + " (default deny)", false
+	if permittedBy == "" {
+		return "", "is not permitted to this caller by any EgressPolicy rule for " + r.policy.Name + " (default deny)"
 	}
-	return "", true
+	return permittedBy, ""
 }
 
 func (r *route) matchesAction(action, target, verb, operation string) bool {

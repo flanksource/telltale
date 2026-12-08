@@ -2,9 +2,11 @@ package definition
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/flanksource/telltale"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
 // Arm is options with request's captures armed (telltale.Definitions): the
@@ -17,7 +19,11 @@ func (s *Service) Arm(request telltale.StartRequest, options telltale.StartOptio
 		if err != nil {
 			return options, refused("/definition", err)
 		}
-		applied, err := Apply(stored.Definition, options)
+		policies := slices.Clone(stored.Policies)
+		if storedPolicies, err := policy.NewStore(s.store.dirs).ForDefinition(stored.Definition.Name); err == nil {
+			policies = append(policies, storedPolicies...)
+		}
+		applied, err := ApplyWithPolicies(stored.Definition, policies, options)
 		if err != nil {
 			return options, requestRefusal(err, func(pointer string) (string, string) { return "/definition", pointer })
 		}

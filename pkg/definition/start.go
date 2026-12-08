@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/flanksource/telltale"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
 // Apply is options with def's captures armed: its specs, its process tree
@@ -19,14 +20,21 @@ import (
 // definition (its resolved spec). A connection:// reference must resolve in
 // options.Connections, as the run reads it there.
 func Apply(def *TraceDefinition, options telltale.StartOptions) (telltale.StartOptions, error) {
+	return ApplyWithPolicies(def, nil, options)
+}
+
+// ApplyWithPolicies is Apply with EgressPolicy resources compiled onto def's
+// proxy captures.
+func ApplyWithPolicies(def *TraceDefinition, policies []policy.EgressPolicy, options telltale.StartOptions) (telltale.StartOptions, error) {
 	if err := references(def, options); err != nil {
 		return options, err
 	}
-	specs, err := Specs(def, Options{Connections: options.Connections})
+	compileOpts := Options{Connections: options.Connections, Policies: policies}
+	specs, err := Specs(def, compileOpts)
 	if err != nil {
 		return options, err
 	}
-	resolved, err := Resolve(def, Options{Connections: options.Connections})
+	resolved, err := Resolve(def, compileOpts)
 	if err != nil {
 		return options, err
 	}

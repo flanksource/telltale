@@ -107,7 +107,15 @@ var _ = Describe("running a command under trace", func() {
 			"target": map[string]string{"seam": "proxy"}, "mode": "mitm",
 			"endpoints": []map[string]any{{
 				"name": "api", "connection": "connection://api", "inject": map[string]any{"mode": "add"},
-				"rules": []map[string]any{{"actions": []string{"/hello:read"}}},
+			}},
+			"policies": []map[string]any{{
+				"apiVersion": "telltale.flanksource.com/v1alpha1",
+				"kind":       "EgressPolicy",
+				"metadata":   map[string]any{"name": "local-api"},
+				"spec": map[string]any{
+					"principals": []map[string]any{{"local": true}},
+					"rules":      []map[string]any{{"endpoints": []string{"api"}, "actions": []string{"/hello:read"}}},
+				},
 			}},
 		})
 		Expect(err).ToNot(HaveOccurred())

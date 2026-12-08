@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/flanksource/telltale/pkg/datadir"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
 // Dir is where a config dir keeps its definitions, one <name>.yaml each.
@@ -58,6 +59,8 @@ type Stored struct {
 	// name it. It is also set on Definition.ResourceVersion.
 	ResourceVersion string           `json:"resourceVersion"`
 	Definition      *TraceDefinition `json:"definition,omitempty"`
+	// Policies holds any EgressPolicy documents co-located in the same YAML file.
+	Policies []policy.EgressPolicy `json:"policies,omitempty"`
 	// Problem is why the file defines no usable definition; Definition is
 	// then nil, and Get refuses it.
 	Problem string `json:"problem,omitempty"`
@@ -303,20 +306,68 @@ func (s *Store) read(layer, name string) (Stored, bool, error) {
 	return stored(layer, filepath.Join(root, name+".yaml"), data), true, nil
 }
 
-// stored is the file at path of layer with content data.
+// stored is the file at path of layer with content data. A multi-document
+// YAML file may bundle sibling EgressPolicy documents alongside the
+// TraceDefinition.
 func stored(layer, path string, data []byte) Stored {
 	name := strings.TrimSuffix(filepath.Base(path), ".yaml")
 	sum := sha256.Sum256(data)
 	stored := Stored{Name: name, Layer: layer, Path: path, ResourceVersion: hex.EncodeToString(sum[:8]), Data: data}
-	def, err := Decode(data)
+	docs := policy.SplitYAMLDocuments(data)
+	if len(docs) <= 1 {
+		def, err := Decode(data)
+		switch {
+		case err != nil:
+			stored.Problem = err.Error()
+		case def.Name != name:
+			stored.Problem = fmt.Sprintf("metadata.name %q is not its file name %q", def.Name, name)
+		default:
+			def.ResourceVersion = stored.ResourceVersion
+			stored.Definition = def
+		}
+		return stored
+	}
+	var def *TraceDefinition
+	var policies []policy.EgressPolicy
+	for _, doc := range docs {
+		kind, err := policy.DocumentKind(doc)
+		if err != nil {
+			stored.Problem = err.Error()
+			return stored
+		}
+		switch kind {
+		case Kind:
+			if def != nil {
+				stored.Problem = "file contains more than one TraceDefinition document"
+				return stored
+			}
+			decoded, err := Decode(doc)
+			if err != nil {
+				stored.Problem = err.Error()
+				return stored
+			}
+			def = decoded
+		case policy.Kind:
+			pol, err := policy.Decode(doc)
+			if err != nil {
+				stored.Problem = err.Error()
+				return stored
+			}
+			policies = append(policies, *pol)
+		default:
+			stored.Problem = fmt.Sprintf("unexpected document kind %q alongside %s", kind, Kind)
+			return stored
+		}
+	}
 	switch {
-	case err != nil:
-		stored.Problem = err.Error()
+	case def == nil:
+		stored.Problem = fmt.Sprintf("file contains no %s document", Kind)
 	case def.Name != name:
 		stored.Problem = fmt.Sprintf("metadata.name %q is not its file name %q", def.Name, name)
 	default:
 		def.ResourceVersion = stored.ResourceVersion
 		stored.Definition = def
+		stored.Policies = policies
 	}
 	return stored
 }

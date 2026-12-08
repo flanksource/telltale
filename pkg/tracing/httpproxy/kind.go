@@ -51,7 +51,7 @@ func (proxy) Prepare(ctx dbcontext.Context, params Params, records tracing.Emitt
 	}
 	var dispatcher *egress.Dispatcher
 	if len(params.Endpoints) > 0 {
-		if dispatcher, err = egress.New(ctx, params.Endpoints); err != nil {
+		if dispatcher, err = egress.New(ctx, params.Endpoints, params.Policies); err != nil {
 			return ctx, nil, errors.Join(err, removeDir(caDir))
 		}
 	}
