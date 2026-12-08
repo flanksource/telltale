@@ -11,6 +11,7 @@ import (
 	"github.com/flanksource/telltale/pkg/proxy/policy"
 	"github.com/flanksource/telltale/pkg/traces"
 	"github.com/flanksource/telltale/pkg/tracing"
+	"github.com/flanksource/telltale/pkg/tracing/httpproxy"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 )
 
@@ -73,11 +74,11 @@ func applicablePolicies(defName string, policies []policy.EgressPolicy) []policy
 }
 
 // checkPolicies refuses a policy that names a provider no proxy's auth.oidc
-// lists or an endpoint no proxy has, and an endpoint name two proxies share,
-// since a rule names endpoints alone. It returns the policies it accepts, so
+// lists or an endpoint no auth.mode oidc proxy has, and an endpoint name two
+// proxies share, since a rule names endpoints alone. It returns the policies it accepts, so
 // the proxies do not refuse the others a second time.
 func checkPolicies(def *TraceDefinition, policies []policy.EgressPolicy, refusals *ValidationError) []policy.EgressPolicy {
-	endpoints, providers := map[string]struct{}{}, map[string]struct{}{}
+	declared, endpoints, providers := map[string]bool{}, map[string]struct{}{}, map[string]struct{}{}
 	for i, httpProxy := range def.Spec.Proxy.HTTP {
 		for _, issuer := range httpProxy.Auth.OIDC {
 			providers[issuer.ProviderName()] = struct{}{}
@@ -86,10 +87,13 @@ func checkPolicies(def *TraceDefinition, policies []policy.EgressPolicy, refusal
 			if ep.Name == "" {
 				continue
 			}
-			if _, dup := endpoints[ep.Name]; dup {
+			if declared[ep.Name] {
 				refusals.add(fmt.Sprintf("/spec/proxy/http/%d/endpoints/%d/name", i, j), fmt.Errorf("endpoint %q is declared on multiple HTTP proxies", ep.Name))
 			}
-			endpoints[ep.Name] = struct{}{}
+			declared[ep.Name] = true
+			if httpProxy.Auth.Mode == httpproxy.AuthOIDC {
+				endpoints[ep.Name] = struct{}{}
+			}
 		}
 	}
 	seenPolicy := map[string]bool{}

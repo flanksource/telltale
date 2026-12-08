@@ -246,9 +246,13 @@ type Params struct {
 	Target   target.Target               `json:"target,omitzero"`
 }
 
-// validatePolicies is the static check of each EgressPolicy.
+// validatePolicies is the static check of each EgressPolicy, which only a
+// mitm proxy that verifies its callers with auth.mode oidc enforces.
 func (p Params) validatePolicies() error {
 	var errs []error
+	if len(p.Policies) > 0 && (p.Mode != ModeMITM || !p.Auth.identifies()) {
+		errs = append(errs, fmt.Errorf("policies apply only to mode %q with auth.mode %q: they authorize the callers it verifies", ModeMITM, AuthOIDC))
+	}
 	for _, pol := range p.Policies {
 		if err := pol.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("egress policy %s: %w", pol.Name, err))

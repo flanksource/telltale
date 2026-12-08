@@ -57,9 +57,6 @@ type Principal struct {
 	Subject string `json:"subject,omitempty" clicky:"title=Subject,desc=Subject exact value or glob"`
 	// Claims requires each named JWT claim to match its glob value.
 	Claims map[string]string `json:"claims,omitempty" clicky:"title=Claims,desc=JWT claim values (exact or glob) the caller's token must carry"`
-	// Local matches unauthenticated loopback callers when auth.oidc is empty
-	// (such as a command wrapped by telltale run).
-	Local bool `json:"local,omitempty" clicky:"title=Local,desc=Match unauthenticated loopback callers when auth.oidc is empty"`
 	// AnyAuthenticated explicitly matches any caller verified by auth.oidc.
 	AnyAuthenticated bool `json:"anyAuthenticated,omitempty" clicky:"title=Any authenticated,desc=Explicitly match any caller authenticated by auth.oidc"`
 }
@@ -118,12 +115,8 @@ func (p *EgressPolicy) Validate() error {
 
 func (p Principal) validate() error {
 	var errs []error
-	hasSelector := p.Provider != "" || p.Subject != "" || len(p.Claims) > 0 || p.Local || p.AnyAuthenticated
-	if !hasSelector {
-		return errors.New("principal must specify at least one selector (provider, subject, claims, local, or anyAuthenticated)")
-	}
-	if p.Local && (p.Provider != "" || p.Subject != "" || len(p.Claims) > 0 || p.AnyAuthenticated) {
-		errs = append(errs, errors.New("local cannot be combined with provider, subject, claims, or anyAuthenticated"))
+	if p.Provider == "" && p.Subject == "" && len(p.Claims) == 0 && !p.AnyAuthenticated {
+		return errors.New("principal must specify at least one selector (provider, subject, claims, or anyAuthenticated)")
 	}
 	if p.AnyAuthenticated && (p.Subject != "" || len(p.Claims) > 0) {
 		errs = append(errs, errors.New("anyAuthenticated cannot be combined with subject or claims"))
@@ -203,7 +196,7 @@ func (p *EgressPolicy) ValidateAgainst(providers map[string]struct{}, endpoints 
 	for i, rule := range p.Spec.Rules {
 		for _, ep := range rule.Endpoints {
 			if _, ok := endpoints[ep]; !ok {
-				errs = append(errs, fmt.Errorf("spec.rules[%d].endpoints: unknown endpoint %q", i, ep))
+				errs = append(errs, fmt.Errorf("spec.rules[%d].endpoints: no proxy with auth.mode oidc declares endpoint %q", i, ep))
 			}
 		}
 	}
@@ -220,9 +213,6 @@ func (p *EgressPolicy) MatchesCaller(caller *identity.Caller) bool {
 // Matches reports whether caller satisfies every field set on p.
 func (p Principal) Matches(caller *identity.Caller) bool {
 	if caller == nil {
-		return p.Local
-	}
-	if p.Local {
 		return false
 	}
 	if p.AnyAuthenticated {

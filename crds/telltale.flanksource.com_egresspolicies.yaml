@@ -48,11 +48,6 @@ spec:
                         must carry
                       title: Claims
                       type: object
-                    local:
-                      description: Match unauthenticated loopback callers when auth.oidc
-                        is empty
-                      title: Local
-                      type: boolean
                     provider:
                       description: OIDC provider name or issuer from spec.proxy.http[].auth.oidc
                       title: Provider

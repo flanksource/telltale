@@ -196,9 +196,9 @@ func refuse(endpoint string, format string, args ...any) Decision {
 	return Decision{Status: http.StatusForbidden, Endpoint: endpoint, Reason: fmt.Sprintf(format, args...)}
 }
 
-// Decide routes one request, authorizes it for caller (nil when the proxy
-// identifies no caller), and authenticates it. Its URL must be absolute: a
-// request decrypted from a tunnel carries its destination.
+// Decide routes one request, authorizes it for caller, and authenticates it.
+// A nil caller, from a proxy that verifies no one, matches no policy. Its URL
+// must be absolute: a request decrypted from a tunnel carries its destination.
 func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
 	body := scanBody(r)
 	for _, raw := range []string{r.URL.String(), r.RequestURI, r.Host} {

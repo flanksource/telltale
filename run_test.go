@@ -3,8 +3,12 @@ package telltale_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +28,7 @@ import (
 	"github.com/flanksource/telltale/pkg/tracing/processcapture"
 	"github.com/flanksource/telltale/pkg/tracing/stacks"
 	"github.com/flanksource/telltale/pkg/tracing/target"
+	"github.com/golang-jwt/jwt/v5"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -103,29 +108,50 @@ var _ = Describe("running a command under trace", func() {
 			_, _ = w.Write([]byte("authorized"))
 		}))
 		DeferCleanup(upstream.Close)
+		// The caller presents a workload identity token signed by a key the
+		// proxy's issuer publishes in its JWKS.
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		Expect(err).ToNot(HaveOccurred())
+		jwks, err := json.Marshal(map[string]any{"keys": []map[string]string{{
+			"kty": "RSA", "kid": "test", "use": "sig",
+			"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+		}}})
+		Expect(err).ToNot(HaveOccurred())
+		jwksFile := filepath.Join(GinkgoT().TempDir(), "jwks.json")
+		Expect(os.WriteFile(jwksFile, jwks, 0o600)).To(Succeed())
+		identityToken := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+			"iss": "https://issuer.test", "aud": "telltale", "sub": "agent", "exp": time.Now().Add(time.Hour).Unix(),
+		})
+		identityToken.Header["kid"] = "test"
+		signed, err := identityToken.SignedString(key)
+		Expect(err).ToNot(HaveOccurred())
 		params, err := json.Marshal(map[string]any{
 			"target": map[string]string{"seam": "proxy"}, "mode": "mitm",
+			"auth": map[string]any{"mode": "oidc", "oidc": []map[string]string{{
+				"name": "test", "issuer": "https://issuer.test", "audience": "telltale", "jwks": jwksFile,
+			}}},
 			"endpoints": []map[string]any{{
 				"name": "api", "connection": "connection://api", "inject": map[string]any{"mode": "add"},
 			}},
 			"policies": []map[string]any{{
 				"apiVersion": "telltale.flanksource.com/v1alpha1",
 				"kind":       "EgressPolicy",
-				"metadata":   map[string]any{"name": "local-api"},
+				"metadata":   map[string]any{"name": "agent-api"},
 				"spec": map[string]any{
-					"principals": []map[string]any{{"local": true}},
+					"principals": []map[string]any{{"provider": "test", "subject": "agent"}},
 					"rules":      []map[string]any{{"endpoints": []string{"api"}, "actions": []string{"/hello:read"}}},
 				},
 			}},
 		})
 		Expect(err).ToNot(HaveOccurred())
 
-		// The client holds no credential, and reaches the server through the
-		// proxy telltale exports.
-		client := `curl -sS -o /dev/null -w '%{http_code}|' "$0/hello"; curl -sS -o /dev/null -w '%{http_code}' "$0/other"`
+		// The client holds no upstream credential, only its identity token, and
+		// reaches the server through the proxy telltale exports.
+		client := `curl -sS -U "agent:$1" -o /dev/null -w '%{http_code}|' "$0/hello"; curl -sS -U "agent:$1" -o /dev/null -w '%{http_code}' "$0/other"`
 		output := &bytes.Buffer{}
 		started, err := telltale.Start(context.Background(), telltale.StartOptions{
-			DataDir: GinkgoT().TempDir(), Command: []string{"sh", "-c", client, upstream.URL}, Stdout: output, Stderr: output,
+			DataDir: GinkgoT().TempDir(), Command: []string{"sh", "-c", client, upstream.URL, signed}, Stdout: output, Stderr: output,
 			Traces: []telltale.TraceSpec{{Kind: httpproxy.Kind, Params: params}},
 			// The connection holds the token and how to reach the server: its
 			// own client authenticates what the endpoint forwards.
