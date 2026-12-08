@@ -268,24 +268,35 @@ describe("processes of a program or a process", () => {
 });
 
 describe("facets of a process", () => {
-  interface Facets {
+  interface FacetsHeader {
     pid: number;
     name: string;
     context: { cwd?: string };
     environment?: Record<string, string>;
-    descriptors: Record<"openFiles" | "sockets" | "ports" | "connections", Array<{ fd: string; type: string; port?: number }>>;
+  }
+  interface FacetPage {
+    facet: string;
+    total: number;
+    rows: Array<{ fd: string; type: string; port?: number }>;
+  }
+
+  async function facetPage(facet: string): Promise<FacetPage> {
+    const response = await fetch(`${apiURL}/api/top/facets?pid=${server.pid}&all=true&facet=${facet}`);
+    expect(response.status).toBe(200);
+    return await response.json() as FacetPage;
   }
 
   it("serves the server's own facets: the port it listens on, its open files and its environment", async () => {
     const response = await fetch(`${apiURL}/api/top/facets?pid=${server.pid}&all=true`);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/json");
-    const facets = await response.json() as Facets;
-    expect(facets.pid).toBe(server.pid);
-    expect(facets.name).toBe("telltale");
-    expect(facets.descriptors.ports.map(port => port.port)).toContain(Number(new URL(apiURL).port));
-    expect(facets.descriptors.openFiles.length).toBeGreaterThan(0);
-    expect(Object.keys(facets.environment ?? {})).toContain("PATH");
+    const header = await response.json() as FacetsHeader;
+    expect(header.pid).toBe(server.pid);
+    expect(header.name).toBe("telltale");
+    expect(Object.keys(header.environment ?? {})).toContain("PATH");
+    // The header carries no descriptors: each facet is read as its own page.
+    expect((await facetPage("ports")).rows.map(port => port.port)).toContain(Number(new URL(apiURL).port));
+    expect((await facetPage("openFiles")).total).toBeGreaterThan(0);
   });
 
   it("answers 404 for a process the latest frame did not list", async () => {
