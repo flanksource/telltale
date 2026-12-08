@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: release
@@ -88,6 +89,8 @@ jobs:
           GOPROXY: direct
           GONOSUMDB: github.com/flanksource/telltale
           GOFLAGS: -mod=readonly
+          # Static, so the container image below runs this binary on distroless/static.
+          CGO_ENABLED: "0"
         run: |
           git checkout --detach "$RELEASE_TAG"
           make binary
@@ -100,3 +103,21 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: git push origin "refs/tags/$RELEASE_TAG"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # The binary the previous step rebuilt from the tagged source, with its embedded web UI.
+      - name: Publish container image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/telltale:${{ steps.version.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ inputs.source }}
+            org.opencontainers.image.version=${{ steps.version.outputs.tag }}
