@@ -1,20 +1,21 @@
 package policy
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	yamlv3 "gopkg.in/yaml.v3"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
 	"github.com/flanksource/telltale/pkg/datadir"
@@ -22,9 +23,6 @@ import (
 
 // Dir is where each config dir stores EgressPolicy files, one <name>.yaml each.
 const Dir = "policies"
-
-// LayerFile marks a policy loaded directly from a path outside the store.
-const LayerFile = "file"
 
 // Stored is one policy as read from disk.
 type Stored struct {
@@ -80,7 +78,7 @@ func (s *Store) List() ([]Stored, error) {
 			if err != nil {
 				return nil, fmt.Errorf("read egress policy %s: %w", filePath, err)
 			}
-			effective[name] = storedPolicy(dir.Name, filePath, data, true)
+			effective[name] = storedPolicy(dir.Name, filePath, data)
 		}
 	}
 	all := make([]Stored, 0, len(effective))
@@ -105,7 +103,7 @@ func (s *Store) Get(name string) (Stored, error) {
 		if err != nil {
 			return Stored{}, fmt.Errorf("read egress policy %s: %w", name, err)
 		}
-		item := storedPolicy(dir.Name, filePath, data, true)
+		item := storedPolicy(dir.Name, filePath, data)
 		if item.Problem != "" {
 			return Stored{}, fmt.Errorf("egress policy %s (%s): %s", name, item.Path, item.Problem)
 		}
@@ -168,7 +166,10 @@ func LoadFile(path string) ([]EgressPolicy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read egress policy %s: %w", path, err)
 	}
-	docs := SplitYAMLDocuments(data)
+	docs, err := SplitYAMLDocuments(data)
+	if err != nil {
+		return nil, fmt.Errorf("egress policy %s: %w", path, err)
+	}
 	var out []EgressPolicy
 	for i, doc := range docs {
 		pol, err := Decode(doc)
@@ -183,77 +184,36 @@ func LoadFile(path string) ([]EgressPolicy, error) {
 	return out, nil
 }
 
-// ExtractFromBundle decodes all EgressPolicy documents from a multi-document
-// YAML stream, ignoring documents of other kinds (such as TraceDefinition).
-func ExtractFromBundle(data []byte) ([]EgressPolicy, error) {
-	var out []EgressPolicy
-	for _, doc := range SplitYAMLDocuments(data) {
-		kind, err := DocumentKind(doc)
-		if err != nil || kind != Kind {
-			continue
+// DocumentKind returns the top-level kind field of a single YAML/JSON document.
+func DocumentKind(doc []byte) (string, error) {
+	var meta metav1.TypeMeta
+	err := yaml.Unmarshal(doc, &meta)
+	return meta.Kind, err
+}
+
+// SplitYAMLDocuments is each document of a YAML stream that holds more than
+// comments.
+func SplitYAMLDocuments(data []byte) ([][]byte, error) {
+	var docs [][]byte
+	decoder := yamlv3.NewDecoder(bytes.NewReader(data))
+	for {
+		var node yamlv3.Node
+		if err := decoder.Decode(&node); errors.Is(err, io.EOF) {
+			return docs, nil
+		} else if err != nil {
+			return nil, err
 		}
-		pol, err := Decode(doc)
+		doc, err := yamlv3.Marshal(&node)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, *pol)
-	}
-	return out, nil
-}
-
-// DocumentKind returns the top-level kind field of a single YAML/JSON document.
-func DocumentKind(doc []byte) (string, error) {
-	raw, err := yaml.YAMLToJSON(doc)
-	if err != nil {
-		return "", err
-	}
-	var header struct {
-		Kind string `json:"kind"`
-	}
-	if err := json.Unmarshal(raw, &header); err != nil {
-		return "", err
-	}
-	return header.Kind, nil
-}
-
-// SplitYAMLDocuments splits a YAML stream on top-level "---" document
-// separators, discarding empty/comment-only documents.
-func SplitYAMLDocuments(data []byte) [][]byte {
-	var docs [][]byte
-	var current bytes.Buffer
-	flush := func() {
-		if hasYAMLContent(current.Bytes()) {
-			docs = append(docs, bytes.Clone(current.Bytes()))
-		}
-		current.Reset()
-	}
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	scanner.Buffer(make([]byte, 0, 64*1024), 4<<20)
-	for scanner.Scan() {
-		line := scanner.Text()
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "---" || strings.HasPrefix(trimmed, "--- ") || trimmed == "..." {
-			flush()
-			continue
-		}
-		current.WriteString(line)
-		current.WriteByte('\n')
-	}
-	flush()
-	return docs
-}
-
-func hasYAMLContent(doc []byte) bool {
-	for line := range strings.SplitSeq(string(doc), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
-			return true
+		if len(bytes.TrimSpace(doc)) > 0 {
+			docs = append(docs, doc)
 		}
 	}
-	return false
 }
 
-func storedPolicy(layer, path string, data []byte, enforceFileName bool) Stored {
+func storedPolicy(layer, path string, data []byte) Stored {
 	name := strings.TrimSuffix(filepath.Base(path), ".yaml")
 	sum := sha256.Sum256(data)
 	item := Stored{Name: name, Layer: layer, Path: path, ResourceVersion: hex.EncodeToString(sum[:8]), Data: data}
@@ -261,7 +221,7 @@ func storedPolicy(layer, path string, data []byte, enforceFileName bool) Stored 
 	switch {
 	case err != nil:
 		item.Problem = err.Error()
-	case enforceFileName && pol.Name != name:
+	case pol.Name != name:
 		item.Problem = fmt.Sprintf("metadata.name %q is not its file name %q", pol.Name, name)
 	default:
 		pol.ResourceVersion = item.ResourceVersion

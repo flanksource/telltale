@@ -2,7 +2,6 @@ package definition
 
 import (
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/flanksource/telltale"
@@ -19,9 +18,9 @@ func (s *Service) Arm(request telltale.StartRequest, options telltale.StartOptio
 		if err != nil {
 			return options, refused("/definition", err)
 		}
-		policies := slices.Clone(stored.Policies)
-		if storedPolicies, err := policy.NewStore(s.store.dirs).ForDefinition(stored.Definition.Name); err == nil {
-			policies = append(policies, storedPolicies...)
+		policies, err := stored.PoliciesWith(policy.NewStore(s.store.dirs), nil)
+		if err != nil {
+			return options, refused("/definition", err)
 		}
 		applied, err := ApplyWithPolicies(stored.Definition, policies, options)
 		if err != nil {

@@ -90,15 +90,6 @@ func Decode(data []byte) (*EgressPolicy, error) {
 	return &pol, nil
 }
 
-// Encode serializes pol as YAML.
-func Encode(pol *EgressPolicy) ([]byte, error) {
-	data, err := yaml.Marshal(pol)
-	if err != nil {
-		return nil, fmt.Errorf("encode egress policy %s: %w", pol.Name, err)
-	}
-	return data, nil
-}
-
 // Validate checks static policy syntax without requiring a TraceDefinition.
 func (p *EgressPolicy) Validate() error {
 	var errs []error
@@ -258,8 +249,8 @@ func (r Rule) MatchesEndpoint(endpointName string) bool {
 
 // RuleName returns the rule's explicit name or <policy>#<index>.
 func (p *EgressPolicy) RuleName(index int) string {
-	if index >= 0 && index < len(p.Spec.Rules) && p.Spec.Rules[index].Name != "" {
-		return p.Name + "/" + p.Spec.Rules[index].Name
+	if name := p.Spec.Rules[index].Name; name != "" {
+		return p.Name + "/" + name
 	}
 	return fmt.Sprintf("%s#%d", p.Name, index)
 }

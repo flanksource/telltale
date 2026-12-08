@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/flanksource/telltale"
@@ -147,21 +146,17 @@ func runDefinition(cmd *cobra.Command, ref string, policyPaths []string, options
 // loadPoliciesForDefinition gathers policies from the definition's own YAML
 // bundle, explicit --policy paths, and the layered policy store.
 func loadPoliciesForDefinition(stored definition.Stored, policyPaths []string) ([]policy.EgressPolicy, error) {
-	policies := slices.Clone(stored.Policies)
+	var extra []policy.EgressPolicy
 	for _, p := range policyPaths {
 		loaded, err := policy.LoadPath(p)
 		if err != nil {
 			return nil, err
 		}
-		policies = append(policies, loaded...)
+		extra = append(extra, loaded...)
 	}
 	store, err := policy.OpenStore()
 	if err != nil {
 		return nil, err
 	}
-	fromStore, err := store.ForDefinition(stored.Definition.Name)
-	if err != nil {
-		return nil, err
-	}
-	return append(policies, fromStore...), nil
+	return stored.PoliciesWith(store, extra)
 }

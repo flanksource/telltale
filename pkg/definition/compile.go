@@ -11,7 +11,6 @@ import (
 	"github.com/flanksource/telltale/pkg/proxy/policy"
 	"github.com/flanksource/telltale/pkg/traces"
 	"github.com/flanksource/telltale/pkg/tracing"
-	"github.com/flanksource/telltale/pkg/tracing/httpproxy"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 )
 
@@ -49,11 +48,13 @@ func compile(def *TraceDefinition, options Options) ([]telltale.TraceSpec, *Vali
 		refusals.add("", err)
 		return nil, refusals
 	}
-	policies := applicablePolicies(def.Name, options.Policies)
-	checkPolicies(resolved.Definition, policies, refusals)
+	policies := checkPolicies(resolved.Definition, applicablePolicies(def.Name, options.Policies), refusals)
 	specs := make([]telltale.TraceSpec, 0, len(resolved.Entries))
 	for _, at := range resolved.Entries {
-		spec, err := compileRefusedConnection(kinds, at, def.Name, policies, refusals.refuses(at.Pointer()+"/connection"))
+		if proxy, ok := at.Entry.(*ProxyHTTP); ok {
+			proxy.policies = policies
+		}
+		spec, err := compileRefusedConnection(kinds, at, def.Name, refusals.refuses(at.Pointer()+"/connection"))
 		refusals.add(at.Pointer(), err)
 		specs = append(specs, spec)
 	}
@@ -73,8 +74,9 @@ func applicablePolicies(defName string, policies []policy.EgressPolicy) []policy
 
 // checkPolicies refuses a policy that names a provider no proxy's auth.oidc
 // lists or an endpoint no proxy has, and an endpoint name two proxies share,
-// since a rule names endpoints alone.
-func checkPolicies(def *TraceDefinition, policies []policy.EgressPolicy, refusals *ValidationError) {
+// since a rule names endpoints alone. It returns the policies it accepts, so
+// the proxies do not refuse the others a second time.
+func checkPolicies(def *TraceDefinition, policies []policy.EgressPolicy, refusals *ValidationError) []policy.EgressPolicy {
 	endpoints, providers := map[string]struct{}{}, map[string]struct{}{}
 	for i, httpProxy := range def.Spec.Proxy.HTTP {
 		for _, issuer := range httpProxy.Auth.OIDC {
@@ -91,6 +93,7 @@ func checkPolicies(def *TraceDefinition, policies []policy.EgressPolicy, refusal
 		}
 	}
 	seenPolicy := map[string]bool{}
+	var accepted []policy.EgressPolicy
 	for i := range policies {
 		pol := &policies[i]
 		pointer := fmt.Sprintf("/policies/%s", pol.Name)
@@ -101,8 +104,13 @@ func checkPolicies(def *TraceDefinition, policies []policy.EgressPolicy, refusal
 		} else {
 			seenPolicy[pol.Name] = true
 		}
-		refusals.add(pointer, pol.ValidateAgainst(providers, endpoints))
+		if err := pol.ValidateAgainst(providers, endpoints); err != nil {
+			refusals.add(pointer, err)
+		} else {
+			accepted = append(accepted, *pol)
+		}
 	}
+	return accepted
 }
 
 // connectionStandIn stands in for the connection of an entry already refused
@@ -112,28 +120,25 @@ const connectionStandIn = "connection://telltale-validation"
 // compileRefusedConnection is compileEntry, judged with a stand-in
 // connection when the entry's own was refused: the kind would only repeat
 // that it has none, and would hide what else the entry gets wrong.
-func compileRefusedConnection(kinds *tracing.Kinds, at Located, definition string, policies []policy.EgressPolicy, refused bool) (telltale.TraceSpec, error) {
+func compileRefusedConnection(kinds *tracing.Kinds, at Located, definition string, refused bool) (telltale.TraceSpec, error) {
 	entry, ok := at.Entry.(connectionEntry)
 	if !refused || !ok {
-		return compileEntry(kinds, at, definition, policies)
+		return compileEntry(kinds, at, definition)
 	}
 	slot := entry.connection(at)
 	original := *slot.field
 	*slot.field = connectionStandIn
 	defer func() { *slot.field = original }()
-	return compileEntry(kinds, at, definition, policies)
+	return compileEntry(kinds, at, definition)
 }
 
 // compileEntry is at's capture: its kind's params, checked as the kind
 // decodes them, and its checkpoint params.
-func compileEntry(kinds *tracing.Kinds, at Located, definition string, policies []policy.EgressPolicy) (telltale.TraceSpec, error) {
+func compileEntry(kinds *tracing.Kinds, at Located, definition string) (telltale.TraceSpec, error) {
 	spec := telltale.TraceSpec{Kind: at.Kind, Labels: map[string]string{LabelEntry: at.Name, LabelDefinition: definition}}
 	options, checkpoint, err := at.Entry.options(at)
 	if err != nil {
 		return spec, err
-	}
-	if httpEntry, ok := at.Entry.(*ProxyHTTP); ok && len(httpEntry.Endpoints) > 0 {
-		options = httpproxy.Params{Options: httpEntry.Options, Policies: policies}
 	}
 	if err := checkCredentials(at.Entry); err != nil {
 		return spec, err

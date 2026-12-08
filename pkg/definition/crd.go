@@ -132,12 +132,9 @@ func CRD() ([]byte, error) {
 	return CRDOf(Kind, Plural, "pkg/definition", schema)
 }
 
-// PolicySchema is the EgressPolicy openAPIV3Schema as a structural schema.
-func PolicySchema() (map[string]any, error) { return SchemaOf(policy.EgressPolicy{}) }
-
 // PolicyCRD is the EgressPolicy CustomResourceDefinition.
 func PolicyCRD() ([]byte, error) {
-	schema, err := PolicySchema()
+	schema, err := SchemaOf(policy.EgressPolicy{})
 	if err != nil {
 		return nil, err
 	}

@@ -44,9 +44,8 @@ func newPoliciesCommand() *cobra.Command {
 			return printRecords(cmd, stored)
 		},
 	}
-	var defRef string
 	validate := &cobra.Command{
-		Use: "validate <path>", Short: "Validate one or more EgressPolicy files statically, optionally against a TraceDefinition", Args: cobra.ExactArgs(1),
+		Use: "validate <path>", Short: "Validate one or more EgressPolicy files statically; definitions validate --policy checks them against a TraceDefinition", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			loaded, err := policy.LoadPath(args[0])
 			if err != nil {
@@ -57,29 +56,9 @@ func newPoliciesCommand() *cobra.Command {
 					return fmt.Errorf("egress policy %s: %w", loaded[i].Name, err)
 				}
 			}
-			if defRef != "" {
-				stored, err := loadDefinition(defRef)
-				if err != nil {
-					return err
-				}
-				opts, err := definitionOptions()
-				if err != nil {
-					return err
-				}
-				opts.Policies = append(stored.Policies, loaded...)
-				validation := definition.Check(stored.Definition, opts)
-				if err := printRecords(cmd, validation); err != nil {
-					return err
-				}
-				if len(validation.Errors) > 0 {
-					return fmt.Errorf("egress policies against %s: %d error(s)", defRef, len(validation.Errors))
-				}
-				return nil
-			}
 			return printRecords(cmd, loaded)
 		},
 	}
-	validate.Flags().StringVar(&defRef, "definition", "", "Also validate policy provider and endpoint references against this TraceDefinition")
 	crd := &cobra.Command{
 		Use: "crd", Short: "Print the EgressPolicy CustomResourceDefinition", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
