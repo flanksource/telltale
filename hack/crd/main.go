@@ -10,6 +10,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/definition"
 	"github.com/flanksource/telltale/pkg/deploy"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
 func main() {
@@ -20,7 +21,11 @@ func main() {
 }
 
 func write() error {
-	for file, generate := range map[string]func() ([]byte, error){definition.CRDFile: definition.CRD, deploy.CRDFile: deploy.CRD} {
+	for file, generate := range map[string]func() ([]byte, error){
+		definition.CRDFile: definition.CRD,
+		policy.CRDFile:     definition.PolicyCRD,
+		deploy.CRDFile:     deploy.CRD,
+	} {
 		data, err := generate()
 		if err != nil {
 			return err

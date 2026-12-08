@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/flanksource/clicky/rpc"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 	"sigs.k8s.io/yaml"
 )
 
@@ -129,6 +130,18 @@ func CRD() ([]byte, error) {
 		return nil, err
 	}
 	return CRDOf(Kind, Plural, "pkg/definition", schema)
+}
+
+// PolicySchema is the EgressPolicy openAPIV3Schema as a structural schema.
+func PolicySchema() (map[string]any, error) { return SchemaOf(policy.EgressPolicy{}) }
+
+// PolicyCRD is the EgressPolicy CustomResourceDefinition.
+func PolicyCRD() ([]byte, error) {
+	schema, err := PolicySchema()
+	if err != nil {
+		return nil, err
+	}
+	return CRDOf(policy.Kind, policy.Plural, "pkg/proxy/policy", schema)
 }
 
 // CRDOf is the CustomResourceDefinition of kind in this group with schema,

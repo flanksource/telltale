@@ -58,7 +58,7 @@ func NewRoot(version string) *cobra.Command {
 	serve.Flags().IntVar(&options.OTLP.MaxSpans, "otlp-max-spans", options.OTLP.MaxSpans, "Maximum spans or Profile samples per OTLP request")
 	serve.Flags().IntVar(&options.OTLP.MaxInflight, "otlp-max-inflight", options.OTLP.MaxInflight, "Maximum concurrent OTLP exports across both transports")
 	root.AddCommand(serve, newTraceCommand(), newConnectionCommand(), newRunCommand(), newTopCommand(), newRulesCommand(), newAgentsCommand())
-	root.AddCommand(newRecordsCommand(), newDefinitionsCommand(), newExplainCommand(), newJVMCommand(), newStorageCommand())
+	root.AddCommand(newRecordsCommand(), newDefinitionsCommand(), newPoliciesCommand(), newExplainCommand(), newJVMCommand(), newStorageCommand())
 	// Kind presets first, so an operation declared below one, such as
 	// `jvm trace probes`, becomes a subcommand of the runnable preset.
 	addKindCommands(root)
