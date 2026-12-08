@@ -45,6 +45,7 @@ func (f *runFlags) bind(cmd *cobra.Command, checkpointed bool) {
 func newRunCommand() *cobra.Command {
 	var flags runFlags
 	var ref string
+	var policyPaths []string
 	run := &cobra.Command{
 		Use:   "run <kind> [flags] [-- command [args...]]",
 		Short: "Trace a command, or a running process, with one trace kind or a trace definition",
@@ -58,12 +59,13 @@ func newRunCommand() *cobra.Command {
 			}
 			options := flags.options
 			options.Command = args
-			return runDefinition(cmd, ref, options)
+			return runDefinition(cmd, ref, policyPaths, options)
 		},
 	}
 	flags.bind(run, true)
 	run.Flags().IntVar(&flags.options.PID, "pid", 0, "With --definition, attach to this running process instead of running a command")
 	run.Flags().StringVar(&ref, "definition", "", "Arm the captures of this trace definition: a stored name, or a .yaml file")
+	run.Flags().StringSliceVar(&policyPaths, "policy", nil, "With --definition, load EgressPolicy YAML files or directories alongside the definition")
 	setHelp(run, func(cmd *cobra.Command) api.Text { return runHelp(cmd).Text })
 	kinds, err := traces.Kinds()
 	if err != nil {

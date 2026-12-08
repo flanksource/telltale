@@ -4088,25 +4088,32 @@ spec:
                               title: Mode
                               type: string
                             oidc:
-                              description: Issuer whose workload identity tokens callers
-                                must present
-                              nullable: true
-                              properties:
-                                audience:
-                                  description: An aud the caller's token must carry
-                                  title: Audience
-                                  type: string
-                                issuer:
-                                  description: The iss a caller's token must carry
-                                  title: Issuer
-                                  type: string
-                                jwks:
-                                  description: URL or file of the issuer's keys; empty
-                                    discovers them from the issuer
-                                  title: JWKS
-                                  type: string
+                              description: Issuers whose workload identity tokens
+                                callers may present
+                              items:
+                                properties:
+                                  audience:
+                                    description: An aud the caller's token must carry
+                                    title: Audience
+                                    type: string
+                                  issuer:
+                                    description: The iss a caller's token must carry
+                                    title: Issuer
+                                    type: string
+                                  jwks:
+                                    description: URL or file of the issuer's keys;
+                                      empty discovers them from the issuer
+                                    title: JWKS
+                                    type: string
+                                  name:
+                                    description: Name EgressPolicy principals refer
+                                      to this issuer by; defaults to the issuer
+                                    title: Name
+                                    type: string
+                                type: object
                               title: OIDC
-                              type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
                           title: Auth
                           type: object
                         bodies:
@@ -4147,21 +4154,6 @@ spec:
                                 type: string
                               placeholder:
                                 type: string
-                              rules:
-                                items:
-                                  properties:
-                                    actions:
-                                      items:
-                                        type: string
-                                      type: array
-                                      x-kubernetes-list-type: atomic
-                                    effect:
-                                      type: string
-                                    name:
-                                      type: string
-                                  type: object
-                                type: array
-                                x-kubernetes-list-type: atomic
                             required:
                             - name
                             - inject

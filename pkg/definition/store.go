@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/flanksource/telltale/pkg/datadir"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
 // Dir is where a config dir keeps its definitions, one <name>.yaml each.
@@ -58,6 +59,8 @@ type Stored struct {
 	// name it. It is also set on Definition.ResourceVersion.
 	ResourceVersion string           `json:"resourceVersion"`
 	Definition      *TraceDefinition `json:"definition,omitempty"`
+	// Policies holds any EgressPolicy documents co-located in the same YAML file.
+	Policies []policy.EgressPolicy `json:"policies,omitempty"`
 	// Problem is why the file defines no usable definition; Definition is
 	// then nil, and Get refuses it.
 	Problem string `json:"problem,omitempty"`
@@ -303,12 +306,14 @@ func (s *Store) read(layer, name string) (Stored, bool, error) {
 	return stored(layer, filepath.Join(root, name+".yaml"), data), true, nil
 }
 
-// stored is the file at path of layer with content data.
+// stored is the file at path of layer with content data. A multi-document
+// YAML file may bundle sibling EgressPolicy documents alongside the
+// TraceDefinition.
 func stored(layer, path string, data []byte) Stored {
 	name := strings.TrimSuffix(filepath.Base(path), ".yaml")
 	sum := sha256.Sum256(data)
 	stored := Stored{Name: name, Layer: layer, Path: path, ResourceVersion: hex.EncodeToString(sum[:8]), Data: data}
-	def, err := Decode(data)
+	def, policies, err := decodeBundle(data)
 	switch {
 	case err != nil:
 		stored.Problem = err.Error()
@@ -317,6 +322,59 @@ func stored(layer, path string, data []byte) Stored {
 	default:
 		def.ResourceVersion = stored.ResourceVersion
 		stored.Definition = def
+		stored.Policies = policies
 	}
 	return stored
+}
+
+// PoliciesWith is s's own EgressPolicies, then extra, then those store
+// keeps for s's definition.
+func (s Stored) PoliciesWith(store *policy.Store, extra []policy.EgressPolicy) ([]policy.EgressPolicy, error) {
+	fromStore, err := store.ForDefinition(s.Definition.Name)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(s.Policies, extra, fromStore), nil
+}
+
+// decodeBundle is the one TraceDefinition in data and the EgressPolicy
+// documents beside it.
+func decodeBundle(data []byte) (*TraceDefinition, []policy.EgressPolicy, error) {
+	docs, err := policy.SplitYAMLDocuments(data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("decode trace definition: %w", err)
+	}
+	if len(docs) <= 1 {
+		def, err := Decode(data)
+		return def, nil, err
+	}
+	var def *TraceDefinition
+	var policies []policy.EgressPolicy
+	for _, doc := range docs {
+		kind, err := policy.DocumentKind(doc)
+		if err != nil {
+			return nil, nil, err
+		}
+		switch kind {
+		case Kind:
+			if def != nil {
+				return nil, nil, errors.New("file contains more than one TraceDefinition document")
+			}
+			if def, err = Decode(doc); err != nil {
+				return nil, nil, err
+			}
+		case policy.Kind:
+			pol, err := policy.Decode(doc)
+			if err != nil {
+				return nil, nil, err
+			}
+			policies = append(policies, *pol)
+		default:
+			return nil, nil, fmt.Errorf("unexpected document kind %q alongside %s", kind, Kind)
+		}
+	}
+	if def == nil {
+		return nil, nil, fmt.Errorf("file contains no %s document", Kind)
+	}
+	return def, policies, nil
 }

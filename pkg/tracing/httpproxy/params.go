@@ -11,6 +11,7 @@ import (
 	"github.com/flanksource/telltale/pkg/proxy/egress"
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	egresspolicy "github.com/flanksource/telltale/pkg/proxy/policy"
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 
@@ -96,7 +97,8 @@ type AuthMode string
 const (
 	// AuthPassthrough identifies no caller: whoever reaches the port is admitted.
 	AuthPassthrough AuthMode = "passthrough"
-	// AuthOIDC verifies a workload identity JWT each caller puts in the proxy URL.
+	// AuthOIDC verifies a workload identity JWT each caller puts in the proxy
+	// URL against any of the issuers auth.oidc lists.
 	AuthOIDC AuthMode = "oidc"
 )
 
@@ -104,22 +106,22 @@ const (
 // field named after it that scheme's settings.
 type Auth struct {
 	Mode AuthMode `json:"mode,omitempty" clicky:"title=Mode,desc=passthrough (default) or oidc"`
-	// OIDC is the issuer whose tokens callers present under mode oidc.
-	OIDC *identity.Config `json:"oidc,omitempty" clicky:"title=OIDC,desc=Issuer whose workload identity tokens callers must present"`
+	// OIDC are the issuers whose tokens callers may present under mode oidc.
+	OIDC []identity.Config `json:"oidc,omitempty" clicky:"title=OIDC,desc=Issuers whose workload identity tokens callers may present"`
 }
 
 func (a Auth) validate() error {
 	switch a.Mode {
 	case "", AuthPassthrough:
-		if a.OIDC != nil {
+		if len(a.OIDC) > 0 {
 			return errors.New("auth.oidc applies only to auth.mode oidc")
 		}
 		return nil
 	case AuthOIDC:
-		if a.OIDC == nil {
-			return errors.New("auth.mode oidc needs auth.oidc: the issuer whose tokens callers present")
+		if len(a.OIDC) == 0 {
+			return errors.New("auth.mode oidc needs auth.oidc: the issuers whose tokens callers present")
 		}
-		return a.OIDC.Validate()
+		return identity.ValidateConfigs(a.OIDC)
 	}
 	return fmt.Errorf("auth.mode %q is not %s or %s", a.Mode, AuthPassthrough, AuthOIDC)
 }
@@ -220,7 +222,7 @@ func (p Options) listenAddress() string {
 // configured reports whether any proxy-only option is set, which only the
 // proxy seam honours.
 func (p Options) configured() bool {
-	return p.Listen != "" || p.Export != Export{} || p.CA != CAFiles{} || p.Auth != Auth{} || len(p.Endpoints) > 0
+	return p.Listen != "" || p.Export != Export{} || p.CA != CAFiles{} || p.Auth.Mode != "" || len(p.Auth.OIDC) > 0 || len(p.Endpoints) > 0
 }
 
 func (e Export) validate() error {
@@ -236,10 +238,27 @@ func (e Export) validate() error {
 	return errors.Join(errs...)
 }
 
-// Params are a capture's Options on the seam it is armed through.
+// Params are a capture's Options on the seam it is armed through, and the
+// EgressPolicies that authorize callers on its endpoints.
 type Params struct {
 	Options
-	Target target.Target `json:"target,omitzero"`
+	Policies []egresspolicy.EgressPolicy `json:"policies,omitempty" clicky:"title=Egress policies,desc=EgressPolicy resources that say which callers may do what through the endpoints" seams:"proxy"`
+	Target   target.Target               `json:"target,omitzero"`
+}
+
+// validatePolicies is the static check of each EgressPolicy, which only a
+// mitm proxy that verifies its callers with auth.mode oidc enforces.
+func (p Params) validatePolicies() error {
+	var errs []error
+	if len(p.Policies) > 0 && (p.Mode != ModeMITM || !p.Auth.identifies()) {
+		errs = append(errs, fmt.Errorf("policies apply only to mode %q with auth.mode %q: they authorize the callers it verifies", ModeMITM, AuthOIDC))
+	}
+	for _, pol := range p.Policies {
+		if err := pol.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("egress policy %s: %w", pol.Name, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // bodyLimit is how many bytes of each body the capture keeps.

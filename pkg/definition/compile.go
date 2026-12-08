@@ -8,8 +8,10 @@ import (
 	"strconv"
 
 	"github.com/flanksource/telltale"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 	"github.com/flanksource/telltale/pkg/traces"
 	"github.com/flanksource/telltale/pkg/tracing"
+	"github.com/flanksource/telltale/pkg/tracing/httpproxy"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 )
 
@@ -47,14 +49,72 @@ func compile(def *TraceDefinition, options Options) ([]telltale.TraceSpec, *Vali
 		refusals.add("", err)
 		return nil, refusals
 	}
+	policies := checkPolicies(resolved.Definition, applicablePolicies(def.Name, options.Policies), refusals)
 	specs := make([]telltale.TraceSpec, 0, len(resolved.Entries))
 	for _, at := range resolved.Entries {
+		if proxy, ok := at.Entry.(*ProxyHTTP); ok {
+			proxy.policies = policies
+		}
 		spec, err := compileRefusedConnection(kinds, at, def.Name, refusals.refuses(at.Pointer()+"/connection"))
 		refusals.add(at.Pointer(), err)
 		specs = append(specs, spec)
 	}
 	checkProxies(resolved.Entries, refusals)
 	return specs, refusals
+}
+
+func applicablePolicies(defName string, policies []policy.EgressPolicy) []policy.EgressPolicy {
+	var out []policy.EgressPolicy
+	for _, pol := range policies {
+		if pol.AppliesToDefinition(defName) {
+			out = append(out, pol)
+		}
+	}
+	return out
+}
+
+// checkPolicies refuses a policy that names a provider no proxy's auth.oidc
+// lists or an endpoint no auth.mode oidc proxy has, and an endpoint name two
+// proxies share, since a rule names endpoints alone. It returns the policies it accepts, so
+// the proxies do not refuse the others a second time.
+func checkPolicies(def *TraceDefinition, policies []policy.EgressPolicy, refusals *ValidationError) []policy.EgressPolicy {
+	declared, endpoints, providers := map[string]bool{}, map[string]struct{}{}, map[string]struct{}{}
+	for i, httpProxy := range def.Spec.Proxy.HTTP {
+		for _, issuer := range httpProxy.Auth.OIDC {
+			providers[issuer.ProviderName()] = struct{}{}
+		}
+		for j, ep := range httpProxy.Endpoints {
+			if ep.Name == "" {
+				continue
+			}
+			if declared[ep.Name] {
+				refusals.add(fmt.Sprintf("/spec/proxy/http/%d/endpoints/%d/name", i, j), fmt.Errorf("endpoint %q is declared on multiple HTTP proxies", ep.Name))
+			}
+			declared[ep.Name] = true
+			if httpProxy.Auth.Mode == httpproxy.AuthOIDC {
+				endpoints[ep.Name] = struct{}{}
+			}
+		}
+	}
+	seenPolicy := map[string]bool{}
+	var accepted []policy.EgressPolicy
+	for i := range policies {
+		pol := &policies[i]
+		pointer := fmt.Sprintf("/policies/%s", pol.Name)
+		if pol.Name == "" {
+			pointer = fmt.Sprintf("/policies/%d", i)
+		} else if seenPolicy[pol.Name] {
+			refusals.add(pointer, fmt.Errorf("duplicate egress policy name %q", pol.Name))
+		} else {
+			seenPolicy[pol.Name] = true
+		}
+		if err := pol.ValidateAgainst(providers, endpoints); err != nil {
+			refusals.add(pointer, err)
+		} else {
+			accepted = append(accepted, *pol)
+		}
+	}
+	return accepted
 }
 
 // connectionStandIn stands in for the connection of an entry already refused

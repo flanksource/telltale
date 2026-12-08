@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 	"github.com/flanksource/telltale/pkg/tracing/httpproxy"
 	"github.com/flanksource/telltale/pkg/tracing/pgproxy"
 )
@@ -14,9 +15,17 @@ import (
 type ProxyHTTP struct {
 	Named
 	httpproxy.Options
+	// policies are the definition's EgressPolicies, which compile sets on a
+	// proxy and which authorize the callers of an auth.mode oidc one.
+	policies []policy.EgressPolicy
 }
 
-func (p *ProxyHTTP) options(Located) (any, any, error) { return p.Options, nil, nil }
+func (p *ProxyHTTP) options(Located) (any, any, error) {
+	if len(p.Endpoints) > 0 && p.Auth.Mode == httpproxy.AuthOIDC {
+		return httpproxy.Params{Options: p.Options, Policies: p.policies}, nil, nil
+	}
+	return p.Options, nil, nil
+}
 
 // exports are the variables the proxy points the command at it with.
 func (p *ProxyHTTP) exports() []string { return p.ExportNames() }

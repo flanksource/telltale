@@ -44,8 +44,8 @@ type recorder struct {
 	emit func(tracehttp.Exchange)
 	// dispatcher enforces the endpoints; nil records only.
 	dispatcher *egress.Dispatcher
-	// identityVerifier checks every caller's token; nil admits anyone who reaches the port.
-	identityVerifier *identity.Verifier
+	// identities checks every caller's token; nil admits anyone who reaches the port.
+	identities *identity.Registry
 
 	mu      sync.Mutex
 	conns   map[net.Conn]struct{}
@@ -73,7 +73,7 @@ func listen(params Params, rules policy, ca *authority, dispatcher *egress.Dispa
 		conns: map[net.Conn]struct{}{}, streams: map[*streamCapture]tracehttp.Exchange{},
 	}
 	if params.Auth.identifies() {
-		if r.identityVerifier, err = identity.New(*params.Auth.OIDC, roots); err != nil {
+		if r.identities, err = identity.NewRegistry(params.Auth.OIDC, roots); err != nil {
 			return nil, errors.Join(err, listener.Close())
 		}
 	}
@@ -163,14 +163,14 @@ func (r *recorder) handleConnect(host string, ctx *goproxy.ProxyCtx) (*goproxy.C
 // authenticate is the caller a request to the proxy names in
 // Proxy-Authorization, or nil when the proxy verifies no identity.
 func (r *recorder) authenticate(req *http.Request) (*identity.Caller, error) {
-	if r.identityVerifier == nil {
+	if r.identities == nil {
 		return nil, nil
 	}
 	token, ok := identity.FromProxyAuthorization(req.Header.Get("Proxy-Authorization"))
 	if !ok {
 		return nil, errors.New("proxy authentication required: put a workload identity token in the proxy URL")
 	}
-	caller, err := r.identityVerifier.Verify(token)
+	caller, err := r.identities.Verify(token)
 	if err != nil {
 		return nil, fmt.Errorf("proxy authentication failed: %w", err)
 	}
@@ -224,6 +224,10 @@ func (r *recorder) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Re
 	var authErr error
 	if !tunnelled {
 		caller, authErr = r.authenticate(req)
+	} else if caller.Expired(time.Now()) {
+		// A tunnel is verified once, so a keep-alive one would otherwise
+		// outlive its caller's token.
+		authErr = errors.New("proxy authentication expired: reconnect with a fresh workload identity token")
 	}
 	req.Header.Del("Proxy-Authorization")
 	state := exchangeState{started: time.Now()}
@@ -246,7 +250,7 @@ func (r *recorder) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Re
 	}
 	// The request the client sent stays ctx.Req, which is what is recorded,
 	// placeholder and all; only an authenticated copy goes upstream.
-	decision := r.dispatcher.Decide(req)
+	decision := r.dispatcher.Decide(caller, req)
 	state.comment = joinComments(state.comment, "endpoint: "+decision.Reason)
 	ctx.UserData = state
 	if decision.Status != 0 {

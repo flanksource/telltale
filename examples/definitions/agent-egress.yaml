@@ -3,7 +3,7 @@ kind: TraceDefinition
 metadata:
   name: agent-egress
 spec:
-  description: Egress for a sandboxed agent. The github connection authenticates the reads it permits; the agent only holds a placeholder, and everything is recorded.
+  description: Egress for a sandboxed agent. The github connection authenticates what EgressPolicies permit; the agent only holds a placeholder, and everything is recorded.
   proxy:
     http:
       - name: egress
@@ -11,23 +11,41 @@ spec:
         listen: 0.0.0.0:18080
         # Every caller puts its workload identity token in the proxy URL,
         # HTTPS_PROXY=http://sandbox:<token>@telltale:18080; here a projected
-        # Kubernetes service account token with audience telltale.
+        # Kubernetes service account token with audience telltale. List more
+        # issuers to accept tokens from each.
         auth:
           mode: oidc
           oidc:
-            issuer: https://kubernetes.default.svc.cluster.local
-            audience: telltale
+            - name: k8s
+              issuer: https://kubernetes.default.svc.cluster.local
+              audience: telltale
         endpoints:
           - name: github
             connection: connection://github # a github connection: spec.github.personalAccessToken
             # The default inject mode swaps this for the real token only where
             # a sandbox sends it as its token; shape it as the client expects.
-            placeholder: ghp_FLANKSOURCE00000000000000000000000000
-            rules:
-              - actions: [user:read, "flanksource/*:read", graphql:read]
-              # An operation, named as GitHub's OpenAPI description names it,
-              # applies to the repositories its target names; github: names
-              # every target. Writes no rule names get 403.
-              - actions: ["flanksource/*:pulls/create", "flanksource/*:pulls/update", "flanksource/*:issues/create-comment"]
-              - effect: forbid
-                actions: ["github:repos/delete", "github:repos/update", "github:gists/*", "github:orgs/*"]
+            placeholder: ghp_placeholder_flanksource_egress
+---
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata:
+  name: claude-pr-agent
+spec:
+  definitionRef: agent-egress
+  principals:
+    - provider: k8s
+      subject: system:serviceaccount:agents:claude-coder
+  rules:
+    - name: github-reads
+      endpoints: [github]
+      actions: [user:read, "flanksource/*:read", graphql:read]
+    # An operation, named as GitHub's OpenAPI description names it, applies to
+    # the repositories its target names; github: names every target. Writes no
+    # rule names get 403.
+    - name: github-pr-writes
+      endpoints: [github]
+      actions: ["flanksource/*:pulls/create", "flanksource/*:pulls/update", "flanksource/*:issues/create-comment"]
+    - name: block-destructive
+      endpoints: [github]
+      effect: forbid
+      actions: ["github:repos/delete", "github:repos/update", "github:gists/*", "github:orgs/*"]
