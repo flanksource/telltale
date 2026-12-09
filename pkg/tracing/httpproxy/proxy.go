@@ -87,12 +87,35 @@ func listen(params Params, rules policy, ca *authority, dispatcher *egress.Dispa
 	proxy.OnRequest().DoFunc(r.onRequest)
 	proxy.OnResponse().DoFunc(r.onResponse)
 	r.server = &http.Server{Handler: proxy, ReadHeaderTimeout: 30 * time.Second}
+	serving := listener
+	if params.TLS {
+		serving = tls.NewListener(listener, serverTLS(ca, proxy))
+	}
 	go func() {
-		if err := r.server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		if err := r.server.Serve(serving); !errors.Is(err, http.ErrServerClosed) {
 			warn(fmt.Sprintf("http proxy %s stopped serving: %v", listener.Addr(), err))
 		}
 	}()
 	return r, nil
+}
+
+// serverTLS serves the proxy with a certificate ca signs for the name each
+// client dials, or, when it sends none, the address it reached, so any name a
+// client knows the proxy by verifies against the CA it already trusts. It
+// offers no HTTP/2: CONNECT is served by hijacking an HTTP/1.1 connection.
+func serverTLS(ca *authority, proxy *goproxy.ProxyHttpServer) *tls.Config {
+	sign := goproxy.TLSConfigFromCA(&ca.cert)
+	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		name := hello.ServerName
+		if name == "" {
+			name, _, _ = net.SplitHostPort(hello.Conn.LocalAddr().String())
+		}
+		config, err := sign(name, &goproxy.ProxyCtx{Proxy: proxy})
+		if err != nil {
+			return nil, fmt.Errorf("sign proxy certificate for %s: %w", name, err)
+		}
+		return &config.Certificates[0], nil
+	}}
 }
 
 func (r *recorder) addr() string { return r.listener.Addr().String() }

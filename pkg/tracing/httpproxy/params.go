@@ -75,6 +75,11 @@ type Options struct {
 	// in place of one generated per run, so a long-lived gateway's clients
 	// trust it once. Both files are read when the capture starts.
 	CA CAFiles `json:"ca,omitzero" clicky:"title=CA,desc=PEM CA certificate and key files to sign with instead of a per-run CA" seams:"proxy"`
+	// TLS serves the proxy itself over TLS, with a certificate its CA signs
+	// for the name each client dials, so a client's CONNECT and the token in
+	// its Proxy-Authorization cross the network encrypted. The proxy is then
+	// exported as an https:// URL.
+	TLS bool `json:"tls,omitempty" clicky:"title=TLS,desc=Serve the proxy over TLS with a certificate signed by its CA" seams:"proxy"`
 	// Auth is how the proxy identifies its callers, once per tunnel, before
 	// any endpoint is chosen. passthrough admits whoever reaches its port, so
 	// endpoints on a non-loopback listen require another mode.
@@ -172,6 +177,9 @@ func (p Options) Validate() error {
 	if p.CA != (CAFiles{}) && p.Mode != ModeMITM {
 		return fmt.Errorf("ca applies only to mode %q: a %q proxy decrypts nothing", ModeMITM, p.Mode)
 	}
+	if p.TLS && p.Mode != ModeMITM {
+		return fmt.Errorf("tls applies only to mode %q: its CA signs the proxy's certificate", ModeMITM)
+	}
 	if (p.CA.Cert == "") != (p.CA.Key == "") {
 		return errors.New("ca needs both cert and key")
 	}
@@ -222,7 +230,7 @@ func (p Options) listenAddress() string {
 // configured reports whether any proxy-only option is set, which only the
 // proxy seam honours.
 func (p Options) configured() bool {
-	return p.Listen != "" || p.Export != Export{} || p.CA != CAFiles{} || p.Auth.Mode != "" || len(p.Auth.OIDC) > 0 || len(p.Endpoints) > 0
+	return p.Listen != "" || p.TLS || p.Export != Export{} || p.CA != CAFiles{} || p.Auth.Mode != "" || len(p.Auth.OIDC) > 0 || len(p.Endpoints) > 0
 }
 
 func (e Export) validate() error {

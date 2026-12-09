@@ -60,7 +60,7 @@ func (proxy) Prepare(ctx dbcontext.Context, params Params, records tracing.Emitt
 	if err != nil {
 		return ctx, nil, errors.Join(err, removeDir(caDir))
 	}
-	for _, variable := range proxyEnv(rec.addr(), params.NoProxy, caPath, params.Export) {
+	for _, variable := range proxyEnv(params.scheme(), rec.addr(), params.NoProxy, caPath, params.Export) {
 		records.Export(variable[0], variable[1])
 	}
 	metadata := []query.SessionMetadata{{Name: "mode", Label: "Mode", Value: string(params.Mode)}}
@@ -109,21 +109,29 @@ func (o Options) ExportNames() []string {
 		caPath = "ca.pem"
 	}
 	var names []string
-	for _, pair := range proxyEnv(defaultListen, o.NoProxy, caPath, o.Export) {
+	for _, pair := range proxyEnv(o.scheme(), defaultListen, o.NoProxy, caPath, o.Export) {
 		names = append(names, pair[0])
 	}
 	return names
 }
 
-// proxyEnv routes a process through the proxy at addr. Both cases are set,
+// scheme is the scheme a client speaks to the proxy itself.
+func (o Options) scheme() string {
+	if o.TLS {
+		return "https"
+	}
+	return "http"
+}
+
+// proxyEnv routes a process through the proxy at addr, spoken to over scheme. Both cases are set,
 // curl reading the lowercase names and Node the uppercase. NO_PROXY bypasses
 // the proxy itself and noProxy, but not loopback at large: a server the host
 // started on 127.0.0.1 is the traffic most worth recording. Under mitm the
 // process's TLS stack is pointed at caPath. Each name export sets replaces
 // its standard ones; a renamed proxy exports a bypass list only under a
 // renamed one.
-func proxyEnv(addr string, noProxy []string, caPath string, export Export) [][2]string {
-	proxyURL := "http://" + addr
+func proxyEnv(scheme, addr string, noProxy []string, caPath string, export Export) [][2]string {
+	proxyURL := scheme + "://" + addr
 	bypass := strings.Join(append([]string{addr}, noProxy...), ",")
 	var env [][2]string
 	switch export.Proxy {
