@@ -2,6 +2,7 @@ package egress
 
 import (
 	"bytes"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -161,12 +162,23 @@ func newAuthTransport(ctx Connections, conn models.Connection, f *family) (http.
 	if conn.Password == "" {
 		return nil, errors.New("has no credential")
 	}
-	base := &http.Transport{TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 60 * time.Second}
 	value := strings.TrimSpace(f.scheme + " " + conn.Password)
+	base := baseTransport(conn)
 	return roundTripper(func(r *http.Request) (*http.Response, error) {
 		r.Header.Set(f.header, value)
 		return base.RoundTrip(r)
 	}), nil
+}
+
+// baseTransport is the transport a credential header is set on, verifying
+// the upstream's certificate unless the connection says insecureTLS, as
+// commons-db's own clients for it do.
+func baseTransport(conn models.Connection) *http.Transport {
+	transport := &http.Transport{TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 60 * time.Second}
+	if conn.InsecureTLS {
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	}
+	return transport
 }
 
 type roundTripper func(*http.Request) (*http.Response, error)
