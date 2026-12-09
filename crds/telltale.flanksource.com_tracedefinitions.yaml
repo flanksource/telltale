@@ -3144,7 +3144,7 @@ spec:
                   connections'
                 items:
                   description: connection://<name>, or an inline connection {name,
-                    type, url, username, password, properties}
+                    type, url, username, password, certificate, properties}
                   x-kubernetes-preserve-unknown-fields: true
                 title: Connections
                 type: array
