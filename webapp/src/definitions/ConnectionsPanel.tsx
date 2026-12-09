@@ -24,6 +24,7 @@ const INLINE_CONNECTION_SCHEMA: JsonSchemaObject = {
     url: { type: "string", title: "URL", description: "May use $(username) and $(password); never a literal user or password" },
     username: credential("Username"),
     password: credential("Password"),
+    certificate: credential("Certificate"),
   },
 };
 

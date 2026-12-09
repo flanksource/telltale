@@ -38,6 +38,7 @@ export interface InlineConnection {
   url?: string;
   username?: { valueFrom?: { onePassword?: string } };
   password?: { valueFrom?: { onePassword?: string } };
+  certificate?: { valueFrom?: { onePassword?: string } };
   [property: string]: unknown;
 }
 

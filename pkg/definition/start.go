@@ -95,7 +95,7 @@ func (c *InlineConnection) resource() crd.Connection {
 		ObjectMeta: metav1.ObjectMeta{Name: c.Name},
 		Spec: crd.ConnectionSpec{
 			Type: c.Type, URL: types.EnvVar{ValueStatic: c.URL}, Username: c.Username.EnvVar(), Password: c.Password.EnvVar(),
-			Properties: c.Properties,
+			Certificate: c.Certificate.EnvVar(), Properties: c.Properties,
 		},
 	}
 }

@@ -28,10 +28,13 @@ type InlineConnection struct {
 	Type string `json:"type"`
 	// URL may use the $(username) and $(password) placeholders commons-db
 	// fills from the credentials, but carries no userinfo of its own.
-	URL        string            `json:"url,omitempty"`
-	Username   *Credential       `json:"username,omitempty"`
-	Password   *Credential       `json:"password,omitempty"`
-	Properties map[string]string `json:"properties,omitempty"`
+	URL      string      `json:"url,omitempty"`
+	Username *Credential `json:"username,omitempty"`
+	Password *Credential `json:"password,omitempty"`
+	// Certificate is a key the connection signs with, such as a GitHub App's
+	// PEM private key.
+	Certificate *Credential       `json:"certificate,omitempty"`
+	Properties  map[string]string `json:"properties,omitempty"`
 }
 
 // Credential is a secret an inline connection reads: valueFrom alone, as a
@@ -52,7 +55,7 @@ func (c *Credential) EnvVar() types.EnvVar {
 // JSONSchema is either form: the CRD keeps it free-form, Validate checks it.
 func (ConnectionRef) JSONSchema() map[string]any {
 	return map[string]any{
-		"description":                          "connection://<name>, or an inline connection {name, type, url, username, password, properties}",
+		"description":                          "connection://<name>, or an inline connection {name, type, url, username, password, certificate, properties}",
 		"x-kubernetes-preserve-unknown-fields": true,
 	}
 }
@@ -102,7 +105,7 @@ func (c *InlineConnection) validate() error {
 	for _, credential := range []struct {
 		field string
 		value *Credential
-	}{{"username", c.Username}, {"password", c.Password}} {
+	}{{"username", c.Username}, {"password", c.Password}, {"certificate", c.Certificate}} {
 		switch {
 		case credential.value == nil:
 		case credential.value.Value != "":
