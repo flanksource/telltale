@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/flanksource/captain v0.0.101
-	github.com/flanksource/telltale/sdk v0.0.6
+	github.com/flanksource/telltale/sdk v0.0.10
 	github.com/onsi/ginkgo/v2 v2.33.1
 	github.com/onsi/gomega v1.44.0
 )
@@ -320,5 +320,3 @@ require (
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.0 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
-
-replace github.com/flanksource/telltale/sdk => ..
