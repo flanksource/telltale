@@ -10,6 +10,28 @@ Each YAML file is a complete `TraceDefinition`. Pass its path to `telltale run -
 
 [agent-egress.yaml](agent-egress.yaml) enforces egress instead of only recording it. Each `endpoints` entry routes requests to a connection, which authenticates them, while the client holds only the placeholder the endpoint names. `auth.mode: oidc` makes every caller present a workload identity token, such as a Kubernetes service account token, in the proxy URL; `auth.oidc` lists every issuer whose tokens are accepted. `EgressPolicy` resources, in the same file or under `.telltale/policies`, say which callers may do what: their `principals` match a caller by `provider`, `subject` or token `claims`, and their `rules` permit or forbid `<target>:<verb>` actions on named endpoints, such as `flanksource/*:read`, `graphql:read`, or GitHub operations such as `flanksource/*:pulls/create`. Anything an endpoint routes that no rule permits to that caller gets 403. Run it without a command (`telltale run --definition ./examples/definitions/agent-egress.yaml`) to serve the proxy until stopped.
 
+An endpoint backed by a GitHub App connection sends short-lived installation tokens instead of a long-lived personal access token, and its `scope` limits each token to the repositories and permissions the endpoint needs, so GitHub refuses anything outside them as well. The proxy mints a token when it starts, which fails the start on bad App credentials or scope, and replaces it before it expires. Only GitHub App connections take a `scope`.
+
+```yaml
+spec:
+  connections:
+    - name: github-app
+      type: github
+      certificate: {valueFrom: {onePassword: op://vault/github-app/private-key}}
+      properties: {authType: github-app, appID: "12345", installationID: "67890"}
+  proxy:
+    http:
+      - name: egress
+        mode: mitm
+        endpoints:
+          - name: github
+            connection: connection://github-app
+            placeholder: ghs_placeholder_homelab
+            scope:
+              repositories: [homelab] # names without the owner
+              permissions: {contents: read, issues: read}
+```
+
 ```sh
 telltale definitions validate ./examples/definitions/java-app.yaml
 telltale run --definition ./examples/definitions/java-app.yaml --pid 1234 --duration 1m
