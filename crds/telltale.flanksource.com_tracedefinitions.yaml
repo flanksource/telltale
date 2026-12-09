@@ -4230,6 +4230,11 @@ spec:
                           title: Redact headers
                           type: array
                           x-kubernetes-list-type: atomic
+                        tls:
+                          description: Serve the proxy over TLS with a certificate
+                            signed by its CA
+                          title: TLS
+                          type: boolean
                         upstreamCA:
                           description: PEM file of authorities the proxy trusts beside
                             the system roots under mitm
