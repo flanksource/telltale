@@ -1,0 +1,1 @@
+import{t as e}from"./react-runtime-Crg9zhOY.js";import{t}from"./MonacoEditor-DaWvGFQq.js";import n from"./MonacoHost-DjD80Nht.js";var r=e();function i(e){return(0,r.jsx)(n,{children:(0,r.jsx)(t,{...e,language:`yaml`,height:`32rem`,onMount:e=>e.updateOptions({ariaLabel:`Definition YAML`})})})}export{i as default};
