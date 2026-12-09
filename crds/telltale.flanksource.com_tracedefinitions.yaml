@@ -4154,6 +4154,19 @@ spec:
                                 type: string
                               placeholder:
                                 type: string
+                              scope:
+                                nullable: true
+                                properties:
+                                  permissions:
+                                    additionalProperties:
+                                      type: string
+                                    type: object
+                                  repositories:
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                type: object
                             required:
                             - name
                             - inject

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/flanksource/commons-db/connection"
+	"github.com/flanksource/commons-db/git"
 	"github.com/flanksource/commons-db/models"
 
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
@@ -127,7 +128,7 @@ func newRoute(ctx Connections, policy endpoint.Policy) (*route, error) {
 		policy: policy, family: f, scheme: u.Scheme, hostport: withPort(u.Host, u.Scheme),
 		prefix: strings.TrimSuffix(u.EscapedPath(), "/"), placeholder: policy.Placeholder,
 	}
-	if r.transport, err = newAuthTransport(ctx, *conn, f); err != nil {
+	if r.transport, err = newAuthTransport(ctx, *conn, f, policy.Scope); err != nil {
 		return nil, fmt.Errorf("connection %s: %w", policy.Connection, err)
 	}
 	return r, nil
@@ -150,8 +151,35 @@ func ValidateEndpoint(policy endpoint.Policy) error {
 
 // newAuthTransport builds the transport an authenticated request goes upstream
 // through: an http connection's own commons-db client, or, for types
-// commons-db has no client for yet, one that sets the credential header.
-func newAuthTransport(ctx Connections, conn models.Connection, f *family) (http.RoundTripper, error) {
+// commons-db has no client for yet, one that sets the credential header. A
+// GitHub App connection sets a short-lived installation token limited to
+// scope, minting one now so bad App credentials or scope fail the start.
+func newAuthTransport(ctx Connections, conn models.Connection, f *family, scope *endpoint.Scope) (http.RoundTripper, error) {
+	if conn.Type == models.ConnectionTypeGithub && conn.Properties["authType"] == "github-app" {
+		var appScope git.GitHubAppTokenScope
+		if scope != nil {
+			appScope = git.GitHubAppTokenScope{Repositories: scope.Repositories, Permissions: scope.Permissions}
+		}
+		token, err := git.GitHubAppTokenSource(conn, appScope)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := token(ctx); err != nil {
+			return nil, err
+		}
+		base := baseTransport(conn)
+		return roundTripper(func(r *http.Request) (*http.Response, error) {
+			value, err := token(r.Context())
+			if err != nil {
+				return nil, err
+			}
+			r.Header.Set(f.header, f.scheme+" "+value)
+			return base.RoundTrip(r)
+		}), nil
+	}
+	if scope != nil {
+		return nil, errors.New("scope needs a connection that mints scoped credentials: a github connection with properties.authType github-app")
+	}
 	if conn.Type == models.ConnectionTypeHTTP {
 		client, err := connection.NewHTTPConnection(ctx, conn)
 		if err != nil {
