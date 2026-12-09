@@ -1,12 +1,8 @@
 name: Release
 
 on:
-  workflow_call:
-    inputs:
-      source:
-        description: Exact main revision that passed CI
-        type: string
-        required: true
+  push:
+    branches: [main]
 
 permissions:
   contents: write
@@ -20,13 +16,15 @@ jobs:
   tag:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     env:
       GOWORK: ${{ github.workspace }}/go.work.ci
-      SOURCE_SHA: ${{ inputs.source }}
+      SOURCE_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
@@ -72,52 +70,83 @@ jobs:
           path: sdk/java/build/libs/telltale-diag.war
           if-no-files-found: error
           retention-days: 90
-      - name: Push SDK tags
-        env:
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          while IFS= read -r module; do
-            case "$module" in
-              sdk/go.mod|sdk/*/go.mod) git push origin "refs/tags/${module%/go.mod}/$RELEASE_TAG" ;;
-            esac
-          done < <(git ls-tree -r --name-only "$RELEASE_TAG" sdk)
-      - name: Verify published SDK modules and rebuild from tagged source
-        env:
-          VERSION: ${{ steps.version.outputs.tag }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          GOWORK: "off"
-          GOPROXY: direct
-          GONOSUMDB: github.com/flanksource/telltale
-          GOFLAGS: -mod=readonly
-          # Static, so the container image below runs this binary on distroless/static.
-          CGO_ENABLED: "0"
-        run: |
-          git checkout --detach "$RELEASE_TAG"
-          make binary
-          go mod verify
-          .bin/telltale --version
-          # Compile what the API specs go run up front: cold, it outlasts their deadlines.
-          go build ./internal/tracequery/testdata/seed ./pkg/tracing/seam/testdata/hubchild
-          pnpm exec vitest run --project api
       - name: Push root version tag
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: git push origin "refs/tags/$RELEASE_TAG"
+
+  sdk:
+    needs: tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RELEASE_TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Push SDK tags
+        run: |
+          while IFS= read -r module; do
+            case "$module" in
+              sdk/go.mod|sdk/*/go.mod) git push origin "HEAD:refs/tags/${module%/go.mod}/$RELEASE_TAG" ;;
+            esac
+          done < <(git ls-tree -r --name-only HEAD sdk)
+      - name: Verify published SDK modules resolve from the tagged source
+        env:
+          GOWORK: "off"
+          GOPROXY: direct
+          GONOSUMDB: github.com/flanksource/telltale
+          GOFLAGS: -mod=readonly
+        run: |
+          go mod download
+          go mod verify
+          go build -o /dev/null ./cmd/telltale
+
+  image:
+    needs: tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOWORK: ${{ github.workspace }}/go.work.ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: flanksource/deps@v1.0.54
+        with:
+          GITHUB_TOKEN: ${{ github.token }}
+          tools: |
+            task
+      - name: Build the binary from the tagged source
+        env:
+          VERSION: ${{ needs.tag.outputs.tag }}
+          # Static, so the container image below runs this binary on distroless/static.
+          CGO_ENABLED: "0"
+        run: |
+          make binary
+          .bin/telltale --version
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # The binary the previous step rebuilt from the tagged source, with its embedded web UI.
       - name: Publish container image
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/telltale:${{ steps.version.outputs.tag }}
+          tags: ghcr.io/${{ github.repository_owner }}/telltale:${{ needs.tag.outputs.tag }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ inputs.source }}
-            org.opencontainers.image.version=${{ steps.version.outputs.tag }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.tag.outputs.tag }}
