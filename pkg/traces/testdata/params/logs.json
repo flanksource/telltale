@@ -24,6 +24,8 @@
     },
     "levels": {
       "type": "object",
+      "title": "Temporary log levels",
+      "description": "Set logger levels for the capture. Enable runtime changes for the agent to use this option.",
       "additionalProperties": {
         "type": "string"
       }
@@ -32,7 +34,9 @@
       "type": "string"
     },
     "minLevel": {
-      "type": "string"
+      "type": "string",
+      "title": "Minimum level",
+      "description": "Record logs at this severity or higher."
     },
     "namespace": {
       "type": "string"

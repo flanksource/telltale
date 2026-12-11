@@ -38,7 +38,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: flanksource/deps@v1.0.54
+      - uses: flanksource/deps@v1.0.60
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -120,7 +120,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - uses: flanksource/deps@v1.0.54
+      - uses: flanksource/deps@v1.0.60
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |

@@ -63,9 +63,21 @@ func routes(options HandlerOptions, ui http.Handler) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	startSchema, _, err := telltale.StartSchema()
+	if err != nil {
+		return nil, fmt.Errorf("generate the trace start schema: %w", err)
+	}
+	startOpenAPI, err := traceStartOpenAPI(startSchema)
+	if err != nil {
+		return nil, fmt.Errorf("export the trace start schema: %w", err)
+	}
 	api := http.NewServeMux()
 	rpc.NewSwaggerServer(&rpc.ServeConfig{Version: options.Version}, options.Root,
-		&rpc.OpenAPIConfig{Title: "Telltale", Version: options.Version, Extensions: []func(*rpc.OpenAPISpec){addRulesPaths, connections.AddConnectionsOpenAPI, addConnectionPaths, addOtelPaths, addReceiverPath, addFeedPaths, addJVMSnapshotPath, addJVMTopPath, addTopPaths, addStoragePaths}}).RegisterRoutes(route.NewRouter(api))
+		&rpc.OpenAPIConfig{Title: "Telltale", Version: options.Version, Extensions: []func(*rpc.OpenAPISpec){
+			addRulesPaths, connections.AddConnectionsOpenAPI,
+			func(spec *rpc.OpenAPISpec) { addConnectionPaths(spec, startOpenAPI) },
+			addOtelPaths, addReceiverPath, addFeedPaths, addJVMSnapshotPath, addJVMTopPath, addTopPaths, addStoragePaths,
+		}}).RegisterRoutes(route.NewRouter(api))
 	root := http.NewServeMux()
 	if options.OTLP == nil {
 		options.OTLP = http.NotFoundHandler()

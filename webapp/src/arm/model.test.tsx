@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { START_FORM } from "./fixture";
-import { EMPTY_DRAFT, addCapture, agentProbeDraft, buildStartRequest, captureAt, cliEquivalent, kindByName, readKinds, stepForError, validate, withOnlyAgent, type ArmDraft } from "./model";
+import { EMPTY_DRAFT, addCapture, agentProbeDraft, applicableStartValues, buildStartRequest, captureAt, cliEquivalent, kindByName, readKinds, stepForError, validate, withOnlyAgent, type ArmDraft } from "./model";
 
 const kinds = readKinds(START_FORM);
 const kind = (name: string) => kindByName(kinds, name);
@@ -10,6 +10,7 @@ describe("readKinds", () => {
   it("reads each kind's summary, seams without telltale's own, default seam and connection types from the start form", () => {
     expect(kinds.map(({ name, summary, seams, defaultSeam, connectionTypes, group }) => ({ name, summary, seams, defaultSeam, connectionTypes, group }))).toEqual([
       { name: "http", summary: "Record HTTP exchanges from an agent or a local proxy", seams: ["agent", "proxy"], defaultSeam: "proxy", connectionTypes: [], group: "traffic" },
+      { name: "sql", summary: "Record SQL through a proxy or agent", seams: ["agent", "proxy"], defaultSeam: "proxy", connectionTypes: [], group: "sql" },
       { name: "sql_top", summary: "Sample the queries a Postgres or SQL Server is running", seams: ["connection", "agent"], defaultSeam: "connection", connectionTypes: ["postgres", "sql_server"], group: "sql" },
       { name: "jvm_trace", summary: "Record method calls in a JVM", seams: ["agent"], defaultSeam: "agent", connectionTypes: [], group: "jvm" },
       { name: "logs", summary: "Record application logs", seams: ["agent", "host"], defaultSeam: "agent", connectionTypes: [], group: "query" },
@@ -25,6 +26,37 @@ describe("readKinds", () => {
 });
 
 describe("buildStartRequest", () => {
+  it("filters each HTTP capture in the generic start form using its own target", () => {
+    const agent = { agent: "go/orders" };
+    const proxy = { seam: "proxy" as const };
+    const selector = { "service.name": "go/orders" };
+    const features = ["http"];
+    const defaultOptions = { enabled: true, features, mode: "connect" };
+    expect(applicableStartValues(START_FORM, {
+      traces: { http: [
+        { ...defaultOptions, target: { ...agent, wait: true } },
+        { ...defaultOptions, target: { ...proxy, selector, wait: true, allowMutation: true } },
+        { ...defaultOptions, target: { selector, wait: true } },
+      ] },
+    })).toEqual({
+      traces: { http: [
+        { enabled: true, features, target: agent },
+        { enabled: true, mode: "connect", target: proxy },
+        { enabled: true, features, target: { selector, wait: true } },
+      ] },
+    });
+  });
+
+  it("keeps PostgreSQL proxy defaults on the proxy and out of an agent SQL capture", () => {
+    const proxy = addCapture(captures, kind("sql"));
+    const agent = agentProbeDraft(kinds, "go/orders", "sql", { minDuration: "20ms" });
+    expect(proxy.captures[0]?.params).toEqual({ connection: "proxy", maxStatements: 20000 });
+    expect(agent.captures[0]?.params).toEqual({ minDuration: "20ms" });
+    expect(buildStartRequest(agent, kinds)).toEqual({
+      traces: { sql: { enabled: true, minDuration: "20ms", target: { seam: "agent", agent: "go/orders" } } },
+    });
+  });
+
   it("nests a saved OpenTelemetry connection and index inside the OpenSearch span parameters", () => {
     const draft = addCapture(captures, kind("spans"), {
       backend: "opensearch-spans",
@@ -65,6 +97,27 @@ describe("buildStartRequest", () => {
 });
 
 describe("validate", () => {
+  it("requires runtime change permission for temporary log levels and keeps the levels when permitted", () => {
+    const levels = { worker: "debug" };
+    const agent = { mode: "id" as const, agents: ["go/orders"] };
+    const draft = addCapture(captures, kind("logs"), { agent, params: { levels } });
+    expect(validate(draft, kinds).map(error => error.instancePath)).toEqual(["/traces/logs/target/allowMutation"]);
+
+    const permitted = addCapture(captures, kind("logs"), { agent, allowMutation: true, params: { levels } });
+    expect(validate(permitted, kinds)).toEqual([]);
+    expect(buildStartRequest(permitted, kinds)).toEqual({
+      traces: { logs: { enabled: true, levels, target: { seam: "agent", agent: "go/orders", allowMutation: true } } },
+    });
+  });
+
+  it("sends the agent's minimum log severity as a read-only filter", () => {
+    const draft = agentProbeDraft(kinds, "go/orders", "logs", { minLevel: "warn" });
+    expect(validate(draft, kinds)).toEqual([]);
+    expect(buildStartRequest(draft, kinds)).toEqual({
+      traces: { logs: { enabled: true, minLevel: "warn", target: { seam: "agent", agent: "go/orders" } } },
+    });
+  });
+
   it("uses the kind schema to require a log source or the selected source's options", () => {
     const generic = addCapture(captures, kind("logs"), { seam: "host" });
     const kubernetes = addCapture(captures, kind("logs"), { seam: "host", backend: "kubernetes", params: { namespace: "orders" } });

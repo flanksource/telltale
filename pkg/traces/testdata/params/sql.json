@@ -6,11 +6,6 @@
       "description": "Label the statements are recorded under",
       "title": "Connection label",
       "type": "string",
-      "x-clicky-lookup": {
-        "filter": "connection",
-        "searchParam": "__lookup_q",
-        "url": "/api/v1/connection"
-      },
       "x-telltale-seams": [
         "proxy"
       ]
@@ -21,12 +16,13 @@
       "description": "Connections to observe; left out: self in telltale and every connection (* and self) of an attached process",
       "items": {
         "type": "string"
-      }
+      },
+      "x-telltale-seams": ["self", "agent"]
     },
     "dsn": {
       "type": "string",
       "title": "Upstream DSN",
-      "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL",
+      "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads the named DSN variable or GAVEL_DB_DSN then DATABASE_URL",
       "x-telltale-seams": [
         "proxy"
       ]
@@ -52,7 +48,8 @@
     "minDuration": {
       "type": "string",
       "title": "Minimum duration",
-      "description": "Record statements that ran at least this long"
+      "description": "Record statements that ran at least this long",
+      "x-telltale-seams": ["self", "agent"]
     },
     "params": {
       "type": "boolean",

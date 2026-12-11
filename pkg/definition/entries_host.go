@@ -131,6 +131,7 @@ func sqlServerSlot(field *string) connectionSlot {
 // KubernetesLogs follows the logs of a namespace's pods.
 type KubernetesLogs struct {
 	Named
+	Connection  string `json:"connection,omitempty" clicky:"title=Kubeconfig connection,desc=Saved Kubernetes connection; empty uses the server kubeconfig"`
 	Namespace   string `json:"namespace" clicky:"required,title=Namespace"`
 	PodSelector string `json:"podSelector" clicky:"required,title=Pod selector,desc=Label selector such as app=checkout"`
 	Container   string `json:"container,omitempty" clicky:"title=Container"`
@@ -138,7 +139,11 @@ type KubernetesLogs struct {
 }
 
 func (k *KubernetesLogs) options(Located) (any, any, error) {
-	return logs.Options{Source: "kubernetes", Namespace: k.Namespace, PodSelector: k.PodSelector, Container: k.Container, Match: k.Match}, nil, nil
+	return logs.Options{Source: "kubernetes", Connection: k.Connection, Namespace: k.Namespace, PodSelector: k.PodSelector, Container: k.Container, Match: k.Match}, nil, nil
+}
+
+func (k *KubernetesLogs) connection(Located) connectionSlot {
+	return connectionSlot{field: &k.Connection, connType: models.ConnectionTypeKubernetes, optional: true}
 }
 
 // ContainerLogs follows a local container's logs.
