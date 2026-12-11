@@ -60,7 +60,7 @@ function TargetControls({ catalog, capture, invalid, onChange }: { catalog: Step
               </span>
             ),
             title: SEAMS[seam].description,
-            onSelect: () => onChange({ seam, params: visibleArguments(kind.params, { ...capture.params, target: { seam } }) }),
+            onSelect: () => onChange({ seam, params: visibleArguments(kind.params, capture.params, seam) }),
           }))}
         />
       ) : (
@@ -135,14 +135,16 @@ export function CaptureList({ catalog, draft, onChange, errors }: StepProps) {
               <Checkbox
                 checked={item.allowMutation}
                 onChange={allowMutation => patch(item.id, { allowMutation })}
-                label="Allow this capture to change the runtime (instrumenting methods, redefining classes); the agent must be installed with mutations allowed"
+                label={item.kind === "logs"
+                  ? "Allow this capture to set temporary log levels. The agent must allow runtime changes."
+                  : "Allow this capture to change the runtime (instrumenting methods, redefining classes); the agent must be installed with mutations allowed"}
               />
             )}
             <JsonSchemaForm
               schema={captureFormSchema(schema) as JsonSchemaObject}
-              value={backend || !kind.params.properties?.target ? item.params : { ...item.params, target: { seam: item.seam } }}
-              onChange={params => patch(item.id, { params: backend ? params : visibleArguments(kind.params, params) })}
-              hiddenKeys={backend ? undefined : hiddenParamKeys(kind)}
+              value={backend || !kind.params.properties?.target ? item.params : { ...item.params, target: { seam: item.seam, allowMutation: item.allowMutation } }}
+              onChange={params => patch(item.id, { params: backend ? params : visibleArguments(kind.params, params, item.seam) })}
+              hiddenKeys={backend ? undefined : hiddenParamKeys(kind, item.seam)}
               {...(lookupFetcher ? { lookupFetcher } : {})}
               post={esQueryBuilderFormExtensions.post}
               size="sm"

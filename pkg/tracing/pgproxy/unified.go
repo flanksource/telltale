@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"iter"
 
+	"github.com/flanksource/clicky/rpc"
 	"github.com/flanksource/commons-db/connection/sqlobserve"
 	dbcontext "github.com/flanksource/commons-db/context"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
@@ -15,7 +16,7 @@ import (
 
 type UnifiedParams struct {
 	Params
-	Connections []string `json:"connections,omitempty" clicky:"title=Connections,desc=Connections to observe; left out: self in telltale and every connection (* and self) of an attached process"`
+	Connections []string `json:"connections,omitempty" clicky:"title=Connections,desc=Connections to observe; left out: self in telltale and every connection (* and self) of an attached process" seams:"self,agent"`
 }
 
 func (p UnifiedParams) sqlParams() tracesql.Params {
@@ -57,6 +58,10 @@ func (u unified) AgentAvailable(probe string, t target.Target) (bool, error) {
 	return u.self.AgentAvailable(probe, t)
 }
 func (unified) Params() UnifiedParams { return DefaultParams() }
+
+func (unified) DescribeSchema(schema *rpc.OpenAPISchema) {
+	delete(schema.Properties["connection"].Extensions, "x-clicky-lookup")
+}
 
 // ProxyKind is the `sql` kind armed on its Postgres proxy seam (ProxyPreset).
 const ProxyKind = "pg_proxy"

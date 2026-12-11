@@ -3,7 +3,7 @@ module github.com/flanksource/telltale/sdk/auto
 go 1.27.4
 
 require (
-	github.com/flanksource/telltale/sdk v0.0.6
+	github.com/flanksource/telltale/sdk v0.0.11
 	github.com/onsi/ginkgo/v2 v2.33.1
 	github.com/onsi/gomega v1.44.0
 )
@@ -11,7 +11,7 @@ require (
 require (
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
-	github.com/flanksource/commons v1.65.0 // indirect
+	github.com/flanksource/commons v1.67.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-task/slim-sprig/v3 v3.0.0 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect

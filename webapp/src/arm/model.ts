@@ -6,9 +6,9 @@
  * are read from the server's start form (GET /api/traces/start). The groups
  * and cost notes are presentation only.
  */
-import type { StartForm, StartRequest } from "../traces/api";
+import type { StartForm, StartRequest, TraceEntry, TraceTarget } from "../traces/api";
 import { SERVER_KUBECONFIG, backendForm, backendParams, captureBackend } from "./backends";
-import { argumentErrors, connectionTypes } from "./schemaValidation";
+import { argumentAvailable, argumentErrors, connectionTypes, visibleArguments, visibleTarget } from "./schemaValidation";
 
 export type Seam = "agent" | "process" | "proxy" | "host" | "connection";
 
@@ -94,9 +94,32 @@ const isSeam = (seam: string): seam is Seam => seam in SEAMS;
 
 function enabledParams(name: string, schema: JsonSchema): JsonSchema {
   const item = schema.oneOf?.find(candidate => candidate.type === "object");
-  const branch = item?.allOf?.find(entry => entry.if?.properties?.enabled)?.then;
-  if (!branch) throw new Error(`trace kind ${name} has no if-enabled params branch`);
-  return { type: "object", ...branch };
+  const [params, ...conditions] = item?.allOf?.flatMap(entry => entry.if?.properties?.enabled && entry.then ? [entry.then] : []) ?? [];
+  if (!params) throw new Error(`trace kind ${name} has no if-enabled params branch`);
+  const allOf = [...(params.allOf ?? []), ...conditions];
+  return { type: "object", ...params, ...(allOf.length ? { allOf } : {}) };
+}
+
+/** The generic Start run form shares the wizard's applicability rules. */
+export function applicableStartValues(form: StartForm, request: StartRequest): StartRequest {
+  if (!request.traces) return request;
+  const schemas = (form.schema as JsonSchema).properties?.traces?.properties;
+  const project = (name: string, entry: TraceEntry): TraceEntry => {
+    const schema = schemas?.[name];
+    if (!schema || !entry.enabled) return entry;
+    const { target } = entry;
+    const fallback = schema["x-telltale-default-seam"] as TraceTarget["seam"];
+    const seam = target?.seam || (target?.agent || Object.keys(target?.selector ?? {}).length ? "agent" : fallback);
+    if (!seam) throw new Error(`trace kind ${name} publishes no default seam`);
+    const params = enabledParams(name, schema);
+    return { ...visibleArguments(params, entry, seam), ...(target ? { target: visibleTarget(params, target, seam) } : {}) };
+  };
+  return {
+    ...request,
+    traces: Object.fromEntries(Object.entries(request.traces).map(([name, entry]) => [
+      name, Array.isArray(entry) ? entry.map(item => project(name, item)) : project(name, entry),
+    ])),
+  };
 }
 
 /** The armable kinds of a start form. Telltale's own process (seam self) is not offered here. */
@@ -137,8 +160,13 @@ export function kindByName(kinds: Kind[], name: string): Kind {
 }
 
 /** Keys the wizard's own steps own; a kind's options form never shows them. `connection` stays where it is not a saved connection (sql, logs). */
-export function hiddenParamKeys(kind: Kind): string[] {
-  return kind.seams.includes("connection") ? ["enabled", "target", "connection"] : ["enabled", "target"];
+export function hiddenParamKeys(kind: Kind, seam: Seam): string[] {
+  const keys = ["enabled", "target"];
+  if (kind.seams.includes("connection")) keys.push("connection");
+  for (const [name, field] of Object.entries(kind.params.properties ?? {})) {
+    if (!argumentAvailable(field, seam)) keys.push(name);
+  }
+  return keys;
 }
 
 /** `agents` holds the chosen agent ids; a selector matches agents by resource attributes. */
@@ -204,7 +232,7 @@ export function addCapture(draft: ArmDraft, kind: Kind, patch: CapturePatch = {}
   };
   const backend = captureBackend(capture);
   const fields = backend && backendForm(kind, backend)?.properties;
-  const hidden = hiddenParamKeys(kind);
+  const hidden = hiddenParamKeys(kind, capture.seam);
   const defaults = backend?.kind === "spans" ? (kind.defaults.opensearch as Record<string, unknown> | undefined) ?? {} : kind.defaults;
   capture.params = {
     ...Object.fromEntries(Object.entries(defaults).filter(([key]) => backend ? Object.hasOwn(fields ?? {}, key) : !hidden.includes(key))),
@@ -271,7 +299,8 @@ function agentTargets(choice: AgentChoice, allowMutation: boolean): Record<strin
 
 function captureEntries(capture: Capture, kind: Kind): Record<string, unknown>[] {
   const backend = captureBackend(capture);
-  const base: Record<string, unknown> = { enabled: true, ...(backend ? backendParams(capture, backend) : capture.params) };
+  const params = backend ? backendParams(capture, backend) : visibleArguments(kind.params, capture.params, capture.seam);
+  const base: Record<string, unknown> = { ...params, enabled: true };
   if (capture.seam === "agent") return agentTargets(capture.agent, capture.allowMutation).map(target => ({ ...base, target }));
   if (capture.seam === "connection") return [{ ...base, connection: capture.connection }];
   return [kind.params.properties?.target ? { ...base, target: { seam: capture.seam } } : base];

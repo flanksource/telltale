@@ -28,18 +28,31 @@ func (capture) DescribeSchema(args *rpc.OpenAPISchema) {
 	}
 	fields["namespace"].Title = "Namespace"
 	fields["podSelector"].Title = "Pod selector"
+	fields["minLevel"].Title = "Minimum level"
+	fields["minLevel"].Description = "Record logs at this severity or higher."
+	fields["levels"].Title = "Temporary log levels"
+	fields["levels"].Description = "Set logger levels for the capture. Enable runtime changes for the agent to use this option."
 	fields["options"].AdditionalProperties = &rpc.OpenAPISchema{}
 	providerOptions := make(map[string]schema.Schema, len(backends))
-	scoped := []string{"backend", "connection", "container", "namespace", "podSelector", "query", "options", "timeField", "minLevel"}
+	scoped := []string{"backend", "connection", "container", "namespace", "podSelector", "query", "options", "timeField"}
 	conditions := []any{
 		map[string]any{"if": tracing.SeamCondition(target.Host),
-			"then": map[string]any{"required": []string{"source"}, "properties": hiddenFields(fields, append(slices.Clone(scoped), "levels")...),
+			"then": map[string]any{"required": []string{"source"}, "properties": hiddenFields(fields, append(slices.Clone(scoped), "levels", "minLevel")...),
 				"not": map[string]any{"required": []string{"levels"}, "properties": map[string]any{"levels": map[string]int{"minProperties": 1}}}},
 			"else": map[string]any{"not": map[string]any{"required": []string{"source"}}, "properties": hiddenFields(fields, append(slices.Clone(scoped), "source")...)}},
 		logSourceRule(fields, "container", []string{"container"}),
 		logSourceRule(fields, "kubernetes", []string{"namespace", "podSelector"}, "container"),
 		logSourceRule(fields, "cloud", []string{"backend", "connection"}, "query", "timeField", "minLevel"),
 	}
+	mutatingAgent := tracing.SeamCondition(target.Agent)
+	mutatingAgent.Required = append(mutatingAgent.Required, "levels")
+	mutatingAgent.Properties["levels"] = &rpc.OpenAPISchema{Extensions: map[string]any{"minProperties": 1}}
+	conditions = append(conditions, map[string]any{
+		"if": mutatingAgent,
+		"then": map[string]any{"properties": map[string]any{"target": map[string]any{
+			"required": []string{"allowMutation"}, "properties": map[string]any{"allowMutation": map[string]bool{"const": true}},
+		}}},
+	})
 	for _, backend := range backends {
 		options := schema.BrowserOptions(backend)
 		providerOptions[backend] = options
