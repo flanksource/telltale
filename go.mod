@@ -20,14 +20,14 @@ require (
 	github.com/flanksource/commons-db/cmd/query v0.1.119
 	github.com/flanksource/commons-db/recordstore v0.1.119
 	github.com/flanksource/deps v1.0.60
-	github.com/flanksource/gavel/sdk v0.1.0
-	github.com/flanksource/gomplate/v4 v4.0.13
-	github.com/flanksource/sqlglot-go v1.7.4
-	github.com/flanksource/telltale/sdk v0.0.6
-	github.com/flanksource/telltale/sdk/captain v0.0.6
-	github.com/flanksource/telltale/sdk/clicky v0.0.6
-	github.com/flanksource/telltale/sdk/commonsdb v0.0.6
-	github.com/flanksource/telltale/sdk/commonslog v0.0.6
+	github.com/flanksource/gavel/sdk v0.1.1
+	github.com/flanksource/gomplate/v3 v3.24.91
+	github.com/flanksource/sqlglot-go v1.7.12
+	github.com/flanksource/telltale/sdk v0.0.10
+	github.com/flanksource/telltale/sdk/captain v0.0.10
+	github.com/flanksource/telltale/sdk/clicky v0.0.10
+	github.com/flanksource/telltale/sdk/commonsdb v0.0.10
+	github.com/flanksource/telltale/sdk/commonslog v0.0.10
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gofrs/flock v0.13.0
 	github.com/golang-jwt/jwt/v5 v5.3.1

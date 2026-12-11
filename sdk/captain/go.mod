@@ -3,8 +3,8 @@ module github.com/flanksource/telltale/sdk/captain
 go 1.27.5
 
 require (
-	github.com/flanksource/captain v0.0.118
-	github.com/flanksource/telltale/sdk v0.0.6
+	github.com/flanksource/captain v0.0.113
+	github.com/flanksource/telltale/sdk v0.0.10
 	github.com/onsi/ginkgo/v2 v2.33.1
 	github.com/onsi/gomega v1.44.0
 )
@@ -56,9 +56,9 @@ require (
 	github.com/emirpasic/gods v1.18.1 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/flanksource/clicky v1.21.102-0.20261129140204-82bb1bf45d4a // indirect
-	github.com/flanksource/commons v1.65.2 // indirect
+	github.com/flanksource/commons v1.66.0 // indirect
 	github.com/flanksource/commons-db v0.1.100 // indirect
-	github.com/flanksource/gomplate/v4 v4.0.13 // indirect
+	github.com/flanksource/gomplate/v4 v4.0.6 // indirect
 	github.com/flanksource/is-healthy v1.0.93 // indirect
 	github.com/flanksource/sqlglot-go v1.6.3 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.1 // indirect
@@ -187,7 +187,7 @@ require (
 	github.com/xeipuuv/gojsonreference v0.0.0-20180127040603-bd5ef7bd5415 // indirect
 	github.com/xeipuuv/gojsonschema v1.2.0 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
-	github.com/yuin/goldmark v1.8.7 // indirect
+	github.com/yuin/goldmark v1.7.17 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/collector/featuregate v1.69.0 // indirect
@@ -206,7 +206,7 @@ require (
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.4 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/crypto v0.58.0 // indirect
 	golang.org/x/exp v0.0.0-20260527015227-08cc5374adb3 // indirect
 	golang.org/x/mod v0.42.0 // indirect
 	golang.org/x/net v0.64.0 // indirect

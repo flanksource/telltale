@@ -219,9 +219,9 @@ spec:
                             levels:
                               additionalProperties:
                                 type: string
-                              description: 'Refused: setting log levels changes the
-                                agent'
-                              title: Levels
+                              description: Logger names and the levels to apply in
+                                instrument.go.logs
+                              title: Temporary log levels
                               type: object
                             match:
                               title: Match
@@ -547,9 +547,9 @@ spec:
                             levels:
                               additionalProperties:
                                 type: string
-                              description: 'Refused: setting log levels changes the
-                                agent'
-                              title: Levels
+                              description: Logger names and the levels to apply in
+                                instrument.go.logs
+                              title: Temporary log levels
                               type: object
                             match:
                               title: Match
@@ -879,6 +879,11 @@ spec:
                       kubernetes:
                         items:
                           properties:
+                            connection:
+                              description: Saved Kubernetes connection; empty uses
+                                the server kubeconfig
+                              title: Kubeconfig connection
+                              type: string
                             container:
                               title: Container
                               type: string
@@ -2998,9 +3003,9 @@ spec:
                             levels:
                               additionalProperties:
                                 type: string
-                              description: 'Refused: setting log levels changes the
-                                agent'
-                              title: Levels
+                              description: Logger names and the levels to apply in
+                                instrument.go.logs
+                              title: Temporary log levels
                               type: object
                             match:
                               title: Match
@@ -3161,6 +3166,52 @@ spec:
                 properties:
                   go:
                     properties:
+                      logs:
+                        description: Record logs with temporary logger levels
+                        items:
+                          properties:
+                            agent:
+                              description: Read through a connected agent instead
+                                of the execution's process
+                              nullable: true
+                              properties:
+                                id:
+                                  title: Agent ID
+                                  type: string
+                                selector:
+                                  additionalProperties:
+                                    type: string
+                                  description: Agent resource attributes to match
+                                  title: Selector
+                                  type: object
+                                wait:
+                                  description: Wait for a matching agent to connect
+                                  title: Wait
+                                  type: boolean
+                              title: Agent
+                              type: object
+                            levels:
+                              additionalProperties:
+                                type: string
+                              description: Logger names and the levels to apply in
+                                instrument.go.logs
+                              title: Temporary log levels
+                              type: object
+                            match:
+                              title: Match
+                              type: string
+                            minLevel:
+                              title: Minimum level
+                              type: string
+                            name:
+                              description: Names the capture's session; empty takes
+                                <definition>-<section>-<group>-<type>-<n>
+                              title: Name
+                              type: string
+                          type: object
+                        title: Logs
+                        type: array
+                        x-kubernetes-list-type: atomic
                       pprof:
                         description: 'Mutex and block profiles: sets the Go runtime''s
                           profile rate'
@@ -4133,6 +4184,11 @@ spec:
                               type: string
                           title: CA
                           type: object
+                        dedupWindow:
+                          description: Store identical exchanges only once within
+                            this duration
+                          title: Dedup window
+                          type: string
                         endpoints:
                           description: Routes to connections that authenticate the
                             requests they forward
@@ -4266,7 +4322,8 @@ spec:
                           type: string
                         dsn:
                           description: The postgres:// URL to proxy with $VAR references
-                            expanded; empty reads GAVEL_DB_DSN then DATABASE_URL
+                            expanded; empty reads the named DSN variable or GAVEL_DB_DSN
+                            then DATABASE_URL
                           title: Upstream DSN
                           type: string
                         env:

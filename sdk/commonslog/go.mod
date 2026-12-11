@@ -3,8 +3,8 @@ module github.com/flanksource/telltale/sdk/commonslog
 go 1.27.4
 
 require (
-	github.com/flanksource/commons v1.65.2
-	github.com/flanksource/telltale/sdk v0.0.6
+	github.com/flanksource/commons v1.66.0
+	github.com/flanksource/telltale/sdk v0.0.10
 	github.com/onsi/ginkgo/v2 v2.33.1
 	github.com/onsi/gomega v1.44.0
 )
