@@ -6,6 +6,7 @@ import { useEventSourceFactory } from "@flanksource/clicky-ui/hooks";
 import { DEFAULT_VIEW, type GroupsView } from "../top/groups";
 import { processGroupsCapture, RecordedGroups } from "../top/RecordedGroups";
 import { traceFeedSource } from "./feed";
+import { SQLCaptureTable } from "./SQLCaptureTable";
 import { failure, fetchTraceKinds, type RunTraces } from "./api";
 import { CapturesTable } from "./CapturesTable";
 import { InlineError } from "@flanksource/clicky-ui/rpc";
@@ -99,7 +100,9 @@ export function TracesPanel({ run, summary, readOnly = false }: { run: RunTraces
     {activeView === "top" && <RunTop run={run} />}
     {!catalog.isPending && <div hidden={activeView !== "events"} className="min-h-0 flex-1 overflow-hidden">
       <div role="tabpanel" aria-label="Events" className="flex h-full min-h-0 flex-col">
-        <TraceFeed kinds={kinds} loadPage={source.loadPage} presentation="ansi" {...(live && source.follow ? { follow: source.follow } : {})} />
+        <TraceFeed kinds={kinds} loadPage={source.loadPage} presentation="ansi"
+          renderCapture={({ kind, stream, records }) => kind === "sql" ? <SQLCaptureTable stream={stream} rows={records} /> : undefined}
+          {...(live && source.follow ? { follow: source.follow } : {})} />
       </div>
     </div>}
     {activeView === "tasks" && taskCapture && <div role="tabpanel" aria-label="Tasks" className="min-h-0 flex-1 overflow-auto">

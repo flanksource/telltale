@@ -6,6 +6,7 @@
  * are read from the server's start form (GET /api/traces/start). The groups
  * and cost notes are presentation only.
  */
+import type { Agent } from "../agents/api";
 import type { StartForm, StartRequest, TraceEntry, TraceTarget } from "../traces/api";
 import { SERVER_KUBECONFIG, backendForm, backendParams, captureBackend } from "./backends";
 import { argumentAvailable, argumentErrors, connectionTypes, visibleArguments, visibleTarget } from "./schemaValidation";
@@ -289,6 +290,29 @@ function selectorMap(selector: string): Record<string, string> {
   return Object.fromEntries(selector.split(",").map(pair => pair.split("=").map(part => part.trim())).filter((pair): pair is [string, string] => pair.length === 2 && !!pair[0] && !!pair[1]));
 }
 
+export function mutationFields(kind: Kind): string[] {
+  return Object.entries(kind.params.properties ?? {}).flatMap(([key, field]) => field["x-telltale-requires-mutation"] === true ? [key] : []);
+}
+
+export function captureCanMutate(capture: Capture, agents: readonly Agent[]): boolean {
+  if (capture.seam !== "agent") return false;
+  const choice = capture.agent;
+  if (choice.mode === "id") {
+    const ids = chosenAgents(choice);
+    return ids.length > 0 && ids.every(id => canMutateProbe(agents.find(agent => agent.agentId === id), capture.kind));
+  }
+  const selector = Object.entries(selectorMap(choice.selector));
+  if (!selector.length) return false;
+  const matched = agents.filter(agent =>
+    selector.every(([key, value]) => agent.resource?.[key] === value || agent.labels?.[key] === value) &&
+    agent.probes.some(probe => probe.name === capture.kind));
+  return matched.length > 0 && matched.every(agent => canMutateProbe(agent, capture.kind));
+}
+
+function canMutateProbe(agent: Agent | undefined, name: string): boolean {
+  return agent?.allowMutation === true && agent.probes.some(probe => probe.name === name && probe.mutates === true);
+}
+
 /** A target names one agent, so a capture aimed at several agents is one entry per agent. */
 function agentTargets(choice: AgentChoice, allowMutation: boolean): Record<string, unknown>[] {
   const mutation = allowMutation ? { allowMutation: true } : {};
@@ -375,13 +399,19 @@ function captureErrors(capture: Capture, kind: Kind, pointer: string): DraftErro
   );
 }
 
-export function validate(draft: ArmDraft, kinds: Kind[]): DraftError[] {
+export function validate(draft: ArmDraft, kinds: Kind[], agents?: readonly Agent[]): DraftError[] {
   if (!draft.source) return [{ instancePath: "", message: "Choose a saved definition or build the captures." }];
   const errors: DraftError[] = [];
   if (draft.source.kind === "captures") {
     if (draft.captures.length === 0) errors.push({ instancePath: "/traces", message: "Add at least one capture." });
     const pointers = capturePointers(draft, kinds);
-    for (const capture of draft.captures) errors.push(...captureErrors(capture, kindByName(kinds, capture.kind), pointers.get(capture.id)!));
+    for (const capture of draft.captures) {
+      const pointer = pointers.get(capture.id)!;
+      errors.push(...captureErrors(capture, kindByName(kinds, capture.kind), pointer));
+      if (agents && capture.seam === "agent" && capture.allowMutation && !captureCanMutate(capture, agents)) {
+        errors.push({ instancePath: `${pointer}/target/allowMutation`, captureId: capture.id, message: "The selected agents must confirm mutation permission. Turn off runtime changes or choose agents that allow them." });
+      }
+    }
   }
   const need = runTargetNeed(draft);
   const command = draft.run.mode === "command" && draft.run.command.trim();

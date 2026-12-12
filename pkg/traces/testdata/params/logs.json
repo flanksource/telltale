@@ -25,10 +25,14 @@
     "levels": {
       "type": "object",
       "title": "Temporary log levels",
-      "description": "Set logger levels for the capture. Enable runtime changes for the agent to use this option.",
+      "description": "Set logger levels for the duration of the capture.",
+      "format": "telltale-log-levels",
       "additionalProperties": {
         "type": "string"
-      }
+      },
+      "x-col-span": "full",
+      "x-telltale-log-level-options": ["debug", "info", "warn", "error"],
+      "x-telltale-requires-mutation": true
     },
     "match": {
       "type": "string"
