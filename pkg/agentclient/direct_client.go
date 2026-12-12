@@ -62,14 +62,15 @@ type Health struct {
 
 // AgentHello is what an agent says about itself over HTTP.
 type AgentHello struct {
-	SDKVersion string               `json:"sdkVersion"`
-	APIVersion int                  `json:"apiVersion"`
-	Protocol   int                  `json:"protocol"`
-	Started    time.Time            `json:"started"`
-	Runtime    protocol.Runtime     `json:"runtime"`
-	Resource   map[string]string    `json:"resource"`
-	Probes     []protocol.ProbeSpec `json:"probes"`
-	Ops        []protocol.OpSpec    `json:"ops"`
+	AllowMutation *bool                `json:"allowMutation,omitempty"`
+	SDKVersion    string               `json:"sdkVersion"`
+	APIVersion    int                  `json:"apiVersion"`
+	Protocol      int                  `json:"protocol"`
+	Started       time.Time            `json:"started"`
+	Runtime       protocol.Runtime     `json:"runtime"`
+	Resource      map[string]string    `json:"resource"`
+	Probes        []protocol.ProbeSpec `json:"probes"`
+	Ops           []protocol.OpSpec    `json:"ops"`
 }
 
 // Capture is an armed capture as the agent describes it.

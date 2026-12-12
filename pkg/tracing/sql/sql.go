@@ -26,13 +26,14 @@ const reportEvery = time.Second
 
 // Options choose the statements a capture records.
 type Options struct {
+	StatementFilters
 	// Connections name the connections to observe, as profiles reference
 	// them, "*" for every connection, or "self" for the server's own
 	// database, which "*" does not include.
 	Connections []string `json:"connections" clicky:"required,title=Connections,desc=Connections to observe: names; * for every one; or self for telltale's own database"`
 	// MinDuration, a duration such as 100ms, records only statements that ran
 	// at least that long.
-	MinDuration string `json:"minDuration,omitempty" clicky:"title=Minimum duration,desc=Record only statements that ran at least this long such as 100ms"`
+	MinDuration string `json:"minDuration,omitempty" clicky:"title=Minimum duration,format=duration,desc=Record only statements that ran at least this long such as 100ms"`
 }
 
 // Params are a capture's Options in the process it observes.
@@ -52,7 +53,7 @@ func (p Options) Validate() error {
 		}
 	}
 	_, err := p.minimum()
-	return err
+	return errors.Join(err, p.validateFilters())
 }
 
 func (p Options) minimum() (time.Duration, error) {
@@ -142,9 +143,13 @@ func (s statements) Prepare(ctx dbcontext.Context, params Params, records tracin
 type summaryEmitter struct {
 	tracing.Emitter[StatementRow]
 	capture *running
+	filters StatementFilters
 }
 
 func (e summaryEmitter) Emit(ctx context.Context, row StatementRow) error {
+	if !e.filters.matches(row) {
+		return nil
+	}
 	if err := e.Emitter.Emit(ctx, row); err != nil {
 		return err
 	}
@@ -167,7 +172,7 @@ func (s statements) Handle(ctx dbcontext.Context, params Params, records tracing
 	if !ok {
 		return errors.New("sql: the capture was not prepared")
 	}
-	return s.agent.Handle(ctx, params, summaryEmitter{Emitter: records, capture: capture})
+	return s.agent.Handle(ctx, params, summaryEmitter{Emitter: records, capture: capture, filters: params.StatementFilters})
 }
 
 // Kind is the sql kind: statements masked and capped at 64KiB a

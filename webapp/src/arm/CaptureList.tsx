@@ -5,7 +5,9 @@ import { createOperationsApiClient, useOperationLookupFetcher } from "@flanksour
 import { SERVER_KUBECONFIG, backendConnectionTypes, backendForm, captureBackend } from "./backends";
 import type { StepProps } from "./catalog";
 import { CaptureIcon } from "./CaptureIcon";
-import { SEAMS, agentText, cloneCapture, hiddenParamKeys, kindByName, type Capture, type CapturePatch, type JsonSchema, type Seam } from "./model";
+import { durationFormExtension } from "./durationFormat";
+import { logLevelsFormExtension } from "./logLevelsFormat";
+import { SEAMS, agentText, captureCanMutate, cloneCapture, hiddenParamKeys, kindByName, mutationFields, type Capture, type CapturePatch, type JsonSchema, type Seam } from "./model";
 import { AgentSelect, ConnectionSelect } from "./pickers";
 import { visibleArguments } from "./schemaValidation";
 
@@ -89,7 +91,13 @@ function TargetControls({ catalog, capture, invalid, onChange }: { catalog: Step
 export function CaptureList({ catalog, draft, onChange, errors }: StepProps) {
   const lookupFetcher = useOperationLookupFetcher(lookupClient);
   const setCaptures = (captures: Capture[]) => onChange({ ...draft, captures });
-  const patch = (id: string, change: CapturePatch) => setCaptures(draft.captures.map(capture => (capture.id === id ? { ...capture, ...change } : capture)));
+  const patch = (id: string, change: CapturePatch) => setCaptures(draft.captures.map(capture => {
+    if (capture.id !== id) return capture;
+    const next = { ...capture, ...change };
+    if (change.allowMutation !== false && (!(change.agent || change.seam) || captureCanMutate(next, catalog.agents))) return next;
+    const fields = mutationFields(kindByName(catalog.kinds, next.kind));
+    return { ...next, allowMutation: false, params: Object.fromEntries(Object.entries(next.params).filter(([key]) => !fields.includes(key))) };
+  }));
   const errorFor = (id: string) => errors.filter(error => error.captureId === id).map(error => error.message).join(" ") || undefined;
   const repeated = (kind: string) => draft.captures.filter(capture => capture.kind === kind).length > 1;
   return (
@@ -126,27 +134,34 @@ export function CaptureList({ catalog, draft, onChange, errors }: StepProps) {
         const backend = captureBackend(item);
         const schema = backend ? backendForm(kind, backend) : kind.params;
         if (!schema) throw new Error(`${backend?.title} is unavailable in the server's start form`);
+        const canMutate = captureCanMutate(item, catalog.agents);
+        const mutationOptions = item.seam === "agent" ? mutationFields(kind) : [];
         return (
           <div className="space-y-3">
             {item.seam === "agent" && item.agent.mode === "selector" && (
               <Checkbox checked={item.agent.wait} onChange={wait => patch(item.id, { agent: { ...item.agent, wait } as Capture["agent"] })} label="Wait for a matching agent to connect" />
             )}
-            {item.seam === "agent" && (
+            {item.seam === "agent" && (canMutate || item.allowMutation) && (
               <Checkbox
                 checked={item.allowMutation}
                 onChange={allowMutation => patch(item.id, { allowMutation })}
                 label={item.kind === "logs"
-                  ? "Allow this capture to set temporary log levels. The agent must allow runtime changes."
-                  : "Allow this capture to change the runtime (instrumenting methods, redefining classes); the agent must be installed with mutations allowed"}
+                  ? "Allow this capture to set temporary log levels"
+                  : "Allow this capture to change the agent runtime"}
               />
             )}
+            {!canMutate && mutationOptions.length > 0 && <p className="text-xs text-muted-foreground">Temporary log levels require agents that confirm they allow runtime changes.</p>}
             <JsonSchemaForm
               schema={captureFormSchema(schema) as JsonSchemaObject}
               value={backend || !kind.params.properties?.target ? item.params : { ...item.params, target: { seam: item.seam, allowMutation: item.allowMutation } }}
               onChange={params => patch(item.id, { params: backend ? params : visibleArguments(kind.params, params, item.seam) })}
-              hiddenKeys={backend ? undefined : hiddenParamKeys(kind, item.seam)}
+              hiddenKeys={backend ? undefined : [
+                ...hiddenParamKeys(kind, item.seam),
+                ...(canMutate && item.allowMutation ? [] : mutationOptions),
+              ]}
               {...(lookupFetcher ? { lookupFetcher } : {})}
               post={esQueryBuilderFormExtensions.post}
+              extensions={[durationFormExtension, logLevelsFormExtension]}
               size="sm"
               layout={{ mode: "stacked" }}
               idPrefix={`arm-${item.id}`}

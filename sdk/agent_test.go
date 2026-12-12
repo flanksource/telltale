@@ -184,6 +184,22 @@ var _ = Describe("loopback agent", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(frame.Type).To(Equal("pong"))
 	})
+	DescribeTable("advertises the agent's mutation policy in the handshake", func(allow bool) {
+		agent := newAgent(Options{AllowMutation: allow})
+		DeferCleanup(agent.Close)
+		stream := agent.Connect()
+		DeferCleanup(stream.Close)
+		_, hello, err := protocol.Authenticate(stream, "")
+		Expect(err).NotTo(HaveOccurred())
+		data, err := json.Marshal(hello)
+		Expect(err).NotTo(HaveOccurred())
+		var fields map[string]any
+		Expect(json.Unmarshal(data, &fields)).To(Succeed())
+		Expect(fields).To(HaveKeyWithValue("allowMutation", allow))
+	},
+		Entry("when disabled", false),
+		Entry("when enabled", true),
+	)
 	It("ends a session when its record limit is reached", func() {
 		agent := Loopback()
 		defer func() { Expect(agent.Close()).To(Succeed()) }()

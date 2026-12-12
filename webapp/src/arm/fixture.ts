@@ -1,3 +1,5 @@
+import { properties as logParams } from "../../../pkg/traces/testdata/params/logs.json";
+import { properties as sqlParams } from "../../../pkg/traces/testdata/params/sql.json";
 import type { StartForm } from "../traces/api";
 
 // The schema's if/then conditional, parsed as the server serves it: a `then` key in a literal reads as a thenable.
@@ -60,7 +62,9 @@ export const START_FORM: StartForm = {
               target: target(["self", "agent", "proxy"]),
               connection: { type: "string", "x-telltale-seams": ["proxy"] },
               maxStatements: { type: "integer", title: "Maximum statements", "x-telltale-seams": ["proxy"] },
-              minDuration: { type: "string", title: "Minimum duration", "x-telltale-seams": ["self", "agent"] },
+              minDuration: { type: "string", format: "duration", title: "Minimum duration", "x-telltale-seams": ["self", "agent"] },
+              tables: sqlParams.tables,
+              types: sqlParams.types,
             } }),
           },
           sql_top: {
@@ -91,7 +95,7 @@ export const START_FORM: StartForm = {
               source: { type: "string" }, backend: { type: "string" }, connection: { type: "string" },
               namespace: { type: "string" }, podSelector: { type: "string" }, container: { type: "string" },
               query: { type: "string" }, timeField: { type: "string" }, minLevel: { type: "string" }, match: { type: "string" },
-              levels: { type: "object", title: "Temporary log levels", additionalProperties: { type: "string" } },
+              levels: logParams.levels,
               options: { type: "object", "x-telltale-provider-options": {
                 loki: { type: "object", properties: { direction: { type: "string", enum: ["forward", "backward"] } } },
               } },
