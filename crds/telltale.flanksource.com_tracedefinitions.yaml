@@ -687,6 +687,7 @@ spec:
                             minDuration:
                               description: Record only statements that ran at least
                                 this long such as 100ms
+                              format: duration
                               title: Minimum duration
                               type: string
                             name:
@@ -694,6 +695,31 @@ spec:
                                 <definition>-<section>-<group>-<type>-<n>
                               title: Name
                               type: string
+                            tables:
+                              description: Keep statements that name any of these
+                                tables. Use unqualified names such as orders. Matching
+                                is case insensitive.
+                              items:
+                                type: string
+                              title: Tables
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            types:
+                              description: Keep statements of any selected type
+                              items:
+                                enum:
+                                - SELECT
+                                - INSERT
+                                - UPDATE
+                                - DELETE
+                                - MERGE
+                                - EXEC
+                                - DDL
+                                - OTHER
+                                type: string
+                              title: Statement types
+                              type: array
+                              x-kubernetes-list-type: atomic
                           required:
                           - connections
                           type: object
@@ -3088,6 +3114,7 @@ spec:
                             minDuration:
                               description: Record only statements that ran at least
                                 this long such as 100ms
+                              format: duration
                               title: Minimum duration
                               type: string
                             name:
@@ -3095,6 +3122,31 @@ spec:
                                 <definition>-<section>-<group>-<type>-<n>
                               title: Name
                               type: string
+                            tables:
+                              description: Keep statements that name any of these
+                                tables. Use unqualified names such as orders. Matching
+                                is case insensitive.
+                              items:
+                                type: string
+                              title: Tables
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            types:
+                              description: Keep statements of any selected type
+                              items:
+                                enum:
+                                - SELECT
+                                - INSERT
+                                - UPDATE
+                                - DELETE
+                                - MERGE
+                                - EXEC
+                                - DDL
+                                - OTHER
+                                type: string
+                              title: Statement types
+                              type: array
+                              x-kubernetes-list-type: atomic
                           required:
                           - connections
                           type: object
@@ -3965,6 +4017,7 @@ spec:
                             minDuration:
                               description: Record only statements that ran at least
                                 this long such as 100ms
+                              format: duration
                               title: Minimum duration
                               type: string
                             name:
@@ -3972,6 +4025,31 @@ spec:
                                 <definition>-<section>-<group>-<type>-<n>
                               title: Name
                               type: string
+                            tables:
+                              description: Keep statements that name any of these
+                                tables. Use unqualified names such as orders. Matching
+                                is case insensitive.
+                              items:
+                                type: string
+                              title: Tables
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            types:
+                              description: Keep statements of any selected type
+                              items:
+                                enum:
+                                - SELECT
+                                - INSERT
+                                - UPDATE
+                                - DELETE
+                                - MERGE
+                                - EXEC
+                                - DDL
+                                - OTHER
+                                type: string
+                              title: Statement types
+                              type: array
+                              x-kubernetes-list-type: atomic
                           type: object
                         title: SQL executions
                         type: array
@@ -4195,6 +4273,7 @@ spec:
                         dedupWindow:
                           description: Store identical exchanges only once within
                             this duration
+                          format: duration
                           title: Dedup window
                           type: string
                         endpoints:

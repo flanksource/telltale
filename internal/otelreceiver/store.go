@@ -10,10 +10,8 @@ import (
 
 	"github.com/flanksource/commons-db/cmd/query/sessionstore"
 	"github.com/flanksource/commons-db/query"
-	"github.com/flanksource/commons-db/recordstore"
 	"github.com/flanksource/commons-db/recordstore/owner"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
-	"github.com/flanksource/commons-db/recordstore/sampleframe"
 	"github.com/flanksource/commons-db/recordstore/sqlite"
 	"github.com/flanksource/telltale/internal/storage"
 	"github.com/flanksource/telltale/pkg/traceserve"
@@ -98,39 +96,7 @@ func OpenStore(options StoreOptions) (_ *Store, err error) {
 	} else if _, err := os.Stat(sqlite.VersionedPath(StorePath(options.DataDir))); err != nil {
 		return nil, err
 	}
-	store.results, err = recordresults.Open(recordresults.OpenOptions{
-		Prefix: "traces", ConnectionName: "receiver",
-		TrackIngestion: true, OnQuery: storage.ObserveQuery,
-		Settings: recordstore.Settings{Prefix: "receiver", Backend: recordstore.BackendSQLite, Dir: dir, TTL: options.Retention},
-		Register: func(registry *recordresults.Registry) error {
-			resultType := spans.ResultType()
-			resultType.Retention = recordstore.RetainRows
-			if err := recordresults.RegisterResultType(registry, resultType); err != nil {
-				return err
-			}
-			if err := recordresults.RegisterResultType(registry, spans.TracesType()); err != nil {
-				return err
-			}
-			if err := recordresults.RegisterResultType(registry, httptop.ResultType()); err != nil {
-				return err
-			}
-			if err := recordresults.RegisterResultType(registry, sqltop.ActiveResult()); err != nil {
-				return err
-			}
-			if err := recordresults.RegisterResultType(registry, profileIdentityResult()); err != nil {
-				return err
-			}
-			if err := recordresults.RegisterResultType(registry, jmstop.ResultType()); err != nil {
-				return err
-			}
-			for _, kind := range []string{"http_top_frames", "sql_top_active_frames", "jms_top_frames"} {
-				if err := recordresults.RegisterResultType(registry, recordresults.ResultType[sampleframe.Frame]{Kind: kind, Title: "Completed profile snapshots", TimeColumn: "completedAt", Follow: true}); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-	})
+	store.results, err = openReceiverResults(dir, options.Retention)
 	if err != nil {
 		return nil, err
 	}

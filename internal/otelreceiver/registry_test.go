@@ -2,6 +2,8 @@ package otelreceiver
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"time"
 
 	"github.com/flanksource/commons-db/query"
@@ -49,6 +51,34 @@ var _ = Describe("receiver pseudo-run", func() {
 		Expect(runs).To(ConsistOf(SatisfyAll(HaveField("RunID", SourceID), HaveField("Status", telltale.StatusStanding))))
 		Expect(readSpans(dataDir, "service=checkout")).To(HaveLen(1))
 		Expect(readSpans(dataDir, "service=elsewhere")).To(BeEmpty())
+	})
+
+	It("lists a stopped receiver while other clients open the same standing store", func() {
+		dataDir := GinkgoT().TempDir()
+		store, err := OpenStore(StoreOptions{DataDir: dataDir, Retention: time.Hour, Writable: true})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(store.Close()).To(Succeed())
+
+		const clients = 24
+		start := make(chan struct{})
+		failures := make(chan error, clients)
+		var reads sync.WaitGroup
+		for range clients {
+			reads.Go(func() {
+				<-start
+				runs, err := telltale.List(telltale.ListOptions{DataDir: dataDir})
+				if err == nil && (len(runs) != 1 || runs[0].RunID != SourceID || runs[0].Status != telltale.StatusStanding) {
+					err = fmt.Errorf("expected only the standing receiver, got %+v", runs)
+				}
+				failures <- err
+			})
+		}
+		close(start)
+		reads.Wait()
+		close(failures)
+		for err := range failures {
+			Expect(err).NotTo(HaveOccurred())
+		}
 	})
 
 	It("follows spans received after the follow starts", func() {

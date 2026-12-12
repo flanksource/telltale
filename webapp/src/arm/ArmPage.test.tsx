@@ -5,8 +5,10 @@ import { RouterProvider, useMemoryRouter } from "@flanksource/clicky-ui/rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentKeys } from "../agents/api";
 import { errorCardOf } from "../test/errorCard";
+import { inBody, inSlot, SlotHost } from "../top/testSlots";
 import ArmPage from "../workspace/ArmPage";
 import { START_FORM } from "./fixture";
+import { SEAMS } from "./model";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -58,6 +60,21 @@ const posted = (fetcher: ReturnType<typeof stubServer>, path: string) =>
 async function next() {
   fireEvent.click(screen.getByRole("button", { name: /Next/ }));
 }
+
+it("puts the step's Back and Next, and what is left to fix, in the shell's actions slot rather than the page body", async () => {
+  stubServer();
+  function Harness() {
+    return <RouterProvider adapter={useMemoryRouter("/arm")}><SlotHost><ArmPage /></SlotHost></RouterProvider>;
+  }
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Harness /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: /Choose captures/ }));
+  await inBody().findByRole("heading", { name: "Arm the captures" });
+  expect(inBody().queryByRole("button", { name: /Next/ })).toBeNull();
+  expect(inBody().queryByRole("button", { name: /Back/ })).toBeNull();
+  fireEvent.click(inSlot("actions").getByRole("button", { name: /Next/ }));
+  expect(inSlot("actions").getByRole("status")).toHaveTextContent(/to fix/);
+  expect(inSlot("actions").getByRole("button", { name: /Back/ })).toBeInTheDocument();
+});
 
 it("deploys a Java agent into a local JVM from a capture's Add menu and starts the run on it", { timeout: 30000 }, async () => {
   const fetcher = stubServer();
@@ -223,8 +240,11 @@ const armedCount = () => screen.getByRole("heading", { name: /^Armed captures/ }
 
 /** The `target` of an armed kind in the request the wizard posts. */
 async function startedTarget(fetcher: ReturnType<typeof stubServer>, kind: string) {
+  expect(screen.queryAllByRole("button", { name: /^(?:\d+\. )?Process\b/ })).toHaveLength(0);
   await next();
-  await next();
+  expect(await screen.findByRole("heading", { name: "How long to record" })).toBeInTheDocument();
+  expect(screen.queryByRole("radio", { name: "When the process exits" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: /process tree/ })).not.toBeInTheDocument();
   await next();
   fireEvent.click(await screen.findByRole("button", { name: /Start run/ }));
   await waitFor(() => expect(posted(fetcher, "/api/traces")).toHaveLength(1));
@@ -232,6 +252,60 @@ async function startedTarget(fetcher: ReturnType<typeof stubServer>, kind: strin
 }
 
 describe("an agent-scoped arm page", () => {
+  it("shows the application name and Go SDK icon for a PID-scoped breadcrumb", async () => {
+    const agent = { ...connectedAgent(String(JAVA_PID), "orders-worker", ["http"]), runtime: { lang: "go", version: "go1.27" } };
+    scopedServer({ agents: () => [agent] });
+    renderArm(armUrl(agent.agentId), { agent: agent.agentId });
+    const breadcrumb = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    expect(await breadcrumb.findByText(agent.service)).toBeInTheDocument();
+    expect(breadcrumb.getByRole("img", { name: "Go SDK" }).querySelector("svg")).toBeInTheDocument();
+  });
+
+  it.each([false, undefined, true])("respects the connected agent's mutation policy %s for Logs", async allowMutation => {
+    const fetcher = scopedServer({ agents: () => [{
+      ...connectedAgent(ORDERS, "orders"), allowMutation,
+      probes: [{ name: "logs", title: "Logs", mutates: true }],
+    }] });
+    renderArm(armUrl(ORDERS, "logs"), { agent: ORDERS, probe: "logs" });
+    fireEvent.click(await screen.findByRole("button", { name: /^Logs Record application logs/ }));
+    const optIn = /Allow this capture to set temporary log levels/;
+    expect(screen.queryByText("Temporary log levels")).not.toBeInTheDocument();
+    if (allowMutation) {
+      fireEvent.click(screen.getByRole("checkbox", { name: optIn }));
+      expect(screen.getByText("Temporary log levels")).toBeInTheDocument();
+    } else {
+      expect(screen.queryByRole("checkbox", { name: optIn })).not.toBeInTheDocument();
+      expect(await startedTarget(fetcher, "logs")).toEqual({ seam: "agent", agent: ORDERS });
+    }
+  });
+
+  it("submits a named logger override with the edited level", async () => {
+    const logger = "orders.*";
+    const fetcher = scopedServer({ agents: () => [{
+      ...connectedAgent(ORDERS, "orders", ["logs"]), allowMutation: true, runtime: { lang: "go", version: "go1.27" },
+      probes: [{ name: "logs", title: "Logs", mutates: true }],
+    }] });
+    renderArm(armUrl(ORDERS, "logs"), { agent: ORDERS, probe: "logs" });
+    fireEvent.click(await screen.findByRole("button", { name: /^Logs Record application logs/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Allow this capture to set temporary log levels/ }));
+    const name = screen.getByRole("textbox", { name: "Logger name or pattern" });
+    const level = screen.getByRole("combobox", { name: "Log level" });
+    fireEvent.change(name, { target: { value: logger } });
+    fireEvent.change(level, { target: { value: "debug" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add override" }));
+    fireEvent.change(name, { target: { value: logger } });
+    fireEvent.change(level, { target: { value: "info" } });
+    expect(screen.getByRole("button", { name: "Add override" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: `Edit ${logger}` }));
+    expect(level).toHaveValue("debug");
+    fireEvent.change(level, { target: { value: "warn" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save override" }));
+    await startedTarget(fetcher, "logs");
+    expect(posted(fetcher, "/api/traces")).toEqual([expect.objectContaining({ traces: {
+      logs: { enabled: true, levels: { [logger]: "warn" }, target: { seam: "agent", agent: ORDERS, allowMutation: true } },
+    } })]);
+  });
+
   it("arms the one agent: every capture added runs on it, and no other target can be chosen", async () => {
     const fetcher = scopedServer({ agents: twoAgents });
     renderArm(armUrl(ORDERS), { agent: ORDERS });
@@ -265,10 +339,20 @@ describe("an agent-scoped arm page", () => {
     expect(await screen.findByText(ORDERS, { selector: "code" })).toBeInTheDocument();
   });
 
+  it("leaves where a capture runs out of its catalog card, keeping its title and summary", async () => {
+    scopedServer({ agents: () => [connectedAgent(ORDERS, "orders", ["jvm_trace"])] });
+    renderArm(armUrl(ORDERS), { agent: ORDERS });
+    await screen.findByRole("button", { name: "Add JVM methods" });
+    expect(screen.queryByText(SEAMS.agent.label)).not.toBeInTheDocument();
+  });
+
   it("arms a deployed target that has not connected, with every capture an agent can run", async () => {
     const fetcher = scopedServer({ agents: () => [], deployed: [podA, podB] });
     renderArm(armUrl(podA.target), { agent: podA.target });
     fireEvent.click(await screen.findByRole("button", { name: "Add SQL top" }));
+    const breadcrumb = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    expect(breadcrumb.getByText(podA.pod)).toBeInTheDocument();
+    expect(breadcrumb.getByRole("img", { name: "Java agent" }).querySelector("svg")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add HTTP" }));
     expect(await screen.findAllByText(podA.target, { selector: "code" })).toHaveLength(2);
     expect(await startedTarget(fetcher, "http")).toEqual({ seam: "agent", agent: podA.target });
@@ -302,9 +386,18 @@ describe("an agent-scoped arm page", () => {
   });
 
   it("opens one agent's probe with that capture armed on that agent", async () => {
-    const fetcher = scopedServer({ agents: twoAgents });
+    const processName = "orders-jvm";
+    const fetcher = scopedServer({ agents: () => [
+      { ...connectedAgent(ORDERS, "orders"), resource: { "process.executable.name": processName } },
+      connectedAgent(BILLING, "billing"),
+    ] });
     renderArm(armUrl(ORDERS, "http"), { agent: ORDERS, probe: "http" });
     expect(await screen.findByRole("heading", { name: "Arm the captures" })).toBeInTheDocument();
+    const breadcrumb = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    expect(breadcrumb.getByRole("link", { name: "Agents" })).toHaveAttribute("href", "/agents");
+    const agentLink = breadcrumb.getByRole("link", { name: new RegExp(processName) });
+    expect(agentLink).toHaveAttribute("href", armUrl(ORDERS));
+    expect(within(agentLink).getByRole("img", { name: "Java agent" }).querySelector("svg")).toBeInTheDocument();
     expect(armedCount()).toHaveTextContent("(1)");
     expect(await screen.findByText(ORDERS, { selector: "code" })).toBeInTheDocument();
     expect(await startedTarget(fetcher, "http")).toEqual({ seam: "agent", agent: ORDERS });
@@ -314,6 +407,21 @@ describe("an agent-scoped arm page", () => {
     scopedServer({ agents: twoAgents });
     renderArm(armUrl(ORDERS, "sql_top"), { agent: ORDERS, probe: "sql_top" });
     expect(await screen.findByRole("alert")).toHaveTextContent(`Agent ${ORDERS} does not run the sql_top capture.`);
+  });
+
+  it("submits table names and selected statement types when arming SQL on an agent", async () => {
+    const fetcher = scopedServer({ agents: () => [connectedAgent(ORDERS, "orders", ["sql"])] });
+    renderArm(armUrl(ORDERS, "sql"), { agent: ORDERS, probe: "sql" });
+    fireEvent.click(await screen.findByRole("button", { name: /^SQL Record SQL/ }));
+    const tables = screen.getByRole("combobox", { name: "Tables" });
+    fireEvent.change(tables, { target: { value: "orders" } });
+    fireEvent.keyDown(tables, { key: "Enter" });
+    fireEvent.focus(screen.getByRole("combobox", { name: "Statement types" }));
+    fireEvent.mouseDown(screen.getByRole("option", { name: "SELECT" }));
+    await startedTarget(fetcher, "sql");
+    expect(posted(fetcher, "/api/traces")).toEqual([expect.objectContaining({
+      traces: { sql: { enabled: true, tables: ["orders"], types: ["SELECT"], target: { seam: "agent", agent: ORDERS } } },
+    })]);
   });
 });
 

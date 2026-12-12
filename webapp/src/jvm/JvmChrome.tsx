@@ -29,8 +29,9 @@ export function JvmChrome({ agent, section }: { agent: string; section: string }
     <PageSlot name="nav"><nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
       {renderLink({ to: "/agents", className: "shrink-0 text-primary underline", children: "Agents" })}
       <span aria-hidden className="text-muted-foreground">›</span>
-      <h1 className="shrink-0 text-sm font-semibold">JVM diagnostics</h1>
       <AgentSwitcher agent={agent} section={section} />
+      <span aria-hidden className="text-muted-foreground">›</span>
+      <h1 className="shrink-0 text-sm font-semibold" aria-current="page">JVM diagnostics</h1>
     </nav></PageSlot>
     <PageSlot name="actions">
       {!status.data ? arm : <div className="min-w-0 flex-1 basis-full"><JvmStatusBar actions={arm} /></div>}

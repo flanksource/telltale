@@ -53,6 +53,7 @@ func agentArmParams(p Params) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	p.StatementFilters = StatementFilters{}
 	return json.Marshal(struct {
 		Params
 		MinDurationNS int64 `json:"minDurationNs"`
