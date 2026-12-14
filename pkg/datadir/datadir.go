@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/flanksource/commons/xdg"
+
 	"github.com/flanksource/commons-db/connection/store"
 )
 
@@ -18,14 +20,11 @@ const App = "telltale"
 // Cache is telltale's cache root: $XDG_CACHE_HOME/telltale when that is set,
 // otherwise os.UserCacheDir()/telltale.
 func Cache() (string, error) {
-	if dir := os.Getenv("XDG_CACHE_HOME"); dir != "" {
-		return filepath.Join(dir, App), nil
-	}
-	dir, err := os.UserCacheDir()
+	dir, err := xdg.CacheDir(App)
 	if err != nil {
-		return "", fmt.Errorf("resolve the %s cache dir (set XDG_CACHE_HOME or --data-dir): %w", App, err)
+		return "", fmt.Errorf("resolve telltale cache directory: %w", err)
 	}
-	return filepath.Join(dir, App), nil
+	return dir, nil
 }
 
 // Config is telltale's config dir: $XDG_CONFIG_HOME/telltale when that is

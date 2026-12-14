@@ -5,13 +5,16 @@ package rules
 import (
 	"errors"
 	"fmt"
-	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/flanksource/commons/xdg"
 )
 
 func acquireLock() (func() error, error) {
-	root, err := os.UserCacheDir()
+	root, err := xdg.CacheDir()
 	if err != nil {
 		return nil, err
 	}
