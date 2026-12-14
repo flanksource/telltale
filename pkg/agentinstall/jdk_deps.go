@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/flanksource/commons/xdg"
+
 	"github.com/flanksource/deps"
 )
 
 func downloadJDK(ctx context.Context, request JDKRequest) (JDK, error) {
-	cache, err := os.UserCacheDir()
+	cache, err := xdg.CacheDir()
 	if err != nil {
 		return JDK{}, err
 	}
