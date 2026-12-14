@@ -14,7 +14,7 @@ require (
 	github.com/flanksource/captain v0.0.101
 	github.com/flanksource/clicky v1.21.102
 	github.com/flanksource/clicky/valkey v1.21.101
-	github.com/flanksource/commons v1.65.2
+	github.com/flanksource/commons v1.67.0
 	github.com/flanksource/commons-db v0.1.119
 	github.com/flanksource/commons-db/cmd/query v0.1.119
 	github.com/flanksource/commons-db/recordstore v0.1.119
