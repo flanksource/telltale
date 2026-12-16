@@ -77,6 +77,7 @@ func (r *Runtime) Read(ctx context.Context, ref TraceRef, fn func(seq int64, row
 	if _, err := r.resolve(ctx, ref); err != nil {
 		return err
 	}
+	r.Results.Registry.RecordQuery(ctx)
 	return scanWindow(ctx, r.Results.Backend, ref, fn)
 }
 
@@ -90,6 +91,7 @@ func ReadRecords[R any](ctx context.Context, r *Runtime, ref TraceRef, fn func(R
 	if stored, want := plugin.recordType(), reflect.TypeFor[R](); stored != want {
 		return fmt.Errorf("trace kind %q stores %s records, not %s", ref.Kind, stored, want)
 	}
+	r.Results.Registry.RecordQuery(ctx)
 	records := storedRecords[R]{store: r.Results.Backend, stream: ref.Stream, jsonPaths: plugin.jsonFields()}
 	return records.scanWindow(ctx, ref, func(_ int64, record R) error { return fn(record) })
 }
@@ -100,6 +102,7 @@ func (r *Runtime) Export(ctx context.Context, ref TraceRef, format string, w io.
 	if err != nil {
 		return err
 	}
+	r.Results.Registry.RecordQuery(ctx)
 	return plugin.export(ctx, r.Results.Backend, ref, format, w)
 }
 

@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { agentRecordings, defaultProbeOptions, filterError, methodCaptureRequest, readMethodTargets, writeMethodTargets, surfaceHref } from "./captures";
+import { afterEach, expect, it } from "vitest";
+import { agentRecordings, deadlineKey, defaultProbeOptions, filterError, forgetStored, goDurationMs, methodCaptureRequest, pruneDeadlines, readMethodTargets, recentKey, recentTargets, recordedDeadline, rememberDeadline, rememberTargets, StoredStateError, writeMethodTargets } from "./captures";
 import type { RunTraces, TraceEntry } from "../traces/api";
 
 it("round trips multiple concrete method selections while preserving unrelated URL filters", () => {
@@ -62,12 +62,63 @@ it("keeps recordings scoped to the selected JVM using persisted capture targets"
   expect(agentRecordings(runs, "java/demo", "jvm_notifications")).toEqual([]);
 });
 
-it("keeps the method capture selection between Instrument and Traces without leaking it into Notifications", () => {
-  const search = "?recording=methods&feedKind=jvm_trace&target=12ab%7Cexample.Worker%23compute&objectName=example%3Atype%3DPublisher";
-  expect(surfaceHref({ agent: "java/demo", from: "instrument", to: "traces", search })).toContain("recording=methods");
-  const href = surfaceHref({ agent: "java/demo", from: "traces", to: "notifications", search });
-  expect(href).toContain("/jvm/java%2Fdemo/notifications?");
-  expect(href).toContain("objectName=example%3Atype%3DPublisher");
-  expect(href).not.toContain("recording=");
-  expect(href).not.toContain("feedKind=");
+afterEach(() => localStorage.clear());
+
+it.each([["500ms", 500], ["30s", 30_000], ["5m", 300_000], ["1m30s", 90_000], ["2h", 7_200_000], ["1.5s", 1500]])("reads the Go duration %s as %i ms", (text, ms) => {
+  expect(goDurationMs(text)).toBe(ms);
+});
+
+it.each(["", "soon", "5", "5 minutes", "-5m"])("refuses %j as a capture duration", text => {
+  expect(() => goDurationMs(text)).toThrow("Invalid duration");
+});
+
+const startedAt = "2026-11-26T10:00:00Z";
+
+it("remembers when a capture was asked to end, per agent, kind and run, and forgets the oldest past fifty", () => {
+  rememberDeadline({ agent: "java/a", kind: "jvm_trace", runId: "r1", startedAt, duration: "5m" });
+  expect(recordedDeadline("java/a", "jvm_trace", "r1")).toBe(Date.parse(startedAt) + 300_000);
+  expect(recordedDeadline("java/a", "jvm_trace", "other")).toBeUndefined();
+  expect(recordedDeadline("java/b", "jvm_trace", "r1")).toBeUndefined();
+  expect(recordedDeadline("java/a", "jvm_notifications", "r1")).toBeUndefined();
+  for (let index = 0; index < 55; index++) rememberDeadline({ agent: "java/a", kind: "jvm_trace", runId: `bulk${index}`, startedAt, duration: "1s" });
+  expect(recordedDeadline("java/a", "jvm_trace", "r1")).toBeUndefined();
+  expect(recordedDeadline("java/a", "jvm_trace", "bulk54")).toBe(Date.parse(startedAt) + 1000);
+});
+
+it("forgets the deadline of every run that is no longer running, and only of that kind", () => {
+  rememberDeadline({ agent: "java/a", kind: "jvm_trace", runId: "live", startedAt, duration: "5m" });
+  rememberDeadline({ agent: "java/a", kind: "jvm_trace", runId: "ended", startedAt, duration: "5m" });
+  rememberDeadline({ agent: "java/a", kind: "jvm_notifications", runId: "ended", startedAt, duration: "5m" });
+  pruneDeadlines("java/a", "jvm_trace", new Set(["live"]));
+  expect(recordedDeadline("java/a", "jvm_trace", "live")).toBe(Date.parse(startedAt) + 300_000);
+  expect(recordedDeadline("java/a", "jvm_trace", "ended")).toBeUndefined();
+  expect(recordedDeadline("java/a", "jvm_notifications", "ended")).toBe(Date.parse(startedAt) + 300_000);
+});
+
+it("keeps the newest recently instrumented methods first, once each", () => {
+  rememberTargets("java/a", [{ class: "example.A", method: "run", loader: "12ab" }]);
+  rememberTargets("java/a", [{ class: "example.B", method: "run*", loader: "" }, { class: "example.A", method: "run", loader: "12ab" }]);
+  expect(recentTargets("java/a")).toEqual(["|example.B#run*", "12ab|example.A#run"]);
+  expect(recentTargets("java/b")).toEqual([]);
+});
+
+it.each([
+  ["recent methods", recentKey("java/b"), '[1]', () => recentTargets("java/b")],
+  ["recent methods that are not targets", recentKey("java/b"), '["nonsense"]', () => recentTargets("java/b")],
+  ["recent methods that are not JSON", recentKey("java/b"), '{oops', () => recentTargets("java/b")],
+  ["deadlines of the wrong shape", deadlineKey("java/b", "jvm_trace"), '{"r":"soon"}', () => recordedDeadline("java/b", "jvm_trace", "r")],
+  ["deadlines that are not JSON", deadlineKey("java/b", "jvm_trace"), 'null,', () => recordedDeadline("java/b", "jvm_trace", "r")],
+])("names the stored key of corrupt %s, which forgetting repairs", (_, key, stored, read) => {
+  localStorage.setItem(key, stored);
+  const error = (() => { try { read(); } catch (cause) { return cause; } })();
+  expect(error).toBeInstanceOf(StoredStateError);
+  expect((error as StoredStateError).key).toBe(key);
+  expect((error as StoredStateError).message).toContain(key);
+  forgetStored(key);
+  expect(() => read()).not.toThrow();
+});
+
+it("does not write a target with nothing in it, so a blank row leaves no trace in the address", () => {
+  expect(writeMethodTargets("?class=old&q=x", [{ class: "", method: "", loader: "" }])).toBe("q=x");
+  expect(writeMethodTargets("", [{ class: "", method: "", loader: "" }, { class: "example.A", method: "run", loader: "" }])).toBe("target=%7Cexample.A%23run");
 });

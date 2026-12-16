@@ -41,11 +41,12 @@ public class TransformOwnerTest {
     Class<?> previous = previousLoader.loadClass(SourceTransformations.class.getName());
     Class<?> redeployed = new DiagnosticsLoader().loadClass(SourceTransformations.class.getName());
     assertNotSame(previous, redeployed);
+    String lease = "redeploy-source-test";
     try {
-      dispatch(previous, "apply", new Object[] {instrumentation, Collections.singletonList(new ClassDefinition(Client.class, replacement))});
+      dispatch(previous, "apply", new Object[] {instrumentation, Collections.singletonList(new ClassDefinition(Client.class, replacement)), lease});
       assertEquals("patched:before-redeploy", client.request("before-redeploy"));
       assertEquals("untouched", client.untouched()); assertEquals(1, capture.drain().size());
-      dispatch(redeployed, "restore", new Object[] {Collections.singletonList(Client.class)});
+      dispatch(redeployed, "restore", new Object[] {Collections.singletonList(Client.class), lease});
       assertEquals("original:after-redeploy", client.request("after-redeploy"));
       assertEquals("untouched", client.untouched()); assertEquals(1, capture.drain().size());
       instrumentation.retransformClasses(Client.class);

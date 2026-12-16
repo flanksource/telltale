@@ -186,6 +186,9 @@ spec:
       spans:
         - index: otel-traces-*
           from: now-15m
+      top:
+        - connection: connection://logsearch
+          top: 20
     sqlserver:
       systemHealth:
         - minDuration: 50ms

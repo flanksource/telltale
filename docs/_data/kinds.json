@@ -2159,6 +2159,595 @@
     ]
   },
   {
+    "top": {
+      "identity": [
+        "identity"
+      ],
+      "order": [
+        {
+          "column": "elapsedMs",
+          "desc": true
+        },
+        {
+          "column": "identity"
+        }
+      ]
+    },
+    "name": "opensearch_top",
+    "title": "OpenSearch activity",
+    "capabilities": {
+      "follow": true
+    },
+    "params": {
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "queryId"
+            ]
+          },
+          "then": {
+            "required": [
+              "connection"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "poll"
+            ]
+          },
+          "then": {
+            "required": [
+              "connection"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "top"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "queryId"
+              ]
+            },
+            "required": [
+              "connection"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "params"
+            ]
+          },
+          "then": {
+            "required": [
+              "profile"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "stream"
+            ]
+          },
+          "then": {
+            "required": [
+              "runId"
+            ]
+          }
+        }
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "connection"
+          ]
+        },
+        {
+          "required": [
+            "profile"
+          ]
+        },
+        {
+          "required": [
+            "runId"
+          ]
+        }
+      ],
+      "properties": {
+        "connection": {
+          "description": "Saved OpenSearch connection to monitor",
+          "title": "Connection",
+          "type": "string",
+          "x-clicky-lookup": {
+            "filter": "connection",
+            "searchParam": "__lookup_q",
+            "url": "/api/v1/connection?types=opensearch"
+          }
+        },
+        "params": {
+          "type": "object",
+          "title": "Profile parameters",
+          "description": "Values for the saved query profile",
+          "additionalProperties": {
+            "type": "object",
+            "description": "Dynamic response value"
+          }
+        },
+        "poll": {
+          "type": "string",
+          "title": "Poll",
+          "description": "Interval for connection monitoring; defaults to 5s"
+        },
+        "profile": {
+          "type": "string",
+          "title": "Profile",
+          "description": "Saved OpenSearch-backed query profile to run once"
+        },
+        "queryId": {
+          "type": "string",
+          "title": "Query ID",
+          "description": "Match this exact X-Opaque-Id on the connection"
+        },
+        "runId": {
+          "type": "string",
+          "title": "Source run ID",
+          "description": "Telltale query run started with --opensearch-activity"
+        },
+        "stream": {
+          "type": "string",
+          "title": "Source stream",
+          "description": "Activity stream to follow when a source run contains several"
+        },
+        "target": {
+          "properties": {
+            "agent": {
+              "type": "string",
+              "title": "Agent",
+              "description": "Agent ID to observe"
+            },
+            "allowMutation": {
+              "type": "boolean",
+              "title": "Allow mutation",
+              "description": "Allow probes to change runtime settings"
+            },
+            "pid": {
+              "type": "integer",
+              "title": "PID",
+              "format": "int32",
+              "description": "Process to observe"
+            },
+            "seam": {
+              "type": "string",
+              "title": "Seam",
+              "description": "How the capture is armed (supported seams: [host])",
+              "enum": [
+                "host"
+              ],
+              "default": "host"
+            },
+            "selector": {
+              "type": "object",
+              "title": "Selector",
+              "description": "Agent resource attributes to match",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "wait": {
+              "type": "boolean",
+              "title": "Wait for agents",
+              "description": "Wait for a matching agent to connect"
+            }
+          },
+          "type": "object",
+          "x-telltale-seams": [
+            "host"
+          ]
+        },
+        "top": {
+          "description": "Number of active searches to retain per cluster sample; defaults to 50",
+          "format": "int32",
+          "minimum": 0,
+          "title": "Top",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "columns": [
+      {
+        "name": "identity",
+        "type": "string",
+        "hidden": true
+      },
+      {
+        "name": "sampledAt",
+        "label": "Sampled",
+        "type": "datetime",
+        "kind": "timestamp",
+        "filter": {
+          "kind": "time"
+        }
+      },
+      {
+        "name": "state",
+        "type": "string",
+        "filter": {
+          "kind": "terms"
+        }
+      },
+      {
+        "name": "queryId",
+        "label": "Query ID",
+        "type": "string",
+        "filter": {
+          "kind": "exact"
+        }
+      },
+      {
+        "name": "taskId",
+        "label": "Task ID",
+        "type": "string",
+        "filter": {
+          "kind": "exact"
+        }
+      },
+      {
+        "name": "node",
+        "type": "string",
+        "filter": {
+          "kind": "terms"
+        }
+      },
+      {
+        "name": "action",
+        "type": "string",
+        "filter": {
+          "kind": "terms"
+        }
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "filter": {
+          "kind": "text"
+        }
+      },
+      {
+        "name": "startedAt",
+        "label": "Started",
+        "type": "datetime",
+        "filter": {
+          "kind": "time"
+        }
+      },
+      {
+        "name": "elapsedMs",
+        "label": "Elapsed",
+        "type": "duration",
+        "unit": "ms",
+        "filter": {
+          "kind": "duration"
+        }
+      },
+      {
+        "name": "cancellable",
+        "type": "boolean"
+      },
+      {
+        "name": "cancelled",
+        "type": "boolean"
+      },
+      {
+        "name": "cpuMs",
+        "label": "CPU",
+        "type": "duration",
+        "unit": "ms"
+      },
+      {
+        "name": "memoryBytes",
+        "label": "Memory",
+        "type": "bytes"
+      },
+      {
+        "name": "pages",
+        "type": "number",
+        "format": "integer"
+      },
+      {
+        "name": "rowsRead",
+        "label": "Rows read",
+        "type": "number",
+        "format": "integer"
+      },
+      {
+        "name": "totalHits",
+        "label": "Total hits",
+        "type": "number",
+        "format": "integer"
+      },
+      {
+        "name": "totalRelation",
+        "type": "string"
+      },
+      {
+        "name": "percentComplete",
+        "label": "Progress",
+        "type": "number",
+        "unit": "percent"
+      },
+      {
+        "name": "error",
+        "type": "string"
+      },
+      {
+        "name": "cluster",
+        "type": "string",
+        "filter": {
+          "kind": "terms"
+        }
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "filter": {
+          "kind": "terms"
+        }
+      },
+      {
+        "name": "activeShardsPercent",
+        "label": "Active shards",
+        "type": "number",
+        "unit": "percent"
+      },
+      {
+        "name": "unassignedShards",
+        "type": "number",
+        "format": "integer"
+      },
+      {
+        "name": "relocatingShards",
+        "type": "number",
+        "format": "integer"
+      },
+      {
+        "name": "pendingTasks",
+        "type": "number",
+        "format": "integer"
+      },
+      {
+        "name": "heapPercent",
+        "label": "Heap",
+        "type": "number",
+        "unit": "percent"
+      },
+      {
+        "name": "cpuPercent",
+        "label": "Node CPU",
+        "type": "number",
+        "unit": "percent"
+      },
+      {
+        "name": "searchActive",
+        "type": "number",
+        "format": "integer"
+      },
+      {
+        "name": "searchQueue",
+        "type": "number",
+        "format": "integer"
+      },
+      {
+        "name": "searchRejected",
+        "type": "number",
+        "format": "integer"
+      }
+    ],
+    "results": [
+      {
+        "name": "frames",
+        "columns": [
+          {
+            "name": "error",
+            "type": "string"
+          },
+          {
+            "name": "result",
+            "type": "string"
+          },
+          {
+            "name": "tick",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "filter": {
+              "kind": "exact"
+            }
+          },
+          {
+            "name": "source",
+            "type": "string",
+            "filter": {
+              "kind": "terms"
+            }
+          },
+          {
+            "name": "startedAt",
+            "type": "datetime"
+          },
+          {
+            "name": "completedAt",
+            "type": "datetime",
+            "kind": "timestamp"
+          },
+          {
+            "name": "afterSeq",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "toSeq",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "observed",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "retained",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "limit",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "summary",
+            "type": "json"
+          }
+        ]
+      }
+    ],
+    "exportFormats": [
+      {
+        "name": "ndjson",
+        "ext": "ndjson",
+        "mime": "application/x-ndjson"
+      }
+    ],
+    "flags": [
+      {
+        "name": "connection",
+        "type": "string",
+        "description": "Saved OpenSearch connection to monitor",
+        "default": "",
+        "required": false
+      },
+      {
+        "name": "data-dir",
+        "type": "string",
+        "description": "Directory holding telltale's trace data (default: $XDG_CACHE_HOME/telltale or the OS cache dir)",
+        "default": "",
+        "required": false
+      },
+      {
+        "name": "duration",
+        "type": "duration",
+        "description": "Stop the run after this long, e.g. 30s (0 runs until the command exits or Ctrl+C)",
+        "default": "0s",
+        "required": false
+      },
+      {
+        "name": "follow",
+        "type": "bool",
+        "description": "Print every armed capture's records while recording",
+        "default": "false",
+        "required": false
+      },
+      {
+        "name": "params",
+        "type": "string",
+        "description": "Values for the saved query profile (JSON object)",
+        "default": "",
+        "required": false
+      },
+      {
+        "name": "pid",
+        "type": "int",
+        "description": "Process to observe",
+        "default": "0",
+        "required": false
+      },
+      {
+        "name": "poll",
+        "type": "string",
+        "description": "Interval for connection monitoring; defaults to 5s",
+        "default": "",
+        "required": false
+      },
+      {
+        "name": "profile",
+        "type": "string",
+        "description": "Saved OpenSearch-backed query profile to run once",
+        "default": "",
+        "required": false
+      },
+      {
+        "name": "query-id",
+        "type": "string",
+        "description": "Match this exact X-Opaque-Id on the connection",
+        "default": "",
+        "required": false
+      },
+      {
+        "name": "run-id",
+        "type": "string",
+        "description": "Telltale query run started with --opensearch-activity",
+        "default": "",
+        "required": false
+      },
+      {
+        "name": "seam",
+        "type": "string",
+        "description": "How the capture is armed (supported seams: [host]) (one of host)",
+        "default": "host",
+        "required": false
+      },
+      {
+        "name": "sort",
+        "type": "string",
+        "description": "Record order: seq or timestamp",
+        "default": "seq",
+        "required": false
+      },
+      {
+        "name": "stream",
+        "type": "string",
+        "description": "Activity stream to follow when a source run contains several",
+        "default": "",
+        "required": false
+      },
+      {
+        "name": "top",
+        "type": "int",
+        "description": "Number of active searches to retain per cluster sample; defaults to 50",
+        "default": "0",
+        "required": false
+      },
+      {
+        "name": "tui",
+        "type": "bool",
+        "description": "Follow records in an interactive terminal",
+        "default": "false",
+        "required": false
+      },
+      {
+        "name": "ui",
+        "type": "bool",
+        "description": "Open this run's traces in a local web viewer; keep serving until Ctrl+C",
+        "default": "false",
+        "required": false
+      }
+    ]
+  },
+  {
     "name": "process",
     "title": "Processes",
     "capabilities": {
@@ -2824,6 +3413,12 @@
           "title": "Limit",
           "type": "integer",
           "x-clicky-order": 7
+        },
+        "opensearchActivity": {
+          "description": "Record task activity and progress for OpenSearch-backed reads",
+          "title": "Record OpenSearch activity",
+          "type": "boolean",
+          "x-clicky-order": 8
         },
         "params": {
           "additionalProperties": {
@@ -3874,6 +4469,200 @@
         "mime": "application/x-ndjson"
       }
     ],
+    "results": [
+      {
+        "name": "search_activity",
+        "columns": [
+          {
+            "name": "identity",
+            "type": "string",
+            "hidden": true
+          },
+          {
+            "name": "sampledAt",
+            "label": "Sampled",
+            "type": "datetime",
+            "kind": "timestamp",
+            "filter": {
+              "kind": "time"
+            }
+          },
+          {
+            "name": "state",
+            "type": "string",
+            "filter": {
+              "kind": "terms"
+            }
+          },
+          {
+            "name": "queryId",
+            "label": "Query ID",
+            "type": "string",
+            "filter": {
+              "kind": "exact"
+            }
+          },
+          {
+            "name": "taskId",
+            "label": "Task ID",
+            "type": "string",
+            "filter": {
+              "kind": "exact"
+            }
+          },
+          {
+            "name": "node",
+            "type": "string",
+            "filter": {
+              "kind": "terms"
+            }
+          },
+          {
+            "name": "action",
+            "type": "string",
+            "filter": {
+              "kind": "terms"
+            }
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "filter": {
+              "kind": "text"
+            }
+          },
+          {
+            "name": "startedAt",
+            "label": "Started",
+            "type": "datetime",
+            "filter": {
+              "kind": "time"
+            }
+          },
+          {
+            "name": "elapsedMs",
+            "label": "Elapsed",
+            "type": "duration",
+            "unit": "ms",
+            "filter": {
+              "kind": "duration"
+            }
+          },
+          {
+            "name": "cancellable",
+            "type": "boolean"
+          },
+          {
+            "name": "cancelled",
+            "type": "boolean"
+          },
+          {
+            "name": "cpuMs",
+            "label": "CPU",
+            "type": "duration",
+            "unit": "ms"
+          },
+          {
+            "name": "memoryBytes",
+            "label": "Memory",
+            "type": "bytes"
+          },
+          {
+            "name": "pages",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "rowsRead",
+            "label": "Rows read",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "totalHits",
+            "label": "Total hits",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "totalRelation",
+            "type": "string"
+          },
+          {
+            "name": "percentComplete",
+            "label": "Progress",
+            "type": "number",
+            "unit": "percent"
+          },
+          {
+            "name": "error",
+            "type": "string"
+          },
+          {
+            "name": "cluster",
+            "type": "string",
+            "filter": {
+              "kind": "terms"
+            }
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "filter": {
+              "kind": "terms"
+            }
+          },
+          {
+            "name": "activeShardsPercent",
+            "label": "Active shards",
+            "type": "number",
+            "unit": "percent"
+          },
+          {
+            "name": "unassignedShards",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "relocatingShards",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "pendingTasks",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "heapPercent",
+            "label": "Heap",
+            "type": "number",
+            "unit": "percent"
+          },
+          {
+            "name": "cpuPercent",
+            "label": "Node CPU",
+            "type": "number",
+            "unit": "percent"
+          },
+          {
+            "name": "searchActive",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "searchQueue",
+            "type": "number",
+            "format": "integer"
+          },
+          {
+            "name": "searchRejected",
+            "type": "number",
+            "format": "integer"
+          }
+        ]
+      }
+    ],
     "flags": [
       {
         "name": "data-dir",
@@ -3915,6 +4704,13 @@
         "type": "int",
         "description": "Most rows one read keeps; 0 keeps all",
         "default": "0",
+        "required": false
+      },
+      {
+        "name": "opensearch-activity",
+        "type": "bool",
+        "description": "Record task activity and progress for OpenSearch-backed reads",
+        "default": "false",
         "required": false
       },
       {

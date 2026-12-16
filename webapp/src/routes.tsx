@@ -1,6 +1,8 @@
-import { lazy, Suspense } from "react";
-import { Panel } from "@flanksource/clicky-ui/components";
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
+import { Button, ErrorWrapper, Loading, type ErrorWrapperProps } from "@flanksource/clicky-ui/components";
+import { ErrorDetails } from "@flanksource/clicky-ui/data";
 import { useRouter } from "@flanksource/clicky-ui/rpc";
+import { reloadPage } from "./reload";
 
 const OverviewPage = lazy(() => import("./overview/OverviewPage"));
 const TopPage = lazy(() => import("./top/TopPage"));
@@ -13,6 +15,7 @@ const QueryPage = lazy(() => import("./workspace/QueryPage"));
 const RecordsPage = lazy(() => import("./workspace/RecordsPage"));
 const OtelPage = lazy(() => import("./otel/OtelPage"));
 const DefinitionsPage = lazy(() => import("./definitions/DefinitionsPage"));
+const StoragePage = lazy(() => import("./storage/StoragePage"));
 
 export type Route =
   | { page: "overview" }
@@ -21,10 +24,11 @@ export type Route =
   | { page: "process"; target: string }
   | { page: "connections" | "query"; id?: string }
   | { page: "agents" }
-  | { page: "jvm"; agent: string; operation?: string }
+  | { page: "jvm"; agent: string; section?: string }
   | { page: "arm"; agent?: string; probe?: string }
   | { page: "records"; run: string; kind: string; stream: string }
   | { page: "otel"; traceId?: string }
+  | { page: "storage"; storeId?: string }
   | { page: "notFound"; pathname: string };
 
 /** The page a path names: /, /top, or /top/<pid or program name>, the name percent-encoded. */
@@ -38,19 +42,22 @@ export function matchRoute(pathname: string): Route {
   if (path === "/query") return { page: "query" };
   if (path === "/otel") return { page: "otel" };
   if (path === "/definitions") return { page: "definitions" };
+  if (path === "/storage") return { page: "storage" };
   const definition = /^\/definitions\/([^/]+)$/.exec(path);
   const otel = /^\/otel\/([^/]+)$/.exec(path);
   const workspace = /^\/(connections|query)\/([^/]+)$/.exec(path);
-  const arm = /^\/arm\/([^/]+)\/([^/]+)$/.exec(path);
+  const arm = /^\/arm\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   const jvm = /^\/jvm\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   const records = /^\/records\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(path);
+  const storage = /^\/storage\/([^/]+)$/.exec(path);
   try {
-    if (jvm) return { page: "jvm", agent: decodeURIComponent(jvm[1]!), ...(jvm[2] ? { operation: decodeURIComponent(jvm[2]) } : {}) };
+    if (jvm) return { page: "jvm", agent: decodeURIComponent(jvm[1]!), ...(jvm[2] ? { section: decodeURIComponent(jvm[2]) } : {}) };
     if (definition) return { page: "definitions", name: decodeURIComponent(definition[1]!) };
     if (otel) return { page: "otel", traceId: decodeURIComponent(otel[1]!) };
     if (workspace) return { page: workspace[1] as "connections" | "query", id: decodeURIComponent(workspace[2]!) };
-    if (arm) return { page: "arm", agent: decodeURIComponent(arm[1]!), probe: decodeURIComponent(arm[2]!) };
+    if (arm) return { page: "arm", agent: decodeURIComponent(arm[1]!), ...(arm[2] ? { probe: decodeURIComponent(arm[2]) } : {}) };
     if (records) return { page: "records", run: decodeURIComponent(records[1]!), kind: decodeURIComponent(records[2]!), stream: decodeURIComponent(records[3]!) };
+    if (storage) return { page: "storage", storeId: decodeURIComponent(storage[1]!) };
   } catch { return { page: "notFound", pathname }; }
   const process = /^\/top\/([^/]+)$/.exec(path);
   if (process) {
@@ -63,35 +70,94 @@ export function matchRoute(pathname: string): Route {
   return { page: "notFound", pathname };
 }
 
-/** The page of the current location. */
-export function AppRoutes() {
-  const { pathname, renderLink } = useRouter();
-  const route = matchRoute(pathname);
-  switch (route.page) {
-    case "definitions": return <Suspense fallback={<p role="status">Loading trace definitions…</p>}><DefinitionsPage {...(route.name ? { name: route.name } : {})} /></Suspense>;
-    case "otel": return <Suspense fallback={<p role="status">Loading trace search…</p>}><OtelPage traceId={route.traceId} /></Suspense>;
-    case "connections": return <Suspense fallback={<p role="status">Loading connections…</p>}><ConnectionsPage selected={route.id} /></Suspense>;
-    case "agents": return <Suspense fallback={<p role="status">Loading agents…</p>}><AgentsPage /></Suspense>;
-    case "jvm": return <Suspense fallback={<p role="status">Loading JVM diagnostics…</p>}><JvmPage key={`${route.agent}:${route.operation}`} agent={route.agent} {...(route.operation ? { operation: route.operation } : {})} /></Suspense>;
-    case "arm": return <Suspense fallback={<p role="status">Loading arming form…</p>}><ArmPage agent={route.agent} probe={route.probe} /></Suspense>;
-    case "query": return <Suspense fallback={<p role="status">Loading query workspace…</p>}><QueryPage selected={route.id} /></Suspense>;
-    case "records": return <Suspense fallback={<p role="status">Loading result profile…</p>}><RecordsPage run={route.run} kind={route.kind} stream={route.stream} /></Suspense>;
-    case "overview": return <Suspense fallback={<p role="status">Loading overview…</p>}><OverviewPage /></Suspense>;
-    case "top": return (
-      <Panel title="Process groups">
-        <Suspense fallback={<p role="status">Loading process groups…</p>}><TopPage /></Suspense>
-      </Panel>
-    );
-    case "process": return (
-      <Panel title="Processes">
-        <Suspense fallback={<p role="status">Loading processes…</p>}><ProcessPage target={route.target} /></Suspense>
-      </Panel>
-    );
-    case "notFound": return (
-      <div className="space-y-3">
-        <p role="alert">No page at {route.pathname}.</p>
-        {renderLink({ to: "/", className: "text-sm underline underline-offset-4", children: "Back to the overview" })}
+function Page({ loading, children }: { loading: string; children: ReactNode }) {
+  return <Suspense fallback={<Loading variant="centered" label={loading} />}>{children}</Suspense>;
+}
+
+/** A heading that takes focus when it appears, so a keyboard or screen-reader user lands on what replaced the page they were on. */
+function FocusedHeading({ children }: { children: ReactNode }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return <h1 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">{children}</h1>;
+}
+
+/**
+ * What shows in place of a page that threw while rendering, inside the shell: what was wrong, and the ways out.
+ * Reload page is always there: React keeps a lazy page chunk that failed to load rejected, so Reset and the links
+ * cannot recover it, and the overview link does nothing when the overview is the page that failed.
+ */
+function PageFailure({ failure }: { failure: Parameters<NonNullable<ErrorWrapperProps["renderFallback"]>>[0] }) {
+  const { renderLink, pathname } = useRouter();
+  const { reset } = failure;
+  const failedPath = useRef(pathname);
+  const failedSearch = useRef(window.location.search);
+  // Another path is another page to try; going back to a query the page can read (the browser's back button changes only the query) clears the failure too.
+  useEffect(() => { if (pathname !== failedPath.current) reset(); }, [pathname, reset]);
+  useEffect(() => {
+    const onNavigate = () => { if (window.location.search !== failedSearch.current) reset(); };
+    window.addEventListener("popstate", onNavigate);
+    return () => window.removeEventListener("popstate", onNavigate);
+  }, [reset]);
+  const query = window.location.search !== "";
+  return (
+    <div role="alert" className="min-w-0 space-y-3">
+      <FocusedHeading>This page could not be shown</FocusedHeading>
+      <ErrorDetails title="Error details" diagnostics={failure.diagnostics} />
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <Button type="button" variant="outline" size="sm" onClick={reloadPage}>Reload page</Button>
+        {query && (
+          <Button type="button" variant="outline" size="sm" onClick={() => { window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.hash}`); reset(); }}>
+            Reload without the query string
+          </Button>
+        )}
+        {pathname !== "/" && renderLink({ to: "/", className: "underline underline-offset-4", children: "Back to the overview" })}
       </div>
-    );
+    </div>
+  );
+}
+
+/** Shows what is inside, or, if it throws while rendering, the failure view in its place and the rest of the shell around it. */
+export function PageBoundary({ children }: { children: ReactNode }) {
+  return <ErrorWrapper renderFallback={failure => <PageFailure failure={failure} />}>{children}</ErrorWrapper>;
+}
+
+/**
+ * The page of the current location. The boundary is keyed on the page, not the path: a page's own sub-navigation
+ * (the JVM tabs, a selected connection, a probe in the arming form) must not remount it, which would drop keyboard
+ * focus and scroll positions. A failure still clears when the path changes (see `PageFailure`), and a different
+ * page starts afresh. What the path param identifies the page by (a definition, a trace, the agent being armed, a
+ * record stream, a process) keys the page itself, so moving to another entity starts it afresh.
+ */
+export function AppRoutes() {
+  const route = matchRoute(useRouter().pathname);
+  return <PageBoundary key={route.page}><RoutedPage route={route} /></PageBoundary>;
+}
+
+function NotFound({ pathname }: { pathname: string }) {
+  const { renderLink } = useRouter();
+  return (
+    <div role="alert" className="space-y-2">
+      <FocusedHeading>Page not found</FocusedHeading>
+      <p>No page at {pathname}.</p>
+      {renderLink({ to: "/", className: "underline underline-offset-4", children: "Back to the overview" })}
+    </div>
+  );
+}
+
+function RoutedPage({ route }: { route: Route }) {
+  switch (route.page) {
+    case "definitions": return <Page loading="Loading trace definitions…"><DefinitionsPage key={route.name ?? ""} {...(route.name ? { name: route.name } : {})} /></Page>;
+    case "otel": return <Page loading="Loading trace search…"><OtelPage key={route.traceId ?? ""} traceId={route.traceId} /></Page>;
+    case "connections": return <Page loading="Loading connections…"><ConnectionsPage selected={route.id} /></Page>;
+    case "agents": return <Page loading="Loading agents…"><AgentsPage /></Page>;
+    case "jvm": return <Page loading="Loading JVM diagnostics…"><JvmPage key={route.agent} agent={route.agent} {...(route.section ? { section: route.section } : {})} /></Page>;
+    case "arm": return <Page loading="Loading arming form…"><ArmPage key={route.agent ?? ""} agent={route.agent} probe={route.probe} /></Page>;
+    case "query": return <Page loading="Loading query workspace…"><QueryPage selected={route.id} /></Page>;
+    case "records": return <Page loading="Loading result profile…"><RecordsPage key={`${route.run}/${route.kind}/${route.stream}`} run={route.run} kind={route.kind} stream={route.stream} /></Page>;
+    case "storage": return <Page loading="Loading storage…"><StoragePage storeId={route.storeId} /></Page>;
+    case "overview": return <Page loading="Loading overview…"><OverviewPage /></Page>;
+    case "top": return <Page loading="Loading process groups…"><TopPage /></Page>;
+    case "process": return <Page loading="Loading processes…"><ProcessPage key={route.target} target={route.target} /></Page>;
+    case "notFound": return <NotFound key={route.pathname} pathname={route.pathname} />;
   }
 }

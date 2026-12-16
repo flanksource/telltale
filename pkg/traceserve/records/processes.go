@@ -18,7 +18,7 @@ func ProcessesHandler(dataDir string) http.Handler {
 		follow := params.Get("follow") == "1"
 		stream := params.Get("stream")
 		detail := follow && stream != "" && params.Get("view") == "detail" && len(params) == 3
-		if r.URL.RawQuery != "" && !detail && !(follow && len(params) == 1) {
+		if r.URL.RawQuery != "" && !detail && (!follow || len(params) != 1) {
 			http.Error(w, "process snapshot takes no query parameters", http.StatusBadRequest)
 			return
 		}

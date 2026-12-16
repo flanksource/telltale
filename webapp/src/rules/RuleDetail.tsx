@@ -1,5 +1,5 @@
-import { Button } from "@flanksource/clicky-ui/components";
-import { CodeBlock, DataTable, type DataTableColumn } from "@flanksource/clicky-ui/data";
+import { Button, Section } from "@flanksource/clicky-ui/components";
+import { CodeBlock, DataTable, JsonView, type DataTableColumn } from "@flanksource/clicky-ui/data";
 import { formatBytes } from "../top/groups";
 import { HookLabel, StateBadge } from "./RuleStatus";
 import type { Incident, Rule, RulePreview } from "./api";
@@ -15,33 +15,65 @@ const previewColumns: DataTableColumn<PreviewRow>[] = [
   { key: "targets", label: "Targets", grow: true, cellClassName: "break-words" },
   { key: "error", label: "Error", grow: true, cellClassName: "text-destructive whitespace-normal" },
 ];
-export function RuleDetail({ rule, previews, incidents, onEvents, previewLoading, previewError }: { rule: Rule; previews: RulePreview[]; incidents: Incident[]; onEvents: () => void; previewLoading: boolean; previewError: string | undefined }) {
-  const unattributed = previews.filter(item => item.error && item.group.members.length === 0);
-  const rows: PreviewRow[] = previews.filter(item => !unattributed.includes(item)).map(item => ({
+
+function RuleSteps({ rule }: { rule: Rule }) {
+  return <Section title="Escalation steps" collapsible={false}>
+    <ol className="grid gap-3 md:grid-cols-2">
+      {rule.steps.map((step, index) => <li key={index} className="min-w-0">
+        <Section title={<>{index + 1}. <HookLabel hook={step.hook} /></>} summary={`wait ${step.wait} · timeout ${step.hook.timeout || "10s"}`} collapsible={false}>
+          <CodeBlock language="cel" source={step.hook.targets} />
+        </Section>
+      </li>)}
+    </ol>
+  </Section>;
+}
+
+function RuleIncidents({ rule, incidents }: { rule: Rule; incidents: Incident[] }) {
+  return <Section title="Incidents" collapsible={false} summary={`${incidents.length} open or recent`}>
+    <ul className="space-y-2">
+      {incidents.map(incident => <li key={incident.id} className="flex flex-wrap items-center gap-2 text-sm">
+        <StateBadge state={incident.state} /><code className="break-all">{incident.group}</code>
+        <span>{incident.step >= rule.steps.length ? "Steps complete" : `Step ${incident.step + 1} of ${rule.steps.length}`}</span>
+        {incident.error && <span className="text-destructive">{incident.error}</span>}
+      </li>)}
+    </ul>
+  </Section>;
+}
+
+function previewRows(previews: RulePreview[]): PreviewRow[] {
+  return previews.filter(item => !(item.error && item.group.members.length === 0)).map(item => ({
     key: item.group.key, group: item.group.name || item.group.key, match: item.error ? "error" : !item.known ? "unknown" : item.matched ? "matching" : "clear",
     cores: item.group.cores, cpu: item.group.cpu, rss: item.group.rss,
     targets: item.steps.map((step, index) => `${index + 1}: ${step.targets.processes?.length ?? 0} processes, ${step.targets.sessions?.length ?? 0} sessions`).join("; "),
     error: [item.error, ...item.steps.map(step => step.error)].filter(Boolean).join("; "),
   }));
+}
+
+function PreviewTable({ previews, loading, error }: { previews: RulePreview[]; loading: boolean; error: string | undefined }) {
+  const unattributed = previews.filter(item => item.error && item.group.members.length === 0);
+  return <Section title="Live target preview" collapsible={false} summary="Previewing never executes hooks">
+    <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">CPU is percent of total host capacity. Open a group row to inspect exact targets.</p>
+      <DataTable data={previewRows(previews)} columns={previewColumns} getRowId={row => row.key} loading={loading} emptyMessage={error ? "Preview unavailable. Retry above." : "No attributed groups for this rule."} scrollContainerClassName="max-h-80" showFullscreenControl={false} renderExpandedRow={row => <div className="space-y-4 p-3">{previews.find(item => item.group.key === row.key)?.steps.map((step, index) => <div key={index} className="space-y-2"><h5 className="font-medium">Step {index + 1} · <HookLabel hook={step.hook} /></h5><TargetsView targets={step.targets} /></div>)}</div>} />
+      {unattributed.length > 0 && <Section title={`${unattributed.length} groups missing attribution`} defaultOpen={false}>
+        <ul className="max-h-40 space-y-1 overflow-auto text-sm">{unattributed.map(item => <li key={item.group.key} className="break-all">{item.group.name || item.group.key}: {item.error}</li>)}</ul>
+      </Section>}
+    </div>
+  </Section>;
+}
+
+export function RuleDetail({ rule, previews, incidents, onEvents, previewLoading, previewError }: { rule: Rule; previews: RulePreview[]; incidents: Incident[]; onEvents: () => void; previewLoading: boolean; previewError: string | undefined }) {
   return (
-    <section aria-label={`Rule ${rule.name}`} className="space-y-4 rounded-lg border border-border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-semibold">{rule.name}</h3><Button size="sm" variant="outline" onClick={onEvents}>View events for {rule.name}</Button></div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="min-w-0"><h4 className="mb-1 text-sm font-medium">Trigger · held for {rule.for}</h4><CodeBlock language="cel" source={rule.match} /></div>
-        <div className="min-w-0"><h4 className="mb-1 text-sm font-medium">Recovery · held for {rule.recoverFor}</h4><CodeBlock language="cel" source={rule.recover || `!(${rule.match})`} /></div>
+    <section aria-label={`Rule ${rule.name}`} className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-semibold">{rule.name}</h3><Button size="sm" variant="outline" onClick={onEvents}>View events for {rule.name}</Button></div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <Section title="Trigger" summary={`held for ${rule.for}`} collapsible={false}><CodeBlock language="cel" source={rule.match} /></Section>
+        <Section title="Recovery" summary={`held for ${rule.recoverFor}`} collapsible={false}><CodeBlock language="cel" source={rule.recover || `!(${rule.match})`} /></Section>
       </div>
-      <h4 className="font-medium">Escalation steps</h4>
-      <ol className="grid gap-3 md:grid-cols-2">
-        {rule.steps.map((step, index) => <li key={index} className="min-w-0 space-y-2 rounded border border-border bg-muted/20 p-3">
-          <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold">{index + 1}. <HookLabel hook={step.hook} /></span><span className="text-muted-foreground">wait {step.wait}</span></div>
-          <CodeBlock language="cel" source={step.hook.targets} />
-          <p className="text-xs text-muted-foreground">Timeout {step.hook.timeout || "10s"}</p>
-        </li>)}
-      </ol>
-      {incidents.length > 0 && <div className="space-y-2"><h4 className="font-medium">Incidents</h4>{incidents.map(incident => <div key={incident.id} className="flex flex-wrap items-center gap-2 text-sm"><StateBadge state={incident.state} /><code className="break-all">{incident.group}</code><span>{incident.step >= rule.steps.length ? "Steps complete" : `Step ${incident.step + 1} of ${rule.steps.length}`}</span>{incident.error && <span className="text-destructive">{incident.error}</span>}</div>)}</div>}
-      <div className="space-y-2"><h4 className="font-medium">Live target preview</h4><p className="text-xs text-muted-foreground">CPU is percent of total host capacity. Open a group row to inspect exact targets. Previewing never executes hooks.</p><DataTable data={rows} columns={previewColumns} getRowId={row => row.key} loading={previewLoading} emptyMessage={previewError ? "Preview unavailable. Retry above." : "No attributed groups for this rule."} scrollContainerClassName="max-h-80" showFullscreenControl={false} renderExpandedRow={row => <div className="space-y-4 p-3">{previews.find(item => item.group.key === row.key)?.steps.map((step, index) => <div key={index} className="space-y-2"><h5 className="font-medium">Step {index + 1} · <HookLabel hook={step.hook} /></h5><TargetsView targets={step.targets} /></div>)}</div>} /></div>
-      {unattributed.length > 0 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{unattributed.length} groups missing attribution</summary><ul className="mt-2 max-h-40 space-y-1 overflow-auto">{unattributed.map(item => <li key={item.group.key} className="break-all">{item.group.name || item.group.key}: {item.error}</li>)}</ul></details>}
-      <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Rule configuration</summary><CodeBlock language="json" source={JSON.stringify(rule, null, 2)} /></details>
+      <RuleSteps rule={rule} />
+      {incidents.length > 0 && <RuleIncidents rule={rule} incidents={incidents} />}
+      <PreviewTable previews={previews} loading={previewLoading} error={previewError} />
+      <Section title="Rule configuration" defaultOpen={false}><JsonView data={rule} /></Section>
     </section>
   );
 }

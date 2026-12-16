@@ -6,6 +6,7 @@ const KIND_ICONS: Record<string, string> = {
   jvm_jfr: "java", jvm_trace: "java", jvm_notifications: "java", jvm_ognl: "java", jvm_redefine: "java",
   jms: "activemq", jms_top: "activemq", exec: "shell", llm: "ai", logs: "logs", spans: "opentelemetry",
   entity: "database", task: "console",
+  opensearch_top: "opensearch",
 };
 
 const PROVIDER_ICONS: Record<string, string> = { k8s: "k8s", bigquery: "gcp-bigquery" };

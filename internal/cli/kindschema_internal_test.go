@@ -17,7 +17,7 @@ var _ = Describe("schema-driven run arguments", func() {
 			"mode":     {Type: "string", Enum: []any{"fast", "full"}},
 			"features": {Type: "array", Items: &rpc.OpenAPISchema{Type: "string", Enum: []any{"http", "sql"}}},
 		}}
-		_, err := bindParamFlags(command.Flags(), schema)
+		_, err := bindParamFlags(command.Flags(), schema, paramFlagOptions{})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(flags.AllowedValues(command.Flags().Lookup("mode"))).To(Equal([]string{"fast", "full"}))
 		Expect(flags.AllowedValues(command.Flags().Lookup("features"))).To(Equal([]string{"http", "sql"}))
@@ -31,7 +31,7 @@ var _ = Describe("schema-driven run arguments", func() {
 				"keys": {Type: "array", Items: &rpc.OpenAPISchema{Type: "string"}},
 			}},
 			"count": {Type: "integer", Default: 7},
-		}})
+		}}, paramFlagOptions{})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(set.Lookup("labels").DefValue).To(Equal("[worker,api]"))
 		Expect(set.Lookup("environment-keys").DefValue).To(Equal("[PATH]"))
@@ -43,7 +43,7 @@ var _ = Describe("schema-driven run arguments", func() {
 		_, err := bindParamFlags(command.Flags(), &rpc.OpenAPISchema{Type: "object", Required: []string{"name", "count"}, Properties: map[string]*rpc.OpenAPISchema{
 			"name":  {Type: "string", Description: "Capture name"},
 			"count": {Type: "integer", Default: float64(0)},
-		}})
+		}}, paramFlagOptions{})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(command.ValidateRequiredFlags()).To(MatchError(ContainSubstring("name")))
 		Expect(command.Flags().Set("name", "worker")).To(Succeed())
@@ -67,7 +67,7 @@ var _ = Describe("schema-driven run arguments", func() {
 	})
 
 	DescribeTable("refuses invalid defaults rather than silently using zero values", func(property *rpc.OpenAPISchema) {
-		_, err := bindParamFlags(pflag.NewFlagSet("test", pflag.ContinueOnError), &rpc.OpenAPISchema{Type: "object", Properties: map[string]*rpc.OpenAPISchema{"value": property}})
+		_, err := bindParamFlags(pflag.NewFlagSet("test", pflag.ContinueOnError), &rpc.OpenAPISchema{Type: "object", Properties: map[string]*rpc.OpenAPISchema{"value": property}}, paramFlagOptions{})
 		Expect(err).To(MatchError(ContainSubstring("param value")))
 	},
 		Entry("wrong scalar type", &rpc.OpenAPISchema{Type: "integer", Default: "seven"}),
@@ -99,7 +99,7 @@ var _ = Describe("schema-driven run arguments", func() {
 			"levels": {Type: "object", AdditionalProperties: &rpc.OpenAPISchema{Type: "string"}, Default: map[string]string{"worker": "info"}},
 		}}
 		set := pflag.NewFlagSet("test", pflag.ContinueOnError)
-		_, err := bindParamFlags(set, schema)
+		_, err := bindParamFlags(set, schema, paramFlagOptions{})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(set.Lookup("levels").DefValue).To(Equal("[worker=info]"))
 		value, err := parsed(schema, "--levels", "worker=debug,api=error")

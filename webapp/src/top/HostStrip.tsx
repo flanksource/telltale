@@ -1,4 +1,4 @@
-import { Gauge, StatStrip, type GaugeTone } from "@flanksource/clicky-ui/data";
+import { MetricTile, StatStrip, type GaugeTone } from "@flanksource/clicky-ui/data";
 import type { HostUsage, Overhead } from "./api";
 import { formatBytes, formatRate } from "./groups";
 
@@ -13,41 +13,39 @@ export function toneOf(percent: number): GaugeTone {
 
 const tenth = (value: number) => Math.round(value * 10) / 10;
 
-const percentOf = (used: number, total: number) => (total > 0 ? (100 * used) / total : 0);
+const percentOf = (used: number, total: number) => (total > 0 ? Math.min(100, (100 * used) / total) : 0);
 
 /** A CPU share as text; the first tick has none yet, which reads as a dash and not as 0%. */
 const shareText = (percent: number | undefined) => (percent === undefined ? "–" : `${tenth(percent)}%`);
 
 const iopsText = (ops: number | undefined) => (ops === undefined ? "–" : String(Math.round(ops)));
 
-/** The host's use at the latest live tick: CPU split between processes (user) and the kernel, memory and swap, with the cores and load, and what the tick cost telltale. */
+/** A CPU share as a bar filled to its share of all cores; none until the host has a second tick to measure one. */
+function ShareTile({ label, percent }: { label: string; percent: number | undefined }) {
+  return percent === undefined
+    ? <MetricTile label={label} value="–" />
+    : <MetricTile label={label} value={shareText(percent)} barPct={Math.min(100, percent)} tone={toneOf(percent)} />;
+}
+
+function MemoryTile({ label, used, total, empty }: { label: string; used: number; total: number; empty?: string }) {
+  if (total <= 0) return <MetricTile label={label} value={empty ?? "–"} />;
+  return <MetricTile label={label} value={`${formatBytes(used)} of ${formatBytes(total)}`} barPct={percentOf(used, total)} tone={toneOf(percentOf(used, total))} />;
+}
+
+/** The host's use at the latest live tick: CPU split between processes (user) and the kernel, memory and swap as bars, with the cores, load and disk, and what the tick cost telltale. */
 export function HostStrip({ host, overhead }: { host: HostUsage; overhead?: Overhead }) {
   return (
-    <section aria-label="Host" className="space-y-3">
-      <div className="flex flex-wrap gap-3">
-        {host.cpuUserPercent !== undefined && <Gauge label="CPU user" value={tenth(host.cpuUserPercent)} tone={toneOf(host.cpuUserPercent)} subtitle="of all cores" />}
-        {host.cpuSystemPercent !== undefined && <Gauge label="CPU kernel" value={tenth(host.cpuSystemPercent)} tone={toneOf(host.cpuSystemPercent)} subtitle="of all cores" />}
-        <Gauge
-          label="Memory"
-          value={host.memoryUsedBytes}
-          max={host.memoryTotalBytes}
-          tone={toneOf(percentOf(host.memoryUsedBytes, host.memoryTotalBytes))}
-          subtitle={`${formatBytes(host.memoryUsedBytes)} of ${formatBytes(host.memoryTotalBytes)}`}
-        />
-        <Gauge
-          label="Swap"
-          value={host.swapUsedBytes}
-          max={host.swapTotalBytes}
-          tone={host.swapTotalBytes > 0 ? toneOf(percentOf(host.swapUsedBytes, host.swapTotalBytes)) : "neutral"}
-          subtitle={host.swapTotalBytes > 0 ? `${formatBytes(host.swapUsedBytes)} of ${formatBytes(host.swapTotalBytes)}` : "no swap"}
-        />
+    <section aria-label="Host" className="space-y-2">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <ShareTile label="CPU user" percent={host.cpuUserPercent} />
+        <ShareTile label="CPU kernel" percent={host.cpuSystemPercent} />
+        <MemoryTile label="Memory" used={host.memoryUsedBytes} total={host.memoryTotalBytes} />
+        <MemoryTile label="Swap" used={host.swapUsedBytes} total={host.swapTotalBytes} empty="no swap" />
       </div>
       <StatStrip
-        columns={overhead ? 10 : 9}
+        columns={overhead ? 8 : 7}
         items={[
-          { label: "Cores", value: host.cores },
-          { label: "CPU user", value: shareText(host.cpuUserPercent) },
-          { label: "CPU kernel", value: shareText(host.cpuSystemPercent) },
+          { label: "Cores", value: host.cores, sub: "CPU % is of all cores" },
           { label: "CPU idle", value: shareText(host.cpuIdlePercent) },
           { label: "Disk read IOPS", value: iopsText(host.diskReadOps) },
           { label: "Disk write IOPS", value: iopsText(host.diskWriteOps) },

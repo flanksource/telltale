@@ -1,6 +1,12 @@
 import type { Frame, GroupSample, Usage } from "./api";
+import type { GroupNode } from "./groups";
 
 // Fixtures of the tests of this folder: a small tree of groups, read at one tick.
+
+/** A tree's groups in table order: each group before its children. */
+export function flattenTree(nodes: GroupNode[]): GroupSample[] {
+  return nodes.flatMap(node => [node.group, ...flattenTree(node.children)]);
+}
 
 export function usage(overrides: Partial<Usage> = {}): Usage {
   return { processes: 1, rssBytes: 0, ...overrides };

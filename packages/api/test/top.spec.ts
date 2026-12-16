@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:c
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 let testDir: string;
 let server: ChildProcessWithoutNullStreams;
@@ -34,15 +34,22 @@ beforeAll(async () => {
     spec: { postgres: { url: { value: postgresMetricsURL ?? "postgres://localhost/example" } } },
   }));
   await writeFile(join(connections, "metrics.yaml"), "apiVersion: mission-control.flanksource.com/v1\nkind: Connection\nmetadata: {name: metrics}\nspec: {type: prometheus, url: {value: 'http://localhost:9090'}}\n");
+});
+
+// Independent tests sample the host without consuming each other's rolling CPU budget.
+beforeEach(async () => {
   apiURL = await serve();
 });
 
-afterAll(async () => {
-  if (server?.exitCode === null) {
+afterEach(async () => {
+  if (server?.exitCode === null && server.signalCode === null) {
     const stopped = once(server, "exit");
     server.kill("SIGTERM");
     expect(await stopped).toEqual([0, null]);
   }
+});
+
+afterAll(async () => {
   await rm(testDir, { recursive: true, force: true });
 });
 
@@ -261,24 +268,35 @@ describe("processes of a program or a process", () => {
 });
 
 describe("facets of a process", () => {
-  interface Facets {
+  interface FacetsHeader {
     pid: number;
     name: string;
     context: { cwd?: string };
     environment?: Record<string, string>;
-    descriptors: Record<"openFiles" | "sockets" | "ports" | "connections", Array<{ fd: string; type: string; port?: number }>>;
+  }
+  interface FacetPage {
+    facet: string;
+    total: number;
+    rows: Array<{ fd: string; type: string; port?: number }>;
+  }
+
+  async function facetPage(facet: string): Promise<FacetPage> {
+    const response = await fetch(`${apiURL}/api/top/facets?pid=${server.pid}&all=true&facet=${facet}`);
+    expect(response.status).toBe(200);
+    return await response.json() as FacetPage;
   }
 
   it("serves the server's own facets: the port it listens on, its open files and its environment", async () => {
     const response = await fetch(`${apiURL}/api/top/facets?pid=${server.pid}&all=true`);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/json");
-    const facets = await response.json() as Facets;
-    expect(facets.pid).toBe(server.pid);
-    expect(facets.name).toBe("telltale");
-    expect(facets.descriptors.ports.map(port => port.port)).toContain(Number(new URL(apiURL).port));
-    expect(facets.descriptors.openFiles.length).toBeGreaterThan(0);
-    expect(Object.keys(facets.environment ?? {})).toContain("PATH");
+    const header = await response.json() as FacetsHeader;
+    expect(header.pid).toBe(server.pid);
+    expect(header.name).toBe("telltale");
+    expect(Object.keys(header.environment ?? {})).toContain("PATH");
+    // The header carries no descriptors: each facet is read as its own page.
+    expect((await facetPage("ports")).rows.map(port => port.port)).toContain(Number(new URL(apiURL).port));
+    expect((await facetPage("openFiles")).total).toBeGreaterThan(0);
   });
 
   it("answers 404 for a process the latest frame did not list", async () => {

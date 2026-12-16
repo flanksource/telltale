@@ -90,7 +90,12 @@ async function runCommand<T>(path: string, body: Record<string, unknown>, what: 
     if (empty !== undefined) return empty;
     throw new Error(`${what} printed nothing`);
   }
-  return JSON.parse(output) as T;
+  try {
+    return JSON.parse(output) as T;
+  } catch {
+    // A server whose clicky predates applying a request's `format` to command output answers in table form.
+    throw new Error(`${what}: POST /api/v1/${path} answered success, but its output is not JSON (it begins ${JSON.stringify(output.split("\n")[0]!.slice(0, 80))}). The command may have run: check the agent list.`);
+  }
 }
 
 /** The targets the server's stored deployers reached, which captures name by target id. */
@@ -127,7 +132,18 @@ export function installLocalJava({ pid, directory, service, allowMutation, dryRu
   }, "Install the Java agent");
 }
 
-/** Deploys a Deployer document (YAML) to the pods it selects; a dry run only lists them. */
-export async function deployAgents({ deployer, dryRun }: { deployer: string; dryRun: boolean }): Promise<DeployedTarget[]> {
-  return runCommand<DeployedTarget[]>("jvm/deploy", { deployer, ...(dryRun ? { "dry-run": true } : {}) }, dryRun ? "Preview the deployer" : "Deploy the agent", []);
+/** The kubeconfig file and context a deploy reaches its cluster through; empty fields use the server's defaults. */
+export interface KubeCluster {
+  kubeconfig?: string;
+  kubecontext?: string;
+}
+
+/** Deploys a Deployer document (YAML) to the pods it selects in the cluster; a dry run only lists them. */
+export async function deployAgents({ deployer, dryRun, cluster }: { deployer: string; dryRun: boolean; cluster: KubeCluster }): Promise<DeployedTarget[]> {
+  return runCommand<DeployedTarget[]>("jvm/deploy", {
+    deployer,
+    ...(dryRun ? { "dry-run": true } : {}),
+    ...(cluster.kubeconfig ? { kubeconfig: cluster.kubeconfig } : {}),
+    ...(cluster.kubecontext ? { context: cluster.kubecontext } : {}),
+  }, dryRun ? "Preview the deployer" : "Deploy the agent", []);
 }

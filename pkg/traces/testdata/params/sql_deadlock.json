@@ -7,7 +7,7 @@
       "x-clicky-lookup": {
         "filter": "connection",
         "searchParam": "__lookup_q",
-        "url": "/api/v1/connection"
+        "url": "/api/v1/connection?types=sql_server"
       }
     },
     "databases": {
@@ -21,7 +21,7 @@
     "from": {
       "type": "string",
       "title": "From",
-      "description": "Historical window start in RFC3339; empty follows from now"
+      "description": "Historical window start as a timestamp or date math; empty follows from now"
     },
     "poll": {
       "type": "string",
@@ -78,7 +78,7 @@
     "to": {
       "type": "string",
       "title": "To",
-      "description": "Historical window end in RFC3339; empty uses server time"
+      "description": "Historical window end as a timestamp or date math; empty uses server time"
     }
   },
   "required": [

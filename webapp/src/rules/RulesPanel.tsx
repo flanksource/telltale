@@ -1,12 +1,24 @@
-import { DataTable, CodeBlock, type DataTableColumn } from "@flanksource/clicky-ui/data";
+import { Button } from "@flanksource/clicky-ui/components";
+import { Callout, DataTable, CodeBlock, type DataTableColumn } from "@flanksource/clicky-ui/data";
 import { useRefreshInterval } from "../monitoring/RefreshControl";
 import { useSnapshotQuery } from "../monitoring/useSnapshotQuery";
 import { fetchRules, type RulePreview } from "./api";
 import { useRuleConfig, useRuleFilters, useRulesStatus } from "./useRules";
-import { QueryError, RulesStatus, StateBadge } from "./RuleStatus";
+import { InlineError } from "@flanksource/clicky-ui/rpc";
+import { RulesStatus, StateBadge } from "./RuleStatus";
 import { RuleDetail } from "./RuleDetail";
 
 type RuleRow = { name: string; scope: string; trigger: string; hold: string; state: string; matches: number; incidents: number };
+
+function openRuleEvents(rule: string) {
+  const params = new URLSearchParams(window.location.search);
+  params.set("rulesRule", rule);
+  params.delete("rulesEvent");
+  params.set("topTab", "events");
+  window.history.pushState(null, "", `${window.location.pathname}?${params}`);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
 export function RulesPanel() {
   const status = useRulesStatus();
   const config = useRuleConfig(status.data);
@@ -21,7 +33,7 @@ export function RulesPanel() {
     return { name: rule.name, scope: rule.groupBy, trigger: rule.match, hold: rule.for, state, matches, incidents: incidents.length };
   });
   const columns: DataTableColumn<RuleRow>[] = [
-    { key: "name", label: "Rule", render: (_, row) => <button type="button" className="font-medium text-primary underline-offset-4 hover:underline" onClick={() => setFilters({ rule: row.name })}>{row.name}</button> },
+    { key: "name", label: "Rule", render: (_, row) => <Button variant="link" size="xs" className="h-auto p-0 font-medium" onClick={() => setFilters({ rule: row.name })}>{row.name}</Button> },
     { key: "scope", label: "Scope" },
     { key: "trigger", label: "Trigger", grow: true, minWidth: 200, render: (_, row) => <CodeBlock language="cel" source={row.trigger} inline /> },
     { key: "hold", label: "Hold" },
@@ -32,17 +44,10 @@ export function RulesPanel() {
   const selected = filters.rule ? config.data?.config.rules.find(rule => rule.name === filters.rule) : config.data?.config.rules[0];
   return <div className="space-y-4">
     <RulesStatus query={status} />
-    {config.isError && <QueryError error={config.error} retry={() => void config.refetch()} />}
-    {preview.error && <QueryError error={preview.error} retry={() => void preview.refetch()} />}
+    {config.isError && <InlineError title="Could not read the rule configuration" error={config.error} onRetry={() => void config.refetch()} retrying={config.isFetching} />}
+    {preview.error && <InlineError title="Could not read the live rule preview" error={preview.error} onRetry={() => void preview.refetch()} retrying={preview.isFetching} />}
     {status.data?.enabled && <DataTable data={rows} columns={columns} getRowId={row => row.name} loading={config.isPending} emptyMessage="No rules configured." scrollContainerClassName="max-h-72" showFullscreenControl={false} />}
-    {config.data && filters.rule && !selected && <p role="alert">Rule {filters.rule} is not configured. Select an available rule above.</p>}
-    {selected && <RuleDetail rule={selected} previews={preview.data?.filter(item => item.rule === selected.name) ?? []} incidents={status.data?.incidents.filter(incident => incident.rule === selected.name) ?? []} previewLoading={preview.isPending} previewError={preview.error?.message} onEvents={() => {
-      const params = new URLSearchParams(window.location.search);
-      params.set("rulesRule", selected.name);
-      params.delete("rulesEvent");
-      params.set("topTab", "events");
-      window.history.pushState(null, "", `${window.location.pathname}?${params}`);
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    }} />}
+    {config.data && filters.rule && !selected && <Callout variant="warning" label="Rule not configured">Rule {filters.rule} is not configured. Select an available rule above.</Callout>}
+    {selected && <RuleDetail rule={selected} previews={preview.data?.filter(item => item.rule === selected.name) ?? []} incidents={status.data?.incidents.filter(incident => incident.rule === selected.name) ?? []} previewLoading={preview.isPending} previewError={preview.error?.message} onEvents={() => openRuleEvents(selected.name)} />}
   </div>;
 }

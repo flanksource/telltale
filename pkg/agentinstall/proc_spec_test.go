@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,6 +21,26 @@ type processTransport struct {
 func (t processTransport) Run(_ context.Context, args []string, _ io.Reader) ([]byte, error) {
 	Expect(args).To(Equal([]string{"sh", "-c", javaProcessesScript, "telltale-java-processes", "/proc"}))
 	return []byte(t.output), t.err
+}
+
+type procFixtureTransport struct {
+	Transport
+	root string
+}
+
+func (t procFixtureTransport) Run(ctx context.Context, args []string, input io.Reader) ([]byte, error) {
+	Expect(args).To(Equal([]string{"sh", "-c", javaProcessesScript, "telltale-java-processes", "/proc"}))
+	args = slices.Clone(args)
+	args[4] = t.root
+	return t.Transport.Run(ctx, args, input)
+}
+
+func writeProcFixture(root string, executables map[string]string) {
+	Expect(os.MkdirAll(filepath.Join(root, "self"), 0o700)).To(Succeed())
+	for pid, executable := range executables {
+		Expect(os.Mkdir(filepath.Join(root, pid), 0o700)).To(Succeed())
+		Expect(os.Symlink(executable, filepath.Join(root, pid, "exe"))).To(Succeed())
+	}
 }
 
 var _ = Describe("container Java process discovery", func() {
@@ -46,21 +67,19 @@ var _ = Describe("container Java process discovery", func() {
 	})
 
 	It("scans proc executables with no ps, jps, java or PATH Java home", func() {
-		root := GinkgoT().TempDir()
-		tools := filepath.Join(root, "tools")
+		directory := GinkgoT().TempDir()
+		root := filepath.Join(directory, "proc")
+		tools := filepath.Join(directory, "tools")
 		Expect(os.Mkdir(tools, 0o700)).To(Succeed())
-		readlink, err := exec.LookPath("readlink")
-		Expect(err).NotTo(HaveOccurred())
-		Expect(os.Symlink(readlink, filepath.Join(tools, "readlink"))).To(Succeed())
-		Expect(os.Mkdir(filepath.Join(root, "self"), 0o700)).To(Succeed())
-		for pid, executable := range map[string]string{"1": "/sbin/init", "321": "/opt/Java Home/jre/bin/java", "456": "/usr/bin/sh"} {
-			Expect(os.Mkdir(filepath.Join(root, pid), 0o700)).To(Succeed())
-			Expect(os.Symlink(executable, filepath.Join(root, pid, "exe"))).To(Succeed())
+		for _, name := range []string{"sh", "readlink"} {
+			path, err := exec.LookPath(name)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(os.Symlink(path, filepath.Join(tools, name))).To(Succeed())
 		}
-		command := exec.Command("/bin/sh", "-c", javaProcessesScript, "telltale-java-processes", root)
-		command.Env = []string{"PATH=" + tools}
-		output, err := command.CombinedOutput()
-		Expect(err).NotTo(HaveOccurred(), string(output))
-		Expect(string(output)).To(Equal("321\n"))
+		writeProcFixture(root, map[string]string{"1": "/sbin/init", "321": "/opt/Java Home/jre/bin/java", "456": "/usr/bin/sh"})
+		GinkgoT().Setenv("PATH", tools)
+		pid, err := javaPID(context.Background(), procFixtureTransport{Transport: CommandTransport{Destination: Destination{Kind: "local"}}, root: root})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(pid).To(Equal(321))
 	})
 })

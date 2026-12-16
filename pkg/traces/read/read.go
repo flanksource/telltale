@@ -56,9 +56,12 @@ type Query struct {
 	Cursor          string
 	All             bool
 	NextCursor      func(string) `json:"-"`
-	seqOrder        bool
-	order           query.Order
-	profile         *query.Profile
+	// View reads the kind's named ResultView, ordered by its own order, with ViewParams as its params.
+	View       string
+	ViewParams map[string]any
+	seqOrder   bool
+	order      query.Order
+	profile    *query.Profile
 }
 
 func Resolve(kind string, scope Scope) (_ *Selection, err error) {

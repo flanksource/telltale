@@ -38,6 +38,14 @@ func ActiveResult() recordresults.ResultType[ActiveSample] {
 	return recordresults.ResultType[ActiveSample]{Kind: "sql_top_active", Title: "Active SQL operations", TimeColumn: "sampledAt", Follow: true, SearchColumns: []string{"sql", "sqlUnavailableReason", "database"}}
 }
 
+func (s ActiveSample) Pretty() api.Text {
+	text := clicky.Text(s.OperationID, "font-bold").Space().Append(s.API, "text-muted").Space().Add(clicky.Human(time.Duration(s.ElapsedMs * float64(time.Millisecond))))
+	if s.SQL != "" {
+		text = text.Space().Append(s.SQL)
+	}
+	return text
+}
+
 func (ActiveSample) Columns() []api.ColumnDef {
 	return query.TableColumnsFor[ActiveSample]("source", "operationId", "blockedByOperationId", "sampledAt", "startedAt", "elapsedMs", "percentComplete",
 		"api", "phase", "database", "engine", "sql", "queryFingerprint", "sqlTruncated", "sqlUnavailableReason", "connection", "traceId", "spanId", "batchSize")
@@ -52,7 +60,7 @@ func (s ActiveSample) Row() map[string]any {
 }
 
 func (s ActiveSample) RowDetail() api.Textable {
-	progress := s.SQLServerProgress.Detail()
+	progress := s.Detail()
 	if progress == nil && (s.Engine != EngineSQLServer || s.SQL == "") {
 		return nil
 	}

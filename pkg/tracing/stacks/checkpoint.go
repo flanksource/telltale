@@ -103,7 +103,7 @@ type Target struct {
 func Resolve(ctx context.Context, root int, key string, pid int) (Target, error) {
 	listed, err := clickyprocess.Discover(ctx, clickyprocess.SnapshotOptions{})
 	if err != nil {
-		return Target{}, fmt.Errorf("list processes: %w", err)
+		return Target{}, fmt.Errorf("list processes: %w", errors.Join(err, ctx.Err()))
 	}
 	tree := listed.Subtree(root)
 	if len(tree) == 0 {

@@ -57,7 +57,8 @@ final class ObserverTransformer implements ClassFileTransformer {
   boolean candidate(Class<?> type, List<ObserverAdapter> changed, boolean operationsChanged) {
     if (LoaderLifecycle.retired(type.getClassLoader()) != null) return false;
     String name = type.getName();
-    if (excluded(name)) return false;
+    // HotSpot 8 can report generated anonymous classes as modifiable even though retransformation fails.
+    if (name.indexOf('/') >= 0 || excluded(name)) return false;
     if (operationsChanged && OtelOperations.isInstrumenter(name)) return true;
     Set<String> hierarchy = new HashSet<>();
     collect(type, hierarchy);

@@ -118,8 +118,8 @@ var _ = Describe("sql trace kind", func() {
 		})
 	})
 
-	It("refuses a capture that names no connections", func() {
-		for _, params := range []string{`{"connections": []}`, `{"connections": [""]}`, `{"connections": ["events-db", " "]}`} {
+	It("refuses a capture that names a blank connection", func() {
+		for _, params := range []string{`{"connections": [""]}`, `{"connections": ["events-db", " "]}`} {
 			Expect(pgproxy.UnifiedKind(nil).ValidateParams(json.RawMessage(params))).
 				To(MatchError(ContainSubstring("connections")), params)
 		}

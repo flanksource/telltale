@@ -222,6 +222,7 @@ tasks.register('tomcatHarnessJar', com.github.jengelman.gradle.plugins.shadow.ta
 // Artemis, Jakarta JMS 3 and Spring 6/7 fixtures require newer bytecode.
 def modernJvmTests = [
     '**/JmsObserverTest*.class', '**/JmsOtelCompositionTest.class', '**/JmsJakartaTest*.class',
+    '**/JmsSpringTest.class', '**/JmsTopLiveTest.class',
     '**/SpringJdbcClientObserverTest.class', '**/SpringModernHttpObserverTest.class', '**/SpringModernMvcObserverTest.class',
 ]
 tasks.register('testInstrumentationAgent', Jar) {

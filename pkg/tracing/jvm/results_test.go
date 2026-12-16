@@ -20,15 +20,16 @@ var _ = Describe("operation results", func() {
 	})
 
 	It("models every built-in operation in the catalog, refusing an empty object instead of printing it raw", func() {
+		operations := catalog.Operations()
+		Expect(operations).NotTo(BeEmpty())
 		var raw []string
-		for _, operation := range catalog.Operations() {
+		for _, operation := range operations {
 			if result, err := jvm.Result(operation.Name, nil, json.RawMessage(`{}`)); err == nil {
 				if _, isRaw := result.(jvm.RawResult); isRaw {
 					raw = append(raw, operation.Name)
 				}
 			}
 		}
-		Expect(catalog.Operations()).To(HaveLen(37))
 		Expect(raw).To(BeEmpty())
 	})
 

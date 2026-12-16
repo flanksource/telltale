@@ -161,8 +161,10 @@ func recordValues(cmd *cobra.Command) url.Values {
 	return values
 }
 
+// printRecords prints value in the format of the request cmd serves, or the
+// process's own format on the command line.
 func printRecords(cmd *cobra.Command, value any) error {
-	output, err := clicky.Format(value)
+	output, err := clicky.Format(value, clicky.FormatOptions{Context: cmd.Context()})
 	if err != nil {
 		return err
 	}

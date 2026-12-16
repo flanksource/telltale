@@ -22,9 +22,10 @@ tasks:
       - pnpm --filter @flanksource/telltale-webapp build{{if .LOCAL_UI}} --mode local-ui{{end}}
 
   generate:
-    desc: Write the TraceDefinition CRD reflected from pkg/definition to crds/ and the JVM operation catalog to internal/jvm
+    desc: Write the TraceDefinition CRD reflected from pkg/definition to crds/, the GitHub operation table to pkg/proxy/egress and the JVM operation catalog to internal/jvm
     cmds:
       - go run ./hack/crd
+      - go run ./hack/githubops
       - ./sdk/java/gradlew -p sdk/java jvmCatalog
 
   binary:

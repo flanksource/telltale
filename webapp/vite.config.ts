@@ -25,6 +25,12 @@ function clickyAliases(uiDirectory: string) {
       const source = resolve(packageRoot, target.replaceAll("*", "$1"));
       return [{ find: new RegExp(`^${pattern.replace("\\*", "(.+)")}$`), replacement: source }];
     }
+    // React Grab is compiled by its own toolchain, so it has no entry under src to serve.
+    if (target.startsWith("./dist/react-grab/")) {
+      const built = resolve(packageRoot, target);
+      if (!existsSync(built)) throw new Error(`Missing local Clicky UI build output ${built}; build the local package first`);
+      return [{ find: new RegExp(`^${pattern}$`), replacement: built }];
+    }
     const cssSource: Record<string, string> = { "./dist/styles.css": "styles/full.css", "./dist/mdx-editor.css": "styles/mdx-editor.css" };
     const relative = cssSource[target] ?? target.slice("./dist/".length).replace(/\.js$/, ".ts");
     const source = resolve(packageRoot, "src", relative);

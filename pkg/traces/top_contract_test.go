@@ -13,10 +13,10 @@ import (
 )
 
 var _ = Describe("catalog table contracts", func() {
-	It("advertises Top for all eight sampled kinds and validates every table's native bindings", func() {
+	It("advertises Top for sampled kinds and validates every table's native bindings", func() {
 		kinds, err := traces.Kinds()
 		Expect(err).NotTo(HaveOccurred())
-		for _, name := range []string{"sql_top", "sql_plancache", "process", "goprof", "jvm_jfr", "prometheus", "stacks", "query"} {
+		for _, name := range []string{"sql_top", "sql_plancache", "opensearch_top", "process", "goprof", "jvm_jfr", "prometheus", "stacks", "query"} {
 			plugin, ok := kinds.Get(name)
 			Expect(ok).To(BeTrue(), name)
 			Expect(tracing.TopOf(plugin)).NotTo(BeNil(), name)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"iter"
 
+	"github.com/flanksource/commons-db/connection/sqlobserve"
 	dbcontext "github.com/flanksource/commons-db/context"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
 	"github.com/flanksource/telltale/pkg/agentclient"
@@ -14,12 +15,26 @@ import (
 
 type UnifiedParams struct {
 	Params
-	Connections []string `json:"connections,omitempty" clicky:"title=Connections,desc=Connections to observe"`
+	Connections []string `json:"connections,omitempty" clicky:"title=Connections,desc=Connections to observe; left out: self in telltale and every connection (* and self) of an attached process"`
 	MinDuration string   `json:"minDuration,omitempty" clicky:"title=Minimum duration,desc=Record statements that ran at least this long"`
 }
 
 func (p UnifiedParams) sqlParams() tracesql.Params {
-	return tracesql.Params{Options: tracesql.Options{Connections: p.Connections, MinDuration: p.MinDuration}, Target: p.Target}
+	connections := p.Connections
+	if len(connections) == 0 {
+		connections = defaultConnections(p.Target.Seam)
+	}
+	return tracesql.Params{Options: tracesql.Options{Connections: connections, MinDuration: p.MinDuration}, Target: p.Target}
+}
+
+// defaultConnections are what a capture naming no connections observes: in
+// an attached process, whose connection names whoever attaches cannot know,
+// every connection and its own database; in telltale, telltale's database.
+func defaultConnections(seam target.Seam) []string {
+	if seam == target.Agent {
+		return []string{sqlobserve.EveryConnection, sqlobserve.OwnDatabase}
+	}
+	return []string{sqlobserve.OwnDatabase}
 }
 func (p UnifiedParams) Validate() error {
 	if p.Target.Seam == target.Proxy {
@@ -47,17 +62,18 @@ func (unified) Params() UnifiedParams { return DefaultParams() }
 // ProxyKind is the `sql` kind armed on its Postgres proxy seam (ProxyPreset).
 const ProxyKind = "pg_proxy"
 
-// DefaultParams are the `sql` kind's defaults: telltale's own connection on
-// its self and agent seams, and the proxy's connection name and statement cap
-// on its proxy seam. A host adjusts a copy of them for Handler.WithDefaults.
+// DefaultParams are the `sql` kind's defaults: the proxy's connection name
+// and statement cap on its proxy seam, and no connections, which its self and
+// agent seams resolve to their defaultConnections once the target is known. A
+// host adjusts a copy of them for Handler.WithDefaults.
 func DefaultParams() UnifiedParams {
-	return UnifiedParams{Params: pgProxy{}.Params(), Connections: []string{"self"}}
+	return UnifiedParams{Params: pgProxy{}.Params()}
 }
 
 // ProxyPreset arms the `sql` kind only on its Postgres proxy seam, as
-// ProxyKind, without the connections only its other seams observe.
+// ProxyKind.
 func ProxyPreset() tracing.PresetOptions[UnifiedParams] {
-	return tracing.PresetOptions[UnifiedParams]{Title: "Postgres proxy", Seam: target.Proxy, Defaults: func(p *UnifiedParams) { p.Connections = nil }}
+	return tracing.PresetOptions[UnifiedParams]{Title: "Postgres proxy", Seam: target.Proxy}
 }
 func (unified) Schema() recordresults.ResultType[tracesql.StatementRow] { return tracesql.ResultType() }
 func (u unified) Prepare(ctx dbcontext.Context, p UnifiedParams, out tracing.Emitter[tracesql.StatementRow]) (dbcontext.Context, func() error, error) {

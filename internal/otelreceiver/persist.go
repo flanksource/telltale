@@ -2,18 +2,15 @@ package otelreceiver
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"time"
 
-	"github.com/flanksource/commons-db/recordstore"
-	"github.com/flanksource/telltale/pkg/tracing/spans"
 	sdk "github.com/flanksource/telltale/sdk"
 )
 
 // Persist appends the spans it has not stored yet: a retried span with the
 // same digest is a duplicate, one with other content is rejected. Spans whose
-// retention has passed are trimmed first, so their keys are free again.
+// retention has passed are trimmed first, with their traces' summaries
+// recomputed, so their keys are free again.
 func (s *Store) Persist(ctx context.Context, received []sdk.Span) (Outcome, error) {
 	s.lifecycle.RLock()
 	defer s.lifecycle.RUnlock()
@@ -24,6 +21,9 @@ func (s *Store) Persist(ctx context.Context, received []sdk.Span) (Outcome, erro
 	defer s.write.Unlock()
 	if len(received) == 0 {
 		return Outcome{}, nil
+	}
+	if err := s.expireSpans(ctx); err != nil {
+		return Outcome{}, err
 	}
 	known, err := s.knownDigests(ctx, received)
 	if err != nil {
@@ -47,27 +47,19 @@ func (s *Store) Persist(ctx context.Context, received []sdk.Span) (Outcome, erro
 	if len(rows) == 0 {
 		return result, nil
 	}
-	appended, err := recordstore.AppendTyped(ctx, s.results.Backend, stream, spans.Kind, rows)
+	summaries, err := s.mergeSummaries(ctx, rows)
 	if err != nil {
-		return Outcome{}, fmt.Errorf("persist OTLP spans: %w", err)
+		return Outcome{}, fmt.Errorf("summarize OTLP spans: %w", err)
 	}
-	if appended.Skipped != 0 {
-		return Outcome{}, fmt.Errorf("OTLP append unexpectedly skipped %d spans", appended.Skipped)
+	if err := s.appendSpansAndSummaries(ctx, rows, summaries); err != nil {
+		return Outcome{}, fmt.Errorf("persist OTLP spans: %w", err)
 	}
 	result.Accepted = int64(len(rows))
 	return result, nil
 }
 
-// knownDigests are the digests of the stored spans among received, after
-// trimming the spans appended longer than the retention ago.
+// knownDigests are the digests of the stored spans among received.
 func (s *Store) knownDigests(ctx context.Context, received []sdk.Span) (map[string]string, error) {
-	_, err := s.results.Backend.Trim(ctx, stream, time.Now().Add(-s.options.Retention))
-	if errors.Is(err, recordstore.ErrNotFound) {
-		return map[string]string{}, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("trim expired OTLP spans: %w", err)
-	}
 	keys := make([]string, 0, len(received))
 	for _, span := range received {
 		keys = append(keys, span.Key)

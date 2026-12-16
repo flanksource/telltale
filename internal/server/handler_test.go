@@ -40,6 +40,15 @@ var _ = Describe("HTTP routing", func() {
 			if tc.status != 204 {
 				Expect(response.Header().Get("Content-Type")).To(ContainSubstring("application/json"))
 			}
+			storageRequest := httptest.NewRequest(http.MethodGet, "/api/v1/storage", nil)
+			storageRequest.Header = req.Header.Clone()
+			storageResponse := httptest.NewRecorder()
+			handler.ServeHTTP(storageResponse, storageRequest)
+			storageStatus := tc.status
+			if storageStatus == http.StatusNoContent {
+				storageStatus = http.StatusOK
+			}
+			Expect(storageResponse.Code).To(Equal(storageStatus))
 		}
 	})
 	It("keeps loopback API routes accessible without a token", func() {
@@ -74,6 +83,7 @@ var _ = Describe("HTTP routing", func() {
 		Entry("deep link", "GET", "/settings", 200, "no-cache"),
 		Entry("a program's top page, its name dotted", "GET", "/top/com.apple.WebKit.Networking", 200, "no-cache"),
 		Entry("a JVM diagnostic operation, its name dotted", "GET", "/jvm/java%2Ffixture/jvm.groovy.eval", 200, "no-cache"),
+		Entry("a storage detail with a dotted run ID", "GET", "/storage/trace%3Asample.run%3Av6", 200, "no-cache"),
 		Entry("a missing file beside the page", "GET", "/favicon.ico", 404, ""),
 		Entry("hashed asset", "GET", "/assets/app-ab12.js", 200, "public, max-age=31536000, immutable"),
 		Entry("missing asset", "GET", "/assets/missing.js", 404, ""),

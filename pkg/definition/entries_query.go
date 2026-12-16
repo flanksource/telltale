@@ -26,6 +26,15 @@ func (w Window) params(provider *tracequery.Provider, profile string) tracequery
 	}
 }
 
+type SearchActivity struct {
+	OpenSearchActivity bool `json:"opensearchActivity,omitempty" clicky:"title=Record OpenSearch activity,desc=Retain task samples and progress for OpenSearch-backed reads"`
+}
+
+func (a SearchActivity) withActivity(params tracequery.Params) tracequery.Params {
+	params.OpenSearchActivity = a.OpenSearchActivity
+	return params
+}
+
 // Read is what every provider entry reads: a connection and a query.
 type Read struct {
 	Connection string `json:"connection,omitempty" clicky:"title=Connection,desc=Empty takes the definition's default connection of the provider's type"`
@@ -103,12 +112,13 @@ type OpenSearchQuery struct {
 	Read
 	openSearchOptions
 	Window
+	SearchActivity
 }
 
 func (q *OpenSearchQuery) options(at Located) (any, any, error) {
 	provider := q.provider(at)
 	provider.OpenSearch = &q.OpenSearchOptions
-	return q.params(provider, ""), nil, nil
+	return q.withActivity(q.params(provider, "")), nil, nil
 }
 
 func (q *OpenSearchQuery) connection(Located) connectionSlot {
@@ -199,12 +209,13 @@ type OpenTelemetryQuery struct {
 	Read
 	openTelemetryOptions
 	Window
+	SearchActivity
 }
 
 func (q *OpenTelemetryQuery) options(at Located) (any, any, error) {
 	provider := q.provider(at)
 	provider.OpenTelemetry = &q.OpenTelemetryOptions
-	return q.params(provider, ""), nil, nil
+	return q.withActivity(q.params(provider, "")), nil, nil
 }
 
 func (q *OpenTelemetryQuery) connection(Located) connectionSlot {
@@ -246,6 +257,9 @@ type ProfileQuery struct {
 	Named
 	Profile string `json:"profile" clicky:"required,title=Profile,desc=A saved profile of the config dirs' profile store"`
 	Window
+	SearchActivity
 }
 
-func (q *ProfileQuery) options(Located) (any, any, error) { return q.params(nil, q.Profile), nil, nil }
+func (q *ProfileQuery) options(Located) (any, any, error) {
+	return q.withActivity(q.params(nil, q.Profile)), nil, nil
+}

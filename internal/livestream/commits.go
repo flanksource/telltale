@@ -23,8 +23,12 @@ func Watch(ctx context.Context, sources []CommitSource, read func() error) error
 	for _, source := range sources {
 		group.Go(func() error { return source(watch, notify) })
 	}
-	done := make(chan error, 1)
-	go func() { done <- group.Wait(); close(done) }()
+	done := make(chan struct{})
+	var sourceErr error
+	go func() {
+		sourceErr = group.Wait()
+		close(done)
+	}()
 	defer func() { cancel(); <-done }()
 	if err := read(); err != nil {
 		return err
@@ -33,9 +37,9 @@ func Watch(ctx context.Context, sources []CommitSource, read func() error) error
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case err := <-done:
-			if err != nil {
-				return err
+		case <-done:
+			if sourceErr != nil {
+				return sourceErr
 			}
 			select {
 			case <-changed:

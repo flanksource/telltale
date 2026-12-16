@@ -3,6 +3,8 @@ import { useMutation } from "@tanstack/react-query";
 import { Button, ConfirmDialog, FormErrorSummary, JsonSchemaForm, Tabs, type JsonSchemaObject } from "@flanksource/clicky-ui/components";
 import { Badge, Callout, parseFixtureYaml, stringifyFixtureYaml } from "@flanksource/clicky-ui/data";
 import { UiCopy, UiLock, UiPlay, UiRefresh, UiSave, UiTrash } from "@flanksource/clicky-ui/icons";
+import { InlineError } from "@flanksource/clicky-ui/rpc";
+import { PageSlot } from "../layout/PageSlot";
 import type { StartFieldError } from "../traces/api";
 import {
   DefinitionConflict, DefinitionInvalid, deleteDefinition, saveDefinition, useDefinitionValidation,
@@ -10,8 +12,10 @@ import {
 } from "./api";
 import { CaptureSections } from "./CaptureSections";
 import { ConnectionsPanel } from "./ConnectionsPanel";
+import { DefinitionNav } from "./DefinitionNav";
 import { asDefinition, errorsUnder, SECTION_KEYS, sectionViews, specPointer, unplacedErrors } from "./model";
 import { StartDefinitionDialog } from "./StartDefinitionForm";
+import { YamlEditor } from "./YamlEditor";
 
 /** What the editor edits: a stored definition, or a new one not yet written to its layer. */
 export interface EditorSource {
@@ -32,6 +36,8 @@ export interface DefinitionEditorProps {
   /** Read the definition from disk again, discarding the edit. */
   onReload?: () => void;
   onDeleted?: () => void;
+  /** Leaves a new definition, which has no page to go back from, dropping it. */
+  onDiscard?: () => void;
   /** How long the editor waits after an edit before validating it. */
   validateDelayMs?: number;
 }
@@ -68,7 +74,7 @@ function ConflictCallout({ conflict, onReload, onOverwrite, onDismiss, overwriti
 }
 
 /** Edits a trace definition as a form over its CRD schema or as YAML, and saves, duplicates, deletes or starts it. */
-export function DefinitionEditor({ schema, source, onSaved, onReload, onDeleted, validateDelayMs = 400 }: DefinitionEditorProps) {
+export function DefinitionEditor({ schema, source, onSaved, onReload, onDeleted, onDiscard, validateDelayMs = 400 }: DefinitionEditorProps) {
   const isNew = source.resourceVersion === "";
   const readOnly = source.layer === "builtin";
   const [draft, setDraftState] = useState(source.definition);
@@ -134,25 +140,28 @@ export function DefinitionEditor({ schema, source, onSaved, onReload, onDeleted,
   const discardYaml = () => { setYamlText(null); setYamlError(null); };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">{source.name}</h1>
-        <LayerBadge layer={source.layer} />
-        {dirty && !readOnly && <Badge size="sm" tone="warning">unsaved</Badge>}
-        {savePath && <code className="text-xs text-muted-foreground">{savePath}</code>}
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <DefinitionNav name={source.name} {...(isNew && onDiscard ? { onDiscard } : {})} />
+      <PageSlot name="actions">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <LayerBadge layer={source.layer} />
+          {dirty && !readOnly && <Badge size="sm" tone="warning">unsaved</Badge>}
+          {savePath && <code className="break-all text-xs text-muted-foreground">{savePath}</code>}
+        </div>
         <div className="ml-auto flex flex-wrap gap-2">
-          {!isNew && <Button type="button" variant="outline" onClick={() => setStarting(true)}><UiPlay className="mr-1" />Start run</Button>}
+          {!isNew && <Button type="button" size="sm" variant="outline" onClick={() => setStarting(true)}><UiPlay className="mr-1" />Start run</Button>}
           {readOnly && writable.map(layer => (
-            <Button key={layer.name} type="button" variant="outline" disabled={duplicate.isPending} onClick={() => duplicate.mutate(layer.name)}><UiCopy className="mr-1" />Duplicate to {layer.name}</Button>
+            <Button key={layer.name} type="button" size="sm" variant="outline" disabled={duplicate.isPending} onClick={() => duplicate.mutate(layer.name)}><UiCopy className="mr-1" />Duplicate to {layer.name}</Button>
           ))}
-          {!readOnly && !isNew && <Button type="button" variant="outline" disabled={remove.isPending} onClick={() => setConfirmingDelete(true)}><UiTrash className="mr-1" />Delete</Button>}
+          {!readOnly && !isNew && <Button type="button" size="sm" variant="outline" disabled={remove.isPending} onClick={() => setConfirmingDelete(true)}><UiTrash className="mr-1" />Delete</Button>}
           {!readOnly && (
-            <Button type="button" disabled={save.isPending || yamlError !== null || (!dirty && !isNew)} onClick={() => save.mutate(source.resourceVersion)}>
+            <Button type="button" size="sm" disabled={save.isPending || yamlError !== null || (!dirty && !isNew)} onClick={() => save.mutate(source.resourceVersion)}>
               <UiSave className="mr-1" />Save
             </Button>
           )}
         </div>
-      </div>
+      </PageSlot>
+      <div className="min-h-0 flex-1 space-y-4 overflow-auto">
       {readOnly && <Callout variant="note">Built-in definitions are read-only. Duplicate it to a config dir to change it; the copy then shadows the built-in.</Callout>}
       {conflict && (
         <ConflictCallout
@@ -163,8 +172,8 @@ export function DefinitionEditor({ schema, source, onSaved, onReload, onDeleted,
           onDismiss={() => setConflict(null)}
         />
       )}
-      {otherError && <p role="alert" className="text-sm text-destructive">{otherError.message}</p>}
-      {validation.isError && <p role="alert" className="text-sm text-destructive">{validation.error.message}</p>}
+      {otherError && <InlineError title="The definition was not changed" error={otherError} />}
+      {validation.isError && <InlineError title="Could not validate the definition" error={validation.error} retrying={validation.isFetching} onRetry={() => void validation.refetch()} />}
       <FormErrorSummary errors={unplacedErrors(errors, owners)} />
 
       <Tabs
@@ -178,7 +187,7 @@ export function DefinitionEditor({ schema, source, onSaved, onReload, onDeleted,
       {tab === "form" && (
         <div className="space-y-4">
           {specSchema && <JsonSchemaForm {...formProps} schema={specSchema} value={draft.spec} onChange={next => setSpec({ ...draft.spec, ...next })} hiddenKeys={["connections", ...SECTION_KEYS]} readOnly={readOnly} instancePath="/spec" errors={topKeys.flatMap(key => errorsUnder(errors, `/spec/${key}`))} idPrefix="definition-spec" />}
-          {!specSchema && <p role="alert" className="text-sm text-destructive">The definition schema has no spec.</p>}
+          {!specSchema && <InlineError title="Cannot edit the definition" error="The definition schema has no spec." />}
           <ConnectionsPanel connections={draft.spec.connections} onChange={connections => setSpec({ ...draft.spec, connections })} errors={errors} readOnly={readOnly} />
           <CaptureSections sections={sections} spec={draft.spec} onSpecChange={setSpec} entries={entries} errors={errors} readOnly={readOnly} />
         </div>
@@ -193,14 +202,9 @@ export function DefinitionEditor({ schema, source, onSaved, onReload, onDeleted,
               <Button type="button" size="sm" variant="outline" className="mt-2" onClick={discardYaml}>Discard YAML edits</Button>
             </Callout>
           )}
-          <textarea
-            aria-label="Definition YAML"
-            className="h-[32rem] w-full rounded-md border border-border bg-background p-3 font-mono text-xs"
-            spellCheck={false}
-            readOnly={readOnly}
-            value={yamlText ?? stringifyFixtureYaml(draft)}
-            onChange={event => editYaml(event.target.value)}
-          />
+          {readOnly
+            ? <YamlEditor readOnly value={stringifyFixtureYaml(draft)} path={`${source.name}.yaml`} />
+            : <YamlEditor value={yamlText ?? stringifyFixtureYaml(draft)} path={`${source.name}.yaml`} onChange={editYaml} />}
         </div>
       )}
       <ConfirmDialog
@@ -213,6 +217,7 @@ export function DefinitionEditor({ schema, source, onSaved, onReload, onDeleted,
         onCancel={() => setConfirmingDelete(false)}
       />
       {!isNew && <StartDefinitionDialog definition={source.name} open={starting} onClose={() => setStarting(false)} unsaved={dirty} />}
+      </div>
     </div>
   );
 }

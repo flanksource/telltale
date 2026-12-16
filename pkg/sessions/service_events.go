@@ -91,6 +91,9 @@ func (h *sessionHandler) replayRecords(w http.ResponseWriter, r *http.Request, r
 		})
 		return
 	}
+	if h.traces != nil {
+		h.traces.Results.Registry.RecordQuery(r.Context())
+	}
 	window := recordWindow{ref: *ref, after: max(after, ref.From-1)}
 	if ndjson {
 		h.exportRecords(w, r, info.ID, window)

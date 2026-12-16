@@ -10,6 +10,7 @@ import (
 	"github.com/flanksource/telltale"
 	"github.com/flanksource/telltale/pkg/traces/read"
 	"github.com/flanksource/telltale/pkg/tracing"
+	"github.com/flanksource/telltale/pkg/tracing/opensearchtop"
 	"github.com/flanksource/telltale/pkg/tracing/processcapture"
 )
 
@@ -349,4 +350,7 @@ func (m *Model) buildTabs() {
 	}
 	m.tabs = append(m.tabs, tab{name: "Stdout", file: "stdout", following: true, outputOffset: -1}, tab{name: "Stderr", file: "stderr", following: true, outputOffset: -1})
 	m.active = 0
+	if len(names) == 1 && names[0] == opensearchtop.Kind && m.tabs[1].top != nil {
+		m.active = 1
+	}
 }

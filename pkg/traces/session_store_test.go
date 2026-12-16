@@ -21,17 +21,20 @@ var _ = Describe("persistent run sessions", func() {
 		host, err := Open(OpenOptions{DataDir: GinkgoT().TempDir(), RunID: "run-local"})
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(host.Close, context.Background())
-		for range 51 {
+		const retained = 50
+		for i := range retained + 2 {
 			session, err := host.Runtime().Sessions.Track(ctx, query.TrackOptions{
-				Profile: "traces/example", Kind: query.KindCapture, Role: query.SessionRoleCapture,
+				Profile: "traces/example", Kind: query.KindCapture,
 			})
 			Expect(err).NotTo(HaveOccurred())
-			session.Finish(query.FinishUpdate{})
+			if i <= retained {
+				session.Finish(query.FinishUpdate{})
+			}
 		}
 		handler, err := traceserve.Handler(host.Runtime())
 		Expect(err).NotTo(HaveOccurred())
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/sessions", nil))
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/sessions?state=completed", nil))
 		Expect(response.Code).To(Equal(http.StatusOK), response.Body.String())
 		Expect(response.Header().Get("X-Total-Count")).To(Equal("50"))
 	})

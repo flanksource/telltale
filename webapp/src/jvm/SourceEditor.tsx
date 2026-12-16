@@ -1,10 +1,12 @@
-import { lazy, Suspense } from "react";
-import type { Compilation } from "./diagnostics";
+import type { ComponentType } from "react";
+import { Loading } from "@flanksource/clicky-ui/components";
+import type { JvmCompilation } from "@flanksource/clicky-ui/jvm";
+import { LazyMonaco } from "../monaco/LazyMonaco";
 
-const Editor = lazy(() => import("./SourceEditorInput"));
+export interface SourceEditorProps { value: string; onChange: (value: string) => void; language: string; path: string; diagnostics?: JvmCompilation["diagnostics"] }
 
-export interface SourceEditorProps { value: string; onChange: (value: string) => void; language: string; path: string; diagnostics?: Compilation["diagnostics"] }
+const loadEditor = (): Promise<{ default: ComponentType<SourceEditorProps> }> => import("./SourceEditorInput");
 
 export function SourceEditor(props: SourceEditorProps) {
-  return <div className="min-w-0"><Suspense fallback={<p role="status" className="p-3 text-sm">Loading source editor…</p>}><Editor {...props} /></Suspense></div>;
+  return <div className="min-w-0"><LazyMonaco load={loadEditor} props={props} loading={<Loading label="Loading source editor…" />} failureTitle="The source editor could not be loaded" /></div>;
 }

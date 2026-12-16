@@ -7,7 +7,13 @@ import (
 )
 
 func (r Row) Pretty() api.Text {
-	text := api.Text{}.Append("JMS "+r.Operation, "font-bold").Space().Append(r.Destination).Space().Append(r.Handler, "text-muted").Space().Add(clicky.Human(time.Duration(r.DurationMs * float64(time.Millisecond))))
+	text := api.Text{}.Append("JMS "+r.Operation, "font-bold").Space().Append(r.Destination)
+	for _, label := range []string{r.Direction, r.Outcome, r.Handler} {
+		if label != "" {
+			text = text.Space().Append(label, "text-muted")
+		}
+	}
+	text = text.Space().Add(clicky.Human(time.Duration(r.DurationMs * float64(time.Millisecond))))
 	if r.Error != "" {
 		text = text.Space().Append(r.Error, "text-red-500")
 	}

@@ -69,6 +69,9 @@ func scanFrames(ctx context.Context, ref Ref, after, through int64) ([]samplefra
 	if errors.Is(err, errFrameWindow) {
 		err = nil
 	}
+	if err == nil {
+		ref.Runtime.Results.Registry.RecordQuery(ctx)
+	}
 	return frames, err
 }
 

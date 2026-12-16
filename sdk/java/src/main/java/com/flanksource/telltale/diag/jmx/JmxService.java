@@ -278,6 +278,10 @@ public final class JmxService {
     if (value instanceof Enum) {
       return ((Enum<?>) value).name();
     }
+    if ((value instanceof Double || value instanceof Float)
+        && !Double.isFinite(((Number) value).doubleValue())) {
+      return value.toString();
+    }
     if (value instanceof String || value instanceof Number || value instanceof Boolean) {
       return value;
     }

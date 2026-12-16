@@ -35,6 +35,17 @@ var _ = Describe("run target resolution", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(string(got)).To(MatchJSON(`{"target":{"pid":123}}`))
 	})
+	DescribeTable("aims a kind armed without params as one armed with the empty object",
+		func(params string, expected string) {
+			result, err := aimedSpecs(StartOptions{Command: []string{"true"}, Traces: []TraceSpec{{Kind: "process", Params: json.RawMessage(params)}}})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(result[0].Params)).To(MatchJSON(expected))
+			_, err = withValue(result[0].Params, "pid", 4242)
+			Expect(err).NotTo(HaveOccurred())
+		},
+		Entry("no params", ``, `{}`),
+		Entry("params of their own", `{"interval":"1s"}`, `{"interval":"1s"}`),
+	)
 	It("uses the run PID only for seams that accept it", func() {
 		host, err := aimedSpecs(StartOptions{PID: 123, Traces: []TraceSpec{{Kind: "process", Params: json.RawMessage(`{"target":{"seam":"host"}}`)}}})
 		Expect(err).NotTo(HaveOccurred())

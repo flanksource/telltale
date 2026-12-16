@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, JsonSchemaForm, Modal, type JsonSchemaFormError, type JsonSchemaObject } from "@flanksource/clicky-ui/components";
+import { Button, JsonSchemaForm, Loading, Modal, type JsonSchemaFormError, type JsonSchemaObject } from "@flanksource/clicky-ui/components";
 import { UiLoader, UiPlay } from "@flanksource/clicky-ui/icons";
-import { useRouter } from "@flanksource/clicky-ui/rpc";
+import { InlineError, useRouter } from "@flanksource/clicky-ui/rpc";
 import { fetchStartForm, startRun, StartRunError, type RunExecution, type RunTraces } from "../traces/api";
 
 /** What one run of a saved definition adds to it. */
@@ -36,18 +36,18 @@ export function StartDefinitionForm({ definition, onStarted }: StartDefinitionFo
       onStarted(run);
     },
   });
-  if (form.isPending) return <p role="status">Loading the start form…</p>;
-  if (form.isError) return <p role="alert">{form.error.message}</p>;
+  if (form.isPending) return <Loading label="Loading the start form…" />;
+  if (form.isError) return <InlineError title="Could not load the start form" error={form.error} retrying={form.isFetching} onRetry={() => void form.refetch()} />;
   const execution = executionSchema(form.data.schema as Record<string, unknown>);
-  if ("missing" in execution) return <p role="alert">The server's start form has no {execution.missing.join(", ")} field, so a definition cannot be started here.</p>;
+  if ("missing" in execution) return <InlineError title="A definition cannot be started here" error={`The server's start form has no ${execution.missing.join(", ")} field.`} />;
   const fieldErrors: JsonSchemaFormError[] = start.error instanceof StartRunError ? start.error.errors.filter(error => error.instancePath !== "") : [];
   const formError = start.error instanceof StartRunError
     ? start.error.errors.filter(error => error.instancePath === "").map(error => error.message).join("; ")
-    : start.error?.message;
+    : start.error;
   return (
     <form className="space-y-3" onSubmit={event => { event.preventDefault(); start.mutate(); }}>
       <JsonSchemaForm schema={execution.schema} value={value} onChange={setValue} errors={fieldErrors} size="sm" idPrefix={`start-${definition}`} showPreferencesMenu={false} persistPreferences={false} applyDefaults={false} />
-      {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+      {formError && <InlineError title="The run was not started" error={formError} />}
       <Button type="submit" disabled={start.isPending}>
         {start.isPending ? <UiLoader className="mr-1 animate-spin" /> : <UiPlay className="mr-1" />}
         Start run

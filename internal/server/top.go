@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -25,8 +24,10 @@ const TopMount = "/api/top"
 // TopProcessesPath is the processes route under TopMount.
 const TopProcessesPath = TopMount + "/processes"
 
-// TopFacetsPath serves the facets (groups.Facets) of a process the latest
-// frame listed (pid=): its context, environment and open descriptors.
+// TopFacetsPath serves the facets of a process the latest frame listed
+// (pid=): its header (groups.FacetsHeader), a page of one facet's descriptors
+// (facet=, groups.FacetPage), or its readings as groups.FacetFrame events
+// (follow=1).
 const TopFacetsPath = TopMount + "/facets"
 
 // TopProcesses are the processes of the latest frame a filter picks, with
@@ -47,13 +48,14 @@ type TopFrame struct {
 
 // TopHandler samples on demand. All views share one rolling CPU budget.
 type TopHandler struct {
-	sampler  *process.Sampler
-	updates  livestream.Sampler[topChoice, TopFrame]
-	gate     chan struct{}
-	done     chan struct{}
-	tops     map[topChoice]*liveTop
-	budget   topBudget
-	lastCost time.Duration
+	sampler     *process.Sampler
+	descriptors *groups.DescriptorCache
+	updates     livestream.Sampler[topChoice, TopFrame]
+	gate        chan struct{}
+	done        chan struct{}
+	tops        map[topChoice]*liveTop
+	budget      topBudget
+	lastCost    time.Duration
 }
 
 type topChoice struct {
@@ -63,7 +65,7 @@ type topChoice struct {
 // NewTopHandler serves the groups of the host, with the rules of the
 // groups.yaml its config dirs keep applied over the built-in ones.
 func NewTopHandler() *TopHandler {
-	return &TopHandler{sampler: process.NewSampler(), gate: make(chan struct{}, 1), done: make(chan struct{}), tops: map[topChoice]*liveTop{}}
+	return &TopHandler{sampler: process.NewSampler(), descriptors: groups.NewDescriptorCache(facetsMaxAge, groups.LsofDescriptors), gate: make(chan struct{}, 1), done: make(chan struct{}), tops: map[topChoice]*liveTop{}}
 }
 
 func (h *TopHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -110,12 +112,8 @@ func (h *TopHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return TopProcesses{SampledAt: live.frame.SampledAt, Tick: live.frame.Tick, Host: live.frame.Host, Processes: picked, Polling: polling}, nil
 		}
 	case TopFacetsPath:
-		var pid int
-		if pid, err = queryPID(r); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		read = func(live *liveTop, _ TopPolling) (any, error) { return live.top.Facets(r.Context(), pid) }
+		h.serveFacets(w, r, choice)
+		return
 	default:
 		http.NotFound(w, r)
 		return
@@ -125,23 +123,11 @@ func (h *TopHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, err := h.latest(r.Context(), choice, read)
-	if errors.Is(err, groups.ErrNetUnsupported) {
-		http.Error(w, err.Error(), http.StatusNotImplemented)
-		return
-	}
-	if errors.Is(err, groups.ErrNotListed) {
-		http.Error(w, err.Error(), http.StatusNotFound)
-		return
-	}
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeTopError(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	if err := json.NewEncoder(w).Encode(body); err != nil {
-		http.Error(w, fmt.Sprintf("encode %s: %v", r.URL.Path, err), http.StatusInternalServerError)
-	}
+	writeJSON(w, r, body)
 }
 
 // processFilter is the program (name=), the process (pid=) or the search

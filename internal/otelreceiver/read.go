@@ -39,7 +39,7 @@ func (s *Store) read(ctx context.Context, options ReadOptions) ([]sdk.Span, erro
 	if err != nil {
 		return nil, err
 	}
-	query := read.Query{All: true, From: options.From, Until: options.Until}
+	query := read.Query{All: true, Sort: "seq", From: options.From, Until: options.Until}
 	for column, values := range map[string][]string{"traceId": options.TraceIDs, "key": options.Keys} {
 		if len(values) > 0 {
 			query.Filters = append(query.Filters, column+"="+strings.Join(values, ","))

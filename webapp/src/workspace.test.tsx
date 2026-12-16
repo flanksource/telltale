@@ -69,9 +69,10 @@ describe("workspace routes", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderAt("/agents");
     expect(await screen.findByText("worker-1")).toBeInTheDocument();
-    expect(screen.getByText("HTTP traffic")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Arm capture" }));
-    // The deep link opens on Captures with the probe armed on that agent; the rest needs nothing.
+    const probe = screen.getByRole("link", { name: /HTTP traffic/ });
+    expect(probe).toHaveAttribute("href", "/arm/worker-1/http");
+    fireEvent.click(probe);
+    // The probe's link opens on Captures with that probe armed on that agent; the rest needs nothing.
     for (let step = 0; step < 3; step++) fireEvent.click(await screen.findByRole("button", { name: /Next/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Start run/ }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/traces", expect.objectContaining({

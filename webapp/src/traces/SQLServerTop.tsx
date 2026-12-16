@@ -1,5 +1,5 @@
 import type { ClickyDocument } from "@flanksource/clicky-ui/clicky";
-import { CodeBlock } from "@flanksource/clicky-ui/data";
+import { CodeBlock, ProgressBar } from "@flanksource/clicky-ui/data";
 import { formatDuration } from "@flanksource/clicky-ui/utils";
 import type { RecordProfileColumn } from "./recordQuery";
 
@@ -51,7 +51,8 @@ export const sqlServerCellRenderers = {
     const rollback = row.command === "KILLED/ROLLBACK" || row.command === "ROLLBACK" || row.transactionState === "rolling back";
     const percent = value.toLocaleString(undefined, { maximumFractionDigits: 1 });
     return <div className="flex items-center justify-end gap-2">
-      <progress aria-label={rollback ? "Rollback progress" : "Request progress"} className="h-1.5 w-14 shrink-0 accent-primary" max={100} value={value} />
+      <ProgressBar label={rollback ? "Rollback progress" : "Request progress"} total={100} height="h-1.5" className="w-14 shrink-0"
+        segments={[{ count: value, color: rollback ? "bg-destructive" : "bg-primary", label: "complete" }]} formatValue={amount => `${amount}%`} />
       <span className="min-w-10 text-right tabular-nums">{percent}%</span>
     </div>;
   },

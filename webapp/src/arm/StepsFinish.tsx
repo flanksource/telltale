@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, CopyButton, Field, InputField, SegmentedControl } from "@flanksource/clicky-ui/components";
 import { Badge, Callout } from "@flanksource/clicky-ui/data";
 import { UiLoader, UiPlay } from "@flanksource/clicky-ui/icons";
+import { InlineError } from "@flanksource/clicky-ui/rpc";
 import { StartRunError, startRun, type RunTraces } from "../traces/api";
 import { captureBackend } from "./backends";
 import { errorAt, type ArmCatalog, type StepProps } from "./catalog";
@@ -114,7 +115,7 @@ export function ReviewStep({ catalog, draft, onFix, onStarted }: { catalog: ArmC
           </ul>
         </Callout>
       )}
-      {start.error && !(start.error instanceof StartRunError) && <p role="alert" className="text-sm text-destructive">{start.error.message}</p>}
+      {start.error && !(start.error instanceof StartRunError) && <InlineError title="The run was not started" error={start.error} />}
       <Button onClick={() => start.mutate()} disabled={start.isPending}>
         {start.isPending ? <UiLoader className="mr-1 animate-spin" /> : <UiPlay className="mr-1" />} Start run
       </Button>

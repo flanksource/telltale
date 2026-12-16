@@ -138,6 +138,7 @@ type CollectPrometheus struct {
 
 type CollectOpenSearch struct {
 	Spans []OpenSearchSpans `json:"spans,omitempty" clicky:"title=Spans" telltale:"kind=spans"`
+	Top   []OpenSearchTop   `json:"top,omitempty" clicky:"title=Search activity" telltale:"kind=opensearch_top"`
 }
 
 type CollectSQLServer struct {

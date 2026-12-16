@@ -5,6 +5,15 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AppRoutes, matchRoute } from "../routes";
 import { checkoutStored, fixtureSummaries, psStored } from "./fixtures";
 import { bodiesOf, json, serveDefinitions, startedRun } from "./testServer";
+import { errorCardOf } from "../test/errorCard";
+import { inBody, inSlot, SlotHost } from "../top/testSlots";
+
+// Monaco does not run in jsdom: a textarea stands in for it, carrying what the page asks of the editor.
+vi.mock("./YamlEditor", () => ({
+  YamlEditor: ({ value, onChange, readOnly, path }: { value: string; onChange?: (value: string) => void; readOnly?: boolean; path: string }) => (
+    <textarea aria-label="Definition YAML" data-path={path} readOnly={readOnly} value={value} onChange={event => onChange?.(event.target.value)} />
+  ),
+}));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -14,7 +23,7 @@ beforeAll(async () => { await import("./DefinitionsPage"); }, 30000);
 function renderAt(path: string) {
   function Harness() {
     const router = useMemoryRouter(path);
-    return <RouterProvider adapter={router}><output data-testid="path">{router.pathname}</output><AppRoutes /></RouterProvider>;
+    return <RouterProvider adapter={router}><output data-testid="path">{router.pathname}</output><SlotHost><AppRoutes /></SlotHost></RouterProvider>;
   }
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Harness /></QueryClientProvider>);
 }
@@ -52,11 +61,59 @@ describe("the definitions list", () => {
     expect(screen.getByRole("button", { name: "New definition" })).toBeEnabled();
   });
 
-  it("shows a failed listing verbatim and keeps the New action", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("config dir unreadable", { status: 500 }))));
+  it("shows a failed listing verbatim with a Retry that lists again, and keeps the New action", async () => {
+    let refuse = true;
+    const fetchMock = vi.fn(() => Promise.resolve(refuse ? new Response("config dir unreadable", { status: 500 }) : json(fixtureSummaries)));
+    vi.stubGlobal("fetch", fetchMock);
     renderAt("/definitions");
-    expect(await screen.findByText("list trace definitions failed (500): config dir unreadable")).toHaveAttribute("role", "alert");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("list trace definitions failed (500): config dir unreadable");
     expect(screen.getByRole("button", { name: "New definition" })).toBeInTheDocument();
+    refuse = false;
+    fireEvent.click(within(errorCardOf(alert)).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("row", { name: /checkout/ })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("puts its title and the New action in the shell slots and fills the height the shell leaves", async () => {
+    serveDefinitions({ definitions: fixtureSummaries });
+    renderAt("/definitions");
+    await screen.findByRole("row", { name: /checkout/ });
+    expect(inSlot("nav").getByRole("heading", { name: "Trace definitions", level: 1 })).toBeInTheDocument();
+    expect(inSlot("actions").getByRole("button", { name: "New definition" })).toBeInTheDocument();
+    expect(inBody().queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+    expect(inBody().getByRole("table").closest(".min-h-0.flex-1")).not.toBeNull();
+  });
+
+  it("shows the shared Loading indicator while a definition is read", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    renderAt("/definitions/checkout");
+    expect(await screen.findByRole("status", { name: "Loading" })).toHaveTextContent("Loading trace definition checkout…");
+  });
+
+  it("shows a failed read of a definition with a Retry and a way back", async () => {
+    serveDefinitions({ stored: {} });
+    renderAt("/definitions/checkout");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("no trace definition checkout");
+    expect(within(errorCardOf(alert)).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(inSlot("nav").getByRole("link", { name: "All definitions" })).toHaveAttribute("href", "/definitions");
+  });
+
+  it("leaves a new definition that was not saved from the nav's All definitions, back to the list", async () => {
+    const fetchMock = serveDefinitions({ definitions: fixtureSummaries });
+    renderAt("/definitions");
+    fireEvent.click(await screen.findByRole("button", { name: "New definition" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Name" }), { target: { value: "orders" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(await screen.findByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(inSlot("nav").getByRole("heading", { name: "orders", level: 1 })).toBeInTheDocument();
+
+    fireEvent.click(inSlot("nav").getByRole("button", { name: "All definitions" }));
+    expect(await screen.findByRole("row", { name: /checkout/ })).toBeInTheDocument();
+    expect(inSlot("nav").getByRole("heading", { name: "Trace definitions", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
   });
 
   it("creates a new definition in the chosen layer and opens it", async () => {
@@ -129,16 +186,59 @@ describe("the definition editor", () => {
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Add / })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Description" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("tab", { name: "YAML" }));
+    expect(await screen.findByRole("textbox", { name: "Definition YAML" })).toHaveAttribute("readonly");
+    fireEvent.click(screen.getByRole("tab", { name: "Form" }));
     fireEvent.click(screen.getByRole("button", { name: "Duplicate to cwd" }));
     await waitFor(() => expect(bodiesOf(fetchMock, "/api/traces/definitions/ps", "PUT")).toEqual([{ layer: "cwd", resourceVersion: "", definition: psStored.definition }]));
     expect(await screen.findByRole("button", { name: "Save" })).toBeInTheDocument();
+  });
+
+  it("puts the definition's name, layer, path and actions in the shell slots", async () => {
+    serveDefinitions({ stored: { checkout: checkoutStored } });
+    renderAt("/definitions/checkout");
+    await screen.findByRole("textbox", { name: "Description" });
+    expect(inSlot("nav").getByRole("link", { name: "All definitions" })).toHaveAttribute("href", "/definitions");
+    expect(inSlot("nav").getByRole("heading", { name: "checkout", level: 1 })).toBeInTheDocument();
+    expect(inSlot("actions").getByText("cwd")).toBeInTheDocument();
+    expect(inSlot("actions").getByText(checkoutStored.path)).toBeInTheDocument();
+    for (const action of ["Start run", "Delete", "Save"]) expect(inSlot("actions").getByRole("button", { name: action })).toBeInTheDocument();
+    expect(inBody().queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+  });
+
+  it("deletes the definition only once the confirmation is accepted", async () => {
+    const fetchMock = serveDefinitions({ stored: { checkout: checkoutStored } });
+    renderAt("/definitions/checkout");
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(`This removes ${checkoutStored.path}.`);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input, init]) => init?.method === "DELETE" && input.startsWith("/api/traces/definitions/checkout?"))).toBe(true));
+    await waitFor(() => expect(screen.getByTestId("path")).toHaveTextContent("/definitions"));
+  });
+
+  it("picks a stored connection from the store, and still accepts a reference the store does not list", async () => {
+    const fetchMock = serveDefinitions({ stored: { checkout: checkoutStored } });
+    renderAt("/definitions/checkout");
+    const picker = await screen.findByRole("combobox", { name: "Connection 1" });
+    expect(picker).toHaveValue("connection://telltale-prometheus");
+    fireEvent.change(picker, { target: { value: "connection://new-metrics" } });
+    fireEvent.keyDown(picker, { key: "Enter" });
+    await waitFor(() => expect(bodiesOf(fetchMock, "/api/traces/definitions/validate", "POST")).toContainEqual({
+      definition: { ...checkoutStored.definition, spec: { ...checkoutStored.definition.spec, connections: ["connection://new-metrics"] } },
+    }));
   });
 
   it("round-trips an edit made in the YAML tab", async () => {
     serveDefinitions({ stored: { checkout: checkoutStored } });
     renderAt("/definitions/checkout");
     fireEvent.click(await screen.findByRole("tab", { name: "YAML" }));
-    const yaml = screen.getByRole("textbox", { name: "Definition YAML" }) as HTMLTextAreaElement;
+    const yaml = (await screen.findByRole("textbox", { name: "Definition YAML" })) as HTMLTextAreaElement;
+    expect(yaml).toHaveAttribute("data-path", "checkout.yaml");
     expect(yaml.value).toContain("description: Scrape the checkout service");
     fireEvent.change(yaml, { target: { value: yaml.value.replace("Scrape the checkout service", "Edited as YAML") } });
     fireEvent.click(screen.getByRole("tab", { name: "Form" }));
@@ -180,6 +280,6 @@ describe("the definition editor", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start run" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Start run" }));
-    expect(await within(dialog).findByText("start prometheus: no endpoint answered")).toHaveAttribute("role", "alert");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("start prometheus: no endpoint answered");
   });
 });

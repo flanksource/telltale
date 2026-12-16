@@ -7,6 +7,8 @@ import { createServer } from "vite";
 mkdirSync(".tmp", { recursive: true });
 const uiDirectory = mkdtempSync(resolve(".tmp/clicky-ui-"));
 const options = { localUI: false, uiDirectory, apiURL: "http://localhost:8080" };
+// React Grab is compiled by its own toolchain: these exports have no file under src.
+const reactGrabExports = { "./react-grab": { import: "./dist/react-grab/index.js" }, "./react-grab/styles.css": "./dist/react-grab/styles.css" };
 
 beforeAll(() => {
   const source = resolve(uiDirectory, "packages/ui/src");
@@ -15,6 +17,8 @@ beforeAll(() => {
   writeFileSync(resolve(source, "../dist/runtime/importmap.json"), "{}");
   mkdirSync(resolve(source, "../dist/themes/ocean"), { recursive: true });
   writeFileSync(resolve(source, "../dist/themes/ocean/ocean.css"), "");
+  mkdirSync(resolve(source, "../dist/react-grab"), { recursive: true });
+  for (const file of ["index.js", "styles.css"]) writeFileSync(resolve(source, "../dist/react-grab", file), "");
   for (const file of ["index.ts", "components.ts", "tailwind-preset.ts", "styles/full.css", "styles/mdx-editor.css"]) {
     writeFileSync(resolve(source, file), "");
   }
@@ -26,6 +30,7 @@ beforeAll(() => {
     "./mdx-editor.css": "./dist/mdx-editor.css",
     "./runtime/*": "./dist/runtime/*",
     "./themes/*": "./dist/themes/*/*.css",
+    ...reactGrabExports,
   } }));
 });
 afterAll(() => rmSync(uiDirectory, { recursive: true }));
@@ -103,6 +108,28 @@ describe("Clicky UI resolution", () => {
     expect(aliases.some((alias) => new RegExp(alias.find).test("@flanksource/clicky-ui-extra"))).toBe(false);
     expect(config.resolve?.dedupe).toEqual(expect.arrayContaining(["react", "react-dom", "@tanstack/react-query"]));
     expect(config.server?.fs?.allow).toContain(`${uiDirectory}/packages/ui`);
+  });
+
+  it("resolves the separately compiled React Grab entries from the local package build", () => {
+    const aliases = createViteConfig({ ...options, localUI: true }).resolve?.alias;
+    if (!Array.isArray(aliases)) throw new Error("Expected alias array");
+    const replacement = (entry: string) => aliases.find(alias => new RegExp(alias.find).test(entry))?.replacement;
+    expect({ module: replacement("@flanksource/clicky-ui/react-grab"), styles: replacement("@flanksource/clicky-ui/react-grab/styles.css") }).toEqual({
+      module: `${uiDirectory}/packages/ui/dist/react-grab/index.js`,
+      styles: `${uiDirectory}/packages/ui/dist/react-grab/styles.css`,
+    });
+  });
+
+  it("fails when a React Grab entry has not been built", () => {
+    const unbuilt = mkdtempSync(resolve(".tmp/clicky-ui-unbuilt-"));
+    try {
+      mkdirSync(resolve(unbuilt, "packages/ui/src"), { recursive: true });
+      writeFileSync(resolve(unbuilt, "packages/ui/src/index.ts"), "");
+      writeFileSync(resolve(unbuilt, "packages/ui/package.json"), JSON.stringify({ exports: reactGrabExports }));
+      expect(() => createViteConfig({ ...options, localUI: true, uiDirectory: unbuilt })).toThrow(`Missing local Clicky UI build output ${unbuilt}/packages/ui/dist/react-grab/index.js; build the local package first`);
+    } finally {
+      rmSync(unbuilt, { recursive: true });
+    }
   });
 
   it("fails when local source is explicitly requested but missing", () => {

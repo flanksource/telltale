@@ -10,10 +10,17 @@
         "filter": "connection",
         "searchParam": "__lookup_q",
         "url": "/api/v1/connection"
-      }
+      },
+      "title": "Connection",
+      "x-telltale-seams": [
+        "host"
+      ]
     },
     "container": {
-      "type": "string"
+      "type": "string",
+      "x-telltale-seams": [
+        "host"
+      ]
     },
     "levels": {
       "type": "object",
@@ -41,7 +48,10 @@
       "type": "string"
     },
     "query": {
-      "type": "string"
+      "type": "string",
+      "x-telltale-seams": [
+        "host"
+      ]
     },
     "source": {
       "type": "string"
@@ -97,7 +107,10 @@
       ]
     },
     "timeField": {
-      "type": "string"
+      "type": "string",
+      "x-telltale-seams": [
+        "host"
+      ]
     }
   }
 }

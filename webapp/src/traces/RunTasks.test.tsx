@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TracesPanel } from "./TracesPanel";
 import type { RunTraces } from "./api";
@@ -39,5 +39,35 @@ describe("a run with a clicky task capture", () => {
     expect(panel).toHaveTextContent("migrate db");
     expect(panel).toHaveTextContent("lock timeout");
     expect(window.location.search).toContain("runView=tasks");
+  });
+
+  it("shows the shared loading indicator while the task records load", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const request = new URL(url, window.location.origin);
+      if (request.pathname.endsWith("/kinds")) return Response.json([]);
+      if (request.pathname.endsWith("/task/export")) return new Promise<Response>(() => {});
+      return Response.json(request.pathname.endsWith("/processes") ? { armed: false, rows: [] } : { rows: [], nextCursor: "" });
+    }));
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TracesPanel run={run} />
+    </QueryClientProvider>);
+    fireEvent.click(screen.getByRole("tab", { name: "Tasks" }));
+    const panel = await screen.findByRole("tabpanel", { name: "Tasks" });
+    expect(await within(panel).findByRole("status", { name: "Loading" })).toHaveTextContent("Loading tasks…");
+  });
+
+  it("reports task records that failed to load", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const request = new URL(url, window.location.origin);
+      if (request.pathname.endsWith("/kinds")) return Response.json([]);
+      if (request.pathname.endsWith("/task/export")) return new Response("task store unreadable", { status: 500 });
+      return Response.json(request.pathname.endsWith("/processes") ? { armed: false, rows: [] } : { rows: [], nextCursor: "" });
+    }));
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TracesPanel run={run} />
+    </QueryClientProvider>);
+    fireEvent.click(screen.getByRole("tab", { name: "Tasks" }));
+    const panel = await screen.findByRole("tabpanel", { name: "Tasks" });
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("export task window failed (500): task store unreadable");
   });
 });

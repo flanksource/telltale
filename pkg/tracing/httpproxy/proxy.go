@@ -16,6 +16,8 @@ import (
 
 	"github.com/elazarl/goproxy"
 
+	"github.com/flanksource/telltale/pkg/proxy/egress"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/tracing"
 	tracehttp "github.com/flanksource/telltale/pkg/tracing/http"
 )
@@ -40,6 +42,10 @@ type recorder struct {
 	// ca is set only in mitm mode.
 	ca   *authority
 	emit func(tracehttp.Exchange)
+	// dispatcher enforces the endpoints; nil records only.
+	dispatcher *egress.Dispatcher
+	// identities checks every caller's token; nil admits anyone who reaches the port.
+	identities *identity.Registry
 
 	mu      sync.Mutex
 	conns   map[net.Conn]struct{}
@@ -53,7 +59,7 @@ type recorder struct {
 // listen starts a recorder on the address its options name, by default a
 // loopback port it keeps, so nothing can take the port between choosing and
 // binding it.
-func listen(params Params, rules policy, ca *authority, emit func(tracehttp.Exchange), warn func(string)) (*recorder, error) {
+func listen(params Params, rules policy, ca *authority, dispatcher *egress.Dispatcher, emit func(tracehttp.Exchange), warn func(string)) (*recorder, error) {
 	roots, err := upstreamRoots(params.UpstreamCA)
 	if err != nil {
 		return nil, err
@@ -63,8 +69,13 @@ func listen(params Params, rules policy, ca *authority, emit func(tracehttp.Exch
 		return nil, err
 	}
 	r := &recorder{
-		params: params, rules: rules, listener: listener, ca: ca, emit: emit,
+		params: params, rules: rules, listener: listener, ca: ca, emit: emit, dispatcher: dispatcher,
 		conns: map[net.Conn]struct{}{}, streams: map[*streamCapture]tracehttp.Exchange{},
+	}
+	if params.Auth.identifies() {
+		if r.identities, err = identity.NewRegistry(params.Auth.OIDC, roots); err != nil {
+			return nil, errors.Join(err, listener.Close())
+		}
 	}
 	proxy := goproxy.NewProxyHttpServer()
 	proxy.Logger = silentLogger{}
@@ -76,12 +87,35 @@ func listen(params Params, rules policy, ca *authority, emit func(tracehttp.Exch
 	proxy.OnRequest().DoFunc(r.onRequest)
 	proxy.OnResponse().DoFunc(r.onResponse)
 	r.server = &http.Server{Handler: proxy, ReadHeaderTimeout: 30 * time.Second}
+	serving := listener
+	if params.TLS {
+		serving = tls.NewListener(listener, serverTLS(ca, proxy))
+	}
 	go func() {
-		if err := r.server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		if err := r.server.Serve(serving); !errors.Is(err, http.ErrServerClosed) {
 			warn(fmt.Sprintf("http proxy %s stopped serving: %v", listener.Addr(), err))
 		}
 	}()
 	return r, nil
+}
+
+// serverTLS serves the proxy with a certificate ca signs for the name each
+// client dials, or, when it sends none, the address it reached, so any name a
+// client knows the proxy by verifies against the CA it already trusts. It
+// offers no HTTP/2: CONNECT is served by hijacking an HTTP/1.1 connection.
+func serverTLS(ca *authority, proxy *goproxy.ProxyHttpServer) *tls.Config {
+	sign := goproxy.TLSConfigFromCA(&ca.cert)
+	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		name := hello.ServerName
+		if name == "" {
+			name, _, _ = net.SplitHostPort(hello.Conn.LocalAddr().String())
+		}
+		config, err := sign(name, &goproxy.ProxyCtx{Proxy: proxy})
+		if err != nil {
+			return nil, fmt.Errorf("sign proxy certificate for %s: %w", name, err)
+		}
+		return &config.Certificates[0], nil
+	}}
 }
 
 func (r *recorder) addr() string { return r.listener.Addr().String() }
@@ -117,13 +151,25 @@ func matchesAny(patterns []string, value string) bool {
 // leaves goproxy's half-close handling exactly as it is. A host out of scope
 // stays encrypted and unrecorded, so hosts bounds what mitm decrypts.
 func (r *recorder) handleConnect(host string, ctx *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
+	// The caller is verified once per tunnel; goproxy hands ctx.UserData to
+	// every request decrypted from it.
+	caller, err := r.authenticate(ctx.Req)
+	if err != nil {
+		if r.records(host) {
+			r.add(connectExchange(host, "", time.Now(), 0, 0, 0, err))
+		}
+		return refuseConnect(err), host
+	}
+	ctx.UserData = caller
+	// A host an endpoint routes is decrypted whether or not it is recorded,
+	// so each request in its tunnel is judged.
+	if r.dispatcher != nil && r.dispatcher.Routes(host) || r.records(host) && r.ca != nil {
+		ctx.RoundTripper = goproxy.RoundTripperFunc(roundTripMITM)
+		return &goproxy.ConnectAction{Action: goproxy.ConnectMitm, TLSConfig: goproxy.TLSConfigFromCA(&r.ca.cert)}, host
+	}
 	if !r.records(host) {
 		ctx.Dialer = func(_ context.Context, network, addr string) (net.Conn, error) { return r.dial(network, addr) }
 		return goproxy.OkConnect, host
-	}
-	if r.ca != nil {
-		ctx.RoundTripper = goproxy.RoundTripperFunc(roundTripMITM)
-		return &goproxy.ConnectAction{Action: goproxy.ConnectMitm, TLSConfig: goproxy.TLSConfigFromCA(&r.ca.cert)}, host
 	}
 	started := time.Now()
 	ctx.Dialer = func(_ context.Context, network, addr string) (net.Conn, error) {
@@ -137,12 +183,44 @@ func (r *recorder) handleConnect(host string, ctx *goproxy.ProxyCtx) (*goproxy.C
 	return goproxy.OkConnect, host
 }
 
+// authenticate is the caller a request to the proxy names in
+// Proxy-Authorization, or nil when the proxy verifies no identity.
+func (r *recorder) authenticate(req *http.Request) (*identity.Caller, error) {
+	if r.identities == nil {
+		return nil, nil
+	}
+	token, ok := identity.FromProxyAuthorization(req.Header.Get("Proxy-Authorization"))
+	if !ok {
+		return nil, errors.New("proxy authentication required: put a workload identity token in the proxy URL")
+	}
+	caller, err := r.identities.Verify(token)
+	if err != nil {
+		return nil, fmt.Errorf("proxy authentication failed: %w", err)
+	}
+	return caller, nil
+}
+
+// refuseConnect answers a CONNECT 407 and closes the connection.
+func refuseConnect(cause error) *goproxy.ConnectAction {
+	return &goproxy.ConnectAction{Action: goproxy.ConnectHijack, Hijack: func(_ *http.Request, client net.Conn, _ *goproxy.ProxyCtx) {
+		defer client.Close()
+		body := "telltale-proxy: " + cause.Error() + "\n"
+		_, _ = fmt.Fprintf(client, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"telltale\"\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(body), body)
+	}}
+}
+
 // roundTripMITM relays a decrypted request. goproxy drops the client's
 // connection when that fails, before any response handler runs, so the
 // exchange would go unrecorded and the client see only a reset: the failure is
 // kept on ctx for onResponse and the client answered 502 with its cause.
 func roundTripMITM(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
-	resp, err := ctx.Proxy.Tr.RoundTrip(req)
+	return roundTripVia(ctx.Proxy.Tr, req, ctx)
+}
+
+// roundTripVia relays req through transport, answering a failure as
+// roundTripMITM does.
+func roundTripVia(transport http.RoundTripper, req *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
+	resp, err := transport.RoundTrip(req)
 	if err == nil {
 		return resp, nil
 	}
@@ -165,12 +243,49 @@ func (r *recorder) dial(network, addr string) (net.Conn, error) {
 // onRequest stamps the request's start and captures its body before the
 // transport consumes it; goproxy hands the same ProxyCtx to onResponse.
 func (r *recorder) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
+	caller, tunnelled := ctx.UserData.(*identity.Caller)
+	var authErr error
+	if !tunnelled {
+		caller, authErr = r.authenticate(req)
+	} else if caller.Expired(time.Now()) {
+		// A tunnel is verified once, so a keep-alive one would otherwise
+		// outlive its caller's token.
+		authErr = errors.New("proxy authentication expired: reconnect with a fresh workload identity token")
+	}
+	req.Header.Del("Proxy-Authorization")
 	state := exchangeState{started: time.Now()}
+	if caller != nil {
+		state.comment = "caller: " + caller.Subject
+	}
 	if r.rules.bodies > 0 && req.Body != nil && r.recordsExchange(req.URL) {
 		r.rules.capturePostData(req, &state)
 	}
 	ctx.UserData = state
-	return req, nil
+	if authErr != nil {
+		state.comment = joinComments(state.comment, "proxy authentication: "+authErr.Error())
+		ctx.UserData = state
+		resp := goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusProxyAuthRequired, "telltale-proxy: "+authErr.Error()+"\n")
+		resp.Header.Set("Proxy-Authenticate", `Basic realm="telltale"`)
+		return req, resp
+	}
+	if r.dispatcher == nil {
+		return req, nil
+	}
+	// The request the client sent stays ctx.Req, which is what is recorded,
+	// placeholder and all; only an authenticated copy goes upstream.
+	decision := r.dispatcher.Decide(caller, req)
+	state.comment = joinComments(state.comment, "endpoint: "+decision.Reason)
+	ctx.UserData = state
+	if decision.Status != 0 {
+		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, decision.Status, "telltale-proxy: "+decision.Reason+"\n")
+	}
+	if decision.Upstream == nil {
+		return req, nil
+	}
+	ctx.RoundTripper = goproxy.RoundTripperFunc(func(upstream *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
+		return roundTripVia(decision.Transport, upstream, ctx)
+	})
+	return decision.Upstream, nil
 }
 
 func (r *recorder) onResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *http.Response {

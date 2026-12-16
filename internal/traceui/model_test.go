@@ -16,6 +16,19 @@ import (
 func TestTraceUI(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "Trace UI") }
 
 var _ = Describe("record model", func() {
+	It("opens OpenSearch Top when it is the only capture", func() {
+		kinds, err := traces.Kinds()
+		Expect(err).NotTo(HaveOccurred())
+		runtime := &tracing.Runtime{Kinds: kinds}
+		refs := []read.Ref{
+			{Runtime: runtime, TraceRef: tracing.TraceRef{Kind: "opensearch_top", Stream: "search"}},
+			{Runtime: runtime, TraceRef: tracing.TraceRef{Kind: "opensearch_top_frames", Stream: "search-frames"}},
+		}
+		model := New(context.Background(), Options{Refs: refs})
+		Expect(model.tabs[model.active].name).To(Equal("opensearch_top"))
+		Expect(model.tabs[model.active].top).NotTo(BeNil())
+	})
+
 	It("keeps protocol samples in their Top tabs and out of All events", func() {
 		kinds, err := traces.Kinds()
 		Expect(err).NotTo(HaveOccurred())

@@ -59,7 +59,7 @@ function Marker({ status, index }: { status: StepStatus; index: number }) {
       aria-hidden
       className={cn(
         "grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-semibold",
-        status === "complete" && "bg-green-600 text-white",
+        status === "complete" && "bg-primary/20 text-primary",
         status === "current" && "bg-primary text-primary-foreground",
         status === "upcoming" && "bg-muted text-muted-foreground",
       )}

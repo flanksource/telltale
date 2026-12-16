@@ -16,11 +16,15 @@ Open `http://localhost:8080`. The server exposes `/health` and `/api/openapi.jso
 
 ## Tracing a command
 
-`telltale trace run` runs a command under trace and keeps what it recorded in a run store at `traces/<run id>` under the data dir: `--data-dir`, by default `$XDG_CACHE_HOME/telltale`, else the OS cache dir (`~/Library/Caches/telltale` on macOS, `~/.cache/telltale` on Linux). Telltale writes nothing relative to the working directory; see [Where telltale keeps its data](#where-telltale-keeps-its-data). Each `--trace kind[:{json params}]` arms one capture and points the command at it through the environment it exports; the default is the `http` proxy seam. The process tree under telltale is always recorded.
+`telltale trace run` runs a command under trace and keeps what it recorded in a run store at `traces/<run id>` under the data dir: `--data-dir`, by default `$XDG_CACHE_HOME/telltale`, else the OS cache dir (`~/Library/Caches/telltale` on macOS, `~/.cache/telltale` on Linux). Telltale writes nothing relative to the working directory; see [Where telltale keeps its data](#where-telltale-keeps-its-data). Each `--<kind>` flag (`--http-proxy`, `--process`, …) arms one capture at its defaults; its `--<kind>-<param>` flags (`--http-proxy-mode mitm`, `--sql-min-duration 50ms`) arm it with those params, and `--trace kind[:{json params}]` takes them as JSON; a proxy capture points the command at it through the environment it exports. With neither, the `http` proxy seam is armed. The process tree under telltale is always recorded.
+
+`telltale trace attach` arms several kinds of a running process instead, through the telltale agent it embeds or by observing it: `telltale trace attach --sql --http --llm 4242`. The process is a pid or a name (`telltale trace attach --sql orders-api`): the one process whose executable has the name, else whose command line holds it; a name several processes match lists them. `-i` instead lists your processes to choose from. It takes the same `--<kind>` and `--trace` flags, limited to the kinds and params that reach a process, and runs until Ctrl+C, `--duration`, or the process exits.
 
 ```sh
 # Record TLS traffic in full: the proxy terminates TLS with an ephemeral CA it exports to curl.
-telltale trace run --trace 'http:{"target":{"seam":"proxy"},"mode":"mitm"}' -- curl -sS https://example.com
+telltale trace run --http-proxy-mode mitm -- curl -sS https://example.com
+telltale trace run --http-proxy --process -- ./server
+telltale trace attach --sql --sql-min-duration 50ms --http --llm --duration 1m 4242
 telltale trace list --status failed --since 2h
 telltale serve
 ```
@@ -75,7 +79,9 @@ Both also take `-- command [args...]`. They are `pkg/definition/builtin/ps.yaml`
 
 `telltale serve` mounts the runs of the data dir at `/api/traces`, and the web UI starts, stops, filters and shows them, live while they run:
 
-The overview at `/` combines OpenTelemetry trace summaries and recorded trace runs in one list, newest first. Use **All activity**, **OpenTelemetry traces**, or **Recorded runs** and filter by service, command, ID, status, or capture kind. The trace source and time window apply to OpenTelemetry results; recorded runs show the retained run history. Filters stay in the URL. Select a trace to open its span view, or a run to open its captures and process header; existing `/?run=<id>` links select that run. **Record a run** opens the existing recording form. A source failure is shown explicitly while the other results remain available.
+The overview at `/` combines OpenTelemetry trace summaries and recorded trace runs in one list, newest first. Use **All activity**, **OpenTelemetry traces**, or **Recorded runs** and filter by service, command, ID, status, or capture kind. The trace source and time window apply to OpenTelemetry results; recorded runs show the retained run history. Filters stay in the URL. Select a trace to open its span view, or a run to open its captures and process header; existing `/?run=<id>` links select that run. **Record a run** opens the recording form in a dialog, and the run it starts opens in place of the list. A source failure is shown explicitly while the other results remain available.
+
+A run's detail has **Top**, **History**, **Tasks**, **Captures** and **Process details** tabs, each shown when the run has something for it. **Captures** lists each capture with its kind, stream, target seam and summary, an **Export** menu of the kind's formats and **Open in query**, which opens the capture's records at `/records/<run>/<kind>/<stream>`. A run started from a trace definition links to that definition. The read-only viewer that `--ui` opens shows neither **Open in query** nor the definition link.
 
 | Route | Does |
 |---|---|
@@ -196,13 +202,13 @@ In a terminal, `telltale top` takes the whole screen. The header shows the host'
 
 Gavel groups also show what their gavel process is doing, read from the status each running `gavel test`, `gavel lint` and `gavel fixtures` publishes (via `github.com/flanksource/gavel/sdk/status`). The gavel row shows the machine-wide slots it holds (`●global`) or waits for (`⧗acme`). Under it, each task group with work gets its own row with a progress bar, finished of total and failures (for example `packages [██▓▒░░░░] 12/40 ✗2`; █ finished, ▓ failed, ▒ running, ░ pending), and each task it is running gets a row under that (`▶ go test ./pkg/a 42s`). The gavel rule is `skipAncestry`: the group of the process a task runs moves under that task's row, found by pid, even when the process is detached and not under gavel in the process tree. Groups no task claims stay under the gavel. The header's `SLT` line adds up every pool those processes use: held of limit and how many wait. The file is polled each second until the process opens its status socket, after its first 30 seconds, and is streamed from then on. JSON frames carry each group's `gavel` status and the frame's `slots`. Run `gavel slots` for the same pools from gavel itself.
 
-CPU hogs are highlighted when their CPU use exceeds 25% of all logical cores: on an 8-core host, the threshold is strictly greater than 200% in the per-core CPU column. In the terminal, open the process list with `enter`, choose a process with `[` / `]`, then press `x` to send SIGTERM or `r` to set its nice value to 10; `y` confirms and `n` / Escape cancels. The web process table offers **Terminate** and **Renice**, with a confirmation showing the PID and command and a nice value from -20 to 19 (higher means lower priority). These controls act on one live process, require OS permissions, and reject a process whose start-qualified identity changed. Recordings remain read-only.
+CPU hogs are highlighted when their CPU use exceeds 25% of all logical cores: on an 8-core host, the threshold is strictly greater than 200% in the per-core CPU column. In the terminal, open the process list with `enter`, choose a process with `[` / `]`, then press `x` to send SIGTERM or `r` to set its nice value to 10; `y` confirms and `n` / Escape cancels. On the web process page (`/top/<pid>` or `/top/<program>`), each row offers **Terminate** (SIGTERM), with **Force kill** (SIGKILL) and **Renice…** in its menu. Each asks for confirmation, naming the process, its PID and its command; Renice takes a nice value from -20 to 19 (higher means lower priority). What the action came to, a note or the server's refusal, stays at the top of the page until it is dismissed, also when the process has left the table by then. The actions are not offered for PID 1 or for a process whose start time is unknown. These controls act on one live process, require OS permissions, and reject a process whose start-qualified identity changed. Recordings remain read-only.
 
 Memory is split into **RSS** (resident physical memory), **Compressed** (`CMPRS` in the terminal), and **Swap**, with separate sortable columns in both interfaces (`--sort compressed` or `--sort swap`). Linux reports each process's disk swap. macOS reports its compressed and swapped-out pages together in Compressed, in bytes before compression, and leaves per-process Swap unavailable (`–`); the host's swap bar still reports actual disk swap. Unsupported or unreadable measurements stay unavailable rather than becoming zero; read failures are exposed as `memoryError` in JSON and the memory cells' tooltips. macOS compressed memory is read using the system `top` command each tick.
 
 A process is a memory hog when its RSS or compressed memory exceeds 25% of physical RAM, or its disk swap exceeds 25% of swap capacity. CPU and memory hogs stay pinned ahead of the selected sort for 120 seconds after their last excessive sample. Their groups and ancestor branches rise together, preserving the tree; otherwise hidden other-process hogs become visible automatically. Each resource expires independently, ongoing hogging renews its pin, and pins follow start-qualified process identities so a reused PID cannot inherit one. Recordings retain the expiry timestamps in each usage's `hogs` map, evaluated against the recorded sample time during playback.
 
-`POST /api/top/action` accepts an `application/json` body such as `{"key":"123@1793000000","action":"terminate"}` or `{"key":"123@1793000000","action":"renice","nice":10}`. Use the key returned by the live processes endpoint. Success is 204; invalid input is 400, stale identity is 409, and OS permission failures are 403. Cross-origin browser requests are refused. PID 1 and the Telltale server itself cannot be targeted.
+`POST /api/top/action` accepts an `application/json` body such as `{"key":"123@1793000000","action":"terminate"}`, `{"key":"123@1793000000","action":"renice","nice":10}` or `{"key":"123@1793000000","action":"signal","signal":"SIGKILL"}`. `terminate` sends SIGTERM. `signal` sends the named `SIGHUP`, `SIGINT`, `SIGTERM` or `SIGKILL`. `renice` takes a `nice` from -20 to 19, and with `"lowerOnly":true` leaves alone a process whose nice value is already that high or higher. Use the key returned by the live processes endpoint. Success is 204; invalid input is 400, stale identity is 409, and OS permission failures are 403. Cross-origin browser requests are refused. PID 1 and the Telltale server itself cannot be targeted.
 
 Each group also says where its process came from (`origin`):
 - the owner, and the scope: `system` for root and the role accounts, `user` otherwise;
@@ -230,13 +236,17 @@ groups:
 
 `telltale serve` serves live process groups and host usage at `GET /api/top?all=true&net=true`. On the web Top page (`/top`), use **Refresh interval** to select a period from 1s to 60s or pause polling. The server samples on demand and can lengthen the interval to keep collection below 1% of one CPU core over a rolling minute. The page shows the rolling overhead and surfaces any slowdown. The budget uses recent measurements and an unexpectedly expensive sample can exceed it. On macOS, compressed memory is available for processes the server has permission to inspect. Web network rates use counters for flows active at consecutive samples, so short-lived flows can be missed.
 
-`GET /api/top/processes?name=<program>` returns the processes running a program, `?pid=<n>` a process and every process under it, and `?q=<text>` the processes whose name, command or pid holds the text. Both live endpoints return `polling.minimumIntervalMs`. The Top page also shows recorded `process` runs over time. ⌘K (Ctrl+K) anywhere in the web UI searches processes by name, command or pid, and trace runs by id, command, pid, status or capture kind. `/top/<program>` and `/top/<pid>` show one program's or one process tree's processes, with gauges and their history. `GET /api/top/facets?pid=<n>` reads a process the latest frame listed, and answers 404 for one it did not. It returns the process's context, masked environment and current descriptors. `/top/<pid>` refreshes them at most every 5s. Recorded process views reconstruct resources from their added/removed events.
+`GET /api/top/processes?name=<program>` returns the processes running a program, `?pid=<n>` a process and every process under it, and `?q=<text>` the processes whose name, command or pid holds the text. Both live endpoints return `polling.minimumIntervalMs`. ⌘K (Ctrl+K) anywhere in the web UI lists the pages and the JVM diagnostics tabs of each connected Java agent, and searches processes by name, command or pid, and trace runs by id, command, pid, status or capture kind.
+
+The Top page's **Live** tab is a tree table of the groups under a strip of host tiles: CPU user and kernel, memory and swap as bars, then cores, idle CPU, disk IOPS and throughput, load and telltale's own overhead. A column header sorts by that column (`topSort`, `topDir`), agent, browser, test, build and service groups carry a kind badge, and a hog is marked on its row. A cell whose value is zero is left blank; one that was not measured shows `–`. The filter bar holds the text filter, **Group by**, kind, scope, **Show other processes** and **Network bytes** (`topQ`, `topGroupBy`, `topKind`, `topScope`, `topOther`, `topNet`), and stays in place when nothing matches. The **Recorded** tab replays a recorded `process` run tick by tick (`topTab=recorded`, `topRun`). An unknown value for a `top*` or `proc*` parameter that names a fixed choice, such as `topSort=memory`, is an error shown in place of the page with **Reload without the query string**, not a silent default.
+
+A live group links to the page of its processes: `/top/<program>` and `/top/<pid>` show one program's or one process tree's processes, with gauges and their history, in a table sorted from its headers (`procSort`, `procDir`) and filtered by name, command, owner or origin (`procQ`). Selecting a row shows that process's context, environment, open files, sockets, ports and connections beside the table and keeps the selection in the URL as `procKey` (`<pid>@<start>`); `/top/<pid>` starts on its own process, and a selected process that has exited says so. `GET /api/top/facets?pid=<n>` reads a process the latest frame listed, and answers 404 for one it did not. It returns the process's context, masked environment and current descriptors. The page refreshes them at most every 5s. Recorded process views reconstruct resources from their added/removed events.
 
 ### Resource rules
 
 Monitor groups continuously with CEL triggers such as `cores > 1`, `cpu > 25`, or `rss > 4 * 1024 * 1024 * 1024`. Hooks select targets with CEL and can renice, signal, interrupt a Captain/cmux session, or invoke an executable. `telltale serve --rules examples/rules.yaml` observes by default; `--enforce-rules` enables hooks. [Concurrency policies](examples/concurrency-rules.yaml) cover excessive agent-browser, Vitest, and Go build/test jobs across the host. See [resource rule configuration and commands](docs/rules.md).
 
-The Top page includes Rules and Events tabs for conditions, escalation steps, live targets and hook results. A saved refresh interval, pause and manual refresh control apply across the monitoring views.
+The Top page includes Rules and Events tabs for conditions, escalation steps, live targets and hook results. The Events tab's filter bar accepts typed values for Rule, Group and Incident, and its time range sets only a start, kept in the URL as an absolute instant. A saved refresh interval, pause and manual refresh control apply across the monitoring views.
 
 ### Go API
 
@@ -277,6 +287,19 @@ Telltale never stores anything relative to the working directory. Trace data liv
 | `victoriametrics/targets` | the file discovery targets of running `prometheus` captures |
 
 Config is read from the working directory's `.telltale`, then the global config dir, `$XDG_CONFIG_HOME/telltale` or `~/.config/telltale`; the first that has a file wins. That covers `groups.yaml` and the hub tokens in `agent-tokens/`. `telltale agents token create` writes to the global config dir. `telltale serve` prints every path it uses when it starts. Data under an older `./.telltale/traces`, `./.telltale/otel` or `./.telltale/monitor` is not read or migrated; delete it once it is no longer needed.
+
+### Record store inventory
+
+Open **Explore → Storage** or run `telltale storage` to see active writers, historical stores, and archived SQLite catalog copies. The inventory reports retained rows by kind, the size of each database with its WAL and shared-memory files, and rates averaged over up to five completed minutes.
+
+```sh
+telltale storage --format json
+telltale storage history receiver:v6 --format json
+```
+
+Use the store ID from the inventory to open its history. The HTTP endpoints are `GET /api/v1/storage` and `GET /api/v1/storage/{storeId}/history`. History accepts `from` and `until` in RFC3339. It defaults to one hour ending at the current minute for active stores or at the last observed minute for historical stores.
+
+Ingestion counts committed rows, and query activity counts each CLI invocation or HTTP request that reaches a validated record read once per store. Each SQLite store keeps ingestion buckets in its own database and query buckets beside it in `records.activity.sqlite` or `events.activity.sqlite`. History covers up to 30 days. **No data** means the metric has no observations for the period.
 
 ### Connections
 
@@ -322,7 +345,7 @@ The other Go packages are importable too:
 
 ## Receive OpenTelemetry traces
 
-Run `telltale serve --otlp --port 4318` to receive OTLP/HTTP at `/v1/traces` and OTLP/gRPC at `localhost:4317`. Open `/otel`, choose the **receiver** run of **Recorded traces**, and search or inspect the waterfall; `telltale trace list` shows the receiver as a pseudo-run and `telltale records spans --run receiver` reads its spans. Ingestion runs continuously without arming, and received traces remain available after restart. See [receiver configuration and exporter examples](docs/otlp-receiver.md).
+Run `telltale serve --otlp --port 4318` to receive OTLP/HTTP at `/v1/traces` and OTLP/gRPC at `localhost:4317`. Open `/otel`, choose **Received** as the source, and search or inspect the waterfall; `telltale trace list` shows the receiver as a pseudo-run and `telltale records spans --run receiver` reads its spans. Ingestion runs continuously without arming, and received traces remain available after restart. See [receiver configuration and exporter examples](docs/otlp-receiver.md).
 
 Use `telltale serve --self-trace` to trace Telltale's own HTTP requests to the local receiver. It enables the receiver automatically; open `/otel?source=records&run=receiver&service=telltale` to inspect request spans and metadata.
 
@@ -375,7 +398,7 @@ make clean
 
 `make test` builds first, runs Ginkgo through Gavel, and runs Vitest unit and live API tests. The Go binary is written to `.bin/telltale`; frontend bundles go to `webapp/dist`. Both are ignored. `make binary` compiles existing assets without Node or pnpm. `VERSION=v0.0.1 make build` sets the binary version explicitly.
 
-Vite 8 uses Rolldown for bundling. The app keeps the React runtime in a shared chunk, loads backend status through a dynamic import, and retains automatic dependency and CSS splitting. HTML is revalidated; hashed assets use immutable caching.
+Vite 8 uses Rolldown for bundling. The app keeps the React runtime in a shared chunk, loads each page through a dynamic import, and retains automatic dependency and CSS splitting. HTML is revalidated; hashed assets use immutable caching.
 
 ## Releases
 

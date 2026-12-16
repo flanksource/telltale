@@ -1,21 +1,61 @@
 import type { CommandGroup, CommandItem } from "@flanksource/clicky-ui/components";
 import { UiActivity, UiStack, UiTerminal } from "@flanksource/clicky-ui/icons";
+import { isConnectedAgent, type AgentInfo } from "../agents/api";
+import { PAGE_SECTIONS } from "../layout/pages";
 import type { RunTraces } from "../traces/api";
 import type { ProcessSample } from "../top/api";
 
-// The pure side of the ⌘K search: the palette's groups for a query, the live
-// processes the server matched and the trace runs it holds.
+// The pure side of the ⌘K search: the palette's groups for a query, the pages,
+// the JVM tabs of each connected Java agent, the live processes the server
+// matched and the trace runs it holds.
 
 export const PROCESS_LIMIT = 8;
 export const PROGRAM_LIMIT = 5;
 export const RUN_LIMIT = 8;
+/** Tabs shown per Java agent before anything is typed; typing searches all of them. */
+const JVM_IDLE_LIMIT = 4;
+
+/** One tab of the JVM diagnostics page: `/jvm/<agent>/<slug>`, as `JVM_SECTIONS` lists them. */
+export interface JvmTab {
+  slug: string;
+  label: string;
+  icon: CommandItem["icon"];
+}
 
 export interface SearchSources {
   query: string;
   /** The live processes whose name, command or pid holds the query; undefined until they are read. */
   processes?: ProcessSample[];
   runs?: RunTraces[];
+  /** The agents the server lists; the connected Java ones get a command per JVM tab once `jvmTabs` is known. */
+  agents?: AgentInfo[];
+  jvmTabs?: readonly JvmTab[];
   navigate: (to: string) => void;
+}
+
+function pageGroup(navigate: (to: string) => void): CommandGroup {
+  return {
+    id: "pages",
+    heading: "Pages",
+    items: PAGE_SECTIONS.flatMap(section => section.items).map(page => ({ id: `page:${page.to}`, label: page.label, icon: page.icon, keywords: [...page.keywords], onSelect: () => navigate(page.to) })),
+  };
+}
+
+function jvmGroups({ agents, jvmTabs, query, navigate }: Pick<SearchSources, "agents" | "jvmTabs" | "navigate"> & { query: string }): CommandGroup[] {
+  if (!agents || !jvmTabs) return [];
+  return agents.filter(isConnectedAgent).filter(agent => agent.runtime.lang === "java").map(agent => ({
+    id: `jvm:${agent.agentId}`,
+    heading: `JVM · ${agent.service || agent.agentId}`,
+    ...(query === "" ? { limit: JVM_IDLE_LIMIT } : {}),
+    items: jvmTabs.map(tab => ({
+      id: `jvm:${agent.agentId}:${tab.slug}`,
+      label: tab.label,
+      icon: tab.icon,
+      description: `${agent.service ? `${agent.service} · ` : ""}${agent.agentId}`,
+      keywords: ["jvm", "java", agent.service, agent.agentId].filter(Boolean),
+      onSelect: () => navigate(`/jvm/${encodeURIComponent(agent.agentId)}/${tab.slug}`),
+    })),
+  }));
 }
 
 /** Where the overview selects a run. */
@@ -50,7 +90,7 @@ function programItems(processes: ProcessSample[], navigate: (to: string) => void
 }
 
 /** The palette's groups: a typed pid no live process has, the live processes and programs matching the query, and the trace runs. */
-export function searchGroups({ query, processes, runs, navigate }: SearchSources): CommandGroup[] {
+export function searchGroups({ query, processes, runs, agents, jvmTabs, navigate }: SearchSources): CommandGroup[] {
   const text = query.trim();
   const groups: CommandGroup[] = [];
   if (/^\d+$/.test(text) && !processes?.some(process => String(process.pid) === text)) {
@@ -60,6 +100,7 @@ export function searchGroups({ query, processes, runs, navigate }: SearchSources
       items: [{ id: `pid:${text}`, label: `Process ${text}`, icon: UiTerminal, description: "and the processes under it", keywords: [text], onSelect: () => navigate(`/top/${text}`) }],
     });
   }
+  groups.push(pageGroup(navigate), ...jvmGroups({ agents, jvmTabs, query: text, navigate }));
   if (text && processes) {
     groups.push({
       id: "processes",

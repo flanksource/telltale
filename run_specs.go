@@ -1,6 +1,7 @@
 package telltale
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,6 +55,11 @@ func (o StartOptions) host() bool { return len(o.Command) == 0 && o.PID == 0 }
 func aimedSpecs(options StartOptions) ([]aimedSpec, error) {
 	specs := make([]aimedSpec, 0, len(options.Traces))
 	for _, spec := range options.Traces {
+		// A kind armed at its defaults, as `trace run --process` arms it,
+		// gives no params: they are the empty object every later step reads.
+		if len(bytes.TrimSpace(spec.Params)) == 0 {
+			spec.Params = json.RawMessage(`{}`)
+		}
 		registration, err := traces.Registered(spec.Kind)
 		if err != nil {
 			return nil, err
@@ -70,7 +76,9 @@ func aimedSpecs(options StartOptions) ([]aimedSpec, error) {
 		if err != nil {
 			return nil, fmt.Errorf("trace %s params: %w", spec.Kind, err)
 		}
-		if options.host() && resolved.Seam != target.Host && resolved.Seam != target.Self && resolved.Seam != target.Agent && resolved.Seam != target.Connection {
+		// A host run serves its proxies until it is stopped: a long-lived
+		// gateway for clients telltale does not start.
+		if options.host() && resolved.Seam != target.Host && resolved.Seam != target.Proxy && resolved.Seam != target.Self && resolved.Seam != target.Agent && resolved.Seam != target.Connection {
 			return nil, fmt.Errorf("%s observes a command or a process: give a command or a pid to attach to", spec.Kind)
 		}
 		armed := aimedSpec{TraceSpec: spec, target: resolved.Seam, checkpoint: spec.Checkpoint}
@@ -162,6 +170,9 @@ func (c *checkpoints) failed() []string {
 // process, as their root is this process's tree.
 func (r *Run) checkpoint(ctx context.Context, reason string) {
 	for index, capture := range r.captures {
+		if reason == "interval" && ctx.Err() != nil {
+			return
+		}
 		spec := r.specs[index]
 		if spec.checkpoint == nil || capture.Finished() {
 			continue

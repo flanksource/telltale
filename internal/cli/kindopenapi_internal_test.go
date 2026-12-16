@@ -78,7 +78,7 @@ var _ = Describe("kind argument OpenAPI", func() {
 		}
 		served := 0
 		for path, item := range spec.Paths {
-			if strings.HasPrefix(path, "/api/v1/jvm/") && !slices.Contains([]string{"/api/v1/jvm/call", "/api/v1/jvm/deploy", "/api/v1/jvm/deployers", "/api/v1/jvm/snapshot"}, path) {
+			if strings.HasPrefix(path, "/api/v1/jvm/") && !slices.Contains([]string{"/api/v1/jvm/call", "/api/v1/jvm/deploy", "/api/v1/jvm/deployers", "/api/v1/jvm/snapshot", "/api/v1/jvm/top"}, path) {
 				served += len(item)
 			}
 		}
@@ -110,7 +110,7 @@ var _ = Describe("kind argument OpenAPI", func() {
 			"name":     {Type: "string", Description: "Capture name"},
 			"count":    {Type: "integer", Default: 0},
 			"features": {Type: "array", Items: &rpc.OpenAPISchema{Type: "string", Enum: []any{"http", "sql"}}, Default: []string{"http"}},
-		}})
+		}}, paramFlagOptions{})
 		Expect(err).NotTo(HaveOccurred())
 		root.AddCommand(command)
 		schema := kindOpenAPI(root).Paths["/api/v1/capture"]["post"].RequestBody.Content["application/json"].Schema

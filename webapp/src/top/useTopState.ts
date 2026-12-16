@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useHistoryRoute } from "@flanksource/clicky-ui/hooks";
 import { GROUP_KINDS, SCOPES, type GroupKind, type Scope } from "./api";
 import { DEFAULT_VIEW, SORT_KEYS, type GroupsView, type SortDir, type SortKey } from "./groups";
 import { GROUPINGS, type GroupBy } from "./grouping";
@@ -16,24 +16,28 @@ export interface TopState extends GroupsView {
 // The parameters are prefixed so they stay clear of the trace runs' own (q, status, kind, run).
 const PARAMS = ["topTab", "topQ", "topKind", "topScope", "topOther", "topSort", "topDir", "topNet", "topRun", "topGroupBy"];
 
-function readTopState(): TopState {
-  const params = new URLSearchParams(window.location.search);
-  const kind = params.get("topKind") ?? "";
-  const scope = params.get("topScope") ?? "";
-  const sort = params.get("topSort") ?? "";
-  const dir = params.get("topDir") ?? "";
+const TABS: readonly string[] = ["live", "recorded", "rules", "events"];
+
+/** The value of a parameter that names one of a fixed set; a name outside it is a bad URL and fails loudly. */
+function oneOf<T extends string>(params: URLSearchParams, name: string, allowed: readonly T[], fallback: T): T {
+  const value = params.get(name);
+  if (value === null || value === "") return fallback;
+  if (!(allowed as readonly string[]).includes(value)) throw new Error(`Unknown ${name} "${value}": expected one of ${allowed.join(", ")}`);
+  return value as T;
+}
+
+function parseTopRoute(_pathname: string, search: string): TopState {
+  const params = new URLSearchParams(search);
   const run = params.get("topRun");
-  const groupBy = params.get("topGroupBy") ?? "tree";
-  if (!(GROUPINGS as readonly string[]).includes(groupBy)) throw new Error(`Unknown topGroupBy "${groupBy}"`);
   return {
-    groupBy: groupBy as GroupBy,
-    tab: ["recorded", "rules", "events"].includes(params.get("topTab") ?? "") ? params.get("topTab") as TopTab : "live",
+    groupBy: oneOf<GroupBy>(params, "topGroupBy", GROUPINGS, "tree"),
+    tab: oneOf(params, "topTab", TABS, "live") as TopTab,
     q: params.get("topQ") ?? "",
-    kind: (GROUP_KINDS as readonly string[]).includes(kind) ? kind as GroupKind : "",
-    scope: (SCOPES as readonly string[]).includes(scope) ? scope as Scope : "",
+    kind: oneOf<GroupKind | "">(params, "topKind", GROUP_KINDS, ""),
+    scope: oneOf<Scope | "">(params, "topScope", SCOPES, ""),
     showOther: params.get("topOther") === "1",
-    sort: (SORT_KEYS as readonly string[]).includes(sort) ? sort as SortKey : DEFAULT_VIEW.sort,
-    dir: dir === "asc" || dir === "desc" ? dir as SortDir : DEFAULT_VIEW.dir,
+    sort: oneOf<SortKey>(params, "topSort", SORT_KEYS, DEFAULT_VIEW.sort),
+    dir: oneOf<SortDir>(params, "topDir", ["asc", "desc"], DEFAULT_VIEW.dir),
     net: params.get("topNet") === "1",
     ...(run ? { run } : {}),
   };
@@ -56,19 +60,20 @@ function topParams(state: TopState): Array<[string, string]> {
   return entries.filter((entry): entry is [string, string] => !!entry[1]);
 }
 
+/**
+ * The URL a state is written to: the location as it is now, so what other writers put there since this state was read
+ * (the rules panels push their own parameters without a popstate) survives, with this state's parameters replaced.
+ */
+function buildTopRoute(state: TopState): string {
+  const { pathname, search: current, hash } = window.location;
+  const params = new URLSearchParams(current);
+  for (const name of PARAMS) params.delete(name);
+  for (const [name, value] of topParams(state)) params.set(name, value);
+  const search = params.toString();
+  return `${pathname}${search ? `?${search}` : ""}${hash}`;
+}
+
 export function useTopState(): [TopState, (next: Partial<TopState>) => void] {
-  const [state, setState] = useState(readTopState);
-  useEffect(() => {
-    const onPop = () => setState(readTopState());
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    for (const name of PARAMS) params.delete(name);
-    for (const [name, value] of topParams(state)) params.set(name, value);
-    const search = params.toString();
-    window.history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
-  }, [state]);
-  return [state, next => setState(previous => ({ ...previous, ...next }))];
+  const [state, navigate] = useHistoryRoute({ parse: parseTopRoute, build: buildTopRoute });
+  return [state, next => navigate(next, { replace: true })];
 }

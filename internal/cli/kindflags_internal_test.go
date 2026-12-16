@@ -26,7 +26,7 @@ func kindSchema(kind string) *rpc.OpenAPISchema {
 // parsed binds schema's flags and parses args into its params.
 func parsed(schema *rpc.OpenAPISchema, args ...string) (string, error) {
 	flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
-	bound, err := bindParamFlags(flags, schema)
+	bound, err := bindParamFlags(flags, schema, paramFlagOptions{})
 	Expect(err).ToNot(HaveOccurred())
 	Expect(flags.Parse(args)).To(Succeed())
 	params, err := bound.params()
@@ -60,14 +60,14 @@ var _ = Describe("a kind's params as flags", func() {
 	})
 	It("binds every registered kind's params", func() {
 		for _, registration := range traces.Registrations() {
-			_, err := bindParamFlags(pflag.NewFlagSet(registration.Name, pflag.ContinueOnError), kindSchema(registration.Name))
+			_, err := bindParamFlags(pflag.NewFlagSet(registration.Name, pflag.ContinueOnError), kindSchema(registration.Name), paramFlagOptions{})
 			Expect(err).ToNot(HaveOccurred(), registration.Name)
 		}
 	})
 
 	It("shows the supported seam but does not offer unimplemented agent targeting", func() {
 		flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
-		_, err := bindParamFlags(flags, kindSchema(processcapture.Kind))
+		_, err := bindParamFlags(flags, kindSchema(processcapture.Kind), paramFlagOptions{})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(flags.Lookup("seam").Usage).To(ContainSubstring("process"))
 		Expect(flags.Lookup("agent")).To(BeNil())
@@ -128,7 +128,7 @@ var _ = Describe("a kind's params as flags", func() {
 
 	It("shows a param's description, choices and default in its usage", func() {
 		flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
-		_, err := bindParamFlags(flags, kindSchema(httpproxy.Kind))
+		_, err := bindParamFlags(flags, kindSchema(httpproxy.Kind), paramFlagOptions{})
 		Expect(err).ToNot(HaveOccurred())
 		mode := flags.Lookup("mode")
 		Expect(mode.Usage).To(Equal("connect records HTTPS tunnels by host; mitm decrypts and records each exchange (one of connect, mitm)"))
@@ -139,7 +139,7 @@ var _ = Describe("a kind's params as flags", func() {
 		func(schema *rpc.OpenAPISchema, refusal string) {
 			flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
 			flags.String("data-dir", ".", "taken")
-			_, err := bindParamFlags(flags, schema)
+			_, err := bindParamFlags(flags, schema, paramFlagOptions{})
 			Expect(err).To(MatchError(refusal))
 		},
 		Entry("a list of booleans", &rpc.OpenAPISchema{Type: "object", Properties: map[string]*rpc.OpenAPISchema{

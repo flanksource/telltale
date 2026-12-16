@@ -14,6 +14,7 @@ import (
 	dbcontext "github.com/flanksource/commons-db/context"
 	"github.com/flanksource/commons-db/query"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
+	"github.com/flanksource/telltale/pkg/proxy/egress"
 	"github.com/flanksource/telltale/pkg/tracing"
 	tracehttp "github.com/flanksource/telltale/pkg/tracing/http"
 )
@@ -44,16 +45,22 @@ func (proxy) Prepare(ctx dbcontext.Context, params Params, records tracing.Emitt
 	if err != nil {
 		return ctx, nil, err
 	}
-	ca, caDir, caPath, err := mitmAuthority(params.Mode)
+	ca, caDir, caPath, err := mitmAuthority(params.Mode, params.CA)
 	if err != nil {
 		return ctx, nil, err
 	}
+	var dispatcher *egress.Dispatcher
+	if len(params.Endpoints) > 0 {
+		if dispatcher, err = egress.New(ctx, params.Endpoints, params.Policies); err != nil {
+			return ctx, nil, errors.Join(err, removeDir(caDir))
+		}
+	}
 	emit := func(exchange tracehttp.Exchange) { records.TryEmit(exchange) }
-	rec, err := listen(params, newPolicy(bodies, params.Redact), ca, emit, records.Warn)
+	rec, err := listen(params, newPolicy(bodies, params.Redact), ca, dispatcher, emit, records.Warn)
 	if err != nil {
 		return ctx, nil, errors.Join(err, removeDir(caDir))
 	}
-	for _, variable := range proxyEnv(rec.addr(), params.NoProxy, caPath, params.Export) {
+	for _, variable := range proxyEnv(params.scheme(), rec.addr(), params.NoProxy, caPath, params.Export) {
 		records.Export(variable[0], variable[1])
 	}
 	metadata := []query.SessionMetadata{{Name: "mode", Label: "Mode", Value: string(params.Mode)}}
@@ -64,13 +71,19 @@ func (proxy) Prepare(ctx dbcontext.Context, params Params, records tracing.Emitt
 	return ctx, func() error { return errors.Join(rec.close(), removeDir(caDir)) }, nil
 }
 
-// mitmAuthority generates a mitm capture's CA and writes its certificate; a
+// mitmAuthority is a mitm capture's CA and the certificate-only file its
+// processes trust, from the configured CA or one generated for this run; a
 // connect capture has none.
-func mitmAuthority(mode Mode) (ca *authority, dir, path string, err error) {
+func mitmAuthority(mode Mode, files CAFiles) (ca *authority, dir, path string, err error) {
 	if mode != ModeMITM {
 		return nil, "", "", nil
 	}
-	if ca, err = newAuthority(); err != nil {
+	if files.Cert != "" {
+		ca, err = loadAuthority(files.Cert, files.Key)
+	} else {
+		ca, err = newAuthority()
+	}
+	if err != nil {
 		return nil, "", "", err
 	}
 	dir, path, err = ca.writeCert()
@@ -96,21 +109,29 @@ func (o Options) ExportNames() []string {
 		caPath = "ca.pem"
 	}
 	var names []string
-	for _, pair := range proxyEnv(defaultListen, o.NoProxy, caPath, o.Export) {
+	for _, pair := range proxyEnv(o.scheme(), defaultListen, o.NoProxy, caPath, o.Export) {
 		names = append(names, pair[0])
 	}
 	return names
 }
 
-// proxyEnv routes a process through the proxy at addr. Both cases are set,
+// scheme is the scheme a client speaks to the proxy itself.
+func (o Options) scheme() string {
+	if o.TLS {
+		return "https"
+	}
+	return "http"
+}
+
+// proxyEnv routes a process through the proxy at addr, spoken to over scheme. Both cases are set,
 // curl reading the lowercase names and Node the uppercase. NO_PROXY bypasses
 // the proxy itself and noProxy, but not loopback at large: a server the host
 // started on 127.0.0.1 is the traffic most worth recording. Under mitm the
 // process's TLS stack is pointed at caPath. Each name export sets replaces
 // its standard ones; a renamed proxy exports a bypass list only under a
 // renamed one.
-func proxyEnv(addr string, noProxy []string, caPath string, export Export) [][2]string {
-	proxyURL := "http://" + addr
+func proxyEnv(scheme, addr string, noProxy []string, caPath string, export Export) [][2]string {
+	proxyURL := scheme + "://" + addr
 	bypass := strings.Join(append([]string{addr}, noProxy...), ",")
 	var env [][2]string
 	switch export.Proxy {

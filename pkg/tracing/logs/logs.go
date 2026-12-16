@@ -27,16 +27,16 @@ type Options struct {
 	Levels      map[string]string `json:"levels,omitempty"`
 	MinLevel    string            `json:"minLevel,omitempty"`
 	Match       string            `json:"match,omitempty"`
-	Source      string            `json:"source,omitempty"`
-	Container   string            `json:"container,omitempty"`
-	Namespace   string            `json:"namespace,omitempty"`
-	PodSelector string            `json:"podSelector,omitempty"`
-	Backend     string            `json:"backend,omitempty"`
-	Connection  string            `json:"connection,omitempty"`
-	Query       string            `json:"query,omitempty"`
+	Source      string            `json:"source,omitempty" seams:"host"`
+	Container   string            `json:"container,omitempty" seams:"host"`
+	Namespace   string            `json:"namespace,omitempty" seams:"host"`
+	PodSelector string            `json:"podSelector,omitempty" seams:"host"`
+	Backend     string            `json:"backend,omitempty" seams:"host"`
+	Connection  string            `json:"connection,omitempty" seams:"host"`
+	Query       string            `json:"query,omitempty" seams:"host"`
 	// ProviderOptions are the cloud backend's own query options.
-	ProviderOptions map[string]any `json:"options,omitempty"`
-	TimeField       string         `json:"timeField,omitempty"`
+	ProviderOptions map[string]any `json:"options,omitempty" seams:"host"`
+	TimeField       string         `json:"timeField,omitempty" seams:"host"`
 }
 
 // Params are a capture's Options on the seam it reads them through.

@@ -117,16 +117,20 @@ var _ = ginkgo.Describe("openRollout", func() {
 })
 
 var _ = ginkgo.Describe("contexts.anchors", func() {
-	ginkgo.It("takes an agent's session from its command line when its environment names none", func(ctx context.Context) {
+	ginkgo.It("reads cmux IDs from the environment and the session from the command line", func(ctx context.Context) {
 		fakeHome()
-		bare := exec.Command("sleep", "30")
-		bare.Env = []string{}
-		Expect(bare.Start()).To(Succeed())
-		ginkgo.DeferCleanup(func() { _ = bare.Process.Kill(); _ = bare.Wait() })
-		agent := clickyprocess.Process{PID: bare.Process.Pid, Command: "/Users/acme/.local/bin/claude --session-id " + acmeSession}
+		const workspace = "workspace-a"
+		child := exec.Command("sleep", "30")
+		child.Env = []string{"CMUX_WORKSPACE_ID=" + workspace, "CMUX_SURFACE_ID=" + acmeSurface}
+		Expect(child.Start()).To(Succeed())
+		ginkgo.DeferCleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
+		agent := clickyprocess.Process{PID: child.Process.Pid, Command: "/Users/acme/.local/bin/claude --session-id " + acmeSession}
 
 		read := newContexts().anchors(ctx, []clickyprocess.Process{agent})
 
-		Expect(read).To(ConsistOf(And(HaveField("Agent", "claude"), HaveField("Session", acmeSession))))
+		Expect(read).To(ConsistOf(And(
+			HaveField("Agent", "claude"), HaveField("Session", acmeSession),
+			HaveField("Workspace", workspace), HaveField("Surface", acmeSurface),
+		)))
 	})
 })

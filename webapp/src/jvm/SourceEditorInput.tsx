@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
-import { MonacoEditor, MonacoProvider, type Monaco, type MonacoEditorProps } from "@flanksource/clicky-ui/monaco";
-import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker.js?worker";
+import { MonacoEditor, type Monaco, type MonacoEditorProps } from "@flanksource/clicky-ui/monaco";
+import MonacoHost from "../monaco/MonacoHost";
 import type { SourceEditorProps } from "./SourceEditor";
-
-const getWorker = () => new EditorWorker();
 
 export default function SourceEditorInput({ diagnostics = [], ...props }: SourceEditorProps) {
   const [mounted, setMounted] = useState<{ instance: Parameters<NonNullable<MonacoEditorProps["onMount"]>>[0]; monaco: Monaco }>();
@@ -17,5 +15,5 @@ export default function SourceEditorInput({ diagnostics = [], ...props }: Source
     })));
     return () => { if (!model.isDisposed()) mounted.monaco.editor.setModelMarkers(model, "jvm-compiler", []); };
   }, [diagnostics, mounted]);
-  return <MonacoProvider getWorker={getWorker}><MonacoEditor {...props} height="20rem" onMount={(instance, monaco) => { instance.updateOptions({ ariaLabel: "Source" }); setMounted({ instance, monaco }); }} /></MonacoProvider>;
+  return <MonacoHost><MonacoEditor {...props} height="20rem" onMount={(instance, monaco) => { instance.updateOptions({ ariaLabel: "Source" }); setMounted({ instance, monaco }); }} /></MonacoHost>;
 }

@@ -2,11 +2,14 @@ package agentclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Default is the process-wide registry used by built-in tracing kinds.
@@ -18,6 +21,7 @@ type Registry struct {
 	mu          sync.RWMutex
 	discoveryMu sync.Mutex
 	agents      map[string]*Agent
+	failures    map[int]error
 	subscribers map[chan *Agent]struct{}
 	resolveMu   sync.Mutex
 	resolvers   map[string]Resolver
@@ -167,7 +171,62 @@ func (a *Agent) HasProbe(name string) bool {
 	return false
 }
 
-// Discover connects newly discovered local agents.
+// agentDialTimeout bounds how long one local agent may take to answer its hello.
+const agentDialTimeout = 5 * time.Second
+
+// DiscoverFailure is why the last discovery could not connect the local agent
+// of pid, or nil when it connected or was not seen.
+func (r *Registry) DiscoverFailure(pid int) error {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.failures[pid]
+}
+
+func (r *Registry) discoverFailures() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var result []string
+	for _, err := range r.failures {
+		result = append(result, err.Error())
+	}
+	sort.Strings(result)
+	return result
+}
+
+// dialEndpoints dials every endpoint concurrently, each bounded by
+// agentDialTimeout, and returns the agents that answered and the errors of
+// those that did not.
+func dialEndpoints(ctx context.Context, endpoints []Endpoint) (map[int]*Agent, map[int]error) {
+	type result struct {
+		endpoint Endpoint
+		agent    *Agent
+		err      error
+	}
+	results := make(chan result, len(endpoints))
+	for _, endpoint := range endpoints {
+		go func() {
+			dialCtx, cancel := context.WithTimeout(ctx, agentDialTimeout)
+			defer cancel()
+			agent, err := Dial(dialCtx, endpoint)
+			results <- result{endpoint, agent, err}
+		}()
+	}
+	agents, failures := map[int]*Agent{}, map[int]error{}
+	for range endpoints {
+		res := <-results
+		if res.err != nil {
+			failures[res.endpoint.PID] = fmt.Errorf("discover pid %d: %w", res.endpoint.PID, res.err)
+			continue
+		}
+		res.agent.localPID = res.endpoint.PID
+		agents[res.endpoint.PID] = res.agent
+	}
+	return agents, failures
+}
+
+// Discover connects newly discovered local agents. An agent that cannot be
+// dialed or does not answer is logged, skipped and kept out of the registry,
+// so it cannot fail discovery of the others; DiscoverFailure reports why.
 func (r *Registry) Discover(ctx context.Context, dir string) error {
 	r.discoveryMu.Lock()
 	defer r.discoveryMu.Unlock()
@@ -184,21 +243,26 @@ func (r *Registry) Discover(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
+	var pending []Endpoint
 	for _, endpoint := range endpoints {
-		if r.ByID(strconv.Itoa(endpoint.PID)) != nil {
-			continue
-		}
-		agent, err := Dial(ctx, endpoint)
-		if err != nil {
-			return fmt.Errorf("discover pid %d: %w", endpoint.PID, err)
-		}
-		agent.localPID = endpoint.PID
-		if err := r.Add(agent); err != nil {
-			_ = agent.Close()
-			return err
+		if r.ByID(strconv.Itoa(endpoint.PID)) == nil {
+			pending = append(pending, endpoint)
 		}
 	}
-	return nil
+	agents, failures := dialEndpoints(ctx, pending)
+	for _, err := range failures {
+		log.Printf("agent discovery: skipping agent: %v", err)
+	}
+	r.mu.Lock()
+	r.failures = failures
+	r.mu.Unlock()
+	var errs []error
+	for _, agent := range agents {
+		if err := r.Add(agent); err != nil {
+			errs = append(errs, err, agent.Close())
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Match returns agents whose labels or resource match every predicate.

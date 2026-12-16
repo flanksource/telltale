@@ -51,7 +51,7 @@ export function backendForm(kind: Kind, backend: CaptureBackend): JsonSchema | u
       type: "object",
       properties: {
         ...selectProperties(provider, ["query", backend.provider]),
-        ...selectProperties(fields, ["from", "to", "every", "untilStopped", "limit"]),
+        ...selectProperties(fields, ["from", "to", "every", "untilStopped", "limit", ...(backend.provider === "opentelemetry" ? ["opensearchActivity"] : [])]),
       },
     };
   }

@@ -21,7 +21,7 @@ func (p paramFlags) promptRequired(cmd *cobra.Command, defaultSeam target.Seam) 
 	if _, remote := rpc.RequestFromContext(ctx); remote {
 		return nil
 	}
-	if !prompt.PreferSink(ctx) && !(term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))) {
+	if !prompt.PreferSink(ctx) && (!term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stderr.Fd()))) {
 		return nil
 	}
 	values, err := p.values()

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"maps"
 	"strings"
 	"time"
 
@@ -82,8 +83,18 @@ func (q Query) params(ref Ref, p query.Profile) (map[string]any, error) {
 			params[key] = value
 		}
 	}
+	maps.Copy(params, q.ViewParams)
 	_, err := query.ResolveColumnFilters(p, params)
 	return params, err
+}
+
+const defaultPageSize = 500
+
+func (q Query) viewSuffix() string {
+	if q.View == "" {
+		return ""
+	}
+	return "/" + q.View
 }
 
 type position struct {
@@ -149,7 +160,7 @@ func Rows(ctx context.Context, refs []Ref, q Query) iter.Seq2[query.Row, error] 
 		}
 		for index := pos.Ref; index < len(refs); index++ {
 			ref := refs[index]
-			dbctx, p, err := ref.profile(ctx, "")
+			dbctx, p, err := ref.profile(ctx, q.viewSuffix())
 			if err != nil {
 				yield(nil, err)
 				return
@@ -162,6 +173,10 @@ func Rows(ctx context.Context, refs []Ref, q Query) iter.Seq2[query.Row, error] 
 			}
 			if len(q.order) > 0 {
 				p.Order = q.order
+			}
+			pageSize := defaultPageSize
+			if q.All && p.Limits != nil && p.Limits.MaxPageSize > 0 {
+				pageSize = p.Limits.MaxPageSize
 			}
 			params, err := q.params(ref, p)
 			if err != nil {
@@ -177,9 +192,9 @@ func Rows(ctx context.Context, refs []Ref, q Query) iter.Seq2[query.Row, error] 
 				defer release()
 				cursor := pos.Cursor
 				for {
-					page := query.PageRequest{Limit: 500, Strategy: query.PagingCursor, Cursor: cursor, Sort: q.Sort, Desc: q.Desc}
+					page := query.PageRequest{Limit: pageSize, Strategy: query.PagingCursor, SkipTotal: true, Cursor: cursor, Sort: q.Sort, Desc: q.Desc}
 					if !q.All {
-						page.Limit = min(remaining, 500)
+						page.Limit = min(remaining, pageSize)
 					}
 					var batch query.Page
 					for read, err := range query.ExecutePages(dbctx, p, page, params) {

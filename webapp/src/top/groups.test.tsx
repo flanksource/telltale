@@ -1,28 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { Frame } from "./api";
 import {
-  appendFrame, contextText, cpuTrend, DEFAULT_VIEW, formatBytes, formatPercent, groupLabel, groupPath, groupRows, originText, topCpuSeries,
-  type GroupsView,
+  appendFrame, cellText, contextText, cpuTrend, DEFAULT_VIEW, formatBytes, formatPercent, formatRate, groupLabel, groupPath, groupTree, originText, topCpuSeries,
+  type GroupNode, type GroupsView,
 } from "./groups";
 import { group, othersFrame, sampleFrame, usage } from "./testFrames";
 
 const view = (overrides: Partial<GroupsView> = {}): GroupsView => ({ ...DEFAULT_VIEW, ...overrides });
-const names = (rows: ReturnType<typeof groupRows>) => rows.map(row => `${row.depth}:${row.group.name}`);
+const outline = (nodes: GroupNode[], depth = 0): string[] => nodes.flatMap(node => [`${depth}:${node.group.name}`, ...outline(node.children, depth + 1)]);
 
-describe("groupRows", () => {
+describe("groupTree", () => {
   it("sorts siblings by total CPU, highest first, keeping every child under its parent", () => {
     // gavel (1%) sorts after claude (12.5%); vitest (30%) sorts before chrome (2%) inside claude.
-    expect(names(groupRows(sampleFrame().groups, view()))).toEqual(["0:claude", "1:vitest", "1:chrome", "0:gavel"]);
+    expect(outline(groupTree(sampleFrame().groups, view()))).toEqual(["0:claude", "1:vitest", "1:chrome", "0:gavel"]);
   });
 
   it("sorts a different column and direction without leaving a parent's subtree", () => {
-    const rows = groupRows(sampleFrame().groups, view({ sort: "rss", dir: "desc" }));
-    expect(names(rows)).toEqual(["0:gavel", "0:claude", "1:vitest", "1:chrome"]);
-    expect(names(groupRows(sampleFrame().groups, view({ sort: "rss", dir: "asc" })))).toEqual(["0:claude", "1:chrome", "1:vitest", "0:gavel"]);
+    expect(outline(groupTree(sampleFrame().groups, view({ sort: "rss", dir: "desc" })))).toEqual(["0:gavel", "0:claude", "1:vitest", "1:chrome"]);
+    expect(outline(groupTree(sampleFrame().groups, view({ sort: "rss", dir: "asc" })))).toEqual(["0:claude", "1:chrome", "1:vitest", "0:gavel"]);
   });
 
   it("sorts by name ascending", () => {
-    expect(names(groupRows(sampleFrame().groups, view({ sort: "name", dir: "asc" })))).toEqual(["0:claude", "1:chrome", "1:vitest", "0:gavel"]);
+    expect(outline(groupTree(sampleFrame().groups, view({ sort: "name", dir: "asc" })))).toEqual(["0:claude", "1:chrome", "1:vitest", "0:gavel"]);
   });
 
   it("counts an unknown value as zero when sorting, as the CLI does", () => {
@@ -31,29 +30,29 @@ describe("groupRows", () => {
       group({ key: "b", name: "b", total: usage() }),
       group({ key: "c", name: "c", total: usage({ netRxBps: 20 }) }),
     ];
-    expect(names(groupRows(groups, view({ sort: "netRx" })))).toEqual(["0:c", "0:a", "0:b"]);
+    expect(outline(groupTree(groups, view({ sort: "netRx" })))).toEqual(["0:c", "0:a", "0:b"]);
   });
 
   it("makes a group whose parent is not in the frame top-level", () => {
     const groups = [group({ key: "child", parentKey: "gone", name: "child" })];
-    expect(names(groupRows(groups, view()))).toEqual(["0:child"]);
+    expect(outline(groupTree(groups, view()))).toEqual(["0:child"]);
   });
 
   it("filters by text over name, target, repo and command, keeping the ancestors of a match", () => {
-    expect(names(groupRows(sampleFrame().groups, view({ q: "vitest" })))).toEqual(["0:claude", "1:vitest"]);
-    expect(names(groupRows(sampleFrame().groups, view({ q: "0123" })))).toEqual(["0:claude"]);
-    expect(names(groupRows(sampleFrame().groups, view({ q: "FLANKSOURCE/GAVEL" })))).toEqual(["0:gavel"]);
-    expect(names(groupRows(sampleFrame().groups, view({ q: "google" })))).toEqual(["0:claude", "1:chrome"]);
+    expect(outline(groupTree(sampleFrame().groups, view({ q: "vitest" })))).toEqual(["0:claude", "1:vitest"]);
+    expect(outline(groupTree(sampleFrame().groups, view({ q: "0123" })))).toEqual(["0:claude"]);
+    expect(outline(groupTree(sampleFrame().groups, view({ q: "FLANKSOURCE/GAVEL" })))).toEqual(["0:gavel"]);
+    expect(outline(groupTree(sampleFrame().groups, view({ q: "google" })))).toEqual(["0:claude", "1:chrome"]);
   });
 
   it("filters by kind", () => {
-    expect(names(groupRows(sampleFrame().groups, view({ kind: "build" })))).toEqual(["0:gavel"]);
+    expect(outline(groupTree(sampleFrame().groups, view({ kind: "build" })))).toEqual(["0:gavel"]);
   });
 
   it("hides the other processes unless asked to show them", () => {
     const groups = [...sampleFrame().groups, group({ key: "zsh", name: "zsh", kind: "other" })];
-    expect(names(groupRows(groups, view()))).not.toContain("0:zsh");
-    expect(names(groupRows(groups, view({ showOther: true })))).toContain("0:zsh");
+    expect(outline(groupTree(groups, view()))).not.toContain("0:zsh");
+    expect(outline(groupTree(groups, view({ showOther: true })))).toContain("0:zsh");
   });
 });
 
@@ -66,6 +65,41 @@ describe("formatting", () => {
     expect(formatBytes(0)).toBe("0 B");
     expect(formatBytes(1536)).toBe("1.5 KiB");
     expect(formatBytes(600 * 1024 * 1024)).toBe("600 MiB");
+  });
+
+  it("rounds a fractional byte rate to whole bytes instead of printing the float", () => {
+    expect(formatRate(784.0994866276818)).toBe("784 B/s");
+    expect(formatRate(17.23295575005894)).toBe("17 B/s");
+    expect(formatRate(2048)).toBe("2 KiB/s");
+  });
+
+  it.each([
+    // Hand-computed: each is the largest value that still reads under 1024 in its unit, or the first that does not.
+    [1023, "1023 B"],
+    [1023.4, "1023 B"],
+    [1023.5, "1 KiB"],
+    [1024, "1 KiB"],
+    [1024 * 1023.9, "1023.9 KiB"],
+    [1024 * 1024 - 1, "1 MiB"],
+    [1024 * 1024 - 512, "1023.5 KiB"],
+    [1024 ** 2 * 1023.5, "1023.5 MiB"],
+    [1024 ** 3 - 1, "1 GiB"],
+    [1024 ** 4 - 1, "1 TiB"],
+    [1024 ** 4 * 1023.5, "1023.5 TiB"],
+    [1024 ** 5, "1024 TiB"],
+  ])("formats %s bytes as %s, carrying to the next unit when it would print 1024", (bytes, expected) => {
+    expect(formatBytes(bytes)).toBe(expected);
+  });
+
+  it.each([[NaN], [Infinity], [-Infinity]])("refuses %s bytes loudly, naming the function and the value", value => {
+    expect(() => formatBytes(value)).toThrow(`formatBytes: expected a finite number of bytes, got ${value}`);
+  });
+
+  it("cell text: a dash when unknown, blank when the formatted number is zero, else the formatted value", () => {
+    expect([
+      cellText(undefined, formatPercent), cellText(0, formatPercent), cellText(0.04, formatPercent), cellText(12.345, formatPercent),
+      cellText(0, formatBytes), cellText(0, formatRate), cellText(0.3, formatRate), cellText(1536, formatBytes), cellText(0, String), cellText(3, String),
+    ]).toEqual(["–", "", "", "12.3", "", "", "", "1.5 KiB", "", "3"]);
   });
 
   it("truncates an agent's target to 8 characters but not another kind's", () => {
@@ -142,33 +176,31 @@ describe("groupPath", () => {
   });
 });
 
-describe("groupRows with the other processes tree", () => {
+describe("groupTree with the other processes tree", () => {
   const all = view({ showOther: true });
-  const labels = (rows: ReturnType<typeof groupRows>) => rows.map(row => `${row.depth}:${row.group.key}`);
+  const keys = (nodes: GroupNode[], depth = 0): string[] => nodes.flatMap(node => [`${depth}:${node.key}`, ...keys(node.children, depth + 1)]);
 
-  it("nests a program under its scope's synthetic parent, collapsed until expanded", () => {
-    const groups = othersFrame().groups;
+  it("nests a program under its scope's synthetic parent, siblings ordered by CPU", () => {
     // Siblings by CPU: other (9%), the service (4%), system (3%).
-    expect(labels(groupRows(groups, all))).toEqual(["0:other:user", "0:svc:900", "0:other:system"]);
-    expect(labels(groupRows(groups, all, new Set(["other:user", "other:system"])))).toEqual([
+    expect(keys(groupTree(othersFrame().groups, all))).toEqual([
       "0:other:user", "1:other:user:Slack", "0:svc:900", "0:other:system", "1:other:system:com.apple.WebKit.Networking",
     ]);
   });
 
-  it("keeps a matching program visible whatever the collapse, under its ancestors", () => {
-    expect(labels(groupRows(othersFrame().groups, view({ showOther: true, q: "webkit" })))).toEqual(["0:other:system", "1:other:system:com.apple.WebKit.Networking"]);
+  it("keeps a matching program under its ancestors", () => {
+    expect(keys(groupTree(othersFrame().groups, view({ showOther: true, q: "webkit" })))).toEqual(["0:other:system", "1:other:system:com.apple.WebKit.Networking"]);
   });
 
   it("hides the whole tree unless other processes are shown", () => {
-    expect(labels(groupRows(othersFrame().groups, view()))).toEqual(["0:svc:900"]);
+    expect(keys(groupTree(othersFrame().groups, view()))).toEqual(["0:svc:900"]);
   });
 
   it("filters by scope, keeping the ancestors of a match and dropping the other scope's groups", () => {
-    expect(labels(groupRows(othersFrame().groups, view({ showOther: true, scope: "system" })))).toEqual(["0:other:system"]);
-    expect(labels(groupRows(othersFrame().groups, view({ showOther: true, scope: "user" })))).toEqual(["0:other:user", "0:svc:900"]);
+    expect(keys(groupTree(othersFrame().groups, view({ showOther: true, scope: "system" })))).toEqual(["0:other:system", "1:other:system:com.apple.WebKit.Networking"]);
+    expect(keys(groupTree(othersFrame().groups, view({ showOther: true, scope: "user" })))).toEqual(["0:other:user", "1:other:user:Slack", "0:svc:900"]);
   });
 
   it("filters the kind service", () => {
-    expect(labels(groupRows(othersFrame().groups, view({ kind: "service" })))).toEqual(["0:svc:900"]);
+    expect(keys(groupTree(othersFrame().groups, view({ kind: "service" })))).toEqual(["0:svc:900"]);
   });
 });

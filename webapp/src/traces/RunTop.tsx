@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Tabs } from "@flanksource/clicky-ui/components";
+import { DetailEmptyState, Loading, Tabs } from "@flanksource/clicky-ui/components";
 import { useLiveSnapshot } from "@flanksource/clicky-ui/hooks";
 import { TopView, serverFiltersToFilterBar, type DataTableFilterSelection, type TopViewState, type WeightedHierarchy } from "@flanksource/clicky-ui/data";
 import type { ClickyDocument, ClickyRow } from "@flanksource/clicky-ui/clicky";
@@ -8,8 +8,10 @@ import { failure, fetchTraceKinds, traceRecordsUrl, type CaptureResult, type Run
 import { recordQueryColumns, type RecordProfileColumn } from "./recordQuery";
 import { TopRowDetail } from "./TopRowDetail";
 import { ProfileSnapshotStatus } from "./ProfileSnapshotStatus";
+import { InlineError } from "@flanksource/clicky-ui/rpc";
 import { sqlServerCellRenderers, sqlServerFilters, sqlServerTable } from "./SQLServerTop";
 import { SQLTopServerMetrics, type SQLTopSample as TopSample } from "./SQLTopServerMetrics";
+import { OpenSearchTopSummary, openSearchTopCellRenderers } from "./OpenSearchTopSummary";
 
 interface SampleState extends TopViewState { selected: string; kind: string; stream: string; sort: string; desc: boolean; filters: DataTableFilterSelection }
 interface TopResponse { selection: string; frame: TopSample; frames?: TopSample[]; rows: Record<string,unknown>[]; table: ClickyDocument; hierarchy?: WeightedHierarchy; metric?: string; metrics?: NonNullable<TraceKindInfo["top"]>["metrics"]; count: number; nextCursor?: string }
@@ -79,6 +81,7 @@ function CaptureTop({ run, capture, info, state, onChange }: { run: RunTraces; c
     allFrames.some(frame => frame.summary?.engine === "sqlserver") || data?.rows.some(row => row.engine === "sqlserver"));
   useEffect(() => { if (reportsSQLServer) setObservedSQLServer(true); }, [reportsSQLServer]);
   const sqlServer = !!reportsSQLServer || observedSQLServer;
+  const openSearch = capture.kind === "opensearch_top";
   const columns = schema.data?.columns ?? [];
   const filters = sqlServer ? sqlServerFilters(columns, state.filters) : columns;
   const config = serverFiltersToFilterBar(recordQueryColumns(filters), state.filters, next => onChange({ filters: typeof next === "function" ? next(state.filters) : next }));
@@ -98,6 +101,7 @@ function CaptureTop({ run, capture, info, state, onChange }: { run: RunTraces; c
   return <>
     <ProfileSnapshotStatus frames={statusFrames} live={live} />
     {capture.kind === "sql_top" && data && <SQLTopServerMetrics frame={data.frame} frames={allFrames} />}
+    {openSearch && data && <OpenSearchTopSummary summary={data.frame.summary} observed={data.frame.observed} />}
     <TopView frames={allFrames} perSource={!!info.top?.perSource} metrics={data?.metrics ?? info.top?.metrics ?? []} state={state} onChange={change} onRefresh={() => { if (live) stream.refresh(); else { void result.refetch(); void frames.refetch(); } }} loading={live ? !data && !stream.ended && !stream.error : result.isFetching}
     {...(data ? { frame: data.frame, table: sqlServer ? sqlServerTable(data.table) : data.table } : {})} {...(data?.hierarchy ? { hierarchy: data.hierarchy } : {})}
     {...(data?.frames ? {selectedFrames:data.frames} : {})}
@@ -107,6 +111,7 @@ function CaptureTop({ run, capture, info, state, onChange }: { run: RunTraces; c
         const title = raw.sql ? "SQL statement" : "SQL Server request";
         return typeof raw.operationId === "string" ? `${title} · ${raw.operationId}` : title;
       } } : {}),
+      ...(openSearch ? { cellRenderers: openSearchTopCellRenderers } : {}),
       ...(data ? {renderRowDetail:(raw:Record<string,unknown>)=><TopRowDetail key={String(raw.seq)} raw={raw} table={data.table} mount={run.mount} capture={capture} selection={data.selection} relation={info.top?.relation} />} : {}),
       ...(!sqlServer ? { rowSelection: {selectedRowIds:state.selected ? [state.selected] : [], getRowId:rowID, selectAll:false, onSelectionChange:ids=>onChange({selected:ids.at(-1) ?? ""})} } : {}),
       onTableRowClick: row => { if (data) onChange({frame:data.selection, paused:true, selected:rowID(row)}); },
@@ -127,10 +132,11 @@ export function RunTop({ run }: { run: RunTraces }) {
   const captures = allCaptures.filter(capture => kinds.data?.some(info => info.name === capture.kind && info.top));
   const capture = captures.find(item => item.kind === state.kind && (!state.stream || item.ref.stream === state.stream)) ?? captures[0];
   const info = kinds.data?.find(item => item.name === capture?.kind);
-  if (kinds.error) return <p role="alert">{kinds.error.message}</p>;
-  if (!capture || !info) return <p role="status">{kinds.isPending ? "Reading sample capabilities…" : "This run has no sampled captures. Open History to inspect its records."}</p>;
+  if (kinds.error) return <InlineError title="Could not read the sample capabilities" error={kinds.error} retrying={kinds.isFetching} onRetry={() => void kinds.refetch()} />;
+  if (kinds.isPending) return <Loading label="Reading sample capabilities…" />;
+  if (!capture || !info) return <DetailEmptyState label="This run has no sampled captures. Open History to inspect its records." />;
   return <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
-    <Tabs tabs={captures.map(item => ({ id: item.ref.stream, label: item.kind }))} value={capture.ref.stream} onChange={stream => { const next = captures.find(item => item.ref.stream === stream); if (!next) throw new Error("Unknown sampled capture"); onChange({ kind: next.kind, stream, frame: "", source: "", metric: "", zoom: "", view: "", filters: {}, search: "", sort: "", paused: false }); }} />
+    <Tabs tabs={captures.map(item => ({ id: item.ref.stream, label: item.kind === "opensearch_top" ? "OpenSearch top" : item.kind }))} value={capture.ref.stream} onChange={stream => { const next = captures.find(item => item.ref.stream === stream); if (!next) throw new Error("Unknown sampled capture"); onChange({ kind: next.kind, stream, frame: "", source: "", metric: "", zoom: "", view: "", filters: {}, search: "", sort: "", paused: false }); }} />
     <CaptureTop key={capture.ref.stream} run={run} capture={capture} info={info} state={state} onChange={onChange} />
   </div>;
 }

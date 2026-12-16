@@ -13,6 +13,7 @@ import (
 var Results = map[string]func(json.RawMessage) (any, error){
 	StatusOp:      func(raw json.RawMessage) (any, error) { return DecodeStatus(raw) },
 	MetricsOp:     func(raw json.RawMessage) (any, error) { return DecodeMetrics(raw) },
+	TelemetryOp:   func(raw json.RawMessage) (any, error) { return DecodeTelemetry(raw) },
 	ThreadsOp:     func(raw json.RawMessage) (any, error) { return DecodeThreads(raw) },
 	ThreadDumpOp:  func(raw json.RawMessage) (any, error) { return DecodeThreadDump(raw) },
 	ThreadStackOp: func(raw json.RawMessage) (any, error) { return DecodeThreadStack(raw) },

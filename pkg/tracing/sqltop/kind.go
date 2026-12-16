@@ -49,13 +49,13 @@ func (p Params) Validate() error {
 // Options are the connection whose running requests a capture samples, which
 // of them it keeps, and how often and how many it records.
 type Options struct {
-	Connection string             `json:"connection,omitempty" clicky:"title=Connection,desc=Postgres or SQL Server connection reference for the database seam"`
+	Connection string             `json:"connection,omitempty" clicky:"title=Connection,desc=Postgres or SQL Server connection reference for the database seam" seams:"connection"`
 	Databases  clicky.MultiFilter `json:"databases,omitempty" clicky:"title=Databases,desc=Database patterns with * wildcards and ! exclusions; empty keeps every database"`
 	Text       clicky.MultiFilter `json:"text,omitempty" clicky:"title=Statement text,desc=SQL text patterns with * wildcards and ! exclusions; bare values match substrings"`
 	Poll       string             `json:"poll,omitempty" clicky:"title=Poll,desc=Poll interval such as 5s"`
 	Top        int                `json:"top,omitempty" clicky:"title=Top,desc=Maximum requests per poll ranked by elapsed time; defaults to 50"`
 	MinElapsed string             `json:"minElapsed,omitempty" clicky:"title=Minimum elapsed,desc=Only record requests running at least this long such as 500ms"`
-	Idle       bool               `json:"idle,omitempty" clicky:"title=Idle sessions,desc=Also record idle sessions; sessions holding an open transaction are always recorded"`
+	Idle       bool               `json:"idle,omitempty" clicky:"title=Idle sessions,desc=Also record idle sessions; sessions holding an open transaction are always recorded" seams:"connection"`
 }
 
 func (o Options) pollInterval() (time.Duration, error) {

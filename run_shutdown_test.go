@@ -19,7 +19,10 @@ import (
 type shutdownReading struct {
 	Reason string `json:"reason"`
 }
-type shutdownCapture struct{ started, release chan struct{} }
+type shutdownCapture struct {
+	started, release chan struct{}
+	intervals        *atomic.Int32
+}
 
 var shutdownKindID atomic.Int64
 
@@ -37,7 +40,9 @@ func (c shutdownCapture) Checkpoint(ctx dbcontext.Context, _ struct{}, out traci
 		return err
 	}
 	if request.Reason == "interval" {
-		close(c.started)
+		if c.intervals.Add(1) == 1 {
+			close(c.started)
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -49,7 +54,9 @@ func (c shutdownCapture) Checkpoint(ctx dbcontext.Context, _ struct{}, out traci
 
 var _ = Describe("Run shutdown checkpoints", func() {
 	It("cancels an interval reading and preserves the final stop reading and manifest", func() {
-		capture := shutdownCapture{started: make(chan struct{}), release: make(chan struct{})}
+		const interval = 10 * time.Millisecond
+		var intervals atomic.Int32
+		capture := shutdownCapture{started: make(chan struct{}), release: make(chan struct{}), intervals: &intervals}
 		DeferCleanup(func() { close(capture.release) })
 		kind := fmt.Sprintf("shutdown_checkpoint_%d", shutdownKindID.Add(1))
 		Expect(traces.Register(traces.Registration{
@@ -61,11 +68,13 @@ var _ = Describe("Run shutdown checkpoints", func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		DeferCleanup(cancel)
 		dataDir := GinkgoT().TempDir()
-		run, err := telltale.Start(ctx, telltale.StartOptions{DataDir: dataDir, Every: 10 * time.Millisecond, Traces: []telltale.TraceSpec{{Kind: kind}}})
+		run, err := telltale.Start(ctx, telltale.StartOptions{DataDir: dataDir, Every: interval, Traces: []telltale.TraceSpec{{Kind: kind}}})
 		Expect(err).NotTo(HaveOccurred())
 		Eventually(capture.started).Should(BeClosed())
+		Consistently(intervals.Load, 3*interval, interval).Should(Equal(int32(1)))
 		cancel()
 		Eventually(run.Done(), time.Second).Should(BeClosed())
+		Expect(intervals.Load()).To(Equal(int32(1)))
 		result, err := run.Wait()
 		Expect(err).NotTo(HaveOccurred())
 		Expect(result.CheckpointErrors).To(BeEmpty())

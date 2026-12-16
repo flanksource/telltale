@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -202,19 +202,37 @@ describe.sequential("OTLP receiver API", () => {
     expect(detail.spans[0]).toMatchObject({
       resource: { replicas: 3 },
       otlp: {
-        resourceSpans: [
-          {
-            scopeSpans: [
-              {
-                scope: { name: "example-api" },
-                spans: [{ events: [{ name: "charged" }] }],
-              },
-            ],
-          },
-        ],
+        traceId,
+        "scope.name": "example-api",
+        events: [{ name: "charged" }],
       },
     });
+    expect(detail.spans[0].otlp).not.toHaveProperty("resourceSpans");
     expect(JSON.stringify(detail)).not.toContain("private-resource-value");
+  });
+  it("reports the receiver inventory and durable ingestion and query rates", async () => {
+    const inventory = await (await fetch(`${apiURL}/api/v1/storage`)).json();
+    const [receiver] = inventory;
+    expect(receiver).toMatchObject({
+      id: expect.stringMatching(/^receiver:v\d+$/), active: true, archived: false, recordCount: 3,
+      kinds: [{ kind: "spans", count: 2 }, { kind: "spans_traces", count: 1 }], sizeBytes: expect.any(Number),
+    });
+    const dataDir = join(testDir, "cache", "telltale");
+    const printed = execFileSync(resolve(".bin/telltale"), ["storage", "--data-dir", dataDir, "--format", "json"], { encoding: "utf8" });
+    expect(JSON.parse(printed)[0]).toMatchObject({ id: receiver.id, active: true, recordCount: 3, kinds: receiver.kinds });
+
+    const path = `/api/v1/storage/${encodeURIComponent(receiver.id)}/history`;
+    const history = await (await fetch(`${apiURL}${path}`)).json();
+    expect(history).toMatchObject({ storeId: receiver.id, bucketSeconds: 60 });
+    expect(history.buckets.some((bucket: { ingestRate: number | null }) => (bucket.ingestRate ?? 0) > 0)).toBe(true);
+    expect(history.buckets.some((bucket: { queryRate: number | null }) => (bucket.queryRate ?? 0) > 0)).toBe(true);
+    const printedHistory = execFileSync(resolve(".bin/telltale"), ["storage", "history", receiver.id, "--data-dir", dataDir, "--format", "json"], { encoding: "utf8" });
+    expect(JSON.parse(printedHistory)).toMatchObject({ storeId: receiver.id, bucketSeconds: 60 });
+    expect((await fetch(`${apiURL}${path}?from=invalid`)).status).toBe(400);
+    expect((await fetch(`${apiURL}/api/v1/storage/missing/history`)).status).toBe(404);
+    const spec = await (await fetch(`${apiURL}/api/openapi.json`)).json();
+    expect(spec.paths["/api/v1/storage"].get).toBeDefined();
+    expect(spec.paths["/api/v1/storage/{storeId}/history"].get).toBeDefined();
   });
   it("deduplicates compressed retries and reports conflicting duplicates", async () => {
     const retried = await fetch(`${apiURL}/v1/traces`, {
@@ -260,8 +278,16 @@ describe.sequential("OTLP receiver API", () => {
     expect(await response.json()).toHaveProperty("message");
   });
   it("keeps received traces readable after restarting with ingestion disabled", async () => {
+    const [receiver] = await (await fetch(`${apiURL}/api/v1/storage`)).json();
+    const historyPath = `/api/v1/storage/${encodeURIComponent(receiver.id)}/history`;
+    const saved = await (await fetch(`${apiURL}${historyPath}`)).json();
     await stop();
     await start(false);
+    expect(await (await fetch(`${apiURL}/api/v1/storage`)).json()).toContainEqual(
+      expect.objectContaining({ id: receiver.id, active: false, recordCount: 3, kinds: receiver.kinds }),
+    );
+    const range = new URLSearchParams({ from: saved.from, until: saved.until });
+    expect(await (await fetch(`${apiURL}${historyPath}?${range}`)).json()).toEqual(saved);
     const response = await fetch(
       `${apiURL}/api/otel/trace/${traceId}?${receiverRun}`,
     );

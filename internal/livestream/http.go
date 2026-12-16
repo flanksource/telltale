@@ -19,9 +19,10 @@ func Serve(w http.ResponseWriter, r *http.Request, follow Follow) {
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	events := make(chan entity.StreamEvent)
-	done := make(chan error, 1)
+	done := make(chan struct{})
+	var followErr error
 	go func() {
-		done <- follow(ctx, func(event entity.StreamEvent) error {
+		followErr = follow(ctx, func(event entity.StreamEvent) error {
 			select {
 			case events <- event:
 				return nil
@@ -42,10 +43,10 @@ func Serve(w http.ResponseWriter, r *http.Request, follow Follow) {
 			if err := writer.Send(event); err != nil {
 				return
 			}
-		case err := <-done:
+		case <-done:
 			if ctx.Err() == nil {
-				if err != nil {
-					_ = writer.Send(entity.StreamEvent{Name: "error", Data: map[string]string{"error": err.Error()}})
+				if followErr != nil {
+					_ = writer.Send(entity.StreamEvent{Name: "error", Data: map[string]string{"error": followErr.Error()}})
 				} else {
 					_ = writer.Send(entity.StreamEvent{Name: "end", Data: struct{}{}})
 				}

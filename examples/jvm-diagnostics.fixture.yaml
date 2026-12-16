@@ -319,7 +319,7 @@ steps:
       Keep this form open while exploring:
       {{.env.WEB_URL}}/jvm/{{.env.DEMO_AGENT}}
 
-      Dedicated capture workspaces:
+      Capture tabs:
       {{.env.WEB_URL}}/jvm/{{.env.DEMO_AGENT}}/instrument?class=Workload&method=compute
       {{.env.WEB_URL}}/jvm/{{.env.DEMO_AGENT}}/traces
       {{.env.WEB_URL}}/jvm/{{.env.DEMO_AGENT}}/notifications
@@ -335,9 +335,11 @@ steps:
 
       Workload state: {{.env.WORKLOAD_URL}}/control/state
 
-      Try JMX Memory attributes and gc(), Workload class/method source,
-      compile-preview and short redefinition captures, Threads and Metrics.
-      The Extensions install operation accepts sdk/java/build/libs/telltale-example-extension.jar.
+      Other tabs to try (the first link above opens the Dashboard):
+      MBeans, for the java.lang Memory attributes and gc(): {{.env.WEB_URL}}/jvm/{{.env.DEMO_AGENT}}/mbeans?mbean=java.lang:type=Memory
+      Classes, for the Workload source, Edit, Compile preview and a leased Apply patch, or Record as capture: {{.env.WEB_URL}}/jvm/{{.env.DEMO_AGENT}}/classes?class=Workload
+      Threads: {{.env.WEB_URL}}/jvm/{{.env.DEMO_AGENT}}/threads
+      Extensions, to install sdk/java/build/libs/telltale-example-extension.jar: {{.env.WEB_URL}}/jvm/{{.env.DEMO_AGENT}}/extensions
 
       Choose Exit and submit to stop the demo server and JVM.
       Cancelling also stops both processes. Artifacts remain in:

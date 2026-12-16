@@ -12,6 +12,7 @@ import (
 	"github.com/flanksource/commons-db/connection/store"
 
 	"github.com/flanksource/telltale"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
 // ValidationError is a definition refused field by field, at the JSON
@@ -53,6 +54,9 @@ type Options struct {
 	// spec.connections, which a default connection is chosen by; nil knows
 	// none, so an entry that would default to a reference is refused.
 	Connections *store.Store
+	// Policies are EgressPolicy resources compiled onto the definition's
+	// proxies to authorize verified callers on endpoints.
+	Policies []policy.EgressPolicy
 }
 
 // Resolved is a definition with every entry named and every entry that names

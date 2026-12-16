@@ -140,8 +140,10 @@ function KindCard({ catalog, kind, draft, onChange }: { kind: Kind } & Omit<Step
       <CatalogCard title={kind.title} summary={kind.summary} armed={armed} cost={kind.cost}
         detail={kind.seams.map(seam => SEAMS[seam].label).join(" · ")}
         icon={<CaptureIcon kind={kind.name} className="size-5" />}
-        action={<DropdownMenu trigger={addButton({ title: kind.title, armed })} align="right"
-          menuLabel={`Where ${kind.title} runs`} items={addItems(catalog, kind, add, () => setDeploying(true))} />}
+        action={catalog.scope
+          ? <Button size="sm" variant="outline" aria-label={`Add ${kind.title}`} onClick={() => add({})}><UiAdd className="mr-1" /> {armed ? "Add another" : "Add"}</Button>
+          : <DropdownMenu trigger={addButton({ title: kind.title, armed })} align="right"
+            menuLabel={`Where ${kind.title} runs`} items={addItems(catalog, kind, add, () => setDeploying(true))} />}
       />
       {deploying && <DeployAgentDialog open onClose={() => setDeploying(false)} onDeployed={agents => add({ seam: "agent", agent: { mode: "id", agents } })} />}
     </>
@@ -193,6 +195,9 @@ function TraceMenuItem({ kind, provider, title, summary, onClick }: {
   );
 }
 
+/** The host backends read from this host or a connection, so a page that arms one agent offers none of them. */
+const backendsOf = (catalog: ArmCatalog, group: (typeof GROUPS)[number]) => (group.id === "query" && !catalog.scope ? CAPTURE_BACKENDS : []);
+
 function AddTraceMenu({ catalog, draft, onChange }: Omit<StepProps, "errors">) {
   return (
     <DropdownMenu role="dialog" align={draft.captures.length ? "right" : "left"} menuLabel="Add a trace"
@@ -204,7 +209,7 @@ function AddTraceMenu({ catalog, draft, onChange }: Omit<StepProps, "errors">) {
           <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {GROUPS.map(group => {
               const kinds = catalog.kinds.filter(kind => kind.group === group.id);
-              const backends = group.id === "query" ? CAPTURE_BACKENDS : [];
+              const backends = backendsOf(catalog, group);
               if (!kinds.length && !backends.length) return null;
               return (
                 <section key={group.id} className="space-y-1">
@@ -268,7 +273,7 @@ export function CapturesStep(props: StepProps) {
         <h3 className="text-sm font-semibold">Add a capture</h3>
         {GROUPS.map(group => {
           const kinds = catalog.kinds.filter(kind => kind.group === group.id);
-          const backends = group.id === "query" ? CAPTURE_BACKENDS : [];
+          const backends = backendsOf(catalog, group);
           if (!kinds.length && !backends.length) return null;
           const logos = group.id === "clicky" || group.id === "captain" ? GROUP_LOGOS[group.id] : undefined;
           return (

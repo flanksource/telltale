@@ -20,7 +20,7 @@ import (
 type UnifiedParams struct {
 	Params
 	Direction     tracehttp.Direction `json:"direction,omitempty" clicky:"title=Direction,desc=Incoming requests outgoing clients or both"`
-	Features      []string            `json:"features,omitempty" clicky:"title=Features,desc=HTTP features to observe"`
+	Features      []string            `json:"features,omitempty" clicky:"title=Features,desc=HTTP features to observe" seams:"self,agent"`
 	DedupWindow   string              `json:"dedupWindow,omitempty" clicky:"title=Dedup window,desc=Store identical exchanges only once within this duration"`
 	dedupDuration time.Duration
 }
@@ -58,10 +58,10 @@ func (p *UnifiedParams) Validate() error {
 		p.dedupDuration = value
 	}
 	if p.Target.Seam == target.Proxy {
-		return p.Options.Validate()
+		return errors.Join(p.Options.Validate(), p.validatePolicies())
 	}
-	if p.configured() {
-		return fmt.Errorf("listen and export configure the proxy: they apply only to the %s seam, not %s", target.Proxy, p.Target.Seam)
+	if p.configured() || len(p.Policies) > 0 {
+		return fmt.Errorf("listen, export, ca and policies configure the proxy: they apply only to the %s seam, not %s", target.Proxy, p.Target.Seam)
 	}
 	return p.httpParams().Validate()
 }

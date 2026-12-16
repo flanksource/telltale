@@ -8,9 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
-	"github.com/Azure/azure-sdk-for-go/sdk/monitor/azquery"
 	"github.com/flanksource/commons-db/connection"
 	dbcontext "github.com/flanksource/commons-db/context"
 	dblogs "github.com/flanksource/commons-db/logs"
@@ -112,12 +109,7 @@ func azureCloud(ctx dbcontext.Context, p Options, endpoint string, emit func(Log
 	if err != nil {
 		return err
 	}
-	config := cloud.AzurePublic
-	config.Services = maps.Clone(config.Services)
-	service := config.Services[azquery.ServiceNameLogs]
-	service.Endpoint = endpoint
-	config.Services[azquery.ServiceNameLogs] = service
-	searcher := azureloganalytics.NewWithClientOptions(connection.AzureConnection{ConnectionName: p.Connection}, nil, &azquery.LogsClientOptions{ClientOptions: policy.ClientOptions{Cloud: config}})
+	searcher := azureloganalytics.NewWithClientOptions(connection.AzureConnection{ConnectionName: p.Connection}, nil, azureloganalytics.ClientOptions{Endpoint: strings.TrimRight(endpoint, "/") + "/v1"})
 	request := azureloganalytics.Request{WorkspaceID: options.WorkspaceID, Query: p.Query}
 	request.Start, request.End, request.Limit = options.Start, options.End, options.Limit
 	if request.Start == "" {

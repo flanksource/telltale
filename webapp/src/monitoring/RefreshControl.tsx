@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { useIsFetching, useQueryClient, type Query } from "@tanstack/react-query";
-import { Button } from "@flanksource/clicky-ui/components";
+import { Button, SegmentedControl } from "@flanksource/clicky-ui/components";
 
 const STORAGE_KEY = "telltale.refreshIntervalMs";
 const CHANGE_EVENT = "telltale-refresh-interval";
 const INTERVALS = [0, 1000, 2000, 5000, 10000, 30000, 60000];
+const OPTIONS = INTERVALS.map(value => ({ id: String(value), label: value === 0 ? "Paused" : `${value / 1000}s` }));
 const monitoringQuery = (query: Query) => /^(top-|rules-)/.test(String(query.queryKey[0]));
 
 function readInterval(): number {
@@ -32,15 +33,16 @@ export function RefreshControl({ minimumIntervalMs = 0 }: { minimumIntervalMs?: 
   const fetching = useIsFetching({ predicate: monitoringQuery });
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <label className="flex items-center gap-2">
-        Refresh interval
-        <select className="rounded border border-border bg-background px-2 py-1" value={interval || 0} onChange={event => {
-          localStorage.setItem(STORAGE_KEY, event.target.value);
+      <SegmentedControl
+        size="sm"
+        aria-label="Refresh interval"
+        options={OPTIONS}
+        value={String(interval || 0)}
+        onChange={value => {
+          localStorage.setItem(STORAGE_KEY, value);
           window.dispatchEvent(new Event(CHANGE_EVENT));
-        }}>
-          {INTERVALS.map(value => <option key={value} value={value}>{value === 0 ? "Paused" : `${value / 1000}s`}</option>)}
-        </select>
-      </label>
+        }}
+      />
       <Button variant="outline" size="sm" disabled={fetching > 0} onClick={() => void client.refetchQueries({ type: "active", predicate: monitoringQuery })}>Refresh now</Button>
       {interval !== false && minimumIntervalMs > interval && (
         <span className="text-muted-foreground">Updates every {Math.ceil(minimumIntervalMs / 100) / 10}s to limit CPU overhead</span>

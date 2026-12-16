@@ -73,6 +73,9 @@ func (s *Store) ReadProfiles(ctx context.Context, options ProfileReadOptions) ([
 		if err != nil && !errors.Is(err, recordstore.ErrNotFound) {
 			return nil, err
 		}
+		if err == nil {
+			s.results.Registry.RecordQuery(ctx)
+		}
 	}
 	return result, nil
 }

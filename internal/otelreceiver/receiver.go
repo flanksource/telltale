@@ -124,6 +124,6 @@ func (r *Receiver) ingest(ctx context.Context, request ptraceotlp.ExportRequest)
 		response.PartialSuccess().SetRejectedSpans(rejected)
 		response.PartialSuccess().SetErrorMessage("invalid or conflicting spans were rejected")
 	}
-	logger.Infof("OTLP export accepted=%d duplicates=%d rejected=%d", outcome.Accepted, outcome.Duplicates, converted.Rejected+outcome.Rejected)
+	logger.Debugf("OTLP export accepted=%d duplicates=%d rejected=%d", outcome.Accepted, outcome.Duplicates, converted.Rejected+outcome.Rejected)
 	return response, nil
 }

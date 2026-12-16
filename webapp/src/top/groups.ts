@@ -59,11 +59,12 @@ export function originText(origin: Origin): string {
   return origin.scope === "system" && origin.owner ? `${source} ${origin.owner}`.trim() : source;
 }
 
-/** A group in the order it is shown, with how deep in the tree it sits. */
-export interface GroupRow {
+/** A shown group and the shown groups under it, siblings in the view's order. */
+export type GroupNode = {
+  key: string;
   group: GroupSample;
-  depth: number;
-}
+  children: GroupNode[];
+};
 
 function sortValue(usage: Usage, key: Exclude<SortKey, "name">): number {
   switch (key) {
@@ -103,39 +104,32 @@ function visibleGroups(groups: GroupSample[], view: GroupsView): GroupSample[] {
   return groups.filter(group => keep.has(group.key));
 }
 
-/**
- * The groups the view shows, as a tree again: each group's children, and the top-level groups, sorted by the view's column; a group whose parent is not shown is top-level.
- * The programs under a synthetic other:<scope> group are listed only when the key is in expanded, or a text filter is set (so a match is never hidden).
- */
+/** The groups the view shows, in the order the frame lists them: those it matches and their ancestors, rolled up under buckets when grouped. */
 export function viewGroups(groups: GroupSample[], view: GroupsView): GroupSample[] {
   const shown = visibleGroups(projectGroups(groups, view.groupBy), view);
   return view.groupBy === "tree" ? shown : rollupGroups(shown);
 }
 
-export function groupRows(groups: GroupSample[], view: GroupsView, expanded: ReadonlySet<string> = new Set(), collapsed: ReadonlySet<string> = new Set()): GroupRow[] {
+/**
+ * The groups the view shows, as a forest: each group's children, and the top-level groups, sorted by the view's column and direction (pinned hogs first); a group whose parent is not shown is top-level.
+ * Which nodes are open is the table's business; the tree always holds every shown group.
+ */
+export function groupTree(groups: GroupSample[], view: GroupsView): GroupNode[] {
   const shown = viewGroups(groups, view);
   const present = new Set(shown.map(group => group.key));
-  const children = new Map<string, GroupSample[]>();
+  const siblings = new Map<string, GroupSample[]>();
   for (const group of shown) {
     const parent = group.parentKey && present.has(group.parentKey) ? group.parentKey : "";
-    children.set(parent, [...(children.get(parent) ?? []), group]);
+    siblings.set(parent, [...(siblings.get(parent) ?? []), group]);
   }
   const sign = view.dir === "desc" ? -1 : 1;
   const compare = (a: GroupSample, b: GroupSample): number =>
     Number(isPinned(b.total, b.sampledAt)) - Number(isPinned(a.total, a.sampledAt)) || sign * (view.sort === "name"
       ? a.name.localeCompare(b.name)
       : sortValue(a.total, view.sort) - sortValue(b.total, view.sort));
-  const rows: GroupRow[] = [];
-  const walk = (parent: string, depth: number) => {
-    for (const group of [...(children.get(parent) ?? [])].sort(compare)) {
-      rows.push({ group, depth });
-      if (isSyntheticOther(group) && !view.q.trim() && (collapsed.has(group.key) || (!expanded.has(group.key) && !isPinned(group.total, group.sampledAt)))) continue;
-      if (group.kind === "bucket" && collapsed.has(group.key) && !view.q.trim()) continue;
-      walk(group.key, depth + 1);
-    }
-  };
-  walk("", 0);
-  return rows;
+  const build = (parent: string): GroupNode[] =>
+    [...(siblings.get(parent) ?? [])].sort(compare).map(group => ({ key: group.key, group, children: build(group.key) }));
+  return build("");
 }
 
 export function formatPercent(value: number | undefined): string {
@@ -148,19 +142,28 @@ export function formatCount(value: number | undefined): string {
 
 const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
 
+/** A count of bytes in the largest unit that keeps it under 1024 as printed: whole bytes, tenths above; a value that rounds up to 1024 in its unit reads as 1 of the next. */
 export function formatBytes(bytes: number | undefined): string {
   if (bytes === undefined) return "–";
+  if (!Number.isFinite(bytes)) throw new Error(`formatBytes: expected a finite number of bytes, got ${bytes}`);
+  const printed = (value: number, unit: number) => (unit === 0 ? Math.round(value) : Math.round(value * 10) / 10);
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
+  while (printed(value, unit) >= 1024 && unit < BYTE_UNITS.length - 1) {
     value /= 1024;
     unit++;
   }
-  return `${unit === 0 ? value : value.toFixed(1).replace(/\.0$/, "")} ${BYTE_UNITS[unit]}`;
+  return `${printed(value, unit)} ${BYTE_UNITS[unit]}`;
 }
 
 export function formatRate(bytesPerSecond: number | undefined): string {
   return bytesPerSecond === undefined ? "–" : `${formatBytes(bytesPerSecond)}/s`;
+}
+
+/** A table cell's text: a dash when unknown, blank when the formatted number is zero (nothing to read), else the formatted value. */
+export function cellText(value: number | undefined, format: (value: number | undefined) => string): string {
+  const text = format(value);
+  return value !== undefined && Number.parseFloat(text) === 0 ? "" : text;
 }
 
 function truncate(text: string, width: number): string {
