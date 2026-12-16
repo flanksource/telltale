@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"cel.dev/cel-go/cel"
 	dbcontext "github.com/flanksource/commons-db/context"
 	"github.com/flanksource/commons-db/query"
 	"github.com/flanksource/commons-db/query/profilestore"
-	"github.com/flanksource/gomplate/v3"
-	"github.com/google/cel-go/cel"
+	"github.com/flanksource/gomplate/v4"
 )
 
 func (q Query) predicate(ctx context.Context) (*query.RowExpr, error) {
