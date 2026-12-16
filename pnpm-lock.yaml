@@ -54,8 +54,8 @@ importers:
         specifier: ^3.0.318
         version: 3.0.318(react@19.3.1)(zod@4.6.7)
       '@flanksource/clicky-ui':
-        specifier: 0.3.86
-        version: 0.3.86(@ai-sdk/react@3.0.318(react@19.3.1)(zod@4.6.7))(@tanstack/react-query@5.104.5(@types/react@19.3.0)(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ai@6.0.315(zod@4.6.7))(monaco-editor@0.48.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.10.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@17.0.2)(react@19.3.1)(redux@5.0.1))(tailwindcss@4.3.3)(yjs@13.6.33)
+        specifier: 0.3.106
+        version: 0.3.106(@ai-sdk/react@3.0.318(react@19.3.1)(zod@4.6.7))(@tanstack/react-query@5.104.5(@types/react@19.3.0)(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ai@6.0.315(zod@4.6.7))(monaco-editor@0.48.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.10.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@17.0.2)(react@19.3.1)(redux@5.0.1))(tailwindcss@4.3.3)(yjs@13.6.33)
       '@monaco-editor/react':
         specifier: ^4.7.0
         version: 4.7.0(monaco-editor@0.48.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -172,8 +172,8 @@ packages:
     resolution: {integrity: sha512-Vd/9EVDiu6PPJt9yAh6roZP6El1xHrdvIVGjyBsHR0RYwNHgL7FJPyIIW4fANJNG6FtyZfvlRPpFI4ZM/lubvw==}
     engines: {node: '>=18'}
 
-  '@flanksource/clicky-ui@0.3.86':
-    resolution: {integrity: sha512-Uz4189ceU4pyNENZIrzrlP+1MocItsGPZQ2Rb8bWIuYBTHdVbzbh5fnlZRFieyP6JOBfQOkm+tHzA0Kpz4dXNQ==}
+  '@flanksource/clicky-ui@0.3.106':
+    resolution: {integrity: sha512-YERpZgs5Xv5iQaEEA85VBNeC+IApMtSwkwKMFnROJ3Yx+W8NOYRDRtO8+r7JehwauaZMgMNEZT8IoWaeR951fQ==}
     peerDependencies:
       '@ai-sdk/react': ^3.0.0
       '@mdxeditor/editor': ^4.0.4
@@ -219,8 +219,8 @@ packages:
       streamdown:
         optional: true
 
-  '@flanksource/icons@1.0.65':
-    resolution: {integrity: sha512-Z8EW8V0c4YJWs529wS3RNrN/1Q65eYgxqrkln3djUzBLg3acfHLYUGmXoSBQnPXQSGO4No+2wr9uLVsnE53wlA==}
+  '@flanksource/icons@1.0.66':
+    resolution: {integrity: sha512-xhA7z6actm24wPILQ02L9IOzZlsvaEqRvSX0HiJdTc8mdAIPg9GaMS1kF80PC84qqicRlauRL1h1vRiz8JttlA==}
     peerDependencies:
       react: '*'
 
@@ -1864,7 +1864,7 @@ snapshots:
 
   '@csstools/css-tokenizer@3.0.4': {}
 
-  '@flanksource/clicky-ui@0.3.86(@ai-sdk/react@3.0.318(react@19.3.1)(zod@4.6.7))(@tanstack/react-query@5.104.5(@types/react@19.3.0)(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ai@6.0.315(zod@4.6.7))(monaco-editor@0.48.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.10.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@17.0.2)(react@19.3.1)(redux@5.0.1))(tailwindcss@4.3.3)(yjs@13.6.33)':
+  '@flanksource/clicky-ui@0.3.106(@ai-sdk/react@3.0.318(react@19.3.1)(zod@4.6.7))(@tanstack/react-query@5.104.5(@types/react@19.3.0)(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ai@6.0.315(zod@4.6.7))(monaco-editor@0.48.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.10.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@17.0.2)(react@19.3.1)(redux@5.0.1))(tailwindcss@4.3.3)(yjs@13.6.33)':
     dependencies:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/commands': 6.11.1
@@ -1873,7 +1873,7 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.15
-      '@flanksource/icons': 1.0.65(react@19.3.1)
+      '@flanksource/icons': 1.0.66(react@19.3.1)
       '@floating-ui/react': 0.27.20(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@lexical/react': 0.35.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(yjs@13.6.33)
       '@medv/finder': 4.0.2
@@ -1911,7 +1911,7 @@ snapshots:
       - '@babel/template'
       - yjs
 
-  '@flanksource/icons@1.0.65(react@19.3.1)':
+  '@flanksource/icons@1.0.66(react@19.3.1)':
     dependencies:
       react: 19.3.1
 

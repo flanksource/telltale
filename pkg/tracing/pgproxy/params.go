@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/flanksource/commons-db/query"
@@ -31,7 +32,7 @@ const defaultListen = "127.0.0.1:0"
 type Options struct {
 	// DSN is the upstream postgres://, with $VAR references expanded. Empty
 	// falls back to GAVEL_DB_DSN, then DATABASE_URL.
-	DSN string `json:"dsn,omitempty" clicky:"title=Upstream DSN,desc=The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL"`
+	DSN string `json:"dsn,omitempty" clicky:"title=Upstream DSN,desc=The postgres:// URL to proxy with $VAR references expanded; empty reads the named DSN variable or GAVEL_DB_DSN then DATABASE_URL"`
 	// Env names the variable a process reads its DSN from, such as FIN_DB_URL.
 	// When DSN is unset the upstream is read from it, and the proxied DSN is
 	// exported under it so a process that reads only that variable is observed.
@@ -52,6 +53,18 @@ type Options struct {
 	// so several proxies in one run each point the command at their own
 	// database. Env is exported either way.
 	Export []string `json:"export,omitempty" clicky:"title=Export,desc=The only variables the proxied DSN is exported under instead of GAVEL_DB_DSN DATABASE_URL and the PG* variables"`
+}
+
+// ExportNames lists the environment variables the proxy may set on the command.
+func (p Options) ExportNames() []string {
+	names := slices.Clone(p.Export)
+	if len(names) == 0 {
+		names = append(slices.Clone(dsnEnvKeys), "PGHOST", "PGPORT", "PGSSLMODE", "PGDATABASE", "PGUSER")
+	}
+	if p.Env != "" && !slices.Contains(names, p.Env) {
+		names = append(names, p.Env)
+	}
+	return names
 }
 
 // Params are a capture's Options on the seam it is armed through.

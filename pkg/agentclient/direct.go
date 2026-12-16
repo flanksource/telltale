@@ -60,6 +60,7 @@ func DialHTTP(ctx context.Context, endpoint HTTPEndpoint) (*Agent, error) {
 	maps.Copy(resource, endpoint.Resource)
 	maps.Copy(resource, hello.Resource)
 	agent := &Agent{done: make(chan struct{}), Hello: protocol.Hello{AgentID: endpoint.ID, Service: resource["service.name"], SDKVersion: hello.SDKVersion, Protocol: hello.Protocol, Started: hello.Started, Runtime: hello.Runtime, Resource: resource, Probes: hello.Probes, Ops: hello.Ops}}
+	agent.Hello.AllowMutation = hello.AllowMutation
 	agent.transport = &httpTransport{agent: agent, client: client, poll: poll, ops: hello.Ops, captures: make(map[*Session]*httpCapture)}
 	return agent, nil
 }

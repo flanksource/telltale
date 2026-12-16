@@ -176,6 +176,9 @@ func (a *Agent) validateArm(request ArmRequest) error {
 		if request.Mutates && !request.AllowMutation {
 			return fmt.Errorf("probe %s: caller mutation disabled", request.Probe)
 		}
+		if request.Mutates && a.Hello.AllowMutation != nil && !*a.Hello.AllowMutation {
+			return fmt.Errorf("probe %s: agent mutation disabled", request.Probe)
+		}
 		return nil
 	}
 	return fmt.Errorf("agent %s does not advertise probe %q", a.Hello.AgentID, request.Probe)

@@ -33,6 +33,9 @@ spec:
     go:
       pprof:
         - profile: mutex
+      logs:
+        - agent: {selector: {service.name: example}}
+          levels: {root: debug}
     jvm:
       http:
         - agent: {selector: {service.name: example}}

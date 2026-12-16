@@ -1,5 +1,6 @@
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
-import type { DraftError, JsonSchema } from "./model";
+import type { TraceTarget } from "../traces/api";
+import type { DraftError, JsonSchema, Seam } from "./model";
 
 const ajv = new Ajv2020({ allErrors: true, strict: false, validateFormats: false });
 const validators = new WeakMap<JsonSchema, ValidateFunction>();
@@ -44,9 +45,35 @@ export function argumentProperties(schema: JsonSchema, value: Record<string, unk
   return fields;
 }
 
-export function visibleArguments(schema: JsonSchema, value: Record<string, unknown>): Record<string, unknown> {
-  const fields = argumentProperties(schema, value);
-  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "target" && fields[key]?.["x-hidden"] !== true));
+export function argumentAvailable(field: JsonSchema | undefined, seam: Seam | "self"): boolean {
+  const seams = field?.["x-telltale-seams"] as string[] | undefined;
+  return !seams || seams.includes(seam);
+}
+
+export function visibleArguments(schema: JsonSchema, value: Record<string, unknown>, seam: Seam | "self"): Record<string, unknown> {
+  const { target, ...params } = value;
+  return visibleProperties(schema, params, { ...value, target: { ...target as object, seam } }, seam);
+}
+
+export function visibleTarget(schema: JsonSchema, target: TraceTarget, seam: Seam | "self"): TraceTarget {
+  const field = schema.properties?.target;
+  if (!field) return target.seam ? { seam: target.seam } : {};
+  const value = { ...target };
+  if (!Object.keys(value.selector ?? {}).length) delete value.selector;
+  return visibleProperties(field, value, { ...value, seam }, seam);
+}
+
+function visibleProperties(schema: JsonSchema, value: Record<string, unknown>, condition: Record<string, unknown>, seam: Seam | "self"): Record<string, unknown> {
+  const fields = argumentProperties(schema, condition);
+  return Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => {
+    const field = fields[key];
+    if (field?.["x-hidden"] === true || !argumentAvailable(field, seam)) return [];
+    if (field?.properties && entry && typeof entry === "object" && !Array.isArray(entry)) {
+      const nested = entry as Record<string, unknown>;
+      return [[key, visibleProperties(field, nested, nested, seam)]];
+    }
+    return [[key, entry]];
+  }));
 }
 
 export function connectionTypes(field: JsonSchema | undefined): string[] {
