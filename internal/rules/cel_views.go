@@ -1,11 +1,12 @@
 package rules
 
 import (
-	"github.com/flanksource/telltale/pkg/tracing/groups"
-	"github.com/google/cel-go/common/types"
-	"github.com/google/cel-go/common/types/ref"
 	"reflect"
 	"strings"
+
+	"cel.dev/cel-go/common/types"
+	"cel.dev/cel-go/common/types/ref"
+	"github.com/flanksource/telltale/pkg/tracing/groups"
 )
 
 type viewAdapter struct{ types.Adapter }
