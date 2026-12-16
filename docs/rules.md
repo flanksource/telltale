@@ -72,7 +72,7 @@ Process targets expose `key`, `pid`, `ppid`, `name`, `command`, `context`, `core
 
 Every hook accepts an optional positive `timeout`, defaulting to `10s`. Executable output is capped at 64 KiB per stream; cancellation stops its isolated process group. No automatic retries occur. Hook dispatch is serialized; identical built-in actions from one snapshot are coalesced and retain each incident's result.
 
-Captain control checks `/api/captain/sessions/<id>/chat` for a running interruptible session, then calls its interrupt endpoint. cmux verifies the live anchor in the exact workspace/surface before sending the configured key. Missing or ambiguous attribution fails visibly. Process actions refuse stale identities, PID 1, the monitor, its ancestors, and other users' processes.
+Captain control checks `/api/v1/sessions/<id>/chat` for a running interruptible session, then calls its interrupt endpoint. cmux verifies the live anchor in the exact workspace/surface before sending the configured key. Missing or ambiguous attribution fails visibly. Process actions refuse stale identities, PID 1, the monitor, its ancestors, and other users' processes.
 
 For a Captain-controlled session:
 

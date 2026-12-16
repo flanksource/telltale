@@ -3,7 +3,7 @@ module github.com/flanksource/telltale/sdk/otel
 go 1.27.4
 
 require (
-	github.com/flanksource/telltale/sdk v0.0.10
+	github.com/flanksource/telltale/sdk v0.0.11
 	github.com/onsi/ginkgo/v2 v2.33.1
 	github.com/onsi/gomega v1.44.0
 	go.opentelemetry.io/otel v1.47.0
@@ -15,7 +15,7 @@ require (
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
-	github.com/flanksource/commons v1.66.0 // indirect
+	github.com/flanksource/commons v1.67.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-task/slim-sprig/v3 v3.0.0 // indirect
