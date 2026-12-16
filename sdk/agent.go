@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -54,7 +55,7 @@ type Agent struct {
 	authTimeout time.Duration
 }
 
-// Start starts a local listener and writes its private discovery file.
+// Start keeps in-process and hub access available if Unix sockets are unavailable.
 func Start(options Options) (*Agent, error) {
 	if options.BlockProfileRate < 0 {
 		return nil, fmt.Errorf("block profile rate must be non-negative")
@@ -86,37 +87,29 @@ func Start(options Options) (*Agent, error) {
 	}
 	options.AllowMutation = options.AllowMutation || os.Getenv("TELLTALE_ALLOW_MUTATION") == "1"
 	options.DetectCloud = options.DetectCloud || os.Getenv("TELLTALE_DETECT_CLOUD") == "1"
-	listener, portFile, err := openListener(options.Listen, options.ConfigDir)
-	if err != nil {
-		return nil, err
-	}
 	agent := newAgent(options)
 	if options.Dial != "" {
 		var id [16]byte
 		if _, err := rand.Read(id[:]); err != nil {
-			_ = listener.Close()
 			return nil, fmt.Errorf("agent identity: %w", err)
 		}
 		agent.dialID = "agent-" + hex.EncodeToString(id[:])
 	}
-	agent.listener = listener
-	agent.endpoint.Addr = listener.Addr().String()
-	agent.portFile = portFile
-	if err := agent.writePortFile(); err != nil {
-		_ = listener.Close()
-		return nil, fmt.Errorf("write agent discovery file: %w", err)
+	if err := agent.openListener(); err != nil {
+		return nil, err
 	}
 	profileMu.Lock()
 	if blockSessions != 0 {
 		profileMu.Unlock()
-		_ = listener.Close()
-		_ = os.Remove(agent.portFile)
+		_ = agent.Close()
 		return nil, fmt.Errorf("cannot start agent while block profiling is armed")
 	}
 	blockBaseline = options.BlockProfileRate
 	runtime.SetBlockProfileRate(blockBaseline)
 	profileMu.Unlock()
-	go agent.accept()
+	if agent.listener != nil {
+		go agent.accept()
+	}
 	if options.Dial != "" {
 		agent.dialDone = make(chan struct{})
 		agent.dialStop = make(chan struct{})
@@ -125,38 +118,59 @@ func Start(options Options) (*Agent, error) {
 	return agent, nil
 }
 
-func openListener(listen, config string) (net.Listener, string, error) {
+func (a *Agent) openListener() error {
+	listen, config := a.options.Listen, a.options.ConfigDir
 	if config == "" {
 		var err error
 		config, err = os.UserConfigDir()
 		if err != nil {
-			return nil, "", fmt.Errorf("agent config directory: %w", err)
+			return fmt.Errorf("agent config directory: %w", err)
 		}
 	}
 	dir := filepath.Join(config, "telltale", "agents")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, "", fmt.Errorf("agent directory: %w", err)
-	}
 	network, address := "unix", filepath.Join(dir, strconv.Itoa(os.Getpid())+".sock")
 	if listen == "tcp" {
 		network, address = "tcp", "127.0.0.1:0"
 	} else if listen != "" {
-		return nil, "", fmt.Errorf("agent listen %q: expected tcp or empty", listen)
+		return fmt.Errorf("agent listen %q: expected tcp or empty", listen)
+	} else if limit := len(syscall.RawSockaddrUnix{}.Path) - 1; len(address) > limit {
+		a.warnNoSocket(fmt.Sprintf("Unix socket path too long (%d bytes, maximum %d): %s", len(address), limit, address))
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return fmt.Errorf("agent directory: %w", err)
 	}
 	portFile := filepath.Join(dir, strconv.Itoa(os.Getpid())+".json")
 	if err := removeStaleFile(portFile); err != nil {
-		return nil, "", err
+		return err
 	}
 	if network == "unix" {
 		if err := removeStaleSocket(address); err != nil {
-			return nil, "", err
+			return err
 		}
 	}
 	listener, err := net.Listen(network, address)
 	if err != nil {
-		return nil, "", fmt.Errorf("agent listen: %w", err)
+		if network == "unix" && (errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EOPNOTSUPP)) {
+			a.warnNoSocket(err.Error())
+			return nil
+		}
+		return fmt.Errorf("agent listen: %w", err)
 	}
-	return listener, portFile, nil
+	a.listener = listener
+	a.endpoint.Addr = listener.Addr().String()
+	a.portFile = portFile
+	if err := a.writePortFile(); err != nil {
+		_ = listener.Close()
+		return fmt.Errorf("write agent discovery file: %w", err)
+	}
+	return nil
+}
+
+func (a *Agent) warnNoSocket(reason string) {
+	message := "Telltale local listener disabled: " + reason
+	a.warnings = append(a.warnings, message)
+	slog.Warn(message)
 }
 
 func (a *Agent) writePortFile() error {

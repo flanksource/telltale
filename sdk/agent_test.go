@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -65,6 +66,19 @@ var _ = Describe("loopback agent", func() {
 		Expect(a.listener.Close()).To(Succeed())
 		Eventually(func() bool { _, err := os.Stat(a.portFile); return errors.Is(err, os.ErrNotExist) }).Should(BeTrue())
 		_ = a.Close()
+	})
+	It("warns and keeps in-process diagnostics when the Unix socket path is too long", func() {
+		dir := filepath.Join(GinkgoT().TempDir(), strings.Repeat("é", 60))
+		agent, err := Start(Options{ConfigDir: dir})
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(agent.Close)
+		Expect(agent.listener).To(BeNil())
+		Expect(dir).NotTo(BeADirectory())
+		stream := agent.Connect()
+		DeferCleanup(stream.Close)
+		_, hello, err := protocol.Authenticate(stream, agent.endpoint.Token)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(hello.Warnings).To(ContainElement(ContainSubstring("Unix socket path too long")))
 	})
 	It("replaces a stale Unix socket", func() {
 		GinkgoT().Setenv("HOME", GinkgoT().TempDir())
