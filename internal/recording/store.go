@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,7 +36,7 @@ type run struct {
 }
 type store struct {
 	sync.Mutex
-	dir         string
+	root        *os.Root
 	used, limit int64
 	runs        map[string]*run
 }
@@ -44,29 +45,40 @@ func openStore(dir string, limit int64) (*store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	dirs, err := os.ReadDir(dir)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
-	s := &store{dir: dir, limit: limit, runs: map[string]*run{}}
+	s := &store{root: root, limit: limit, runs: map[string]*run{}}
+	if err := s.load(); err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	return s, nil
+}
+
+func (s *store) load() error {
+	dirs, err := fs.ReadDir(s.root.FS(), ".")
+	if err != nil {
+		return err
+	}
 	for _, d := range dirs {
 		if !d.IsDir() || !validID.MatchString(d.Name()) {
 			continue
 		}
 		r := new(run)
-		b, err := os.ReadFile(filepath.Join(dir, d.Name(), "meta"))
+		b, err := s.root.ReadFile(filepath.Join(d.Name(), "meta"))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err = json.Unmarshal(b, &r.meta); err != nil {
-			return nil, err
+			return err
 		}
 		if r.ID != d.Name() {
-			return nil, errors.New("recording ID mismatch")
+			return errors.New("recording ID mismatch")
 		}
-		files, err := os.ReadDir(filepath.Join(dir, r.ID))
+		files, err := fs.ReadDir(s.root.FS(), r.ID)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		r.Size = reserve
 		for _, f := range files {
@@ -75,7 +87,7 @@ func openStore(dir string, limit int64) (*store, error) {
 			}
 			info, err := f.Info()
 			if err != nil {
-				return nil, err
+				return err
 			}
 			r.Size += info.Size()
 		}
@@ -83,11 +95,11 @@ func openStore(dir string, limit int64) (*store, error) {
 		s.used += r.Size
 		if r.Finished.IsZero() {
 			if err := s.finish(r, "", "recording interrupted by restart"); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
-	return s, s.prune(0)
+	return s.prune(0)
 }
 func (s *store) save(r *run) error {
 	b, err := json.Marshal(r.meta)
@@ -97,11 +109,11 @@ func (s *store) save(r *run) error {
 	if len(b) > reserve {
 		return errors.New("metadata too large")
 	}
-	path := filepath.Join(s.dir, r.ID)
-	if err = os.WriteFile(filepath.Join(path, "pending"), b, 0600); err != nil {
+	pending := filepath.Join(r.ID, "pending")
+	if err = s.root.WriteFile(pending, b, 0600); err != nil {
 		return err
 	}
-	return os.Rename(filepath.Join(path, "pending"), filepath.Join(path, "meta"))
+	return s.root.Rename(pending, filepath.Join(r.ID, "meta"))
 }
 func (s *store) start(m meta) (*run, error) {
 	if !validID.MatchString(m.ID) || s.runs[m.ID] != nil || m.Started.IsZero() {
@@ -113,11 +125,11 @@ func (s *store) start(m meta) (*run, error) {
 	r := &run{meta: m}
 	r.Size = reserve
 	r.Finished = time.Time{}
-	if err := os.Mkdir(filepath.Join(s.dir, r.ID), 0700); err != nil {
+	if err := s.root.Mkdir(r.ID, 0700); err != nil {
 		return nil, err
 	}
 	if err := s.save(r); err != nil {
-		return nil, errors.Join(err, os.RemoveAll(filepath.Join(s.dir, r.ID)))
+		return nil, errors.Join(err, s.root.RemoveAll(r.ID))
 	}
 	s.used += reserve
 	s.runs[r.ID] = r
@@ -143,7 +155,7 @@ func (s *store) prune(extra int64) error {
 		if time.Since(r.Finished) < retention && s.used+extra <= s.limit {
 			break
 		}
-		if err := os.RemoveAll(filepath.Join(s.dir, r.ID)); err != nil {
+		if err := s.root.RemoveAll(r.ID); err != nil {
 			return err
 		}
 		delete(s.runs, r.ID)
@@ -161,7 +173,7 @@ func (s *store) append(r *run, kind string, b []byte) error {
 			return err
 		}
 	}
-	f, err := os.OpenFile(filepath.Join(s.dir, r.ID, kind), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	f, err := s.root.OpenFile(filepath.Join(r.ID, kind), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		return err
 	}
