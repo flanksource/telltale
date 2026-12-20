@@ -12,16 +12,16 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/ebitengine/purego v0.10.2
 	github.com/elazarl/goproxy v1.7.2
-	github.com/flanksource/captain v0.0.118
-	github.com/flanksource/clicky v1.21.102
-	github.com/flanksource/clicky/valkey v1.21.101
+	github.com/flanksource/captain v0.0.126
+	github.com/flanksource/clicky v1.21.124
+	github.com/flanksource/clicky/valkey v1.21.117
 	github.com/flanksource/commons v1.67.0
-	github.com/flanksource/commons-db v0.1.119
-	github.com/flanksource/commons-db/cmd/query v0.1.119
-	github.com/flanksource/commons-db/recordstore v0.1.119
+	github.com/flanksource/commons-db v0.1.129
+	github.com/flanksource/commons-db/cmd/query v0.1.129
+	github.com/flanksource/commons-db/recordstore v0.1.129
 	github.com/flanksource/deps v1.0.60
 	github.com/flanksource/gavel/sdk v0.1.1
-	github.com/flanksource/gomplate/v3 v3.24.91
+	github.com/flanksource/gomplate/v4 v4.0.13
 	github.com/flanksource/sqlglot-go v1.7.15
 	github.com/flanksource/telltale/sdk v0.0.11
 	github.com/flanksource/telltale/sdk/captain v0.0.11
@@ -165,9 +165,7 @@ require (
 	github.com/fergusstrange/embedded-postgres v1.34.0 // indirect
 	github.com/firebase/genkit/go v1.13.1 // indirect
 	github.com/flanksource/clicky/cache/swr v1.21.124-0.20261215202153-1e10c7a3b9d7 // indirect
-	github.com/flanksource/gomplate/v4 v4.0.13 // indirect
 	github.com/flanksource/is-healthy v1.0.93 // indirect
-	github.com/flanksource/kubectl-neat v1.0.5 // indirect
 	github.com/flanksource/sandbox-runtime v1.0.2 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.1 // indirect
 	github.com/geoffgarside/ber v1.2.0 // indirect
@@ -338,7 +336,6 @@ require (
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/yuin/goldmark v1.8.7 // indirect
-	github.com/yuin/gopher-lua v1.1.1 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	github.com/zclconf/go-cty v1.18.1 // indirect
 	github.com/zclconf/go-cty-yaml v1.2.0 // indirect
