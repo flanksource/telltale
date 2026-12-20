@@ -29,6 +29,12 @@ tasks:
       - go run ./hack/cloudflareops
       - ./sdk/java/gradlew -p sdk/java jvmCatalog
 
+  recorder:
+    desc: Compile the standalone Unix socket recording daemon
+    cmds:
+      - mkdir -p .bin
+      - go build -trimpath -ldflags '-s -w -X main.version={{.VERSION}}' -o .bin/telltaled ./cmd/telltaled
+
   binary:
     desc: Compile the binary with existing embedded assets
     cmds:
