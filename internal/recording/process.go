@@ -3,7 +3,9 @@ package recording
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,8 +18,10 @@ import (
 	ps "github.com/shirou/gopsutil/v4/process"
 )
 
+const cgroupDir = "/sys/fs/cgroup"
+
 func validGroup(group string, pid int) bool {
-	return pid > 0 && strings.HasPrefix(group, "/sys/fs/cgroup/") && filepath.Clean(group) == group
+	return pid > 0 && strings.HasPrefix(group, cgroupDir+"/") && filepath.Clean(group) == group
 }
 
 type point struct {
@@ -42,6 +46,9 @@ func safe(value string) string {
 	return value
 }
 func sample(ctx context.Context, pid int, at time.Time) (point, error) {
+	if pid <= 0 || pid > math.MaxInt32 {
+		return point{}, fmt.Errorf("invalid process ID %d", pid)
+	}
 	p, err := ps.NewProcessWithContext(ctx, int32(pid))
 	if err != nil {
 		return point{}, err
@@ -105,17 +112,22 @@ func (o *observer) diff(obs processcapture.FacetObservation) error {
 	return nil
 }
 func (o *observer) tick(ctx context.Context, h header, at time.Time) error {
-	b, err := os.ReadFile(filepath.Join(h.Group, "cgroup.procs"))
+	group := strings.TrimPrefix(h.Group, cgroupDir+"/")
+	root, err := os.OpenRoot(cgroupDir)
 	if err != nil {
+		return err
+	}
+	b, err := root.ReadFile(filepath.Join(group, "cgroup.procs"))
+	if err := errors.Join(err, root.Close()); err != nil {
 		return err
 	}
 	var pids []int
 	for _, id := range strings.Fields(string(b)) {
-		pid, err := strconv.Atoi(id)
-		if err != nil {
-			return err
+		pid, err := strconv.ParseInt(id, 10, 32)
+		if err != nil || pid <= 0 {
+			return fmt.Errorf("invalid process ID %q in cgroup.procs", id)
 		}
-		pids = append(pids, pid)
+		pids = append(pids, int(pid))
 	}
 	descriptors, err := process.Descriptors(ctx, pids...)
 	if err != nil {
@@ -131,7 +143,7 @@ func (o *observer) tick(ctx context.Context, h header, at time.Time) error {
 			return fmt.Errorf("process metrics unavailable for %d", pid)
 		}
 		membership, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
-		if err != nil || !strings.Contains(string(membership), ":"+strings.TrimPrefix(h.Group, "/sys/fs/cgroup")+"\n") {
+		if err != nil || !strings.Contains(string(membership), ":/"+group+"\n") {
 			continue
 		}
 		if err = o.record(o.run, "processes", p); err != nil {

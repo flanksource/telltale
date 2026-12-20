@@ -38,6 +38,11 @@ func Serve(ctx context.Context, socket, dir, version string) error {
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err := s.root.Close(); err != nil {
+			log.Print(err)
+		}
+	}()
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /recordings", s.capture)
 	mux.HandleFunc("GET /recordings", s.query)
@@ -204,7 +209,7 @@ func (s *store) query(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "invalid offset", 400)
 		return
 	}
-	page, err := readPage(filepath.Join(s.dir, r.ID, kind), offset)
+	page, err := s.readPage(r.ID, kind, offset)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
@@ -213,10 +218,10 @@ func (s *store) query(w http.ResponseWriter, req *http.Request) {
 		log.Print(err)
 	}
 }
-func readPage(path string, offset int64) ([]byte, error) {
+func (s *store) readPage(id, kind string, offset int64) ([]byte, error) {
 	var rows = []json.RawMessage{}
 	more := false
-	f, err := os.Open(path)
+	f, err := s.root.Open(filepath.Join(id, kind))
 	if err == nil {
 		defer func() {
 			if err := f.Close(); err != nil {

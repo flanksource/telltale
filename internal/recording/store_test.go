@@ -1,22 +1,39 @@
 package recording
 
 import (
+	"context"
 	"encoding/json"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+	"time"
+
 	"github.com/flanksource/clicky/process"
 	"github.com/flanksource/telltale/pkg/tracing/processcapture"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"path/filepath"
-	"testing"
-	"time"
 )
 
 func TestRecording(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "Recording") }
 
 var _ = Describe("managed recording", func() {
+	It("rejects process IDs outside the positive int32 range before sampling", func() {
+		pids := []int{0, -1}
+		if strconv.IntSize > 32 {
+			overflow := int64(math.MaxInt32) + 1
+			pids = append(pids, int(overflow))
+		}
+		for _, pid := range pids {
+			_, err := sample(context.Background(), pid, time.Now())
+			Expect(err).To(MatchError(ContainSubstring("invalid process ID")))
+		}
+	})
 	It("retains file, listening socket and peer transitions independently", func() {
 		s, err := openStore(GinkgoT().TempDir(), 1<<20)
 		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(s.root.Close)
 		r, err := s.start(meta{ID: "ab", Started: time.Now()})
 		Expect(err).NotTo(HaveOccurred())
 		o := observer{state: processcapture.NewFacetState(), store: s, run: r}
@@ -30,7 +47,7 @@ var _ = Describe("managed recording", func() {
 		obs.Exited = true
 		Expect(o.diff(obs)).To(Succeed())
 		for _, kind := range []string{"files", "sockets", "connections"} {
-			b, err := readPage(filepath.Join(s.dir, r.ID, kind), 0)
+			b, err := s.readPage(r.ID, kind, 0)
 			Expect(err).NotTo(HaveOccurred())
 			var page struct{ Rows []processcapture.FacetEvent }
 			Expect(json.Unmarshal(b, &page)).To(Succeed())
@@ -42,6 +59,7 @@ var _ = Describe("managed recording", func() {
 	It("evicts completed runs oldest first and removes expired recordings", func() {
 		s, err := openStore(GinkgoT().TempDir(), 3*reserve)
 		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(s.root.Close)
 		for _, id := range []string{"aa", "bb", "cc", "dd"} {
 			r, err := s.start(meta{ID: id, Started: time.Now()})
 			Expect(err).NotTo(HaveOccurred())
@@ -59,25 +77,28 @@ var _ = Describe("managed recording", func() {
 	It("pages a live stream without skipping the first row of the next page", func() {
 		s, err := openStore(GinkgoT().TempDir(), 1<<20)
 		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(s.root.Close)
 		r, err := s.start(meta{ID: "aa", Started: time.Now()})
 		Expect(err).NotTo(HaveOccurred())
 		for i := 0; i < 501; i++ {
 			Expect(s.record(r, "output", i)).To(Succeed())
 		}
-		path := filepath.Join(s.dir, r.ID, "output")
-		b, err := readPage(path, 0)
-		Expect(err).NotTo(HaveOccurred())
+		path := "/recordings?id=" + r.ID + "&kind=output"
+		response := httptest.NewRecorder()
+		s.query(response, httptest.NewRequest(http.MethodGet, path, nil))
+		Expect(response.Code).To(Equal(http.StatusOK))
 		var page struct {
 			Rows []int
 			Next int64
 			More bool
 		}
-		Expect(json.Unmarshal(b, &page)).To(Succeed())
+		Expect(json.Unmarshal(response.Body.Bytes(), &page)).To(Succeed())
 		Expect(page.More).To(BeTrue())
 		Expect(page.Rows).To(HaveLen(500))
-		b, err = readPage(path, page.Next)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(json.Unmarshal(b, &page)).To(Succeed())
+		response = httptest.NewRecorder()
+		s.query(response, httptest.NewRequest(http.MethodGet, path+"&offset="+strconv.FormatInt(page.Next, 10), nil))
+		Expect(response.Code).To(Equal(http.StatusOK))
+		Expect(json.Unmarshal(response.Body.Bytes(), &page)).To(Succeed())
 		Expect(page.Rows).To(Equal([]int{500}))
 		Expect(page.More).To(BeFalse())
 	})
@@ -88,8 +109,10 @@ var _ = Describe("managed recording", func() {
 		r, err := s.start(meta{ID: "aa", Started: time.Now()})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(s.append(r, "stdout", make([]byte, 16384))).To(HaveOccurred())
+		Expect(s.root.Close()).To(Succeed())
 		recovered, err := openStore(dir, 16384)
 		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(recovered.root.Close)
 		Expect(recovered.runs["aa"].Reason).To(ContainSubstring("interrupted"))
 	})
 })
