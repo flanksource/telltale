@@ -1,7 +1,7 @@
 //go:build wasip1
 
-// Command gateway-wasm is the gateway Worker's judge, as a WebAssembly
-// library. The Worker copies JSON into memory it gets from alloc, passes its
+// Command gateway-wasm judges requests for the policy checker in gateway/, as a
+// WebAssembly library. The checker copies JSON into memory it gets from alloc, passes its
 // address and size, and is returned address<<32|size of a JSON answer. It
 // releases both.
 package main
@@ -18,7 +18,7 @@ import (
 func main() {}
 
 var (
-	// pinned keeps memory the Worker holds an address of from being collected.
+	// pinned keeps memory the checker holds an address of from being collected.
 	pinned   = map[uint32][]byte{}
 	policies *cedar.Policies
 )
@@ -32,10 +32,9 @@ type question struct {
 type answer struct {
 	Error string `json:"error,omitempty"`
 	// Unknown is why a request could not be judged, which refuses it.
-	Unknown  string              `json:"unknown,omitempty"`
-	Body     cloudflare.BodyKind `json:"body,omitempty"`
-	Access   *cloudflare.Access  `json:"access,omitempty"`
-	Decision cedar.Decision      `json:"decision"`
+	Unknown  string             `json:"unknown,omitempty"`
+	Access   *cloudflare.Access `json:"access,omitempty"`
+	Decision cedar.Decision     `json:"decision"`
 }
 
 //go:wasmexport alloc
@@ -57,19 +56,6 @@ func load(address, size uint32) uint64 {
 	}
 	policies = loaded
 	return reply(answer{})
-}
-
-//go:wasmexport body
-func body(address, size uint32) uint64 {
-	asked, err := read(address, size)
-	if err != nil {
-		return reply(answer{Error: err.Error()})
-	}
-	kind, err := cloudflare.Body(asked.Account, asked.Request.Method, asked.Request.Target)
-	if err != nil {
-		return reply(answer{Unknown: err.Error()})
-	}
-	return reply(answer{Body: kind})
 }
 
 //go:wasmexport decide

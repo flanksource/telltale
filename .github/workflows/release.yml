@@ -156,6 +156,8 @@ jobs:
     needs: tag
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
     env:
       GOWORK: ${{ github.workspace }}/go.work.ci
       RELEASE_TAG: ${{ needs.tag.outputs.tag }}
@@ -163,6 +165,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ needs.tag.outputs.tag }}
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -178,7 +181,18 @@ jobs:
             task
       - run: pnpm install --frozen-lockfile
       - run: task gateway:build
+      - run: go test ./pkg/proxy/cloudflare ./pkg/proxy/cedar ./pkg/proxy/gateway
+      - run: pnpm --filter @flanksource/telltale-gateway test
       - name: Attach it to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --generate-notes gateway/dist/*
+        # A release that a stopped run began is finished, never changed once it is whole.
+        run: |
+          if [ "$(gh release view "$RELEASE_TAG" --json assets --jq '.assets | length' 2>/dev/null || echo none)" = none ]; then
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --generate-notes
+          elif [ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = false ]; then
+            echo "$RELEASE_TAG is published already"
+            exit 0
+          fi
+          gh release upload "$RELEASE_TAG" --clobber gateway/dist/*
+          gh release edit "$RELEASE_TAG" --draft=false

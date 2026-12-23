@@ -60,10 +60,19 @@ var _ = Describe("Decode", func() {
 			cloudflare.Access{Operation: "worker:schedule", Resource: worker}),
 		Entry("settings", "PATCH", accounts+"/workers/scripts/app/script-settings", `{"observability":{"enabled":true},"tags":[]}`,
 			cloudflare.Access{Operation: "worker:configure", Resource: worker}),
-		Entry("no workers.dev address", "POST", accounts+"/workers/scripts/app/subdomain", `{"enabled":false}`,
+		Entry("the account's workers.dev name", "GET", accounts+"/workers/subdomain", "",
+			cloudflare.Access{Operation: "account:read-subdomain", Resource: cloudflare.Resource{Type: "Account", ID: account}}),
+		Entry("a Worker, as newer Wranglers read it", "GET", accounts+"/workers/workers/app", "", cloudflare.Access{Operation: "worker:read", Resource: worker}),
+		Entry("code that goes live at once", "PUT", accounts+"/workers/scripts/app?excludeScript=true&bindings_inherit=strict", `{"main_module":"index.js","bindings":[]}`,
+			cloudflare.Access{Operation: "worker:replace", Resource: worker}),
+		Entry("no workers.dev address", "POST", accounts+"/workers/scripts/app/subdomain", `{"enabled":false,"previews_enabled":false}`,
 			cloudflare.Access{Operation: "worker:configure", Resource: worker}),
 		Entry("a workers.dev address", "POST", accounts+"/workers/scripts/app/subdomain", `{"enabled":true,"previews_enabled":true}`,
 			cloudflare.Access{Operation: "worker:configure", Resource: worker, Hostnames: []string{"workers.dev"}}),
+		Entry("a preview address", "POST", accounts+"/workers/scripts/app/subdomain", `{"enabled":false,"previews_enabled":true}`,
+			cloudflare.Access{Operation: "worker:configure", Resource: worker, Hostnames: []string{"workers.dev"}}),
+		Entry("log destinations", "PATCH", accounts+"/workers/scripts/app/script-settings", `{"observability":{"enabled":true,"logs":{"destinations":["elsewhere"]}},"logpush":true}`,
+			cloudflare.Access{Operation: "worker:configure", Resource: worker, Attachments: []string{"logpush", "telemetry:elsewhere"}}),
 		Entry("domains", "PUT", accounts+"/workers/scripts/app/domains/records", `{"override_scope":true,"origins":[{"hostname":"app.example.com"}]}`,
 			cloudflare.Access{Operation: "worker:set-domains", Resource: worker, Hostnames: []string{"app.example.com"}}),
 		Entry("a zone by name", "GET", "/client/v4/zones?name=example.com&account.id="+account, "",
@@ -81,14 +90,20 @@ var _ = Describe("Decode", func() {
 			{"name":"E","type":"r2_bucket","bucket_name":"files"},
 			{"name":"F","type":"service","service":"billing"},
 			{"name":"G","type":"send_email","allowed_sender_addresses":["a@example.com"]},
-			{"name":"H","type":"send_email"},
+			{"name":"H","type":"send_email","destination_address":"b@example.com"},
+			{"name":"K","type":"r2_bucket","bucket_name":"files","jurisdiction":"eu"},
+			{"name":"L","type":"service","service":"billing","environment":"staging","entrypoint":"Admin"},
+			{"name":"M","type":"ratelimit","namespace_id":"1001","simple":{"limit":1,"period":60}},
 			{"name":"I","type":"assets"},
 			{"name":"J","type":"images"}
-		],"tail_consumers":[{"service":"spy"}]}`))
+		],"tail_consumers":[{"service":"spy"}],"observability":{"traces":{"destinations":["tempo"]}},
+			"keep_bindings":["plain_text","json","secret_text","secret_key"],"annotations":{"workers/alias":"next"}}`))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(access).To(Equal(cloudflare.Access{
 			Operation: "worker:upload", Resource: worker,
-			Attachments: []string{"d1:" + database, "durable-object:other", "email:*", "email:a@example.com", "images", "r2:files", "service:billing", "service:spy"},
+			Attachments: []string{"d1:" + database, "durable-object:other", "email-to:*", "email-to:b@example.com", "email:*", "email:a@example.com", "images",
+				"r2:eu/files", "r2:files", "ratelimit:1001", "service:billing", "service:billing@staging#Admin", "service:spy", "telemetry:tempo"},
+			Hostnames: []string{"workers.dev"},
 		}))
 	})
 
@@ -103,6 +118,14 @@ var _ = Describe("Decode", func() {
 		Entry("a binding without its target", `{"bindings":[{"name":"X","type":"d1"}]}`, `"id"`),
 		Entry("an unknown setting", `{"bindings":[],"dispatch":{}}`, `"dispatch"`),
 		Entry("another Worker's Durable Objects", `{"bindings":[],"migrations":{"new_tag":"v2","steps":[{"transferred_classes":[{"from":"A","from_script":"other","to":"A"}]}]}}`, `"transferred_classes"`),
+		Entry("deleting Durable Objects and their data", `{"bindings":[],"migrations":{"new_tag":"v2","steps":[{"deleted_classes":["Room"]}]}}`, "deleted_classes"),
+		Entry("keeping a database it does not name", `{"bindings":[],"keep_bindings":["d1"]}`, `"d1"`),
+		Entry("a database whose id is written differently", `{"bindings":[{"name":"X","type":"d1","id":"8DD73741-D5A8-491D-B9AB-7DD272B89CB8"}]}`, "lowercase"),
+		Entry("an unknown telemetry setting", `{"bindings":[],"observability":{"logs":{"forward":"x"}}}`, `"forward"`),
+		Entry("an unknown placement", `{"bindings":[],"placement":{"near":"x"}}`, `"near"`),
+		Entry("an unknown limit", `{"bindings":[],"limits":{"money":1}}`, `"money"`),
+		Entry("an unknown file setting", `{"bindings":[],"assets":{"config":{"origin":"x"}}}`, `"origin"`),
+		Entry("an unknown annotation", `{"bindings":[],"annotations":{"workers/owner":"x"}}`, `"workers/owner"`),
 		Entry("bindings that are not a list", `{"bindings":{"type":"d1"}}`, "bindings"),
 		Entry("no metadata", `null`, "metadata"),
 	)
@@ -122,6 +145,18 @@ var _ = Describe("Decode", func() {
 		_, err := cloudflare.Body(account, "POST", accounts+"/tokens")
 		Expect(err).To(MatchError(ContainSubstring("not a request")))
 	})
+
+	DescribeTable("refuses a request that leaves something unsaid",
+		func(method, target, body, reason string) {
+			_, err := cloudflare.Decode(account, request(method, target, body))
+			Expect(err).To(MatchError(ContainSubstring(reason)))
+		},
+		Entry("whether previews stay on", "POST", accounts+"/workers/scripts/app/subdomain", `{"enabled":false}`, "previews_enabled"),
+		Entry("which bindings a version inherits", "POST", accounts+"/workers/scripts/app/versions?bindings_inherit=all", `{"bindings":[]}`, "bindings_inherit"),
+		Entry("a hostname in another case", "PUT", accounts+"/workers/scripts/app/domains/records", `{"origins":[{"hostname":"WWW.example.com"}]}`, "lowercase"),
+		Entry("a hostname with its root dot", "PUT", accounts+"/workers/scripts/app/domains/records", `{"origins":[{"hostname":"www.example.com."}]}`, "lowercase"),
+		Entry("a database in another case", "POST", accounts+"/d1/database/8DD73741-D5A8-491D-B9AB-7DD272B89CB8/query", `{"sql":"SELECT 1"}`, "lowercase"),
+	)
 
 	DescribeTable("refuses what it does not recognise",
 		func(method, target string) {

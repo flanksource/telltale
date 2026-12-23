@@ -1,0 +1,313 @@
+package gateway_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"math/big"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"github.com/flanksource/telltale/pkg/proxy/cedar"
+	"github.com/flanksource/telltale/pkg/proxy/cloudflare"
+	"github.com/flanksource/telltale/pkg/proxy/gateway"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
+)
+
+func TestGateway(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "Cloudflare gateway")
+}
+
+const (
+	account  = "0123456789abcdef0123456789abcdef"
+	accounts = "/client/v4/accounts/" + account
+	audience = "https://gateway.example.com"
+	testdata = "../cedar/testdata/"
+)
+
+var job = jwt.MapClaims{
+	"sub": "repo:acme/app:environment:production", "repository": "acme/app", "repository_owner_id": "1", "repository_id": "10",
+	"ref": "refs/heads/main", "environment": "production", "event_name": "workflow_dispatch",
+	"workflow_ref": "acme/app/.github/workflows/deploy.yml@refs/heads/main",
+}
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type sent struct{ request, authorization, body string }
+
+type stored struct {
+	key, text, kind string
+	size            int64
+}
+
+type bucket struct {
+	files *[]stored
+	err   error
+}
+
+func (b bucket) Put(_ context.Context, key string, file io.Reader, size int64, header http.Header) error {
+	text, err := io.ReadAll(file)
+	*b.files = append(*b.files, stored{key, string(text), header.Get("Content-Type"), size})
+	return errors.Join(err, b.err)
+}
+
+type unread struct{ bytes int }
+
+func (u *unread) Read(p []byte) (int, error) { u.bytes += len(p); return len(p), nil }
+
+var _ = Describe("Gateway", func() {
+	var (
+		key, other *rsa.PrivateKey
+		issuer     *httptest.Server
+		reached    []sent
+		log        []gateway.Entry
+		files      []stored
+		options    gateway.Options
+		cloud      func(*http.Request) (*http.Response, error)
+	)
+
+	BeforeEach(func() {
+		var err error
+		key, err = rsa.GenerateKey(rand.Reader, 2048)
+		Expect(err).NotTo(HaveOccurred())
+		other, err = rsa.GenerateKey(rand.Reader, 2048)
+		Expect(err).NotTo(HaveOccurred())
+		issuer = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			number := base64.RawURLEncoding.EncodeToString
+			_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{map[string]string{
+				"kty": "RSA", "kid": "k", "use": "sig", "n": number(key.N.Bytes()), "e": number(big.NewInt(int64(key.E)).Bytes()),
+			}}})
+		}))
+		DeferCleanup(issuer.Close)
+		document, err := os.ReadFile(testdata + "policy.cedar")
+		Expect(err).NotTo(HaveOccurred())
+		policies, err := cedar.Load("policy.cedar", document)
+		Expect(err).NotTo(HaveOccurred())
+		registry, err := identity.NewRegistry([]identity.Config{{
+			Issuer: issuer.URL, Audience: audience, JWKS: issuer.URL + "/jwks", Require: map[string]string{"repository_owner_id": "1"},
+		}}, issuer.Client().Transport)
+		Expect(err).NotTo(HaveOccurred())
+
+		reached, log, files = nil, nil, nil
+		cloud = func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}, "Set-Cookie": {"a=b"}}, Body: io.NopCloser(strings.NewReader(`{"success":true}`))}, nil
+		}
+		options = gateway.Options{
+			Account: account, Policies: policies, Verify: registry.Verify,
+			Token: func() (string, error) { return "the-real-token\n", nil },
+			Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+				var body []byte
+				if r.Body != nil {
+					if body, err = io.ReadAll(r.Body); err != nil {
+						return nil, err
+					}
+				}
+				reached = append(reached, sent{r.Method + " " + r.URL.String(), r.Header.Get("Authorization"), string(body)})
+				return cloud(r)
+			}),
+			Log: func(entry gateway.Entry) { log = append(log, entry) },
+		}
+	})
+
+	sign := func(changes jwt.MapClaims, with *rsa.PrivateKey) string {
+		claims := jwt.MapClaims{"iss": issuer.URL, "aud": audience, "exp": time.Now().Add(5 * time.Minute).Unix()}
+		maps.Copy(claims, job)
+		maps.Copy(claims, changes)
+		token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+		token.Header["kid"] = "k"
+		signed, err := token.SignedString(with)
+		Expect(err).NotTo(HaveOccurred())
+		return signed
+	}
+	call := func(method, target string, body io.Reader, token string, header ...string) *httptest.ResponseRecorder {
+		handler, err := gateway.New(options)
+		Expect(err).NotTo(HaveOccurred())
+		r := httptest.NewRequest(method, audience+target, body)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		for i := 0; i < len(header); i += 2 {
+			r.Header.Set(header[i], header[i+1])
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	reason := func(w *httptest.ResponseRecorder) string {
+		var answer struct{ Errors []struct{ Message string } }
+		Expect(json.Unmarshal(w.Body.Bytes(), &answer)).To(Succeed())
+		Expect(answer.Errors).To(HaveLen(1))
+		return answer.Errors[0].Message
+	}
+
+	It("passes on everything Wrangler was recorded sending, with the real token", func() {
+		recorded, err := os.ReadFile(testdata + "wrangler.json")
+		Expect(err).NotTo(HaveOccurred())
+		var requests []struct {
+			Method, Target string
+			Body           json.RawMessage
+		}
+		Expect(json.Unmarshal(recorded, &requests)).To(Succeed())
+		for _, request := range requests {
+			var body io.Reader
+			kind := "application/json"
+			switch {
+			case strings.Contains(string(request.Body), `"bindings"`):
+				var form bytes.Buffer
+				writer := multipart.NewWriter(&form)
+				Expect(writer.WriteField("metadata", string(request.Body))).To(Succeed())
+				module, err := writer.CreateFormFile("index.js", "index.js")
+				Expect(err).NotTo(HaveOccurred())
+				_, _ = io.WriteString(module, "export default {}")
+				Expect(writer.Close()).To(Succeed())
+				body, kind = &form, writer.FormDataContentType()
+			case string(request.Body) != "null":
+				body = bytes.NewReader(request.Body)
+			case request.Method == http.MethodPut:
+				body = strings.NewReader("a file")
+			}
+			w := call(request.Method, request.Target, body, sign(nil, key), "Content-Type", kind)
+			Expect(w.Code).To(Equal(200), "%s %s: %s", request.Method, request.Target, w.Body)
+			last := reached[len(reached)-1]
+			Expect(last.request).To(HavePrefix(request.Method + " https://api.cloudflare.com" + strings.Split(request.Target, "?")[0]))
+			Expect(last.authorization).To(Equal("Bearer the-real-token"))
+		}
+		Expect(reached).To(HaveLen(len(requests)))
+	})
+
+	DescribeTable("refuses a token",
+		func(changes jwt.MapClaims, why string) {
+			w := call("GET", accounts+"/workers/services/app", nil, sign(changes, key))
+			Expect(w.Code).To(Equal(401))
+			Expect(reason(w)).To(ContainSubstring(why))
+			Expect(reached).To(BeEmpty())
+		},
+		Entry("for someone else", jwt.MapClaims{"aud": "https://github.com/acme"}, "audience"),
+		Entry("from another issuer", jwt.MapClaims{"iss": "https://evil.example.com"}, "issuer"),
+		Entry("that expired", jwt.MapClaims{"exp": 1}, "expired"),
+		Entry("of another organization", jwt.MapClaims{"repository_owner_id": "2"}, "repository_owner_id"),
+	)
+
+	It("refuses a forged signature, an unsigned token and no token", func() {
+		unsigned, err := jwt.NewWithClaims(jwt.SigningMethodNone, job).SignedString(jwt.UnsafeAllowNoneSignatureType)
+		Expect(err).NotTo(HaveOccurred())
+		for _, token := range []string{sign(nil, other), unsigned, "the-real-token", ""} {
+			Expect(call("GET", accounts+"/workers/services/app", nil, token).Code).To(Equal(401))
+		}
+		Expect(reached).To(BeEmpty())
+	})
+
+	It("reads nothing from a stranger", func() {
+		body := &unread{}
+		w := call("POST", accounts+"/d1/database/x/query", body, sign(jwt.MapClaims{"repository_owner_id": "2"}, key))
+		Expect(w.Code).To(Equal(401))
+		Expect(body.bytes).To(BeZero())
+	})
+
+	It("says why it refused, and logs it without the token or the body", func() {
+		w := call("POST", accounts+"/d1/database/other/query", strings.NewReader(`{"sql":"SELECT secret"}`), sign(nil, key))
+		Expect(w.Code).To(Equal(403))
+		Expect(reason(w)).To(Equal("telltale gateway: repo:acme/app:environment:production may not d1:query D1Database other"))
+		Expect(log).To(HaveLen(1))
+		Expect(log[0].Allow).To(BeFalse())
+		Expect(log[0].Caller).To(HaveKeyWithValue("repository", "acme/app"))
+		line, _ := json.Marshal(log)
+		Expect(string(line)).NotTo(MatchRegexp(`Bearer|eyJ|SELECT`))
+		Expect(reached).To(BeEmpty())
+	})
+
+	It("logs an allowed request before it is sent, and what came of it after", func() {
+		cloud = func(*http.Request) (*http.Response, error) {
+			Expect(log).To(HaveLen(1))
+			Expect(log[0].Event).To(Equal("decision"))
+			Expect(log[0].Allow).To(BeTrue())
+			return nil, errors.New("connection reset")
+		}
+		w := call("GET", accounts+"/workers/services/app", nil, sign(nil, key))
+		Expect(w.Code).To(Equal(502))
+		Expect(reason(w)).To(ContainSubstring("may or may not"))
+		Expect(log).To(HaveLen(2))
+		Expect(log[1].Event).To(Equal("result"))
+		Expect(log[1].Allow).To(BeTrue())
+		Expect(log[1].Reason).To(ContainSubstring("outcome unknown: connection reset"))
+	})
+
+	It("relays a status and its body, and no other header", func() {
+		cloud = func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 404, Header: http.Header{"Content-Type": {"application/json"}, "Set-Cookie": {"a=b"}, "Location": {"x"}}, Body: io.NopCloser(strings.NewReader(`{"errors":[]}`))}, nil
+		}
+		w := call("GET", accounts+"/workers/services/app", nil, sign(nil, key))
+		Expect(w.Code).To(Equal(404))
+		Expect(w.Header()).To(Equal(http.Header{"Content-Type": {"application/json"}}))
+		Expect(w.Body.String()).To(Equal(`{"errors":[]}`))
+	})
+
+	It("does nothing without the real token", func() {
+		options.Token = func() (string, error) { return "", errors.New("no such secret") }
+		Expect(call("GET", accounts+"/workers/services/app", nil, sign(nil, key)).Code).To(Equal(502))
+		Expect(reached).To(BeEmpty())
+	})
+
+	Describe("a bucket attached to it", func() {
+		BeforeEach(func() { options.Buckets = map[string]cloudflare.Bucket{"files": bucket{files: &files}} })
+
+		It("takes a file without the real token", func() {
+			w := call("PUT", accounts+"/r2/buckets/files/objects/releases/v1/a.txt", strings.NewReader("hello"), sign(nil, key), "Content-Type", "text/plain")
+			Expect(w.Code).To(Equal(200))
+			Expect(files).To(Equal([]stored{{"releases/v1/a.txt", "hello", "text/plain", 5}}))
+			Expect(reached).To(BeEmpty())
+		})
+
+		It("is found by Wrangler", func() {
+			w := call("GET", accounts+"/r2/buckets/files", nil, sign(nil, key))
+			Expect(w.Body.String()).To(ContainSubstring(`"result":{"name":"files"}`))
+			Expect(reached).To(BeEmpty())
+		})
+
+		It("is still behind the policy", func() {
+			for _, path := range []string{"files/objects/private/a", "other/objects/releases/a", "constructor"} {
+				method := "PUT"
+				if path == "constructor" {
+					method = "GET"
+				}
+				Expect(call(method, accounts+"/r2/buckets/"+path, strings.NewReader(""), sign(nil, key)).Code).To(Equal(403))
+			}
+			Expect(files).To(BeEmpty())
+		})
+
+		It("is logged as allowed when it fails", func() {
+			options.Buckets = map[string]cloudflare.Bucket{"files": bucket{files: &files, err: errors.New("full")}}
+			Expect(call("PUT", accounts+"/r2/buckets/files/objects/releases/a", strings.NewReader("a"), sign(nil, key)).Code).To(Equal(502))
+			Expect(log[1].Allow).To(BeTrue())
+			Expect(log[1].Reason).To(ContainSubstring("full"))
+		})
+	})
+
+	It("passes static files on with the uploader's own token, never the real one", func() {
+		w := call("POST", accounts+"/workers/assets/upload?base64=true", strings.NewReader("files"), "session")
+		Expect(w.Code).To(Equal(200))
+		Expect(reached).To(Equal([]sent{{"POST https://api.cloudflare.com" + accounts + "/workers/assets/upload?base64=true", "Bearer session", "files"}}))
+		Expect(log).To(HaveLen(2))
+		for _, target := range []string{"/workers/assets/upload?base64=true&x=1", "/workers/assets/upload/../../tokens", "/workers/assets/uploads"} {
+			Expect(call("POST", accounts+target, strings.NewReader("x"), "session").Code).To(Equal(401))
+		}
+	})
+})

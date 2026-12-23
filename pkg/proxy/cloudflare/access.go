@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -58,6 +59,18 @@ type Access struct {
 	Hostnames []string `json:"hostnames,omitempty"`
 }
 
+// String says it in words, with everything a rule may have refused it for.
+func (a Access) String() string {
+	text := a.Operation + " " + a.Resource.Type + " " + a.Resource.ID
+	if extras := slices.Concat(a.Attachments, a.Hostnames); len(extras) > 0 {
+		text += " with " + strings.Join(extras, ", ")
+	}
+	if a.Key != "" {
+		text += " as " + a.Key
+	}
+	return text
+}
+
 // route is one request telltale knows. {} in pattern captures one segment, a
 // final {*} one or more.
 type route struct {
@@ -88,6 +101,8 @@ var routes = []route{
 	{method: "GET", pattern: "accounts/{account}/r2/buckets/{}", operation: "r2:read", resource: "Bucket"},
 	{method: "PUT", pattern: "accounts/{account}/r2/buckets/{}/objects/{*}", operation: "r2:put", resource: "Bucket", body: BodyObject},
 	{method: "GET", pattern: scripts, operation: "account:list-workers", resource: "Account"},
+	{method: "GET", pattern: "accounts/{account}/workers/subdomain", operation: "account:read-subdomain", resource: "Account"},
+	{method: "GET", pattern: "accounts/{account}/workers/workers/{}", operation: "worker:read", resource: "Worker"},
 	{method: "GET", pattern: "accounts/{account}/workers/services/{}", operation: "worker:read", resource: "Worker"},
 	{method: "GET", pattern: scripts + "/{}/secrets", operation: "worker:read", resource: "Worker"},
 	{method: "GET", pattern: scripts + "/{}/deployments", operation: "worker:read", resource: "Worker"},
@@ -95,7 +110,8 @@ var routes = []route{
 	{method: "GET", pattern: scripts + "/{}/schedules", operation: "worker:read", resource: "Worker"},
 	{method: "GET", pattern: scripts + "/{}/subdomain", operation: "worker:read", resource: "Worker"},
 	{method: "POST", pattern: scripts + "/{}/assets-upload-session", operation: "worker:upload-assets", resource: "Worker", inspect: fields("manifest")},
-	{method: "PUT", pattern: scripts + "/{}", operation: "worker:upload", resource: "Worker", query: []string{"excludeScript", "bindings_inherit"}, inspect: inspectVersion, body: BodyVersion},
+	// This one goes live at once; a version waits to be deployed.
+	{method: "PUT", pattern: scripts + "/{}", operation: "worker:replace", resource: "Worker", query: []string{"excludeScript", "bindings_inherit"}, inspect: inspectVersion, body: BodyVersion},
 	{method: "POST", pattern: scripts + "/{}/versions", operation: "worker:upload", resource: "Worker", query: []string{"bindings_inherit"}, inspect: inspectVersion, body: BodyVersion},
 	{method: "POST", pattern: scripts + "/{}/deployments", operation: "worker:deploy", resource: "Worker", inspect: fields("strategy", "versions", "annotations")},
 	{method: "PATCH", pattern: scripts + "/{}/script-settings", operation: "worker:configure", resource: "Worker", inspect: inspectSettings},
@@ -137,6 +153,9 @@ func Decode(account string, r Request) (Access, error) {
 		}
 		access := Access{Operation: route.operation, Resource: Resource{Type: route.resource, ID: id}, Key: key}
 		if err := route.allowQuery(query); err != nil {
+			return Access{}, fmt.Errorf("%s: %w", route.operation, err)
+		}
+		if err := canonical(id); route.resource == "D1Database" && err != nil {
 			return Access{}, fmt.Errorf("%s: %w", route.operation, err)
 		}
 		if route.operation == "zone:find" {
@@ -216,6 +235,9 @@ func (r route) allowQuery(query url.Values) error {
 		if !known || len(values) != 1 {
 			return fmt.Errorf("query option %q is unknown or repeated", name)
 		}
+	}
+	if inherit := query.Get("bindings_inherit"); inherit != "" && inherit != "strict" {
+		return fmt.Errorf("bindings_inherit %q is not strict", inherit)
 	}
 	return nil
 }

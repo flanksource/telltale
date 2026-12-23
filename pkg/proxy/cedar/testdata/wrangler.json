@@ -129,7 +129,8 @@
     "method": "POST",
     "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/subdomain",
     "body": {
-      "enabled": false
+      "enabled": false,
+      "previews_enabled": false
     }
   },
   {
@@ -288,7 +289,8 @@
     "method": "POST",
     "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/subdomain",
     "body": {
-      "enabled": false
+      "enabled": false,
+      "previews_enabled": false
     }
   },
   {
@@ -332,6 +334,11 @@
   {
     "method": "PUT",
     "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/r2/buckets/files/objects/releases/v1/hello.txt",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/subdomain",
     "body": null
   }
 ]

@@ -30,9 +30,22 @@ describe("check", () => {
       run(policy, [
         { ...upload, allow: true },
         { ...upload, name: "another folder", target: upload.target.replace("releases", "private"), allow: false },
-        { ...upload, name: "unknown", target: "/client/v4/user", method: "GET", allow: false },
+        { ...upload, name: "unknown", target: "/client/v4/user", method: "GET", allow: false, unknown: true },
       ]),
     ).toEqual([]);
+  });
+
+  it("does not take a mistyped request for a refused one", () => {
+    expect(run(policy, [{ ...upload, name: "typo", target: upload.target.replace("objects", "object"), allow: false }])[0]).toContain(
+      "typo: is not a request the gateway knows, so it tests no rule",
+    );
+    expect(run(policy, [{ ...upload, target: upload.target.replace("releases", "private"), allow: false, unknown: true }])).toEqual([
+      "upload: the gateway knows this request",
+    ]);
+  });
+
+  it("needs cases", () => {
+    expect(run(policy, [])).toEqual(["there are no cases, so nothing shows that the policy works"]);
   });
 
   it("reports a case that is decided differently", () => {

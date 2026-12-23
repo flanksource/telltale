@@ -42,6 +42,9 @@ type Config struct {
 	// JWKS is the issuer's key set: an https URL or a file. Empty discovers
 	// it from the issuer's /.well-known/openid-configuration.
 	JWKS string `json:"jwks,omitempty" clicky:"title=JWKS,desc=URL or file of the issuer's keys; empty discovers them from the issuer"`
+	// Require are claims every token must carry with exactly these values, such
+	// as repository_owner_id: anyone can get a token from a public issuer.
+	Require map[string]string `json:"require,omitempty" clicky:"title=Required claims,desc=Claims a token must carry with exactly these values, such as repository_owner_id for GitHub Actions"`
 }
 
 // Validate is the static check of a config: it reads nothing.
@@ -55,6 +58,11 @@ func (c Config) Validate() error {
 	}
 	if strings.HasPrefix(c.JWKS, "http://") {
 		errs = append(errs, fmt.Errorf("auth.oidc.jwks %q is not https", c.JWKS))
+	}
+	for name, value := range c.Require {
+		if name == "" || value == "" {
+			errs = append(errs, fmt.Errorf("auth.oidc.require: %q needs a claim and its value", name))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -103,14 +111,14 @@ type Registry struct {
 }
 
 // NewRegistry reads every issuer's keys now, so a wrong issuer fails the
-// start rather than every caller. roots are as New's.
-func NewRegistry(configs []Config, roots *x509.CertPool) (*Registry, error) {
+// start rather than every caller. transport is as New's.
+func NewRegistry(configs []Config, transport http.RoundTripper) (*Registry, error) {
 	if err := ValidateConfigs(configs); err != nil {
 		return nil, err
 	}
 	r := &Registry{byIssuer: map[string][]*Verifier{}}
 	for _, c := range configs {
-		v, err := New(c, roots)
+		v, err := New(c, transport)
 		if err != nil {
 			return nil, fmt.Errorf("auth.oidc %s: %w", c.ProviderName(), err)
 		}
@@ -156,6 +164,14 @@ const (
 	maxJWKS      = 1 << 20
 )
 
+// Transport reads issuers' keys over https, trusting roots, or the system's
+// authorities when nil.
+func Transport(roots *x509.CertPool) http.RoundTripper {
+	return &http.Transport{
+		Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
+	}
+}
+
 // Verifier checks tokens against one issuer's keys.
 type Verifier struct {
 	config Config
@@ -167,15 +183,12 @@ type Verifier struct {
 }
 
 // New reads the issuer's keys now, so a wrong issuer fails the start rather
-// than every caller. roots are the authorities trusted for https, nil for
-// the system's.
-func New(config Config, roots *x509.CertPool) (*Verifier, error) {
+// than every caller. transport reads them.
+func New(config Config, transport http.RoundTripper) (*Verifier, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	v := &Verifier{config: config, client: &http.Client{Timeout: fetchTimeout, Transport: &http.Transport{
-		Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
-	}}}
+	v := &Verifier{config: config, client: &http.Client{Timeout: fetchTimeout, Transport: transport}}
 	if err := v.refresh(); err != nil {
 		return nil, fmt.Errorf("identity: %w", err)
 	}
@@ -194,6 +207,11 @@ func (v *Verifier) Verify(raw string) (*Caller, error) {
 	subject, _ := claims.GetSubject()
 	if subject == "" {
 		return nil, errors.New("token has no sub")
+	}
+	for name, want := range v.config.Require {
+		if got, _ := claims[name].(string); got != want {
+			return nil, fmt.Errorf("token's %s is %q, not the one this proxy serves", name, got)
+		}
 	}
 	caller := &Caller{Provider: v.config.ProviderName(), Subject: subject, Claims: claims}
 	if exp, err := claims.GetExpirationTime(); err == nil && exp != nil {

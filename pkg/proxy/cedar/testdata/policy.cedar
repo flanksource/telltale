@@ -2,7 +2,7 @@
 @id("app-deploys")
 permit (
   principal,
-  action in [Action::"worker:read", Action::"worker:upload-assets", Action::"worker:upload", Action::"worker:deploy", Action::"worker:configure", Action::"worker:schedule", Action::"worker:set-domains"],
+  action in [Action::"worker:read", Action::"worker:upload-assets", Action::"worker:upload", Action::"worker:replace", Action::"worker:deploy", Action::"worker:configure", Action::"worker:schedule", Action::"worker:set-domains"],
   resource == Worker::"app"
 )
 when {
@@ -27,7 +27,7 @@ when {
 };
 
 @id("app-lookups")
-permit (principal, action in [Action::"account:list-workers", Action::"zone:find", Action::"zone:read-routes"], resource)
+permit (principal, action in [Action::"account:list-workers", Action::"account:read-subdomain", Action::"zone:find", Action::"zone:read-routes"], resource)
 when { context.repository_owner_id == "1" && context.repository_id == "10" && context.ref == "refs/heads/main" };
 
 @id("no-pull-requests")

@@ -31,10 +31,10 @@ type Request = {
 entity Job;
 entity Account, Bucket, D1Database, Worker, Zone;
 
-action "worker:read", "worker:upload-assets", "worker:upload", "worker:deploy",
+action "worker:read", "worker:upload-assets", "worker:upload", "worker:replace", "worker:deploy",
   "worker:configure", "worker:schedule", "worker:set-domains"
   appliesTo { principal: Job, resource: Worker, context: Request };
 action "d1:query" appliesTo { principal: Job, resource: D1Database, context: Request };
 action "r2:read", "r2:put" appliesTo { principal: Job, resource: Bucket, context: Request };
-action "account:list-workers" appliesTo { principal: Job, resource: Account, context: Request };
+action "account:list-workers", "account:read-subdomain" appliesTo { principal: Job, resource: Account, context: Request };
 action "zone:find", "zone:read-routes" appliesTo { principal: Job, resource: Zone, context: Request };

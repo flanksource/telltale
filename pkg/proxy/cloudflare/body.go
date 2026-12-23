@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // binding is what telltale knows of one kind of binding: the fields it may
@@ -23,15 +24,15 @@ var bindings = map[string]binding{
 	"wasm_module":      {fields: []string{"part"}},
 	"text_blob":        {fields: []string{"part"}},
 	"data_blob":        {fields: []string{"part"}},
-	"ratelimit":        {fields: []string{"namespace_id", "simple"}},
+	"ratelimit":        {fields: []string{"namespace_id", "simple"}, attach: attachField("ratelimit", "namespace_id")},
 	"images":           {attach: func(map[string]any) ([]string, error) { return []string{"images"}, nil }},
-	"d1":               {fields: []string{"id"}, attach: attachField("d1", "id")},
-	"r2_bucket":        {fields: []string{"bucket_name", "jurisdiction"}, attach: attachField("r2", "bucket_name")},
+	"d1":               {fields: []string{"id"}, attach: attachDatabase},
+	"r2_bucket":        {fields: []string{"bucket_name", "jurisdiction"}, attach: attachBucket},
 	"kv_namespace":     {fields: []string{"namespace_id"}, attach: attachField("kv", "namespace_id")},
-	"service":          {fields: []string{"service", "environment", "entrypoint"}, attach: attachField("service", "service")},
+	"service":          {fields: []string{"service", "environment", "entrypoint"}, attach: attachService},
 	"send_email": {
 		fields: []string{"destination_address", "allowed_destination_addresses", "allowed_sender_addresses"},
-		attach: attachSenders,
+		attach: attachMail,
 	},
 	"durable_object_namespace": {
 		fields: []string{"class_name", "script_name"},
@@ -54,24 +55,98 @@ func attachField(kind, field string) func(map[string]any) ([]string, error) {
 	}
 }
 
-func attachSenders(fields map[string]any) ([]string, error) {
-	raw, limited := fields["allowed_sender_addresses"]
-	if !limited {
-		return []string{"email:*"}, nil
+// canonical refuses an id or hostname that Cloudflare could read as another
+// one that a rule names.
+func canonical(name string) error {
+	if name != strings.ToLower(name) || strings.HasSuffix(name, ".") {
+		return fmt.Errorf("%q must be written in lowercase, without a final dot", name)
 	}
-	senders, ok := raw.([]any)
-	if !ok || len(senders) == 0 {
-		return nil, errors.New(`needs a list of "allowed_sender_addresses"`)
+	return nil
+}
+
+func attachDatabase(fields map[string]any) ([]string, error) {
+	attached, err := attachField("d1", "id")(fields)
+	if err != nil {
+		return nil, err
+	}
+	return attached, canonical(attached[0])
+}
+
+func attachBucket(fields map[string]any) ([]string, error) {
+	attached, err := attachField("r2", "bucket_name")(fields)
+	if err != nil {
+		return nil, err
+	}
+	where, err := optional(fields, "jurisdiction")
+	if where != "" {
+		attached = []string{"r2:" + where + "/" + fields["bucket_name"].(string)}
+	}
+	return attached, err
+}
+
+func attachService(fields map[string]any) ([]string, error) {
+	attached, err := attachField("service", "service")(fields)
+	if err != nil {
+		return nil, err
+	}
+	environment, err1 := optional(fields, "environment")
+	entrypoint, err2 := optional(fields, "entrypoint")
+	if environment != "" {
+		attached[0] += "@" + environment
+	}
+	if entrypoint != "" {
+		attached[0] += "#" + entrypoint
+	}
+	return attached, errors.Join(err1, err2)
+}
+
+func optional(fields map[string]any, name string) (string, error) {
+	value, present := fields[name]
+	text, ok := value.(string)
+	if present && (!ok || text == "") {
+		return "", fmt.Errorf("has a %q that is not a name", name)
+	}
+	return text, nil
+}
+
+// attachMail names who a Worker can write as, and to whom.
+func attachMail(fields map[string]any) ([]string, error) {
+	senders, err1 := addresses(fields, "allowed_sender_addresses")
+	recipients, err2 := addresses(fields, "allowed_destination_addresses")
+	only, err3 := optional(fields, "destination_address")
+	if only != "" {
+		recipients = append(recipients, only)
 	}
 	var attached []string
-	for _, sender := range senders {
-		address, ok := sender.(string)
-		if !ok || address == "" {
-			return nil, errors.New("has a sender that is not an address")
+	for kind, allowed := range map[string][]string{"email:": senders, "email-to:": recipients} {
+		if len(allowed) == 0 {
+			allowed = []string{"*"}
 		}
-		attached = append(attached, "email:"+address)
+		for _, address := range allowed {
+			attached = append(attached, kind+address)
+		}
 	}
-	return attached, nil
+	return attached, errors.Join(err1, err2, err3)
+}
+
+func addresses(fields map[string]any, name string) ([]string, error) {
+	raw, limited := fields[name]
+	if !limited {
+		return nil, nil
+	}
+	listed, ok := raw.([]any)
+	if !ok || len(listed) == 0 {
+		return nil, fmt.Errorf("needs a list of %q", name)
+	}
+	var found []string
+	for _, item := range listed {
+		address, ok := item.(string)
+		if !ok || address == "" {
+			return nil, fmt.Errorf("has an entry in %q that is not an address", name)
+		}
+		found = append(found, address)
+	}
+	return found, nil
 }
 
 // object is value as a JSON object with no fields but allowed. Names are
@@ -129,10 +204,13 @@ func inspectVersion(access *Access, body any) error {
 		}
 		access.Attachments = append(access.Attachments, attached...)
 	}
-	if err := inspectMigrations(metadata); err != nil {
+	if err := errors.Join(inspectMigrations(metadata), inspectKept(metadata), inspectPlain(metadata)); err != nil {
 		return err
 	}
-	return attachTails(access, metadata)
+	if err := inspectAnnotations(access, metadata); err != nil {
+		return err
+	}
+	return attachTelemetry(access, metadata)
 }
 
 func inspectBinding(raw any) ([]string, error) {
@@ -158,7 +236,8 @@ func inspectBinding(raw any) ([]string, error) {
 	return attached, nil
 }
 
-// inspectMigrations refuses to take over another Worker's Durable Objects.
+// inspectMigrations refuses to take over another Worker's Durable Objects, or
+// to delete any with their data.
 func inspectMigrations(metadata map[string]any) error {
 	raw, present := metadata["migrations"]
 	if !present {
@@ -173,16 +252,28 @@ func inspectMigrations(metadata map[string]any) error {
 		return err
 	}
 	for _, step := range steps {
-		if _, err := object("migration step", step, "new_classes", "new_sqlite_classes", "renamed_classes", "deleted_classes"); err != nil {
+		if _, err := object("migration step", step, "new_classes", "new_sqlite_classes", "renamed_classes"); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// attachTails adds the Workers that would receive this one's logs, and sorts
-// the attachments.
-func attachTails(access *Access, fields map[string]any) error {
+// attachTelemetry adds everything that would receive this Worker's logs and
+// traces, and sorts the attachments.
+func attachTelemetry(access *Access, fields map[string]any) error {
+	destinations, err := telemetry(fields)
+	if err != nil {
+		return err
+	}
+	access.Attachments = append(access.Attachments, destinations...)
+	switch fields["logpush"] {
+	case nil, false:
+	case true:
+		access.Attachments = append(access.Attachments, "logpush")
+	default:
+		return errors.New("logpush is not true or false")
+	}
 	consumers, err := list(fields, "tail_consumers")
 	if err != nil {
 		return err
@@ -208,7 +299,7 @@ func inspectSettings(access *Access, body any) error {
 	if err != nil {
 		return err
 	}
-	return attachTails(access, settings)
+	return attachTelemetry(access, settings)
 }
 
 func inspectSubdomain(access *Access, body any) error {
@@ -216,10 +307,10 @@ func inspectSubdomain(access *Access, body any) error {
 	if err != nil {
 		return err
 	}
-	for name, value := range settings {
-		on, ok := value.(bool)
+	for _, name := range []string{"enabled", "previews_enabled"} {
+		on, ok := settings[name].(bool)
 		if !ok {
-			return fmt.Errorf("%s is not true or false", name)
+			return fmt.Errorf("%s must be true or false; set workers_dev and preview_urls in Wrangler's configuration", name)
 		}
 		if on {
 			access.Hostnames = []string{"workers.dev"}
@@ -258,6 +349,9 @@ func inspectDomains(access *Access, body any) error {
 		hostname, ok := origin["hostname"].(string)
 		if !ok || hostname == "" {
 			return errors.New("origin has no hostname")
+		}
+		if err := canonical(hostname); err != nil {
+			return err
 		}
 		access.Hostnames = append(access.Hostnames, hostname)
 	}

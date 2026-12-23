@@ -35,6 +35,9 @@ type family struct {
 	// itself; http connections set it through their own transport.
 	scheme string
 	access func(r *http.Request, rel string, body []byte) (target, verb, operation string)
+	// judged families are authorized by their connection's own rules, over
+	// more than a target and a verb, and not by EgressPolicies.
+	judged bool
 }
 
 // families are keyed by commons-db's connection types, named here so that this
@@ -61,6 +64,13 @@ var families = map[string]*family{
 		target: "ai", header: "Authorization", scheme: "Bearer",
 		defaultURL: "https://api.openai.com",
 		verbs:      []string{"read", "write", "call"}, access: aiAccess,
+	},
+	"cloudflare": {
+		target: "cloudflare", header: "Authorization", scheme: "Bearer",
+		defaultURL: "https://api.cloudflare.com", judged: true,
+		access: func(r *http.Request, _ string, _ []byte) (string, string, string) {
+			return "cloudflare", methodVerb(r.Method), ""
+		},
 	},
 }
 

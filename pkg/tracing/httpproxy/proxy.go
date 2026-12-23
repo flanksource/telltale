@@ -73,7 +73,7 @@ func listen(params Params, rules policy, ca *authority, dispatcher *egress.Dispa
 		conns: map[net.Conn]struct{}{}, streams: map[*streamCapture]tracehttp.Exchange{},
 	}
 	if params.Auth.identifies() {
-		if r.identities, err = identity.NewRegistry(params.Auth.OIDC, roots); err != nil {
+		if r.identities, err = identity.NewRegistry(params.Auth.OIDC, identity.Transport(roots)); err != nil {
 			return nil, errors.Join(err, listener.Close())
 		}
 	}

@@ -4110,6 +4110,13 @@ spec:
                                       to this issuer by; defaults to the issuer
                                     title: Name
                                     type: string
+                                  require:
+                                    additionalProperties:
+                                      type: string
+                                    description: Claims a token must carry with exactly
+                                      these values
+                                    title: Required claims
+                                    type: object
                                 type: object
                               title: OIDC
                               type: array
