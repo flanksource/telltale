@@ -92,7 +92,8 @@ type githubKeys struct{}
 
 func (githubKeys) RoundTrip(r *http.Request) (*http.Response, error) {
 	cache := map[string]any{"cacheEverything": true, "cacheTtlByStatus": map[string]any{"200-299": 60, "300-599": 0}}
-	response, err := await(js.Global().Call("fetch", r.URL.String(), map[string]any{"cf": cache}))
+	// Not Global().Call: a Worker's fetch refuses the wrapper Go gets for globalThis.
+	response, err := await(js.Global().Get("fetch").Invoke(r.URL.String(), map[string]any{"cf": cache}))
 	if err != nil {
 		return nil, err
 	}

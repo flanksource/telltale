@@ -5,12 +5,13 @@
   "scripts": {
     "build": "vite build && vite build --config vite.check.config.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run test/worker.test.ts test/check.test.ts"
+    "test": "vitest run"
   },
   "dependencies": {
     "@cedar-policy/cedar-wasm": "4.16.0"
   },
   "devDependencies": {
+    "miniflare": "^4.20260730.0",
     "vitest": "^4.1.10"
   }
 }

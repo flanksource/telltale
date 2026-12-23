@@ -74,4 +74,4 @@ It validates the policy against the schema, then decides each request in `cases.
 
 ## Development
 
-`task gateway:build` builds everything into `dist`, which the specs in `test` run against. The gateway itself has its specs in Go.
+`task gateway:build` builds everything into `dist`, which the specs in `test` run against. `test/runtime.test.ts` runs it in Cloudflare's own runtime, and `test/worker.test.ts` in Node, where more can be made to go wrong. The gateway itself has its specs in Go.
