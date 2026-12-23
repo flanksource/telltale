@@ -12,6 +12,9 @@ import (
 	"github.com/flanksource/telltale/pkg/tracing/process/starttime"
 )
 
+// ErrNoGopsAgent is a process that runs no gops agent.
+var ErrNoGopsAgent = errors.New("runs no gops agent")
+
 // GopsPort is the port the gops agent of pid listens on, read from the port
 // file the agent writes as github.com/google/gops does: $GOPS_CONFIG_DIR/<pid>,
 // else <os.UserConfigDir>/gops/<pid>. A process without an agent is an error
@@ -29,7 +32,7 @@ func GopsPort(pid int) (int, error) {
 	path := filepath.Join(dir, strconv.Itoa(pid))
 	file, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return 0, fmt.Errorf("pid %d runs no gops agent: no %s", pid, path)
+		return 0, fmt.Errorf("pid %d %w: no %s", pid, ErrNoGopsAgent, path)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("find gops agent of pid %d: %w", pid, err)
@@ -39,8 +42,8 @@ func GopsPort(pid int) (int, error) {
 		return 0, fmt.Errorf("find gops agent of pid %d: %w", pid, err)
 	}
 	if file.ModTime().Before(started) {
-		return 0, fmt.Errorf("pid %d runs no gops agent: %s was written at %s, before the process started at %s",
-			pid, path, file.ModTime().UTC().Format(time.RFC3339), started.UTC().Format(time.RFC3339))
+		return 0, fmt.Errorf("pid %d %w: %s was written at %s, before the process started at %s",
+			pid, ErrNoGopsAgent, path, file.ModTime().UTC().Format(time.RFC3339), started.UTC().Format(time.RFC3339))
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

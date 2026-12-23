@@ -55,6 +55,10 @@ type RecordOptions struct {
 	// Every dumps the recording at that interval while the capture runs; zero
 	// dumps only at checkpoints and as the capture stops.
 	Every time.Duration
+	// Limit has the JVM end the recording by itself after this long, should
+	// its owner die before it stops it; zero runs until it is stopped. It is
+	// the JDK recorder's.
+	Limit time.Duration
 	// Threads splits each stack's samples by the thread they were taken on.
 	Threads bool
 	// MaxStackDepth keeps only the leaf-most frames of deeper stacks; zero
@@ -83,11 +87,17 @@ func (o RecordOptions) Validate() error {
 		if o.Settings != "" {
 			errs = append(errs, fmt.Errorf("settings %q are the jfr engine's: async-profiler profiles its one event", o.Settings))
 		}
+		if o.Limit != 0 {
+			errs = append(errs, errors.New("limit is the jfr engine's: async-profiler runs until it is stopped"))
+		}
 	default:
 		errs = append(errs, fmt.Errorf("engine %q: expected %q or %q", o.Engine, EngineJFR, EngineAsyncProfiler))
 	}
 	if o.Interval < 0 {
 		errs = append(errs, fmt.Errorf("interval %s is negative", o.Interval))
+	}
+	if o.Limit < 0 || o.Limit%time.Second != 0 {
+		errs = append(errs, fmt.Errorf("limit %s is not a number of whole seconds", o.Limit))
 	}
 	if o.Every < 0 {
 		errs = append(errs, fmt.Errorf("every %s is negative", o.Every))

@@ -144,6 +144,40 @@ func traceRunHelp(cmd *cobra.Command, kinds *kindSelection) helpText {
 		flags(cmd)
 }
 
+func profileHelp(cmd *cobra.Command) helpText {
+	return newHelp("Show why a running process is hot: its functions ranked by the CPU they use.").
+		section("Usage").
+		command("telltale profile [flags] PID", "").
+		section("How it works").
+		paragraph("Profiles the process once, from the best source it has, and says which that was and why each better one was unavailable:").
+		term("agent", "a CPU profile from the telltale agent it embeds", 9).
+		term("gops", "a 30s CPU profile from the gops agent of a Go process", 9).
+		term("jfr", "a Flight Recorder recording of a JVM; needs --attach", 9).
+		term("inspector", "V8's CPU profile of a Node.js process; needs --attach", 9).
+		term("py-spy", "py-spy, when it is on PATH, for a Python process", 9).
+		term("rbspy", "rbspy, when it is on PATH, for a Ruby process", 9).
+		term("perf", "Linux perf, for any process you may inspect", 9).
+		term("native", "macOS's sample, for any process you may inspect", 9).
+		paragraph("agent, gops and perf measure CPU time. The others sample by the clock and leave out what they know to be idle, which the report says. perf and native name compiled code, not the functions of an interpreter or a JIT. Names come only from the build the process runs, not from another now at its path.").
+		section("What it does to the process").
+		paragraph("By default the process is only read. --attach also allows the sources that change it while they profile, and undoes it after, on Ctrl-C too:").
+		term("jfr", "records in the JVM, which slows it by a few percent; the recorder stays loaded, recording nothing", 9).
+		term("inspector", "sends SIGUSR1, which opens the debugger on 127.0.0.1:9229, where any local program can run code in the process until the profile ends; Node.js prints so on its stderr", 9).
+		term("strace", "with --syscalls, stops the process at every system call, which can slow it many times over", 9).
+		paragraph("Nothing is recorded in the data dir.").
+		section("System calls").
+		paragraph("--syscalls ranks the system calls the process makes instead: how often, the total and average time in each, and its errors. The time includes waiting, so a blocking call such as epoll_wait or futex at the top is not CPU use. On Linux they come from perf trace, which needs the kernel's tracepoints readable, else with --attach from strace. On macOS only dtrace counts them, as root, which telltale does not run.").
+		section("Examples").
+		command("telltale profile 1234", "what process 1234 is busy with").
+		command("telltale profile 1234 --attach", "a JVM's or Node.js's own functions").
+		command("telltale profile 1234 --syscalls", "the system calls it makes, on Linux").
+		command("telltale profile 1234 --seconds 10 --format json", "a longer look, as JSON").
+		section("See also").
+		command("telltale ps PID", "record the process tree's CPU, memory and IO").
+		command("telltale gops PID", "record a Go process's goroutines and heap").
+		flags(cmd)
+}
+
 func traceAttachHelp(cmd *cobra.Command, kinds *kindSelection) helpText {
 	h := newHelp("Attach several trace kinds to a running process, recording into the data dir.").
 		section("Usage").

@@ -75,7 +75,22 @@ The built-in [trace definitions](#trace-definitions) are named runs of several k
 | `telltale clicky <pid>` | everything a clicky process's [clicky/telltale](https://github.com/flanksource/clicky/tree/main/telltale) agent observes: its executions, entity operations, tasks, commons HTTP and commons logs; a process without the agent is refused |
 | `telltale gops <pid>` | the goroutines and heap profile of a Go process running a [gops agent](https://github.com/google/gops), every 30s; the agent is found from its port file (`$GOPS_CONFIG_DIR/<pid>`), and a process without one is refused before the run starts |
 
-Both also take `-- command [args...]`. They are `pkg/definition/builtin/ps.yaml` and `gops.yaml`.
+`telltale profile <pid>` answers why a process is hot without recording anything. It profiles the process once, from the best source it has, ranks its functions, and says which source it used and why better ones were unavailable:
+
+| Process | Source | Measures |
+|---|---|---|
+| embeds the telltale Go agent | the agent | CPU time |
+| Go | its gops agent | CPU time |
+| Java | Flight Recorder, with `--attach` | samples of threads running Java code |
+| Node.js | V8's profiler over the debugger, with `--attach` | samples of the main thread |
+| Python, Ruby | [py-spy](https://github.com/benfred/py-spy), [rbspy](https://github.com/rbspy/rbspy), when on `PATH` | samples of busy threads |
+| any other, or when those are unavailable | `perf` on Linux, `sample` on macOS | CPU time on Linux, wall-clock samples on macOS |
+
+By default the process is only read. `--attach` allows the sources that change it: a Flight Recorder recording, or SIGUSR1, which opens Node.js's debugger on `127.0.0.1:9229` to any local program. Both are undone when the profile ends. On Linux, `kernel.perf_event_paranoid` above 2, Debian's and Ubuntu's setting, needs `CAP_PERFMON`; in a container the seccomp profile must also allow `perf_event_open`.
+
+`--syscalls` ranks the system calls a Linux process makes instead: how often, the total and average time in each, and its errors. The time includes waiting, so a blocking call such as `epoll_wait` or `futex` at the top is not CPU use. They come from `perf trace`, which reads the kernel's tracepoints and usually needs root; `--attach` also allows `strace`, which stops the process at every call. On macOS only `dtrace` counts them, as root, and telltale does not run it.
+
+`ps` and `gops` also take `-- command [args...]`. They are `pkg/definition/builtin/ps.yaml` and `gops.yaml`.
 
 `telltale serve` mounts the runs of the data dir at `/api/traces`, and the web UI starts, stops, filters and shows them, live while they run:
 

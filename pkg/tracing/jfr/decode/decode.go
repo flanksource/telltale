@@ -22,7 +22,8 @@ var magic = []byte("FLR\x00")
 const truncatedFrame = "[truncated]"
 
 // noStack is the stack of an event recorded without one, such as an
-// allocation on a JIT compiler thread: JFR's null stack trace reference.
+// allocation on a JIT compiler thread: JFR's null stack trace reference, or
+// one to a trace without frames.
 const noStack = "[no stack]"
 
 // executionSample is the event of a jdk.ExecutionSample until the recording's
@@ -273,7 +274,7 @@ func (d *decoder) stack(ref types.StackTraceRef) (stack, error) {
 	}
 	frames, truncated := trace.Frames, trace.Truncated
 	if len(frames) == 0 {
-		return stack{}, fmt.Errorf("stack trace %d has no frames", ref)
+		return stack{collapsed: noStack, leaf: noStack}, nil
 	}
 	if limit := d.options.MaxStackDepth; limit > 0 && len(frames) > limit {
 		frames, truncated = frames[:limit], true

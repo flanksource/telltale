@@ -1,0 +1,80 @@
+Analysis of sampling run-plain (pid 32344) every 1 millisecond
+Process:         run-plain [32344]
+Path:            /Volumes/VOLUME/*/run-plain
+Load Address:    0x100824000
+Identifier:      run-plain
+Version:         ???
+Code Type:       ARM64
+Platform:        macOS
+Parent Process:  zsh [32333]
+Target Type:     live task
+
+Date/Time:       2026-12-23 15:21:01.107 +0200
+Launch Time:     2026-12-23 15:20:59.951 +0200
+OS Version:      macOS 26.5.2 (25F84)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+
+Physical footprint:         2768K
+Physical footprint (peak):  2768K
+Idle exit:                  untracked
+----
+
+Call graph:
+    865 Thread_21796775   DispatchQueue_1: com.apple.main-thread  (serial)
+    + 472 main.hotLoop  (in run-plain) + 56  [0x1008bf9e8]
+    + ! 472 main.burnHash  (in run-plain) + 12,20,...  [0x1008bf98c,0x1008bf994,...]
+    + 390 ???  (in <unknown binary>)  [0xd65f03c0]
+    + ! 390 runtime.asmcgocall.abi0  (in run-plain) + 212  [0x10089a3e4]
+    + !   390 runtime.pthread_cond_wait_trampoline.abi0  (in run-plain) + 24  [0x10089b418]
+    + !     390 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    + !       390 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    + 3 runtime.lock2  (in run-plain) + 176  [0x100837dc0]
+    865 Thread_21796794
+    + 865 runtime.asmcgocall.abi0  (in run-plain) + 212  [0x10089a3e4]
+    +   865 runtime.usleep_trampoline.abi0  (in run-plain) + 20  [0x10089b094]
+    +     865 usleep  (in libsystem_c.dylib) + 68  [0x1812b9bd8]
+    +       865 nanosleep  (in libsystem_c.dylib) + 220  [0x1812b9cc0]
+    +         864 __semwait_signal  (in libsystem_kernel.dylib) + 8  [0x1813dd308]
+    +         1 __semwait_signal  (in libsystem_kernel.dylib) + 28  [0x1813dd31c]
+    +           1 cerror  (in libsystem_kernel.dylib) + 52  [0x1813db608]
+    +             1 cerror_nocancel  (in libsystem_kernel.dylib) + 20  [0x1813da608]
+    865 Thread_21796795
+    + 472 ???  (in <unknown binary>)  [0xd65f03c0]
+    + ! 472 runtime.asmcgocall.abi0  (in run-plain) + 212  [0x10089a3e4]
+    + !   472 runtime.pthread_cond_wait_trampoline.abi0  (in run-plain) + 24  [0x10089b418]
+    + !     472 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    + !       472 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    + 392 main.hotLoop  (in run-plain) + 56  [0x1008bf9e8]
+    + ! 392 main.burnHash  (in run-plain) + 12,20,...  [0x1008bf98c,0x1008bf994,...]
+    + 1 runtime.asmcgocall.abi0  (in run-plain) + 212  [0x10089a3e4]
+    +   1 runtime.pthread_cond_signal_trampoline.abi0  (in run-plain) + 20  [0x10089b474]
+    +     1 pthread_cond_signal  (in libsystem_pthread.dylib) + 708  [0x18141cf88]
+    +       1 __psynch_cvsignal  (in libsystem_kernel.dylib) + 8  [0x1813dea64]
+    865 Thread_21796796
+    + 865 ???  (in <unknown binary>)  [0xd65f03c0]
+    +   865 runtime.asmcgocall.abi0  (in run-plain) + 212  [0x10089a3e4]
+    +     865 runtime.pthread_cond_wait_trampoline.abi0  (in run-plain) + 24  [0x10089b418]
+    +       865 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    +         865 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    865 Thread_21796800
+      865 ???  (in <unknown binary>)  [0xd65f03c0]
+        865 runtime.asmcgocall.abi0  (in run-plain) + 212  [0x10089a3e4]
+          865 runtime.pthread_cond_wait_trampoline.abi0  (in run-plain) + 24  [0x10089b418]
+            865 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+              865 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+
+Total number in stack (recursive counted multiple, when >=5):
+        6       runtime.asmcgocall.abi0  (in run-plain) + 212  [0x10089a3e4]
+
+Sort by top of stack, same collapsed (when >= 5):
+        __psynch_cvwait  (in libsystem_kernel.dylib)        2592
+        __semwait_signal  (in libsystem_kernel.dylib)        864
+        main.burnHash  (in run-plain)        864
+
+Binary Images:
+       0x100824000 -        0x10096633e +run-plain (???) <DB7ED03A-0FBE-3492-9479-B732A49800C6> /Volumes/*/run-plain
+       0x1812ac000 -        0x18132cd9f  libsystem_c.dylib (1752.120.2) <694B7881-1BF3-3D0F-8F19-B50AE4E8EF8A> /usr/lib/system/libsystem_c.dylib
+       0x1813d9000 -        0x1814162af  libsystem_kernel.dylib (12377.121.10) <FCA53B98-3D6A-38B2-A0EC-DF0F7E05F171> /usr/lib/system/libsystem_kernel.dylib
+       0x181417000 -        0x181423b3b  libsystem_pthread.dylib (539.100.4) <4F33683C-18C8-39A1-800B-2E3BD43BCC13> /usr/lib/system/libsystem_pthread.dylib
+       0x181424000 -        0x18142c963  libsystem_platform.dylib (375.120.2) <160FD864-8D15-36FC-9E97-9725388CFAFE> /usr/lib/system/libsystem_platform.dylib
