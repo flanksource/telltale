@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type ApiRequest, type Core, loadCore } from "../src/core";
-import { createGateway, GITHUB_ISSUER } from "../src/gateway";
+import { createGateway, GITHUB_ISSUER, type GatewayOptions } from "../src/gateway";
 
 const fixture = (path: string) => new URL(`../../pkg/proxy/cedar/testdata/${path}`, import.meta.url);
 const account = "0123456789abcdef0123456789abcdef";
@@ -26,6 +26,7 @@ let sign: (claims?: Record<string, unknown>, options?: SignOptions) => Promise<s
 let otherKey: CryptoKey;
 let sent: Request[];
 let log: Record<string, unknown>[];
+let stored: Record<string, unknown>[];
 
 interface SignOptions {
   issuer?: string;
@@ -55,10 +56,12 @@ beforeAll(async () => {
 beforeEach(() => {
   sent = [];
   log = [];
+  stored = [];
 });
 
-const gateway = (request: Request) =>
+const gateway = (request: Request, buckets: GatewayOptions["buckets"] = {}) =>
   createGateway({
+    buckets,
     account,
     audience,
     keys,
@@ -179,6 +182,53 @@ describe("gateway", () => {
       headers: { "cf-r2-jurisdiction": "eu", "x-auth-key": "k", "x-http-method-override": "DELETE" },
     });
     expect([...sent[0].headers.keys()].sort()).toEqual(["authorization", "content-type", "user-agent"]);
+  });
+
+  describe("a bucket attached to the gateway", () => {
+    const attached: GatewayOptions["buckets"] = {
+      files: {
+        put: async (key, body, options) => {
+          stored.push({ key, text: await new Response(body as BodyInit).text(), ...options });
+        },
+      },
+    };
+    const callAttached = async (method: string, path: string, init: RequestInit = {}) =>
+      gateway(
+        new Request(`${audience}${accounts}/r2/buckets/${path}`, {
+          ...init,
+          method,
+          headers: { authorization: `Bearer ${await sign()}`, ...(init.headers as Record<string, string>) },
+        }),
+        attached,
+      );
+
+    it("takes a file without using the real token", async () => {
+      const response = await callAttached("PUT", "files/objects/releases/v1/a.txt", { body: "hello", headers: { "content-type": "text/plain", "content-length": "5" } });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ success: true });
+      expect(stored).toEqual([{ key: "releases/v1/a.txt", text: "hello", httpMetadata: { contentType: "text/plain" } }]);
+      expect(sent).toEqual([]);
+      expect(log).toEqual([expect.objectContaining({ allow: true, operation: "r2:put", key: "releases/v1/a.txt", status: 200 })]);
+    });
+
+    it("is found by Wrangler", async () => {
+      const response = await callAttached("GET", "files");
+      expect(await response.json()).toMatchObject({ success: true, result: { name: "files" } });
+      expect(sent).toEqual([]);
+    });
+
+    it("refuses a file whose length it is not told, which R2 cannot take", async () => {
+      const response = await callAttached("PUT", "files/objects/releases/a", { body: "a" });
+      expect(response.status).toBe(411);
+      expect(stored).toEqual([]);
+    });
+
+    it("still asks the policy first", async () => {
+      for (const path of ["files/objects/private/a", "other/objects/releases/a"]) {
+        expect((await callAttached("PUT", path, { body: "a", headers: { "content-length": "1" } })).status).toBe(403);
+      }
+      expect(stored).toEqual([]);
+    });
   });
 
   it("passes static files on with the uploader's own token, never the real one", async () => {

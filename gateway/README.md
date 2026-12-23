@@ -46,6 +46,8 @@ A release holds `gateway.js`, `core.wasm` and `SHA256SUMS`, and `check.js` with 
 | `AUDIENCE` | What jobs request a GitHub token for: the gateway's own address |
 | `CLOUDFLARE_TOKEN` | A Secrets Store secret holding the real token, with no more access than all jobs together need |
 
+To let jobs upload to R2, attach each bucket to the gateway with an R2 binding, and set `BUCKETS` to an object with the binding for each bucket name, such as `{"my-files": "MY_FILES"}`. The gateway then writes to it directly, and the real token needs no access to R2. That is narrower: Cloudflare's API accepts only tokens that may edit every bucket.
+
 `GET /health` answers 200 once the policy loads and the token can be read.
 
 Check a policy first:

@@ -15,8 +15,14 @@ export interface GatewayOptions {
   keys: JWTVerifyGetKey;
   core: () => Core;
   token: () => Promise<string>;
+  /** Buckets attached to the gateway, by name. It uses them itself, so the real token needs no access to R2. */
+  buckets: Record<string, AttachedBucket>;
   fetch: typeof fetch;
   log: (entry: Record<string, unknown>) => void;
+}
+
+export interface AttachedBucket {
+  put(key: string, body: ReadableStream | Uint8Array, options: { httpMetadata: { contentType?: string } }): Promise<unknown>;
 }
 
 type Claims = Record<string, string>;
@@ -68,11 +74,31 @@ async function serve(options: GatewayOptions, request: Request, target: string, 
   if (!access) throw new Refusal(403, answer.unknown ?? "unknown request");
   if (!decision.allow) throw new Refusal(403, describe(claims, access), access, decision.rules);
 
-  const headers = new Headers({ authorization: `Bearer ${await options.token()}`, "user-agent": "telltale-gateway" });
-  if (type) headers.set("content-type", type);
-  const response = await options.fetch(CLOUDFLARE + target, { method, headers, body: sent, redirect: "manual" });
+  const bucket = access.resource.type === "Bucket" ? options.buckets[access.resource.id] : undefined;
+  if (bucket && method === "PUT" && !request.headers.has("content-length")) throw new Refusal(411, "send the file's length", access);
+  const response = bucket
+    ? await useBucket(bucket, access, { sent, type })
+    : await forward(options, { method, target, sent, type });
   options.log({ ...caller(claims), allow: true, ...access, rules: decision.rules, status: response.status });
   return relay(response);
+}
+
+async function forward(
+  options: GatewayOptions,
+  { method, target, sent, type }: Pick<Body, "sent" | "type"> & { method: string; target: string },
+): Promise<Response> {
+  const headers = new Headers({ authorization: `Bearer ${await options.token()}`, "user-agent": "telltale-gateway" });
+  if (type) headers.set("content-type", type);
+  return options.fetch(CLOUDFLARE + target, { method, headers, body: sent, redirect: "manual" });
+}
+
+/** Answers for an attached bucket as Cloudflare's API would. */
+async function useBucket(bucket: AttachedBucket, access: Access, { sent, type }: Pick<Body, "sent" | "type">): Promise<Response> {
+  const answer = (result: unknown) => Response.json({ success: true, errors: [], messages: [], result });
+  if (access.operation === "r2:read") return answer({ name: access.resource.id });
+  if (access.operation !== "r2:put" || !access.key) throw new Refusal(403, `the gateway cannot ${access.operation} an attached bucket`, access);
+  await bucket.put(access.key, sent as ReadableStream | Uint8Array, { httpMetadata: { contentType: type } });
+  return answer({ key: access.key });
 }
 
 async function verify(options: GatewayOptions, request: Request): Promise<Claims> {
