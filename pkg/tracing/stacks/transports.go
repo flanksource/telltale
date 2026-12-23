@@ -3,6 +3,7 @@ package stacks
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -54,15 +55,17 @@ func (inProcess) Dump(_ context.Context, _ int) (Dump, error) {
 // nativeTool is an OS stack sampler and the arguments it samples pid with.
 type nativeTool struct {
 	name string
-	args func(pid string) []string
+	args func(pid string, seconds int) []string
 }
 
 // nativeTools are the samplers of each OS, in the order they are preferred.
 var nativeTools = map[string][]nativeTool{
-	"darwin": {{name: "sample", args: func(pid string) []string { return []string{pid, "1", "-file", "/dev/stdout"} }}},
+	"darwin": {{name: "sample", args: func(pid string, seconds int) []string {
+		return []string{pid, strconv.Itoa(seconds), "-file", "/dev/stdout"}
+	}}},
 	"linux": {
-		{name: "eu-stack", args: func(pid string) []string { return []string{"-p", pid} }},
-		{name: "gdb", args: func(pid string) []string { return []string{"-batch", "-ex", "thread apply all bt", "-p", pid} }},
+		{name: "eu-stack", args: func(pid string, _ int) []string { return []string{"-p", pid} }},
+		{name: "gdb", args: func(pid string, _ int) []string { return []string{"-batch", "-ex", "thread apply all bt", "-p", pid} }},
 	},
 }
 
@@ -73,13 +76,17 @@ type NativeOptions struct {
 	// Run runs the sampler at path, its output the stacks it dumped; nil runs
 	// it as a child process.
 	Run func(ctx context.Context, path string, args ...string) (string, error)
+	// Seconds is how long darwin's sample samples for, 1 when 0. The linux
+	// tools take one snapshot.
+	Seconds int
 }
 
 type native struct {
-	path string
-	tool nativeTool
-	run  func(ctx context.Context, path string, args ...string) (string, error)
-	err  error
+	path    string
+	tool    nativeTool
+	seconds int
+	run     func(ctx context.Context, path string, args ...string) (string, error)
+	err     error
 }
 
 // Native samples any process's threads with the OS's stack sampler, without
@@ -100,11 +107,21 @@ func Native(options NativeOptions) Dumper {
 	names := make([]string, 0, len(tools))
 	for _, tool := range tools {
 		if path, err := lookPath(tool.name); err == nil {
-			return native{path: path, tool: tool, run: run}
+			return native{path: path, tool: tool, seconds: max(1, options.Seconds), run: run}
 		}
 		names = append(names, tool.name)
 	}
 	return native{err: fmt.Errorf("native stacks need %s on PATH", strings.Join(names, " or "))}
+}
+
+// NativeSampler is the Native dumper on an OS whose dump is samples taken
+// over time, which ParseNativeSample reads: only darwin's is. Elsewhere it is
+// errors.ErrUnsupported, as one snapshot does not say where the time goes.
+func NativeSampler(goos string, options NativeOptions) (Dumper, error) {
+	if goos != "darwin" {
+		return nil, fmt.Errorf("%w: no native stack sampler for %s takes samples over time", errors.ErrUnsupported, goos)
+	}
+	return Native(options), nil
 }
 
 func (native) Transport() string       { return TransportNative }
@@ -115,7 +132,7 @@ func (n native) Dump(ctx context.Context, pid int) (Dump, error) {
 		return Dump{}, n.err
 	}
 	collectedAt := time.Now().UTC()
-	text, err := n.run(ctx, n.path, n.tool.args(strconv.Itoa(pid))...)
+	text, err := n.run(ctx, n.path, n.tool.args(strconv.Itoa(pid), n.seconds)...)
 	if err != nil {
 		return Dump{}, err
 	}
@@ -127,6 +144,10 @@ func runCommand(ctx context.Context, path string, args ...string) (string, error
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// A sampler killed while it reads a thread may leave the process stopped:
+	// interrupted, it lets go of it first.
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("%s: %w: %s", path, err, strings.TrimSpace(stderr.String()))
 	}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	clickyexec "github.com/flanksource/clicky/exec"
 	"github.com/flanksource/commons-db/query"
@@ -44,7 +45,11 @@ func (n NativeRecorder) Start(ctx context.Context, o RecordOptions, name string)
 	r := &nativeRecording{options: o, name: name, dir: dir, file: filepath.Join(dir, "recording.jfr")}
 	switch o.Engine {
 	case EngineJFR:
-		_, err = r.command(ctx, "jcmd", strconv.Itoa(o.PID), "JFR.start", "name="+strconv.Quote(name), "settings="+strconv.Quote(o.Settings))
+		args := []string{strconv.Itoa(o.PID), "JFR.start", "name=" + strconv.Quote(name), "settings=" + strconv.Quote(o.Settings)}
+		if o.Limit > 0 {
+			args = append(args, fmt.Sprintf("duration=%ds", o.Limit/time.Second))
+		}
+		_, err = r.command(ctx, "jcmd", args...)
 	case EngineAsyncProfiler:
 		var status string
 		status, err = r.command(ctx, r.asprof(), "status", strconv.Itoa(o.PID))

@@ -1,0 +1,211 @@
+Analysis of sampling gavel (pid 58929) every 1 millisecond
+Process:         gavel [58929]
+Path:            /Volumes/VOLUME/*/gavel
+Load Address:    0x1044c8000
+Identifier:      gavel
+Version:         0
+Code Type:       ARM64
+Platform:        macOS
+Parent Process:  launchd [1]
+Target Type:     live task
+
+Date/Time:       2026-12-23 15:20:13.415 +0200
+Launch Time:     2026-12-22 13:27:46.423 +0200
+OS Version:      macOS 26.5.2 (25F84)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+
+Physical footprint:         142.2M
+Physical footprint (peak):  143.3M
+Idle exit:                  untracked
+----
+
+Call graph:
+    853 Thread_5072985   DispatchQueue_1: com.apple.main-thread  (serial)
+    + 853 ???  (in gavel)  load address 0x1044c8000 + 0x9114c  [0x10455914c]
+    +   853 ???  (in gavel)  load address 0x1044c8000 + 0x92638  [0x10455a638]
+    +     853 __wait4_nocancel  (in libsystem_kernel.dylib) + 8  [0x1813e62a8]
+    853 Thread_5072988
+    + 850 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    + ! 430 ???  (in gavel)  load address 0x1044c8000 + 0x923ec  [0x10455a3ec]
+    + ! : 430 _pthread_cond_wait  (in libsystem_pthread.dylib) + 1024  [0x18141e154]
+    + ! :   430 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    + ! 420 ???  (in gavel)  load address 0x1044c8000 + 0x92034  [0x10455a034]
+    + !   420 usleep  (in libsystem_c.dylib) + 68  [0x1812b9bd8]
+    + !     419 nanosleep  (in libsystem_c.dylib) + 220  [0x1812b9cc0]
+    + !     | 418 __semwait_signal  (in libsystem_kernel.dylib) + 8  [0x1813dd308]
+    + !     | 1 __semwait_signal  (in libsystem_kernel.dylib) + 28  [0x1813dd31c]
+    + !     |   1 cerror  (in libsystem_kernel.dylib) + 52  [0x1813db608]
+    + !     |     1 cerror_nocancel  (in libsystem_kernel.dylib) + 4  [0x1813da5f8]
+    + !     1 nanosleep  (in libsystem_c.dylib) + 60  [0x1812b9c20]
+    + !       1 DYLD-STUB$$pthread_testcancel  (in libsystem_c.dylib) + 0  [0x181325cdc]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x8f1b4  [0x1045571b4]
+    + ! 1 ???  (in gavel)  load address 0x1044c8000 + 0x533ac  [0x10451b3ac]
+    + !   1 ???  (in gavel)  load address 0x1044c8000 + 0x53468  [0x10451b468]
+    + !     1 ???  (in gavel)  load address 0x1044c8000 + 0x5cea8  [0x104524ea8]
+    + !       1 ???  (in gavel)  load address 0x1044c8000 + 0x2c000  [0x1044f4000]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x1d4c0  [0x1044e54c0]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x5cff0  [0x104524ff0]
+    853 Thread_5072989
+    + 644 ???  (in <unknown binary>)  [0xd65f03c0]
+    + ! 644 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    + !   644 ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+    + !     644 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    + !       644 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    + 206 ???  (in gavel)  load address 0x1044c8000 + 0x920f8  [0x10455a0f8]
+    + ! 206 kevent  (in libsystem_kernel.dylib) + 8  [0x1813dffc4]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x9114c  [0x10455914c]
+    + ! 1 ???  (in gavel)  load address 0x1044c8000 + 0x92638  [0x10455a638]
+    + !   1 write  (in libsystem_kernel.dylib) + 8  [0x1813dd834]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    + ! 1 ???  (in gavel)  load address 0x1044c8000 + 0x92414  [0x10455a414]
+    + !   1 pthread_cond_signal  (in libsystem_pthread.dylib) + 708  [0x18141cf88]
+    + !     1 __psynch_cvsignal  (in libsystem_kernel.dylib) + 8  [0x1813dea64]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x70988  [0x104538988]
+    853 Thread_5072990
+    + 853 ???  (in <unknown binary>)  [0xd65f03c0]
+    +   853 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    +     853 ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+    +       853 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    +         853 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    853 Thread_5072991
+    + 761 ???  (in <unknown binary>)  [0xd65f03c0]
+    + ! 761 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    + !   761 ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+    + !     761 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    + !       761 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    + 91 ???  (in gavel)  load address 0x1044c8000 + 0x920f8  [0x10455a0f8]
+    + ! 91 kevent  (in libsystem_kernel.dylib) + 8  [0x1813dffc4]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x57fc0  [0x10451ffc0]
+    853 Thread_5072992
+    + 853 ???  (in <unknown binary>)  [0xd65f03c0]
+    +   853 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    +     853 ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+    +       853 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    +         853 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    853 Thread_5072995
+    + 853 ???  (in <unknown binary>)  [0xd65f03c0]
+    +   853 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    +     853 ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+    +       853 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    +         853 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    853 Thread_5073007
+    + 674 ???  (in <unknown binary>)  [0xd65f03c0]
+    + ! 674 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    + !   674 ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+    + !     674 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    + !       674 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    + 139 ???  (in gavel)  load address 0x1044c8000 + 0x920f8  [0x10455a0f8]
+    + ! 139 kevent  (in libsystem_kernel.dylib) + 8  [0x1813dffc4]
+    + 38 ???  (in gavel)  load address 0x1044c8000 + 0x9114c  [0x10455914c]
+    + ! 38 ???  (in gavel)  load address 0x1044c8000 + 0x92638  [0x10455a638]
+    + !   33 sysctl  (in libsystem_c.dylib) + 120  [0x1812b19bc]
+    + !   : 33 __sysctl  (in libsystem_kernel.dylib) + 8  [0x1813db460]
+    + !   5 __kill  (in libsystem_kernel.dylib) + 8  [0x1813e2008]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x1f340  [0x1044e7340]
+    + ! 1 ???  (in gavel)  load address 0x1044c8000 + 0x91820  [0x104559820]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x76afc4  [0x104c32fc4]
+    853 Thread_5073008
+    + 853 ???  (in gavel)  load address 0x1044c8000 + 0x91c6c  [0x104559c6c]
+    +   853 read  (in libsystem_kernel.dylib) + 8  [0x1813da91c]
+    853 Thread_5073010
+    + 853 ???  (in <unknown binary>)  [0xd65f03c0]
+    +   853 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    +     853 ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+    +       853 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    +         853 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    853 Thread_5074007
+    + 846 ???  (in <unknown binary>)  [0xd65f03c0]
+    + ! 846 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    + !   846 ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+    + !     846 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    + !       846 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    + 7 ???  (in gavel)  load address 0x1044c8000 + 0x920f8  [0x10455a0f8]
+    +   7 kevent  (in libsystem_kernel.dylib) + 8  [0x1813dffc4]
+    853 Thread_5214732
+    + 853 ???  (in <unknown binary>)  [0xd65f03c0]
+    +   853 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    +     853 ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+    +       853 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    +         853 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    853 Thread_5327280
+    + 853 ???  (in gavel)  load address 0x1044c8000 + 0x9114c  [0x10455914c]
+    +   853 ???  (in gavel)  load address 0x1044c8000 + 0x92638  [0x10455a638]
+    +     853 __wait4_nocancel  (in libsystem_kernel.dylib) + 8  [0x1813e62a8]
+    853 Thread_5393272
+    + 398 ???  (in gavel)  load address 0x1044c8000 + 0x920f8  [0x10455a0f8]
+    + ! 398 kevent  (in libsystem_kernel.dylib) + 8  [0x1813dffc4]
+    + 326 ???  (in <unknown binary>)  [0xd65f03c0]
+    + ! 326 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    + !   326 ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+    + !     326 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+    + !       326 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+    + 122 ???  (in gavel)  load address 0x1044c8000 + 0x9114c  [0x10455914c]
+    + ! 121 ???  (in gavel)  load address 0x1044c8000 + 0x92638  [0x10455a638]
+    + ! : 67 sysctl  (in libsystem_c.dylib) + 120  [0x1812b19bc]
+    + ! : | 67 __sysctl  (in libsystem_kernel.dylib) + 8  [0x1813db460]
+    + ! : 40 __wait4_nocancel  (in libsystem_kernel.dylib) + 8  [0x1813e62a8]
+    + ! : 4 __kill  (in libsystem_kernel.dylib) + 8  [0x1813e2008]
+    + ! : 4 fork  (in libsystem_c.dylib) + 56  [0x1812cf1d8]
+    + ! : | 4 __fork  (in libsystem_kernel.dylib) + 20  [0x1813e1900]
+    + ! : 3 fork  (in libsystem_c.dylib) + 112  [0x1812cf210]
+    + ! : | 2 libSystem_atfork_parent  (in libSystem.B.dylib) + 32  [0x19126d218]
+    + ! : | + 1 _malloc_fork_parent  (in libsystem_malloc.dylib) + 44  [0x1812207cc]
+    + ! : | + ! 1 _xzm_global_state_lock  (in libsystem_malloc.dylib) + 248  [0x18123bd84]
+    + ! : | + !   1 _xzm_do_lock_action  (in libsystem_malloc.dylib) + 28  [0x181245310]
+    + ! : | + 1 _malloc_fork_parent  (in libsystem_malloc.dylib) + 108  [0x18122080c]
+    + ! : | +   1 _xzm_foreach_lock  (in libsystem_malloc.dylib) + 1156  [0x18123bc14]
+    + ! : | +     1 _xzm_allocation_slots_do_lock_action  (in libsystem_malloc.dylib) + 112  [0x1812453bc]
+    + ! : | 1 libSystem_atfork_parent  (in libSystem.B.dylib) + 44  [0x19126d224]
+    + ! : |   1 dispatch_atfork_parent  (in libdispatch.dylib) + 16  [0x181262188]
+    + ! : |     1 _objc_atfork_parent  (in libobjc.A.dylib) + 56  [0x180fd5a5c]
+    + ! : 1 read  (in libsystem_kernel.dylib) + 8  [0x1813da91c]
+    + ! : 1 stat  (in libsystem_kernel.dylib) + 8  [0x1813e588c]
+    + ! : 1 write  (in libsystem_kernel.dylib) + 8  [0x1813dd834]
+    + ! 1 ???  (in gavel)  load address 0x1044c8000 + 0x92584  [0x10455a584]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x6b940  [0x104533940]
+    + ! 1 ???  (in gavel)  load address 0x1044c8000 + 0x919a8  [0x1045599a8]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+    + ! 1 ???  (in gavel)  load address 0x1044c8000 + 0x92414  [0x10455a414]
+    + !   1 pthread_cond_signal  (in libsystem_pthread.dylib) + 708  [0x18141cf88]
+    + !     1 __psynch_cvsignal  (in libsystem_kernel.dylib) + 8  [0x1813dea64]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x92414  [0x10455a414]
+    + ! 1 pthread_cond_signal  (in libsystem_pthread.dylib) + 0  [0x18141ccc4]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x1d7b20  [0x10469fb20]
+    + ! 1 ???  (in gavel)  load address 0x1044c8000 + 0x1dd210  [0x1046a5210]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x4a9f0  [0x1045129f0]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x54ffc  [0x10451cffc]
+    + 1 ???  (in gavel)  load address 0x1044c8000 + 0x13a9e4  [0x1046029e4]
+    853 Thread_7777118
+      853 ???  (in <unknown binary>)  [0xd65f03c0]
+        853 ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+          853 ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+            853 _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+              853 __psynch_cvwait  (in libsystem_kernel.dylib) + 8  [0x1813dd50c]
+
+Total number in stack (recursive counted multiple, when >=5):
+        14       ???  (in gavel)  load address 0x1044c8000 + 0x911a4  [0x1045591a4]
+        12       __psynch_cvwait  (in libsystem_kernel.dylib) + 0  [0x1813dd504]
+        11       ???  (in <unknown binary>)  [0xd65f03c0]
+        11       ???  (in gavel)  load address 0x1044c8000 + 0x923b8  [0x10455a3b8]
+        11       _pthread_cond_wait  (in libsystem_pthread.dylib) + 980  [0x18141e128]
+        5       ???  (in gavel)  load address 0x1044c8000 + 0x9114c  [0x10455914c]
+        5       ???  (in gavel)  load address 0x1044c8000 + 0x920f8  [0x10455a0f8]
+        5       ???  (in gavel)  load address 0x1044c8000 + 0x92638  [0x10455a638]
+        5       kevent  (in libsystem_kernel.dylib) + 0  [0x1813dffbc]
+
+Sort by top of stack, same collapsed (when >= 5):
+        __psynch_cvwait  (in libsystem_kernel.dylib)        8799
+        __wait4_nocancel  (in libsystem_kernel.dylib)        1746
+        read  (in libsystem_kernel.dylib)        854
+        kevent  (in libsystem_kernel.dylib)        841
+        __semwait_signal  (in libsystem_kernel.dylib)        418
+        __sysctl  (in libsystem_kernel.dylib)        100
+        __kill  (in libsystem_kernel.dylib)        9
+
+Binary Images:
+       0x1044c8000 -        0x111af8627 +gavel (0) <9FA0BF88-1CFA-3B50-B449-D2FA4F37D875> /Volumes/*/gavel
+       0x1812ac000 -        0x18132cd9f  libsystem_c.dylib (1752.120.2) <694B7881-1BF3-3D0F-8F19-B50AE4E8EF8A> /usr/lib/system/libsystem_c.dylib
+       0x1813d9000 -        0x1814162af  libsystem_kernel.dylib (12377.121.10) <FCA53B98-3D6A-38B2-A0EC-DF0F7E05F171> /usr/lib/system/libsystem_kernel.dylib
+       0x181417000 -        0x181423b3b  libsystem_pthread.dylib (539.100.4) <4F33683C-18C8-39A1-800B-2E3BD43BCC13> /usr/lib/system/libsystem_pthread.dylib
+       0x181424000 -        0x18142c963  libsystem_platform.dylib (375.120.2) <160FD864-8D15-36FC-9E97-9725388CFAFE> /usr/lib/system/libsystem_platform.dylib

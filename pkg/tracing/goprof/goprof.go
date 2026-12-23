@@ -41,9 +41,9 @@ const (
 // Profiles are the profiles a checkpoint reads.
 var Profiles = []string{"cpu", "heap", "allocs", "mutex", "block", "goroutine"}
 
-// gopsCPUSeconds is how long a gops agent profiles CPU for, which it does not
+// GopsCPUSeconds is how long a gops agent profiles CPU for, which it does not
 // let its client choose.
-const gopsCPUSeconds = 30
+const GopsCPUSeconds = 30
 
 // Options are what a capture of a tree's profiles chooses beside its target:
 // nothing, as each checkpoint chooses its own profile (CheckpointOptions).
@@ -155,8 +155,8 @@ func (p CheckpointOptions) validateSource() error {
 		if p.Profile != "cpu" && p.Profile != "heap" {
 			return fmt.Errorf("a gops agent profiles cpu and heap, not %s", p.Profile)
 		}
-		if p.Seconds != 0 && p.Seconds != gopsCPUSeconds {
-			return fmt.Errorf("a gops agent profiles cpu for %ds, not %ds", gopsCPUSeconds, p.Seconds)
+		if p.Seconds != 0 && p.Seconds != GopsCPUSeconds {
+			return fmt.Errorf("a gops agent profiles cpu for %ds, not %ds", GopsCPUSeconds, p.Seconds)
 		}
 	default:
 		return fmt.Errorf("source %q: expected %q, %q or %q", p.Source, SourcePProf, SourceGops, SourceFile)
@@ -213,6 +213,10 @@ func (p profiler) Handle(ctx dbcontext.Context, params Params, out tracing.Emitt
 // NewKind is the goprof kind, reading pprof servers and gops agents at the
 // addresses addresses gives; with none it reads only profile files.
 func NewKind(addresses Addresses) *tracing.Handler[Params, Sample] {
+	return tracing.NewHandler[Params, Sample](newProfiler(addresses), tracing.Capabilities{Live: true}, target.Process, target.Agent, target.Self).WithTop(topSpec())
+}
+
+func newProfiler(addresses Addresses) profiler {
 	agent := seam.AgentSeam[Params, Sample]{Probe: Kind, Registry: addresses.Registry, Target: func(p Params) target.Target { return p.Target }, Mutates: func(p Params) bool { return p.Target.AllowMutation }, ArmParams: func(p Params) (json.RawMessage, error) {
 		return json.Marshal(map[string]any{"profile": "heap", "mutex": p.Target.AllowMutation, "block": p.Target.AllowMutation})
 	}, DecodeBlob: func(blob agentclient.Blob, resource map[string]string) (seam.DecodedBlob[Sample], error) {
@@ -237,5 +241,5 @@ func NewKind(addresses Addresses) *tracing.Handler[Params, Sample] {
 		rows := Aggregate(Sample{CheckpointID: uuid.NewString(), TakenAt: time.Now().UTC(), Reason: request.Reason, Source: "agent", PID: pid, Profile: blob.Info.Name}, parsed)
 		return seam.DecodedBlob[Sample]{Rows: rows, Frame: &sampleframe.Frame{Source: resource["telltale.agent.id"] + "/" + resource["process.pid"] + "/" + blob.Info.Name, StartedAt: started, CompletedAt: time.Now().UTC(), Observed: len(rows)}}, nil
 	}}
-	return tracing.NewHandler[Params, Sample](profiler{addresses: addresses, agent: agent}, tracing.Capabilities{Live: true}, target.Process, target.Agent, target.Self).WithTop(topSpec())
+	return profiler{addresses: addresses, agent: agent}
 }

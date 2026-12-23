@@ -2,6 +2,7 @@ package traces
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/flanksource/telltale/pkg/tracing"
@@ -134,6 +135,9 @@ func gopsReadable(readsGops func(checkpoint json.RawMessage) (bool, error)) func
 			return nil
 		}
 		_, err = stacks.GopsPort(pid)
+		if errors.Is(err, stacks.ErrNoGopsAgent) {
+			return fmt.Errorf("%w; telltale profile %d shows where its time goes without one", err, pid)
+		}
 		return err
 	}
 }
