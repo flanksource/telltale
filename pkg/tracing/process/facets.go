@@ -52,7 +52,7 @@ func FacetDescriptors(held []clickyprocess.Descriptor) map[string][]clickyproces
 }
 
 // read reads the disk IO of every process, and, when a facet is armed, the
-// descriptors of every one of them with one lsof call; a process that
+// descriptors of every one of them; a process that
 // exited before it was read has neither, and one the caller may not read has
 // its IOError.
 func (r *samplesRun) read(ctx context.Context, processes []Observed) (map[int]clickyprocess.Process, map[int][]clickyprocess.Descriptor, error) {

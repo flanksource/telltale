@@ -17,11 +17,11 @@ type DescriptorReading struct {
 	Facets map[string][]clickyprocess.Descriptor `json:"facets"`
 }
 
-// ReadDescriptors reads a process's open descriptors; lsof by default.
+// ReadDescriptors reads a process's open descriptors; OpenDescriptors by default.
 type ReadDescriptors func(ctx context.Context, pid int) (map[string][]clickyprocess.Descriptor, error)
 
-// LsofDescriptors reads pid's descriptors with one lsof call, by facet.
-func LsofDescriptors(ctx context.Context, pid int) (map[string][]clickyprocess.Descriptor, error) {
+// OpenDescriptors reads pid's descriptors, by facet.
+func OpenDescriptors(ctx context.Context, pid int) (map[string][]clickyprocess.Descriptor, error) {
 	held, err := clickyprocess.Descriptors(ctx, pid)
 	if err != nil {
 		return nil, fmt.Errorf("read the descriptors of pid %d: %w", pid, err)

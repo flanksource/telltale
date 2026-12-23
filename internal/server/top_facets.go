@@ -16,15 +16,16 @@ import (
 	"github.com/flanksource/telltale/pkg/tracing/process"
 )
 
-// facetsMaxAge is how long one lsof reading of a process serves every page,
+// facetsMaxAge is how long one reading of a process's descriptors serves every page,
 // GET and follower of it.
 const facetsMaxAge = 2 * time.Second
 
 // facetsFollowMinimum is the least interval a facets follower is sent
-// readings at: one lsof of a busy process costs a few hundred milliseconds.
+// readings at: each one lists every descriptor of the process,
+// and is outside the sampling CPU budget.
 const facetsFollowMinimum = 5 * time.Second
 
-// serveFacets serves a listed process's facets: its header (no lsof), a page
+// serveFacets serves a listed process's facets: its header, a page
 // of one facet (facet=, offset=, limit=), or, with follow=1, FacetFrames over
 // the event stream: each reading as a reset or delta and its pages, ending
 // after the first with once=1.
@@ -80,7 +81,7 @@ func (h *TopHandler) followFacets(w http.ResponseWriter, r *http.Request, choice
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	// Readings follow their own timer, not the Top's ticks: lsof is not in the
+	// Readings follow their own timer, not the Top's ticks: they are not in the
 	// sampling CPU budget, which can space ticks a minute apart on a busy host.
 	livestream.Serve(w, r, func(ctx context.Context, send entity.StreamSend) error {
 		follower := groups.FacetFollower{PageSize: groups.FacetPageSize}

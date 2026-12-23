@@ -231,7 +231,7 @@ export async function applyProcessAction(request: ProcessAction): Promise<void> 
 
 export const TOP_FACETS_ENDPOINT = `${TOP_ENDPOINT}/facets`;
 
-/** What a process runs with (groups.FacetsHeader): its context and its environment with secrets masked. Read without lsof, so it answers at once. */
+/** What a process runs with (groups.FacetsHeader): its context and its environment with secrets masked. It lists no open files, so it answers at once. */
 export interface ProcessFacetsHeader {
   pid: number;
   key: string;

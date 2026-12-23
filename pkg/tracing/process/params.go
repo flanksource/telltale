@@ -116,9 +116,9 @@ var Facets = []string{FacetOpenFiles, FacetSockets, FacetPorts, FacetConnections
 // it samples, and the facets read of every process at each tick.
 type SampleOptions struct {
 	Options
-	// Facets are read of every process at each tick, with one lsof call for
-	// the whole tree: each one's count every tick, its list when it changed.
-	Facets []string `json:"facets,omitempty" clicky:"title=Facets,desc=Descriptors read of every process each tick with lsof: openFiles sockets ports or connections"`
+	// Facets are read of every process at each tick: each one's count every
+	// tick, its list when it changed.
+	Facets []string `json:"facets,omitempty" clicky:"title=Facets,desc=Descriptors read of every process each tick: openFiles sockets ports or connections"`
 }
 
 // Validate is the static check of the interval and the facets.

@@ -120,7 +120,7 @@ func (kind) Handle(ctx dbcontext.Context, params Params, records tracing.Emitter
 	for {
 		frame, err := top.Tick(ctx)
 		if err != nil {
-			// A tick the stop cancelled (its ps or lsof killed) is the stop, not a failure.
+			// A tick the stop cancelled (its ps killed) is the stop, not a failure.
 			if ctx.Err() != nil {
 				return nil
 			}

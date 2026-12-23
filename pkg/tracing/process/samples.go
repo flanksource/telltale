@@ -103,7 +103,7 @@ func (s samples) Handle(ctx dbcontext.Context, params SampleParams, records trac
 	defer ticker.Stop()
 	for {
 		if err := s.sample(ctx, run, "", records); err != nil {
-			// A tick the stop cancelled (its ps or lsof killed) is the stop, not a failure.
+			// A tick the stop cancelled (its ps killed) is the stop, not a failure.
 			if errors.Is(err, errRootGone) || ctx.Err() != nil {
 				return nil
 			}

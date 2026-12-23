@@ -65,7 +65,7 @@ type topChoice struct {
 // NewTopHandler serves the groups of the host, with the rules of the
 // groups.yaml its config dirs keep applied over the built-in ones.
 func NewTopHandler() *TopHandler {
-	return &TopHandler{sampler: process.NewSampler(), descriptors: groups.NewDescriptorCache(facetsMaxAge, groups.LsofDescriptors), gate: make(chan struct{}, 1), done: make(chan struct{}), tops: map[topChoice]*liveTop{}}
+	return &TopHandler{sampler: process.NewSampler(), descriptors: groups.NewDescriptorCache(facetsMaxAge, groups.OpenDescriptors), gate: make(chan struct{}, 1), done: make(chan struct{}), tops: map[topChoice]*liveTop{}}
 }
 
 func (h *TopHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
