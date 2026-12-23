@@ -6,7 +6,10 @@ plugins {
 
 group = 'com.flanksource.telltale'
 version = providers.gradleProperty('buildVersion').getOrElse('dev')
-repositories { mavenCentral() }
+repositories {
+    maven { url = 'https://maven-central.storage-download.googleapis.com/maven2' }
+    mavenCentral()
+}
 def observerTargets = new Properties()
 file('src/main/resources/com/flanksource/telltale/observer/targets.properties').withInputStream { observerTargets.load(it) }
 def observerPin = { String name ->
