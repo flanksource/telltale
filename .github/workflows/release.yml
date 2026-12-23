@@ -8,6 +8,11 @@ permissions:
   contents: write
   packages: write
 
+# The modules this run tags are read from here: Go's proxy may not know them yet.
+env:
+  GONOPROXY: github.com/flanksource/telltale
+  GONOSUMDB: github.com/flanksource/telltale
+
 concurrency:
   group: release
   cancel-in-progress: false
@@ -70,6 +75,16 @@ jobs:
           path: sdk/java/build/libs/telltale-diag.war
           if-no-files-found: error
           retention-days: 90
+      # Every later job needs the SDK's tags, even in a workspace.
+      - name: Push SDK tags
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          while IFS= read -r module; do
+            case "$module" in
+              sdk/go.mod|sdk/*/go.mod) git push origin "refs/tags/${module%/go.mod}/$RELEASE_TAG" ;;
+            esac
+          done < <(git ls-tree -r --name-only "refs/tags/$RELEASE_TAG" sdk)
       - name: Push root version tag
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
@@ -79,28 +94,16 @@ jobs:
     needs: tag
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      RELEASE_TAG: ${{ needs.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ needs.tag.outputs.tag }}
-          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Push SDK tags
-        run: |
-          while IFS= read -r module; do
-            case "$module" in
-              sdk/go.mod|sdk/*/go.mod) git push origin "HEAD:refs/tags/${module%/go.mod}/$RELEASE_TAG" ;;
-            esac
-          done < <(git ls-tree -r --name-only HEAD sdk)
       - name: Verify published SDK modules resolve from the tagged source
         env:
           GOWORK: "off"
-          GOPROXY: direct
-          GONOSUMDB: github.com/flanksource/telltale
           GOFLAGS: -mod=readonly
         run: |
           go mod download
