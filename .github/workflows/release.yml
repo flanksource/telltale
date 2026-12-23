@@ -150,3 +150,35 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ needs.tag.outputs.tag }}
+
+  # The Cloudflare gateway, for a deployment to download and check against SHA256SUMS.
+  gateway:
+    needs: tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOWORK: ${{ github.workspace }}/go.work.ci
+      RELEASE_TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: flanksource/deps@v1.0.54
+        with:
+          GITHUB_TOKEN: ${{ github.token }}
+          tools: |
+            task
+      - run: pnpm install --frozen-lockfile
+      - run: task gateway:build
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --generate-notes gateway/dist/*

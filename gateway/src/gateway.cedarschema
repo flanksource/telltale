@@ -1,0 +1,40 @@
+// What the gateway gives its Cedar policy. The checker refuses a policy that
+// does not fit: a misspelled claim, an unknown action, or an optional field
+// read without "context has" first.
+
+// The claims GitHub signs for every job, beside what the request would do.
+type Request = {
+  sub: String,
+  repository: String,
+  repository_id: String,
+  repository_owner: String,
+  repository_owner_id: String,
+  repository_visibility: String,
+  ref: String,
+  ref_type: String,
+  sha: String,
+  workflow: String,
+  workflow_ref: String,
+  job_workflow_ref: String,
+  event_name: String,
+  actor: String,
+  actor_id: String,
+  runner_environment: String,
+  environment?: String,
+  base_ref?: String,
+  head_ref?: String,
+  attachments: Set<String>,
+  hostnames: Set<String>,
+  key?: String,
+};
+
+entity Job;
+entity Account, Bucket, D1Database, Worker, Zone;
+
+action "worker:read", "worker:upload-assets", "worker:upload", "worker:deploy",
+  "worker:configure", "worker:schedule", "worker:set-domains"
+  appliesTo { principal: Job, resource: Worker, context: Request };
+action "d1:query" appliesTo { principal: Job, resource: D1Database, context: Request };
+action "r2:read", "r2:put" appliesTo { principal: Job, resource: Bucket, context: Request };
+action "account:list-workers" appliesTo { principal: Job, resource: Account, context: Request };
+action "zone:find", "zone:read-routes" appliesTo { principal: Job, resource: Zone, context: Request };

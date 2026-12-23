@@ -39,6 +39,7 @@ export default defineConfig({
           include: ["webapp/*.test.ts"],
         },
       },
+      "./gateway/vitest.config.ts",
       {
         test: {
           name: "api",

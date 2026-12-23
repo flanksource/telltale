@@ -44,6 +44,7 @@ jobs:
       - run: make setup
       - run: make build
       - run: .bin/telltale --version
+      - run: task gateway:build
       - uses: actions/upload-artifact@v4
         with:
           name: build
@@ -55,6 +56,7 @@ jobs:
             webapp/dist
             pkg/agentinstall/java/assets
             sdk/java/build/libs
+            gateway/dist
 
   # test runs the suites in parallel shards. --ignore pkg keeps the root
   # module's own packages; the SDK modules are their own roots, so that shard

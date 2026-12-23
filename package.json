@@ -8,8 +8,8 @@
     "dev": "task dev",
     "build": "task build",
     "test": "vitest run",
-    "lint": "oxlint webapp packages/api/test",
-    "typecheck": "tsc --noEmit -p webapp/tsconfig.json"
+    "lint": "oxlint webapp packages/api/test gateway",
+    "typecheck": "tsc --noEmit -p webapp/tsconfig.json && tsc --noEmit -p gateway/tsconfig.json"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
