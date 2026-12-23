@@ -2,7 +2,6 @@ package egress
 
 import (
 	"bytes"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -11,11 +10,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"time"
-
-	"github.com/flanksource/commons-db/connection"
-	"github.com/flanksource/commons-db/git"
-	"github.com/flanksource/commons-db/models"
 
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
@@ -26,11 +20,18 @@ import (
 // placeholder and decoded into an access.
 const maxScannedBody = 1 << 20
 
-// Connections hydrates the connection an endpoint names, its secrets
-// resolved, and builds commons-db clients from it.
-type Connections interface {
-	connection.ConnectionContext
+// Upstream is the connection an endpoint names: what its type decodes requests
+// as, its address, empty for the type's own, and how to authenticate to it.
+type Upstream struct {
+	Type string
+	URL  string
+	// Transport authenticates what it sends. It is built once the address is
+	// known to be good, and may mint a credential to prove that it can.
+	Transport func() (http.RoundTripper, error)
 }
+
+// Connect finds the connection an endpoint names, its secrets resolved.
+type Connect func(endpoint.Policy) (Upstream, error)
 
 // Dispatcher is a proxy's endpoints, armed: each with its connection's
 // address, placeholder and authenticating transport, and the EgressPolicies
@@ -50,16 +51,16 @@ type route struct {
 	transport   http.RoundTripper
 }
 
-// New arms policies and the EgressPolicies that authorize them, hydrating
-// each connection now so a missing one, or an action its type has no verb
+// New arms policies and the EgressPolicies that authorize them, connecting
+// each now so a missing one, or an action its type has no verb
 // for, fails the start rather than a request.
-func New(ctx Connections, policies []endpoint.Policy, egressPolicies []egresspolicy.EgressPolicy) (*Dispatcher, error) {
+func New(connect Connect, policies []endpoint.Policy, egressPolicies []egresspolicy.EgressPolicy) (*Dispatcher, error) {
 	if err := endpoint.ValidatePlaceholders(policies); err != nil {
 		return nil, err
 	}
 	d := &Dispatcher{policies: egressPolicies}
 	for _, policy := range policies {
-		r, err := newRoute(ctx, policy)
+		r, err := newRoute(connect, policy)
 		if err != nil {
 			return nil, fmt.Errorf("endpoint %s: %w", policy.Name, err)
 		}
@@ -98,22 +99,19 @@ func (d *Dispatcher) validActions(pol egresspolicy.EgressPolicy) error {
 	return nil
 }
 
-func newRoute(ctx Connections, policy endpoint.Policy) (*route, error) {
+func newRoute(connect Connect, policy endpoint.Policy) (*route, error) {
 	if err := ValidateEndpoint(policy); err != nil {
 		return nil, err
 	}
-	conn, err := ctx.HydrateConnectionByURL(policy.Connection)
+	upstream, err := connect(policy)
 	if err != nil {
-		return nil, fmt.Errorf("connection %s: %w", policy.Connection, err)
+		return nil, err
 	}
-	if conn == nil {
-		return nil, fmt.Errorf("connection %s not found", policy.Connection)
-	}
-	f, ok := families[conn.Type]
+	f, ok := families[upstream.Type]
 	if !ok {
-		return nil, fmt.Errorf("connection %s is a %s connection; an http proxy endpoint routes to %s", policy.Connection, conn.Type, strings.Join(Types(), ", "))
+		return nil, fmt.Errorf("connection %s is a %s connection; an http proxy endpoint routes to %s", policy.Connection, upstream.Type, strings.Join(Types(), ", "))
 	}
-	raw := conn.URL
+	raw := upstream.URL
 	if raw == "" {
 		raw = f.defaultURL
 	}
@@ -128,7 +126,7 @@ func newRoute(ctx Connections, policy endpoint.Policy) (*route, error) {
 		policy: policy, family: f, scheme: u.Scheme, hostport: withPort(u.Host, u.Scheme),
 		prefix: strings.TrimSuffix(u.EscapedPath(), "/"), placeholder: policy.Placeholder,
 	}
-	if r.transport, err = newAuthTransport(ctx, *conn, f, policy.Scope); err != nil {
+	if r.transport, err = upstream.Transport(); err != nil {
 		return nil, fmt.Errorf("connection %s: %w", policy.Connection, err)
 	}
 	return r, nil
@@ -148,70 +146,6 @@ func ValidateEndpoint(policy endpoint.Policy) error {
 	}
 	return nil
 }
-
-// newAuthTransport builds the transport an authenticated request goes upstream
-// through: an http connection's own commons-db client, or, for types
-// commons-db has no client for yet, one that sets the credential header. A
-// GitHub App connection sets a short-lived installation token limited to
-// scope, minting one now so bad App credentials or scope fail the start.
-func newAuthTransport(ctx Connections, conn models.Connection, f *family, scope *endpoint.Scope) (http.RoundTripper, error) {
-	if conn.Type == models.ConnectionTypeGithub && conn.Properties["authType"] == "github-app" {
-		var appScope git.GitHubAppTokenScope
-		if scope != nil {
-			appScope = git.GitHubAppTokenScope{Repositories: scope.Repositories, Permissions: scope.Permissions}
-		}
-		token, err := git.GitHubAppTokenSource(conn, appScope)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := token(ctx); err != nil {
-			return nil, err
-		}
-		base := baseTransport(conn)
-		return roundTripper(func(r *http.Request) (*http.Response, error) {
-			value, err := token(r.Context())
-			if err != nil {
-				return nil, err
-			}
-			r.Header.Set(f.header, f.scheme+" "+value)
-			return base.RoundTrip(r)
-		}), nil
-	}
-	if scope != nil {
-		return nil, errors.New("scope needs a connection that mints scoped credentials: a github connection with properties.authType github-app")
-	}
-	if conn.Type == models.ConnectionTypeHTTP {
-		client, err := connection.NewHTTPConnection(ctx, conn)
-		if err != nil {
-			return nil, err
-		}
-		return client.Transport(), nil
-	}
-	if conn.Password == "" {
-		return nil, errors.New("has no credential")
-	}
-	value := strings.TrimSpace(f.scheme + " " + conn.Password)
-	base := baseTransport(conn)
-	return roundTripper(func(r *http.Request) (*http.Response, error) {
-		r.Header.Set(f.header, value)
-		return base.RoundTrip(r)
-	}), nil
-}
-
-// baseTransport is the transport a credential header is set on, verifying
-// the upstream's certificate unless the connection says insecureTLS, as
-// commons-db's own clients for it do.
-func baseTransport(conn models.Connection) *http.Transport {
-	transport := &http.Transport{TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 60 * time.Second}
-	if conn.InsecureTLS {
-		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
-	}
-	return transport
-}
-
-type roundTripper func(*http.Request) (*http.Response, error)
-
-func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // Routes reports whether an endpoint routes https traffic to host:port,
 // whose tunnel must then be decrypted so each request can be judged.

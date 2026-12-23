@@ -15,6 +15,7 @@ import (
 	"github.com/flanksource/commons-db/query"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
 	"github.com/flanksource/telltale/pkg/proxy/egress"
+	"github.com/flanksource/telltale/pkg/proxy/egress/connections"
 	"github.com/flanksource/telltale/pkg/tracing"
 	tracehttp "github.com/flanksource/telltale/pkg/tracing/http"
 )
@@ -51,7 +52,7 @@ func (proxy) Prepare(ctx dbcontext.Context, params Params, records tracing.Emitt
 	}
 	var dispatcher *egress.Dispatcher
 	if len(params.Endpoints) > 0 {
-		if dispatcher, err = egress.New(ctx, params.Endpoints, params.Policies); err != nil {
+		if dispatcher, err = egress.New(connections.Connect(ctx), params.Endpoints, params.Policies); err != nil {
 			return ctx, nil, errors.Join(err, removeDir(caDir))
 		}
 	}

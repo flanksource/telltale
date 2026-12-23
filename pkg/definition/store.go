@@ -15,6 +15,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/datadir"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
+	policystore "github.com/flanksource/telltale/pkg/proxy/policy/store"
 )
 
 // Dir is where a config dir keeps its definitions, one <name>.yaml each.
@@ -329,7 +330,7 @@ func stored(layer, path string, data []byte) Stored {
 
 // PoliciesWith is s's own EgressPolicies, then extra, then those store
 // keeps for s's definition.
-func (s Stored) PoliciesWith(store *policy.Store, extra []policy.EgressPolicy) ([]policy.EgressPolicy, error) {
+func (s Stored) PoliciesWith(store *policystore.Store, extra []policy.EgressPolicy) ([]policy.EgressPolicy, error) {
 	fromStore, err := store.ForDefinition(s.Definition.Name)
 	if err != nil {
 		return nil, err

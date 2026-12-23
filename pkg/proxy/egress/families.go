@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/flanksource/commons-db/models"
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/parser"
 )
@@ -38,25 +37,27 @@ type family struct {
 	access func(r *http.Request, rel string, body []byte) (target, verb, operation string)
 }
 
+// families are keyed by commons-db's connection types, named here so that this
+// package needs no database.
 var families = map[string]*family{
-	models.ConnectionTypeHTTP: {
+	"http": {
 		target: "http", header: "Authorization",
 		verbs: []string{"read", "write", "GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"},
 		access: func(r *http.Request, rel string, _ []byte) (string, string, string) {
 			return rel, methodVerb(r.Method), r.Method
 		},
 	},
-	models.ConnectionTypeGithub: {
+	"github": {
 		target: "github", header: "Authorization", scheme: "Bearer",
 		defaultURL: "https://api.github.com",
 		verbs:      []string{"read", "write"}, operations: githubOperationIDs(), caseless: true, access: githubAccess,
 	},
-	models.ConnectionTypeAnthropic: {
+	"anthropic": {
 		target: "ai", header: "X-Api-Key",
 		defaultURL: "https://api.anthropic.com",
 		verbs:      []string{"read", "write", "call"}, access: aiAccess,
 	},
-	models.ConnectionTypeOpenAI: {
+	"openai": {
 		target: "ai", header: "Authorization", scheme: "Bearer",
 		defaultURL: "https://api.openai.com",
 		verbs:      []string{"read", "write", "call"}, access: aiAccess,
@@ -71,6 +72,13 @@ func Types() []string {
 	}
 	slices.Sort(types)
 	return types
+}
+
+// Credential is the header a connection type's credential travels in, and the
+// scheme before it.
+func Credential(connectionType string) (header, scheme string) {
+	f := families[connectionType]
+	return f.header, f.scheme
 }
 
 func methodVerb(method string) string {
