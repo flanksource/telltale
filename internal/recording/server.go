@@ -1,0 +1,258 @@
+package recording
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"time"
+)
+
+func Serve(ctx context.Context, socket, dir, version string) error {
+	if !filepath.IsAbs(socket) {
+		return errors.New("absolute recording socket required")
+	}
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			log.Print(err)
+		}
+	}()
+	if err = os.Chmod(socket, 0600); err != nil {
+		return err
+	}
+	s, err := openStore(filepath.Join(dir, "recordings"), capacity)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := s.root.Close(); err != nil {
+			log.Print(err)
+		}
+	}()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /recordings", s.capture)
+	mux.HandleFunc("GET /recordings", s.query)
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		var mem runtime.MemStats
+		runtime.ReadMemStats(&mem)
+		s.Lock()
+		defer s.Unlock()
+		active, incomplete := 0, 0
+		for _, r := range s.runs {
+			if r.Finished.IsZero() {
+				active++
+			}
+			if r.Reason != "" {
+				incomplete++
+			}
+		}
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{"pid": os.Getpid(), "version": version, "heapBytes": mem.Alloc, "active": active, "incomplete": incomplete, "count": len(s.runs), "bytes": s.used, "limit": s.limit, "days": 7}); err != nil {
+			log.Print(err)
+		}
+	})
+	server := http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				if err := server.Close(); err != nil {
+					log.Print(err)
+				}
+				return
+			case <-ticker.C:
+				s.Lock()
+				if err := s.prune(0); err != nil {
+					log.Print(err)
+				}
+				s.Unlock()
+			}
+		}
+	}()
+	return server.Serve(listener)
+}
+
+type header struct {
+	meta
+	Group string `json:"group"`
+	PID   int    `json:"pid"`
+}
+type frame struct {
+	Kind    string          `json:"kind"`
+	At      time.Time       `json:"at"`
+	Text    string          `json:"text,omitempty"`
+	Metrics json.RawMessage `json:"metrics,omitempty"`
+	Result  string          `json:"result,omitempty"`
+	Reason  string          `json:"reason,omitempty"`
+}
+
+func (s *store) capture(w http.ResponseWriter, req *http.Request) {
+	scanner := bufio.NewScanner(req.Body)
+	scanner.Buffer(nil, 2<<20)
+	var h header
+	if !scanner.Scan() || json.Unmarshal(scanner.Bytes(), &h) != nil || !validGroup(h.Group, h.PID) {
+		http.Error(w, "invalid recording header", 400)
+		return
+	}
+	s.Lock()
+	r, err := s.start(h.meta)
+	s.Unlock()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	done := make(chan struct{})
+	ctx, cancel := context.WithCancel(req.Context())
+	go func() { defer close(done); s.observe(ctx, r, h) }()
+	result, reason := "", "producer disconnected"
+	var writeFailure string
+	for scanner.Scan() {
+		var f frame
+		if json.Unmarshal(scanner.Bytes(), &f) != nil {
+			reason = "invalid frame"
+			break
+		}
+		if f.Kind == "finish" {
+			result, reason = f.Result, f.Reason
+			if writeFailure != "" {
+				reason = writeFailure
+			}
+			break
+		}
+		if writeFailure != "" {
+			continue
+		}
+		kind := "output"
+		switch f.Kind {
+		case "stdout", "stderr":
+		case "metrics":
+			kind = "metrics"
+		default:
+			reason = "invalid stream"
+			goto end
+		}
+		s.Lock()
+		err = s.append(r, kind, scanner.Bytes())
+		s.Unlock()
+		if err != nil {
+			writeFailure = err.Error()
+			s.Lock()
+			r.Reason = writeFailure
+			s.Unlock()
+			cancel()
+		}
+	}
+end:
+	cancel()
+	<-done
+	if scanner.Err() != nil {
+		reason = "recording stream read failed"
+	}
+	s.Lock()
+	err = s.finish(r, result, reason)
+	s.Unlock()
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+func (s *store) query(w http.ResponseWriter, req *http.Request) {
+	q := req.URL.Query()
+	w.Header().Set("Content-Type", "application/json")
+	if q.Get("id") == "" {
+		s.Lock()
+		rows := make([]meta, 0, len(s.runs))
+		for _, r := range s.runs {
+			rows = append(rows, r.meta)
+		}
+		s.Unlock()
+		sort.Slice(rows, func(i, j int) bool { return rows[i].Started.After(rows[j].Started) })
+		if err := json.NewEncoder(w).Encode(rows); err != nil {
+			log.Print(err)
+		}
+		return
+	}
+	s.Lock()
+	r := s.runs[q.Get("id")]
+	s.Unlock()
+	if r == nil {
+		http.Error(w, "recording expired or missing", 404)
+		return
+	}
+	kind := q.Get("kind")
+	switch kind {
+	case "output", "metrics", "processes", "files", "sockets", "connections":
+	default:
+		http.Error(w, "unknown recording stream", 400)
+		return
+	}
+	offset, err := strconv.ParseInt(q.Get("offset"), 10, 64)
+	if q.Get("offset") != "" && (err != nil || offset < 0) {
+		http.Error(w, "invalid offset", 400)
+		return
+	}
+	page, err := s.readPage(r.ID, kind, offset)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	if _, err := w.Write(page); err != nil {
+		log.Print(err)
+	}
+}
+func (s *store) readPage(id, kind string, offset int64) ([]byte, error) {
+	var rows = []json.RawMessage{}
+	more := false
+	f, err := s.root.Open(filepath.Join(id, kind))
+	if err == nil {
+		defer func() {
+			if err := f.Close(); err != nil {
+				log.Print(err)
+			}
+		}()
+		if _, err = f.Seek(offset, io.SeekStart); err != nil {
+			return nil, err
+		}
+		reader := bufio.NewReader(f)
+		start := offset
+		for {
+			b, err := reader.ReadBytes('\n')
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return nil, err
+			}
+			if offset-start >= 256<<10 || len(rows) >= 500 {
+				more = true
+				break
+			}
+			if !json.Valid(b) {
+				return nil, fmt.Errorf("invalid recording offset %d", offset)
+			}
+			rows = append(rows, b)
+			offset += int64(len(b))
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	return json.Marshal(map[string]interface{}{"rows": rows, "next": offset, "more": more})
+}

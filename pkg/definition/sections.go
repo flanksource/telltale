@@ -27,6 +27,7 @@ type Instrument struct {
 
 type InstrumentGo struct {
 	PProf []InstrumentPProf `json:"pprof,omitempty" clicky:"title=pprof,desc=Mutex and block profiles: sets the Go runtime's profile rate" telltale:"kind=goprof"`
+	Logs  []LogsProbe       `json:"logs,omitempty" clicky:"title=Logs,desc=Record logs with temporary logger levels" telltale:"kind=logs,seam=agent"`
 }
 
 type InstrumentJVM struct {

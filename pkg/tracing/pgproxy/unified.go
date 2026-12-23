@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"iter"
 
+	"github.com/flanksource/clicky/rpc"
 	"github.com/flanksource/commons-db/connection/sqlobserve"
 	dbcontext "github.com/flanksource/commons-db/context"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
@@ -15,8 +16,9 @@ import (
 
 type UnifiedParams struct {
 	Params
-	Connections []string `json:"connections,omitempty" clicky:"title=Connections,desc=Connections to observe; left out: self in telltale and every connection (* and self) of an attached process"`
-	MinDuration string   `json:"minDuration,omitempty" clicky:"title=Minimum duration,desc=Record statements that ran at least this long"`
+	tracesql.StatementFilters `seams:"self,agent"`
+	Connections               []string `json:"connections,omitempty" clicky:"title=Connection name filter,desc=Enter connection names used by the observed application to limit SQL capture. Leave blank for all connections on a Go agent or for Telltale's own database when tracing Telltale. Use * to capture all JVM connections." seams:"self,agent"`
+	MinDuration               string   `json:"minDuration,omitempty" clicky:"title=Minimum duration,format=duration,desc=Record statements that ran at least this long" seams:"self,agent"`
 }
 
 func (p UnifiedParams) sqlParams() tracesql.Params {
@@ -24,7 +26,10 @@ func (p UnifiedParams) sqlParams() tracesql.Params {
 	if len(connections) == 0 {
 		connections = defaultConnections(p.Target.Seam)
 	}
-	return tracesql.Params{Options: tracesql.Options{Connections: connections, MinDuration: p.MinDuration}, Target: p.Target}
+	return tracesql.Params{
+		Options: tracesql.Options{Connections: connections, MinDuration: p.MinDuration, StatementFilters: p.StatementFilters},
+		Target:  p.Target,
+	}
 }
 
 // defaultConnections are what a capture naming no connections observes: in
@@ -38,6 +43,9 @@ func defaultConnections(seam target.Seam) []string {
 }
 func (p UnifiedParams) Validate() error {
 	if p.Target.Seam == target.Proxy {
+		if len(p.Tables) > 0 || len(p.Types) > 0 {
+			return fmt.Errorf("tables and types apply to the %s and %s seams", target.Self, target.Agent)
+		}
 		return p.Options.Validate()
 	}
 	if p.Listen != "" || len(p.Export) > 0 {
@@ -58,6 +66,10 @@ func (u unified) AgentAvailable(probe string, t target.Target) (bool, error) {
 	return u.self.AgentAvailable(probe, t)
 }
 func (unified) Params() UnifiedParams { return DefaultParams() }
+
+func (unified) DescribeSchema(schema *rpc.OpenAPISchema) {
+	delete(schema.Properties["connection"].Extensions, "x-clicky-lookup")
+}
 
 // ProxyKind is the `sql` kind armed on its Postgres proxy seam (ProxyPreset).
 const ProxyKind = "pg_proxy"

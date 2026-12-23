@@ -60,7 +60,7 @@ var _ = Describe("enforcement hooks", func() {
 		DeferCleanup(server.Close)
 		err := interruptCaptain(context.Background(), HookSpec{Endpoint: server.URL}, SessionRef{ID: "session-1"})
 		Expect(err).NotTo(HaveOccurred())
-		Expect(calls).To(Equal([]string{"GET /api/captain/sessions/session-1/chat", "POST /api/captain/sessions/session-1/interrupt"}))
+		Expect(calls).To(Equal([]string{"GET /api/v1/sessions/session-1/chat", "POST /api/v1/sessions/session-1/interrupt"}))
 	})
 	It("signals only a verified disposable process and rejects stale identities", func() {
 		child := exec.Command("sleep", "60")

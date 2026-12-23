@@ -161,7 +161,7 @@ func runExecutable(ctx context.Context, d Decision) HookResult {
 	return output
 }
 func interruptCaptain(ctx context.Context, h HookSpec, s SessionRef) (err error) {
-	endpoint := strings.TrimRight(h.Endpoint, "/") + "/api/captain/sessions/" + url.PathEscape(s.ID)
+	endpoint := strings.TrimRight(h.Endpoint, "/") + "/api/v1/sessions/" + url.PathEscape(s.ID)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/chat", nil)
 	if err != nil {
 		return err
