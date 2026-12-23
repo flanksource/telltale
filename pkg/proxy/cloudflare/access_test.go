@@ -96,13 +96,13 @@ var _ = Describe("Decode", func() {
 			{"name":"M","type":"ratelimit","namespace_id":"1001","simple":{"limit":1,"period":60}},
 			{"name":"I","type":"assets"},
 			{"name":"J","type":"images"}
-		],"tail_consumers":[{"service":"spy"}],"observability":{"traces":{"destinations":["tempo"]}},
+		],"tail_consumers":[{"service":"spy"},{"service":"spy","environment":"staging"}],"observability":{"traces":{"destinations":["tempo"]}},
 			"keep_bindings":["plain_text","json","secret_text","secret_key"],"annotations":{"workers/alias":"next"}}`))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(access).To(Equal(cloudflare.Access{
 			Operation: "worker:upload", Resource: worker,
 			Attachments: []string{"d1:" + database, "durable-object:other", "email-to:*", "email-to:b@example.com", "email:*", "email:a@example.com", "images",
-				"r2:eu/files", "r2:files", "ratelimit:1001", "service:billing", "service:billing@staging#Admin", "service:spy", "telemetry:tempo"},
+				"r2:eu/files", "r2:files", "ratelimit:1001", "service:billing", "service:billing@staging#Admin", "service:spy", "service:spy@staging", "telemetry:tempo"},
 			Hostnames: []string{"workers.dev"},
 		}))
 	})
@@ -121,6 +121,7 @@ var _ = Describe("Decode", func() {
 		Entry("deleting Durable Objects and their data", `{"bindings":[],"migrations":{"new_tag":"v2","steps":[{"deleted_classes":["Room"]}]}}`, "deleted_classes"),
 		Entry("keeping a database it does not name", `{"bindings":[],"keep_bindings":["d1"]}`, `"d1"`),
 		Entry("a database whose id is written differently", `{"bindings":[{"name":"X","type":"d1","id":"8DD73741-D5A8-491D-B9AB-7DD272B89CB8"}]}`, "lowercase"),
+		Entry("a namespace whose id is written differently", `{"bindings":[{"name":"X","type":"kv_namespace","namespace_id":"ABC"}]}`, "lowercase"),
 		Entry("an unknown telemetry setting", `{"bindings":[],"observability":{"logs":{"forward":"x"}}}`, `"forward"`),
 		Entry("an unknown placement", `{"bindings":[],"placement":{"near":"x"}}`, `"near"`),
 		Entry("an unknown limit", `{"bindings":[],"limits":{"money":1}}`, `"money"`),

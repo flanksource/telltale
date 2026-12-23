@@ -4,7 +4,7 @@ A Worker that stands in for Cloudflare's API, so GitHub Actions jobs can deploy 
 
 A job sends its GitHub OIDC token as its API token. The gateway checks it, works out what the request would do, asks a [Cedar](https://www.cedarpolicy.com) policy, and sends what it permits on with the real token. It refuses any request it does not know.
 
-It is telltale's egress proxy, compiled from Go: `pkg/proxy/identity` checks the token, `pkg/proxy/egress` decides, `pkg/proxy/cloudflare` reads the request, and `pkg/proxy/gateway` serves it. `src/worker.mjs` starts it for each request.
+It is telltale's egress proxy, compiled from Go: `pkg/proxy/identity` checks the token, `pkg/proxy/egress` decides, `pkg/proxy/cloudflare` reads the request, and `pkg/proxy/gateway` serves it. `src/worker.mjs` starts it for each request, after turning away tokens that say themselves that they are for someone else.
 
 ```yaml
 permissions:
@@ -54,7 +54,7 @@ A release holds `gateway.js`, `gateway.wasm` and `SHA256SUMS`, and `check.js` wi
 | --- | --- |
 | `ACCOUNT_ID` | The Cloudflare account it serves |
 | `AUDIENCE` | What jobs request a GitHub token for: the gateway's own address |
-| `OWNER_ID` | The numeric ID of the GitHub organization it serves. Anybody can get a GitHub token for any audience, so others are refused before anything else is read |
+| `OWNER_ID` | The numeric ID of the GitHub organization it serves. Anybody can get a GitHub token for any audience, so others are refused before their request is read |
 | `CLOUDFLARE_TOKEN` | A Secrets Store secret holding the real token, with no more access than all jobs together need |
 | `BUCKETS` | Optional. An object with the R2 binding for each bucket jobs may upload to, such as `{"my-files": "MY_FILES"}` |
 
@@ -62,7 +62,7 @@ Attach buckets this way rather than giving the real token access to R2: Cloudfla
 
 `GET /health` answers 200 once the policy loads and the token can be read. It does not try the token.
 
-**The log** has a line for each decision, before the request is sent, and one for its result. "Outcome unknown" means it was sent, but no answer came back.
+**The log** has a line for each decision, before the request is sent, and one for its result. "Outcome unknown" means it was sent, but no answer came back; "not sent" means nothing was changed. Static files have a line for each batch, without a caller. What `src/worker.mjs` turns away is not logged.
 
 Check a policy first:
 

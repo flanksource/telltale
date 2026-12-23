@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 )
 
@@ -17,6 +16,12 @@ import (
 type Bucket interface {
 	Put(ctx context.Context, key string, file io.Reader, size int64, header http.Header) error
 }
+
+// NotSent is an error from before a request could change anything.
+type NotSent struct{ Err error }
+
+func (n NotSent) Error() string { return "not sent: " + n.Err.Error() }
+func (n NotSent) Unwrap() error { return n.Err }
 
 // AttachBuckets answers requests for buckets itself, and leaves the rest to
 // next. It judges nothing: it takes what Read returned.
@@ -47,7 +52,7 @@ func (a attached) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		return answered(r, map[string]string{"key": key}), nil
 	}
-	return nil, fmt.Errorf("%s %s is not possible on an attached bucket", r.Method, r.URL.Path)
+	return nil, NotSent{fmt.Errorf("%s %s is not possible on an attached bucket", r.Method, r.URL.Path)}
 }
 
 // answered is a success in Cloudflare's own shape.
@@ -60,19 +65,4 @@ func answered(r *http.Request, result map[string]string) *http.Response {
 		Status: "200 OK", StatusCode: http.StatusOK, Request: r, ContentLength: int64(len(text)),
 		Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(text)),
 	}
-}
-
-var assetBatch = regexp.MustCompile(`^[0-9a-f]{32}$`)
-
-// IsAssetUpload reports whether r sends the static files of an upload session,
-// which carries that session's own token.
-func IsAssetUpload(account string, r *http.Request) bool {
-	rest, ok := strings.CutPrefix(r.URL.EscapedPath(), apiPrefix+"accounts/"+account+"/workers/assets/upload")
-	if !ok || r.Method != http.MethodPost {
-		return false
-	}
-	if rest == "" {
-		return r.URL.RawQuery == "base64=true"
-	}
-	return r.URL.RawQuery == "" && assetBatch.MatchString(strings.TrimPrefix(rest, "/"))
 }

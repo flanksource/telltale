@@ -151,7 +151,8 @@ func readVersion(out, r *http.Request) (any, error) {
 	if err != nil || kind != "multipart/form-data" || params["boundary"] == "" {
 		return nil, refuse(http.StatusBadRequest, "the upload is not a form")
 	}
-	from := multipart.NewReader(body(r), params["boundary"])
+	source := &ending{Reader: body(r), want: "--" + params["boundary"] + "--"}
+	from := multipart.NewReader(source, params["boundary"])
 	first, err := from.NextRawPart()
 	if err != nil {
 		return nil, refuse(http.StatusBadRequest, "the upload cannot be read: %s", err)
@@ -167,7 +168,7 @@ func readVersion(out, r *http.Request) (any, error) {
 	to := multipart.NewWriter(writer)
 	out.Header.Set("Content-Type", to.FormDataContentType())
 	out.ContentLength = -1
-	out.Body = &copied{PipeReader: reader, start: func() { writer.CloseWithError(copyVersion(to, from, metadata)) }}
+	out.Body = &copied{PipeReader: reader, start: func() { writer.CloseWithError(copyVersion(to, from, source, metadata)) }}
 	return metadata, nil
 }
 
@@ -185,7 +186,7 @@ func (c *copied) Read(p []byte) (int, error) {
 
 // copyVersion writes the upload out again part by part. An error leaves it
 // without its end, so nothing can take it for whole.
-func copyVersion(to *multipart.Writer, from *multipart.Reader, metadata any) error {
+func copyVersion(to *multipart.Writer, from *multipart.Reader, source *ending, metadata any) error {
 	field, err := to.CreateFormField("metadata")
 	if err != nil {
 		return err
@@ -197,6 +198,9 @@ func copyVersion(to *multipart.Writer, from *multipart.Reader, metadata any) err
 	for {
 		part, err := from.NextRawPart()
 		if errors.Is(err, io.EOF) {
+			if err := source.check(); err != nil {
+				return err
+			}
 			return to.Close()
 		}
 		if err != nil {
@@ -206,6 +210,34 @@ func copyVersion(to *multipart.Writer, from *multipart.Reader, metadata any) err
 			return err
 		}
 	}
+}
+
+// ending remembers how a form ends: Go's reader takes one that was cut off
+// between two parts for whole.
+type ending struct {
+	io.Reader
+	want string
+	last []byte
+}
+
+func (e *ending) Read(p []byte) (int, error) {
+	n, err := e.Reader.Read(p)
+	e.last = append(e.last, p[:n]...)
+	// Room for the end and the blank space after it.
+	if keep := len(e.want) + 16; len(e.last) > keep {
+		e.last = append(e.last[:0], e.last[len(e.last)-keep:]...)
+	}
+	return n, err
+}
+
+func (e *ending) check() error {
+	if _, err := io.Copy(io.Discard, e); err != nil {
+		return err
+	}
+	if !bytes.HasSuffix(bytes.TrimSpace(e.last), []byte(e.want)) {
+		return errors.New("the upload was cut short")
+	}
+	return nil
 }
 
 func copyPart(to *multipart.Writer, part *multipart.Part, seen map[string]bool) error {

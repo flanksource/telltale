@@ -57,6 +57,7 @@ jobs:
             pkg/agentinstall/java/assets
             sdk/java/build/libs
             gateway/dist
+            gateway/build
 
   # test runs the suites in parallel shards. --ignore pkg keeps the root
   # module's own packages; the SDK modules are their own roots, so that shard

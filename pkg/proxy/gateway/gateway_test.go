@@ -222,6 +222,16 @@ var _ = Describe("Gateway", func() {
 		Expect(body.bytes).To(BeZero())
 	})
 
+	It("takes in a verified caller's refused upload, so the reason arrives", func() {
+		body := strings.NewReader(strings.Repeat("a", 5<<20))
+		Expect(call("PUT", accounts+"/r2/buckets/other/objects/releases/a", body, sign(nil, key)).Code).To(Equal(403))
+		Expect(body.Len()).To(BeZero())
+
+		endless := &unread{}
+		Expect(call("PUT", accounts+"/r2/buckets/other/objects/releases/a", endless, sign(nil, key), "Content-Length", "1").Code).To(BeNumerically(">=", 400))
+		Expect(endless.bytes).To(BeNumerically("<", 40<<20))
+	})
+
 	It("says why it refused, and logs it without the token or the body", func() {
 		w := call("POST", accounts+"/d1/database/other/query", strings.NewReader(`{"sql":"SELECT secret"}`), sign(nil, key))
 		Expect(w.Code).To(Equal(403))
@@ -262,7 +272,10 @@ var _ = Describe("Gateway", func() {
 
 	It("does nothing without the real token", func() {
 		options.Token = func() (string, error) { return "", errors.New("no such secret") }
-		Expect(call("GET", accounts+"/workers/services/app", nil, sign(nil, key)).Code).To(Equal(502))
+		w := call("GET", accounts+"/workers/services/app", nil, sign(nil, key))
+		Expect(w.Code).To(Equal(502))
+		Expect(reason(w)).To(ContainSubstring("nothing was changed"))
+		Expect(log[1].Reason).To(Equal("not sent: read the Cloudflare token: no such secret"))
 		Expect(reached).To(BeEmpty())
 	})
 
@@ -301,13 +314,4 @@ var _ = Describe("Gateway", func() {
 		})
 	})
 
-	It("passes static files on with the uploader's own token, never the real one", func() {
-		w := call("POST", accounts+"/workers/assets/upload?base64=true", strings.NewReader("files"), "session")
-		Expect(w.Code).To(Equal(200))
-		Expect(reached).To(Equal([]sent{{"POST https://api.cloudflare.com" + accounts + "/workers/assets/upload?base64=true", "Bearer session", "files"}}))
-		Expect(log).To(HaveLen(2))
-		for _, target := range []string{"/workers/assets/upload?base64=true&x=1", "/workers/assets/upload/../../tokens", "/workers/assets/uploads"} {
-			Expect(call("POST", accounts+target, strings.NewReader("x"), "session").Code).To(Equal(401))
-		}
-	})
 })

@@ -1,4 +1,4 @@
-import { createSign, generateKeyPairSync } from "node:crypto";
+import { createSign, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error a module without types
 import gateway from "../src/worker.mjs";
@@ -9,7 +9,7 @@ const accounts = `https://gateway.example.com/client/v4/accounts/${account}`;
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const keys = { keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k", use: "sig" }] };
 
-function sign(changes: Record<string, string> = {}): string {
+function sign(changes: Record<string, string> = {}, key: KeyObject = privateKey): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const text = `${encode({ alg: "RS256", kid: "k" })}.${encode({
     iss: "https://token.actions.githubusercontent.com",
@@ -24,7 +24,7 @@ function sign(changes: Record<string, string> = {}): string {
     workflow_ref: "acme/app/.github/workflows/deploy.yml@refs/heads/main",
     ...changes,
   })}`;
-  return `${text}.${createSign("RSA-SHA256").update(text).sign(privateKey).toString("base64url")}`;
+  return `${text}.${createSign("RSA-SHA256").update(text).sign(key).toString("base64url")}`;
 }
 
 // A Worker's Request streams a body without being told to.
@@ -68,23 +68,47 @@ beforeEach(() => {
     return Response.json({ success: true, result: {} }, { status: 201 });
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("the Worker", () => {
-  it("sends an allowed request on with the real token, and stays until it is done", async () => {
+  it("sends an allowed request on with the real token", async () => {
     const response = await call(`${accounts}/d1/database/8dd73741-d5a8-491d-b9ab-7dd272b89cb8/query`, { method: "POST", body: '{"sql":"SELECT 1"}', token: sign() });
     expect([response.status, await response.json()]).toEqual([201, { success: true, result: {} }]);
     expect(sent).toEqual([
       { url: `https://api.cloudflare.com/client/v4/accounts/${account}/d1/database/8dd73741-d5a8-491d-b9ab-7dd272b89cb8/query`, authorization: "Bearer the-real-token", body: '{"sql":"SELECT 1"}' },
     ]);
-    await Promise.all(lasting);
-    expect(lasting).toHaveLength(1);
   });
 
-  it("answers when the program crashes, instead of leaving the job to wait", async () => {
+  it("stays until Cloudflare has answered, even if nobody waits for it", async () => {
+    const slow = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async (input: unknown) => (typeof input === "string" ? Response.json(keys) : slow.promise));
+    void call(`${accounts}/workers/services/app`, { token: sign() });
+    const done = vi.fn();
+    await vi.waitFor(() => expect(lasting).toHaveLength(1));
+    void lasting[0].then(done);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(done).not.toHaveBeenCalled();
+    slow.resolve(Response.json({}));
+    await vi.waitFor(() => expect(done).toHaveBeenCalled());
+    expect(vi.mocked(console.log).mock.calls.map(([line]) => JSON.parse(line).event)).toEqual(["decision", "result"]);
+  });
+
+  it("does not wait for ever on an address Go cannot read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await call("https://gateway.example.com/%zz", { token: sign() })).status).toBe(500);
+    await Promise.all(lasting);
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it("answers when the program crashes, and leaves the requests beside it alone", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const broken = { ...env(), CLOUDFLARE_TOKEN: { get: "not a function" } };
-    const response = await call(`${accounts}/workers/services/app`, { token: sign() }, broken);
-    expect(response.status).toBe(500);
+    const app = `${accounts}/workers/services/app`;
+    const [response, ...beside] = await Promise.all([call(app, { token: sign() }, broken), call(app, { token: sign() }), call(app, { token: sign() })]);
+    expect([response.status, ...beside.map(({ status }) => status)]).toEqual([500, 201, 201]);
     expect(await response.text()).toContain("it crashed");
     await Promise.all(lasting);
   });
@@ -109,6 +133,40 @@ describe("the Worker", () => {
     expect(sent).toEqual([]);
   });
 
+  it("stores an empty file", async () => {
+    const response = await call(`${accounts}/r2/buckets/files/objects/releases/empty`, { method: "PUT", token: sign(), headers: { "content-length": "0" } });
+    expect(response.status).toBe(200);
+    expect(stored).toMatchObject([{ key: "releases/empty", text: "" }]);
+  });
+
+  it("starts no program for a token that says it is not for it", async () => {
+    const instantiate = vi.spyOn(WebAssembly, "instantiate");
+    for (const token of [undefined, "x", "a.b.c", sign({ repository_owner_id: "2" }), sign({ aud: "https://github.com/acme" }), sign({ iss: "https://evil.example.com" })]) {
+      expect((await call(`${accounts}/workers/services/app`, { token })).status).toBe(401);
+    }
+    expect(instantiate).not.toHaveBeenCalled();
+  });
+
+  it("does not believe a token that only says it is for it", async () => {
+    const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+    const response = await call(`${accounts}/workers/services/app`, { token: sign({}, other) });
+    expect(response.status).toBe(401);
+    expect(await response.text()).toContain("the token was not accepted");
+    expect(sent).toEqual([]);
+  });
+
+  it("passes static files on with the uploader's own token, never the real one", async () => {
+    const path = `${accounts}/workers/assets/upload`;
+    for (const target of [`${path}?base64=true`, `${path}/${account}`]) {
+      expect((await call(target, { method: "POST", body: "files", token: "a.b.c" })).status).toBe(201);
+      expect(sent.pop()).toEqual({ url: target.replace("gateway.example.com", "api.cloudflare.com"), authorization: "Bearer a.b.c", body: "files" });
+    }
+    for (const target of [`${path}?base64=true&x=1`, `${path}${account}`, `${path}/../../tokens`, path]) {
+      expect((await call(target, { method: "POST", body: "files", token: "a.b.c" })).status).toBe(401);
+    }
+    expect(sent).toEqual([]);
+  });
+
   it("does not read a stranger's body", async () => {
     const pull = vi.fn((controller: ReadableStreamDefaultController) => controller.enqueue(new Uint8Array(65536)));
     const body = new ReadableStream({ pull }, { highWaterMark: 0 });
@@ -117,7 +175,7 @@ describe("the Worker", () => {
     expect(pull).not.toHaveBeenCalled();
   });
 
-  it("serves requests side by side, whatever becomes of one of them", async () => {
+  it("serves requests side by side", async () => {
     const statuses = await Promise.all(
       ["app", "other", "app", "app"].map(async (name) => (await call(`${accounts}/workers/services/${name}`, { token: sign() })).status),
     );
