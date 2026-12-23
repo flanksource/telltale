@@ -22,7 +22,7 @@ require (
 	github.com/flanksource/commons-db/recordstore v0.1.119
 	github.com/flanksource/deps v1.0.60
 	github.com/flanksource/gavel/sdk v0.1.0
-	github.com/flanksource/gomplate/v4 v4.0.15
+	github.com/flanksource/gomplate/v4 v4.0.16
 	github.com/flanksource/sqlglot-go v1.7.4
 	github.com/flanksource/telltale/sdk v0.0.6
 	github.com/flanksource/telltale/sdk/captain v0.0.6
