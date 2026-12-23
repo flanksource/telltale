@@ -79,10 +79,10 @@ type authenticated struct{ *gateway }
 func (a authenticated) RoundTrip(r *http.Request) (*http.Response, error) {
 	token, err := a.Token()
 	if err != nil {
-		return nil, fmt.Errorf("read the Cloudflare token: %w", err)
+		return nil, cloudflare.NotSent{Err: fmt.Errorf("read the Cloudflare token: %w", err)}
 	}
 	if token = strings.TrimSpace(token); token == "" {
-		return nil, errors.New("the Cloudflare token is empty")
+		return nil, cloudflare.NotSent{Err: errors.New("the Cloudflare token is empty")}
 	}
 	r.Header.Set("Authorization", "Bearer "+token)
 	return a.Transport.RoundTrip(r)
@@ -97,10 +97,6 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.refuse(w, entry, http.StatusUnauthorized, "send a workload identity token as the API token")
 		return
 	}
-	if cloudflare.IsAssetUpload(g.Account, r) {
-		g.passAssets(w, r, entry)
-		return
-	}
 	caller, err := g.Verify(token)
 	if err != nil {
 		g.refuse(w, entry, http.StatusUnauthorized, "the token was not accepted: "+err.Error())
@@ -110,6 +106,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	decision := g.dispatcher.Decide(caller, r)
 	entry.Access, entry.Rules = decision.Access, decision.Rules
 	if decision.Status != 0 {
+		drain(r.Body)
 		g.refuse(w, entry, decision.Status, decision.Reason)
 		return
 	}
@@ -118,16 +115,15 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.send(w, entry, decision.Transport, decision.Upstream)
 }
 
-// passAssets relays static files. Wrangler uploads them with a short-lived
-// token that Cloudflare gave it for a session the policies allowed, which this
-// gateway cannot judge; so it passes that on and never adds its own.
-func (g *gateway) passAssets(w http.ResponseWriter, r *http.Request, entry Entry) {
-	entry.Allow, entry.Reason = true, "static files, with the uploader's own token"
-	g.Log(entry)
-	out := (&http.Request{Method: r.Method, URL: r.URL, Host: r.URL.Host, Body: r.Body, ContentLength: r.ContentLength, Header: http.Header{
-		"Authorization": r.Header["Authorization"], "Content-Type": r.Header["Content-Type"], "User-Agent": {"telltale"},
-	}}).WithContext(r.Context())
-	g.send(w, entry, g.Transport, out)
+// maxDrained covers the uploads Wrangler makes.
+const maxDrained = 32 << 20
+
+// drain takes in the rest of a refused body. Answered while still sending, a
+// client may see a closed connection instead of the reason.
+func drain(body io.Reader) {
+	if body != nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(body, maxDrained))
+	}
 }
 
 func (g *gateway) send(w http.ResponseWriter, entry Entry, transport http.RoundTripper, r *http.Request) {
@@ -135,8 +131,13 @@ func (g *gateway) send(w http.ResponseWriter, entry Entry, transport http.RoundT
 	response, err := transport.RoundTrip(r)
 	if err != nil {
 		entry.Status, entry.Reason = http.StatusBadGateway, "outcome unknown: "+err.Error()
+		told := "the request was allowed, but it failed, so Cloudflare may or may not have done it"
+		var unsent cloudflare.NotSent
+		if errors.As(err, &unsent) {
+			entry.Reason, told = unsent.Error(), "the request was allowed, but the gateway could not send it, so nothing was changed"
+		}
 		g.Log(entry)
-		answer(w, entry.Status, "the request was allowed, but it failed, so Cloudflare may or may not have done it")
+		answer(w, entry.Status, told)
 		return
 	}
 	defer response.Body.Close()

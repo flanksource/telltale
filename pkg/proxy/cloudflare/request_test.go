@@ -122,6 +122,22 @@ var _ = Describe("Read", func() {
 		Expect(string(sent)).NotTo(HaveSuffix("--\r\n"))
 	})
 
+	It("never completes an upload that was cut short", func() {
+		kind, body := form(part{"metadata", "", "", `{"bindings":[]}`}, part{"a.js", "a.js", "text/plain", "first"}, part{"b.js", "b.js", "text/plain", "second"})
+		whole := 0
+		for end := range len(body) + 1 {
+			_, out, err := cloudflare.Read(account, received("POST", versions, bytes.NewReader(body[:end]), "Content-Type", kind))
+			if err != nil {
+				continue
+			}
+			if _, err := io.ReadAll(out.Body); err == nil {
+				whole++
+				Expect(end).To(BeNumerically(">=", len(body)-2), "cut at %d of %d", end, len(body))
+			}
+		}
+		Expect(whole).To(BeNumerically(">", 0))
+	})
+
 	DescribeTable("refuses an upload",
 		func(status int, build func() (string, []byte)) {
 			kind, body := build()

@@ -26,9 +26,9 @@ var bindings = map[string]binding{
 	"data_blob":        {fields: []string{"part"}},
 	"ratelimit":        {fields: []string{"namespace_id", "simple"}, attach: attachField("ratelimit", "namespace_id")},
 	"images":           {attach: func(map[string]any) ([]string, error) { return []string{"images"}, nil }},
-	"d1":               {fields: []string{"id"}, attach: attachDatabase},
+	"d1":               {fields: []string{"id"}, attach: attachCanonical("d1", "id")},
 	"r2_bucket":        {fields: []string{"bucket_name", "jurisdiction"}, attach: attachBucket},
-	"kv_namespace":     {fields: []string{"namespace_id"}, attach: attachField("kv", "namespace_id")},
+	"kv_namespace":     {fields: []string{"namespace_id"}, attach: attachCanonical("kv", "namespace_id")},
 	"service":          {fields: []string{"service", "environment", "entrypoint"}, attach: attachService},
 	"send_email": {
 		fields: []string{"destination_address", "allowed_destination_addresses", "allowed_sender_addresses"},
@@ -64,12 +64,14 @@ func canonical(name string) error {
 	return nil
 }
 
-func attachDatabase(fields map[string]any) ([]string, error) {
-	attached, err := attachField("d1", "id")(fields)
-	if err != nil {
-		return nil, err
+func attachCanonical(kind, field string) func(map[string]any) ([]string, error) {
+	return func(fields map[string]any) ([]string, error) {
+		attached, err := attachField(kind, field)(fields)
+		if err != nil {
+			return nil, err
+		}
+		return attached, canonical(attached[0])
 	}
-	return attached, canonical(attached[0])
 }
 
 func attachBucket(fields map[string]any) ([]string, error) {
@@ -283,7 +285,7 @@ func attachTelemetry(access *Access, fields map[string]any) error {
 		if err != nil {
 			return err
 		}
-		attached, err := attachField("service", "service")(consumer)
+		attached, err := attachService(consumer)
 		if err != nil {
 			return fmt.Errorf("tail consumer %w", err)
 		}

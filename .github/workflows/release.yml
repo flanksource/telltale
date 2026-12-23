@@ -188,9 +188,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # A release that a stopped run began is finished, never changed once it is whole.
         run: |
-          if [ "$(gh release view "$RELEASE_TAG" --json assets --jq '.assets | length' 2>/dev/null || echo none)" = none ]; then
+          found=$(gh release list --limit 200 --json tagName,isDraft --jq '.[] | select(.tagName == env.RELEASE_TAG) | if .isDraft then "draft" else "published" end')
+          if [ -z "$found" ]; then
             gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --generate-notes
-          elif [ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = false ]; then
+          elif [ "$found" = published ]; then
+            gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -Fx SHA256SUMS
             echo "$RELEASE_TAG is published already"
             exit 0
           fi

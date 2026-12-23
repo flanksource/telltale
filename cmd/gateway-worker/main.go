@@ -28,9 +28,6 @@ const github = "https://token.actions.githubusercontent.com"
 
 func main() {
 	workers.ServeNonBlock(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// worker.mjs waits for this even when the caller has left, so nothing
-		// allowed is cut short, nor its log line.
-		defer cloudflare.GetBinding("SERVED").Invoke()
 		// The library splits every header at its commas, even a date.
 		for name, parts := range r.Header {
 			r.Header.Set(name, strings.Join(parts, ","))
@@ -94,7 +91,7 @@ func build() (http.Handler, error) {
 type githubKeys struct{}
 
 func (githubKeys) RoundTrip(r *http.Request) (*http.Response, error) {
-	cache := map[string]any{"cacheEverything": true, "cacheTtlByStatus": map[string]any{"200-299": 600, "300-599": 0}}
+	cache := map[string]any{"cacheEverything": true, "cacheTtlByStatus": map[string]any{"200-299": 60, "300-599": 0}}
 	response, err := await(js.Global().Call("fetch", r.URL.String(), map[string]any{"cf": cache}))
 	if err != nil {
 		return nil, err
@@ -156,10 +153,14 @@ var metadata = map[string]string{
 }
 
 // Put hands R2 the request's own stream, so a file never enters Go's memory.
-func (b bucket) Put(_ context.Context, key string, file io.Reader, _ int64, header http.Header) error {
-	stream, ok := file.(interface{ GetRawJSBody() js.Value })
-	if !ok {
-		return fmt.Errorf("a %T is not the request's own stream", file)
+func (b bucket) Put(_ context.Context, key string, file io.Reader, size int64, header http.Header) error {
+	content := js.ValueOf("")
+	if size > 0 {
+		stream, ok := file.(interface{ GetRawJSBody() js.Value })
+		if !ok {
+			return api.NotSent{Err: fmt.Errorf("a %T is not the request's own stream", file)}
+		}
+		content = stream.GetRawJSBody()
 	}
 	described := map[string]any{}
 	for name, field := range metadata {
@@ -170,11 +171,11 @@ func (b bucket) Put(_ context.Context, key string, file io.Reader, _ int64, head
 	if value := header.Get("Expires"); value != "" {
 		at, err := http.ParseTime(value)
 		if err != nil {
-			return fmt.Errorf("expires: %w", err)
+			return api.NotSent{Err: fmt.Errorf("expires: %w", err)}
 		}
 		described["cacheExpiry"] = js.Global().Get("Date").New(at.UnixMilli())
 	}
-	_, err := await(b.Call("put", key, stream.GetRawJSBody(), map[string]any{"httpMetadata": described}))
+	_, err := await(b.Call("put", key, content, map[string]any{"httpMetadata": described}))
 	return err
 }
 
