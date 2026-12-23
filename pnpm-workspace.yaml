@@ -6,3 +6,4 @@ minimumReleaseAgeExclude:
 
 allowBuilds:
   "@flanksource/clicky-ui": true
+  workerd: false
