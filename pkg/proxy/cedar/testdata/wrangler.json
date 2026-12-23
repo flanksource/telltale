@@ -1,0 +1,337 @@
+[
+  {
+    "method": "POST",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/8dd73741-d5a8-491d-b9ab-7dd272b89cb8/query",
+    "body": {
+      "sql": "CREATE TABLE IF NOT EXISTS \"d1_migrations\"(\n\t\tid         INTEGER PRIMARY KEY AUTOINCREMENT,\n\t\tname       TEXT UNIQUE,\n\t\tapplied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL\n);"
+    }
+  },
+  {
+    "method": "POST",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/8dd73741-d5a8-491d-b9ab-7dd272b89cb8/query",
+    "body": {
+      "sql": "SELECT *\n\t\tFROM \"d1_migrations\"\n\t\tORDER BY id"
+    }
+  },
+  {
+    "method": "POST",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/d1/database/8dd73741-d5a8-491d-b9ab-7dd272b89cb8/query",
+    "body": {
+      "sql": "CREATE TABLE trial (id INTEGER PRIMARY KEY);\n\nINSERT INTO \"d1_migrations\" (name)\nvalues ('0001_trial.sql');"
+    }
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/services/app",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/secrets",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/deployments",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/assets-upload-session",
+    "body": {
+      "manifest": {
+        "/hello.txt": {
+          "hash": "a96e9b29879cfd0b28db6aef27356f7d",
+          "size": 14
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/settings",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/r2/buckets/files",
+    "body": null
+  },
+  {
+    "method": "PUT",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app?excludeScript=true&bindings_inherit=strict",
+    "body": {
+      "main_module": "index.js",
+      "bindings": [
+        {
+          "name": "HELLO",
+          "type": "plain_text",
+          "text": "x"
+        },
+        {
+          "name": "ROOMS",
+          "type": "durable_object_namespace",
+          "class_name": "Room"
+        },
+        {
+          "name": "FILES",
+          "type": "r2_bucket",
+          "bucket_name": "files"
+        },
+        {
+          "name": "DB",
+          "type": "d1",
+          "id": "8dd73741-d5a8-491d-b9ab-7dd272b89cb8"
+        },
+        {
+          "name": "IMAGES",
+          "type": "images"
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets"
+        }
+      ],
+      "compatibility_date": "2026-07-01",
+      "compatibility_flags": [],
+      "migrations": {
+        "new_tag": "v1",
+        "steps": [
+          {
+            "new_sqlite_classes": [
+              "Room"
+            ]
+          }
+        ]
+      },
+      "assets": {
+        "jwt": "<jwt>",
+        "config": {
+          "run_worker_first": true
+        }
+      },
+      "observability": {
+        "enabled": true
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/subdomain",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/subdomain",
+    "body": {
+      "enabled": false
+    }
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/zones?name=app.example.com&account.id=0123456789abcdef0123456789abcdef",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/zones?name=example.com&account.id=0123456789abcdef0123456789abcdef",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/zones/fedcba9876543210fedcba9876543210/workers/routes",
+    "body": null
+  },
+  {
+    "method": "PUT",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/schedules",
+    "body": [
+      {
+        "cron": "0 3 1 1 *"
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/domains/records",
+    "body": {
+      "override_scope": true,
+      "override_existing_origin": true,
+      "override_existing_dns_record": true,
+      "origins": [
+        {
+          "hostname": "app.example.com"
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/services/app",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/secrets",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/deployments",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/assets-upload-session",
+    "body": {
+      "manifest": {
+        "/hello.txt": {
+          "hash": "f6190444e182960f60681d2a8700db98",
+          "size": 8
+        }
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/settings",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/versions?bindings_inherit=strict",
+    "body": {
+      "main_module": "index.js",
+      "bindings": [
+        {
+          "name": "HELLO",
+          "type": "plain_text",
+          "text": "x"
+        },
+        {
+          "name": "ROOMS",
+          "type": "durable_object_namespace",
+          "class_name": "Room"
+        },
+        {
+          "name": "FILES",
+          "type": "r2_bucket",
+          "bucket_name": "files"
+        },
+        {
+          "name": "DB",
+          "type": "d1",
+          "id": "8dd73741-d5a8-491d-b9ab-7dd272b89cb8"
+        },
+        {
+          "name": "IMAGES",
+          "type": "images"
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets"
+        }
+      ],
+      "compatibility_date": "2026-07-01",
+      "compatibility_flags": [],
+      "assets": {
+        "jwt": "<jwt>",
+        "config": {
+          "run_worker_first": true
+        }
+      },
+      "observability": {
+        "enabled": true
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/deployments",
+    "body": {
+      "strategy": "percentage",
+      "versions": [
+        {
+          "version_id": "6bcb02f4-ddfa-4a61-a6f7-60883aa91df3",
+          "percentage": 100
+        }
+      ],
+      "annotations": {}
+    }
+  },
+  {
+    "method": "PATCH",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/script-settings",
+    "body": {
+      "observability": {
+        "enabled": true
+      },
+      "tags": []
+    }
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/subdomain",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/subdomain",
+    "body": {
+      "enabled": false
+    }
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/zones?name=app.example.com&account.id=0123456789abcdef0123456789abcdef",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/zones?name=example.com&account.id=0123456789abcdef0123456789abcdef",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/client/v4/zones/fedcba9876543210fedcba9876543210/workers/routes",
+    "body": null
+  },
+  {
+    "method": "PUT",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/domains/records",
+    "body": {
+      "override_scope": true,
+      "override_existing_origin": true,
+      "override_existing_dns_record": true,
+      "origins": [
+        {
+          "hostname": "app.example.com"
+        }
+      ]
+    }
+  },
+  {
+    "method": "PUT",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/workers/scripts/app/schedules",
+    "body": [
+      {
+        "cron": "0 3 1 1 *"
+      }
+    ]
+  },
+  {
+    "method": "PUT",
+    "target": "/client/v4/accounts/0123456789abcdef0123456789abcdef/r2/buckets/files/objects/releases/v1/hello.txt",
+    "body": null
+  }
+]
