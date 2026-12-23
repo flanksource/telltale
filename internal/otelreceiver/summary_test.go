@@ -46,6 +46,19 @@ func storedSummaries(store *Store, ids ...string) map[string]tracequery.TraceSum
 	return result
 }
 
+// expiringBackend lets the stream expire just before its spans are trimmed.
+type expiringBackend struct {
+	*sqlite.Backend
+	wait time.Duration
+}
+
+func (b expiringBackend) AppendBatch(ctx context.Context, batch recordstore.Batch) (recordstore.BatchResult, error) {
+	if batch.Entries[0].Op == recordstore.BatchTrim {
+		time.Sleep(b.wait)
+	}
+	return b.Backend.AppendBatch(ctx, batch)
+}
+
 var _ = Describe("per-trace summaries kept at ingest", func() {
 	var (
 		store *Store
@@ -114,6 +127,21 @@ var _ = Describe("per-trace summaries kept at ingest", func() {
 		spanMeta, err := store.results.Backend.Meta(ctx, stream)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(meta.Total).To(Equal(spanMeta.Total), "one summary per stored span here, none for the expired trace")
+	})
+
+	It("stores spans received while every earlier one expires", func() {
+		openWritable(time.Second)
+		ctx := context.Background()
+		_, err := store.Persist(ctx, []sdk.Span{summarySpan("trace-old", "root", "", at, 1, "ok")})
+		Expect(err).NotTo(HaveOccurred())
+		time.Sleep(930 * time.Millisecond)
+		inner := store.results.Backend.Unwrap().(*sqlite.Backend)
+		store.results.Backend, err = recordstore.NewNotifier(expiringBackend{Backend: inner, wait: 150 * time.Millisecond}, recordstore.NotifierOptions{RecheckInterval: time.Second})
+		Expect(err).NotTo(HaveOccurred())
+		outcome, err := store.Persist(ctx, []sdk.Span{summarySpan("trace-new", "root", "", at, 1, "ok")})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(outcome.Accepted).To(Equal(int64(1)))
+		Expect(storedSummaries(store, "trace-old", "trace-new")).To(And(HaveLen(1), HaveKey("trace-new")))
 	})
 
 	expectPartialExpiry := func() {

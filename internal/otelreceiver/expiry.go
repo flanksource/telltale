@@ -29,15 +29,27 @@ func (s *Store) expiryCutoff() time.Time {
 	return time.Now().Add(margin - s.options.Retention)
 }
 
-// expireSpans trims the spans appended before the cutoff and, in the same
+// expireSpans trims the expired spans and their traces' summaries, also when
+// the last of them expires, and the stream with it, while it does.
+func (s *Store) expireSpans(ctx context.Context) error {
+	trimErr := s.trimExpiredSpans(ctx)
+	if trimErr != nil && !errors.Is(trimErr, recordstore.ErrNotFound) {
+		return trimErr
+	}
+	_, held, err := s.streamMeta(ctx, stream)
+	if err != nil {
+		return err
+	}
+	if held {
+		return trimErr
+	}
+	return s.dropSummariesOfExpiredStream(ctx)
+}
+
+// trimExpiredSpans trims the spans appended before the cutoff and, in the same
 // atomic batch, recomputes the summary of every trace that lost a span from
 // the spans it still holds, deleting the summary of a trace left with none.
-func (s *Store) expireSpans(ctx context.Context) error {
-	if _, held, err := s.streamMeta(ctx, stream); err != nil {
-		return err
-	} else if !held {
-		return s.dropSummariesOfExpiredStream(ctx)
-	}
+func (s *Store) trimExpiredSpans(ctx context.Context) error {
 	before := s.expiryCutoff()
 	last, found, err := s.results.Backend.LastSeqAppendedBefore(ctx, stream, before)
 	if err != nil || !found {
