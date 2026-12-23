@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/flanksource/telltale"
-	"github.com/flanksource/telltale/pkg/proxy/policy"
+	policystore "github.com/flanksource/telltale/pkg/proxy/policy/store"
 )
 
 // Arm is options with request's captures armed (telltale.Definitions): the
@@ -18,7 +18,7 @@ func (s *Service) Arm(request telltale.StartRequest, options telltale.StartOptio
 		if err != nil {
 			return options, refused("/definition", err)
 		}
-		policies, err := stored.PoliciesWith(policy.NewStore(s.store.dirs), nil)
+		policies, err := stored.PoliciesWith(policystore.New(s.store.dirs), nil)
 		if err != nil {
 			return options, refused("/definition", err)
 		}

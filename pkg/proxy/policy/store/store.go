@@ -1,24 +1,20 @@
-package policy
+// Package store keeps EgressPolicies in telltale's config dirs.
+package store
 
 import (
-	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	yamlv3 "gopkg.in/yaml.v3"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/yaml"
-
 	"github.com/flanksource/telltale/pkg/datadir"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
 // Dir is where each config dir stores EgressPolicy files, one <name>.yaml each.
@@ -26,13 +22,13 @@ const Dir = "policies"
 
 // Stored is one policy as read from disk.
 type Stored struct {
-	Name            string        `json:"name"`
-	Layer           string        `json:"layer"`
-	Path            string        `json:"path"`
-	ResourceVersion string        `json:"resourceVersion"`
-	Policy          *EgressPolicy `json:"policy,omitempty"`
-	Problem         string        `json:"problem,omitempty"`
-	Data            []byte        `json:"-"`
+	Name            string               `json:"name"`
+	Layer           string               `json:"layer"`
+	Path            string               `json:"path"`
+	ResourceVersion string               `json:"resourceVersion"`
+	Policy          *policy.EgressPolicy `json:"policy,omitempty"`
+	Problem         string               `json:"problem,omitempty"`
+	Data            []byte               `json:"-"`
 }
 
 // Store reads EgressPolicy files from the layered config dirs
@@ -41,17 +37,17 @@ type Store struct {
 	dirs []datadir.ConfigDir
 }
 
-// OpenStore opens the policy store over datadir.ConfigDirs().
-func OpenStore() (*Store, error) {
+// Open opens the policy store over datadir.ConfigDirs().
+func Open() (*Store, error) {
 	dirs, err := datadir.ConfigDirs()
 	if err != nil {
 		return nil, err
 	}
-	return NewStore(dirs), nil
+	return New(dirs), nil
 }
 
-// NewStore opens a policy store over dirs in override order.
-func NewStore(dirs []datadir.ConfigDir) *Store { return &Store{dirs: slices.Clone(dirs)} }
+// New opens a policy store over dirs in override order.
+func New(dirs []datadir.ConfigDir) *Store { return &Store{dirs: slices.Clone(dirs)} }
 
 // List returns every effective EgressPolicy across layers, sorted by name.
 func (s *Store) List() ([]Stored, error) {
@@ -115,12 +111,12 @@ func (s *Store) Get(name string) (Stored, error) {
 // ForDefinition returns every valid stored policy whose definitionRef matches
 // defName (explicitly, skipping policies with an empty definitionRef unless
 // passed directly on the command line or co-located with the definition).
-func (s *Store) ForDefinition(defName string) ([]EgressPolicy, error) {
+func (s *Store) ForDefinition(defName string) ([]policy.EgressPolicy, error) {
 	all, err := s.List()
 	if err != nil {
 		return nil, err
 	}
-	var matched []EgressPolicy
+	var matched []policy.EgressPolicy
 	for _, item := range all {
 		if item.Problem != "" || item.Policy == nil {
 			continue
@@ -132,92 +128,11 @@ func (s *Store) ForDefinition(defName string) ([]EgressPolicy, error) {
 	return matched, nil
 }
 
-// LoadPath loads one or more EgressPolicy resources from a YAML file (which
-// may contain multiple documents) or all .yaml files in a directory.
-func LoadPath(path string) ([]EgressPolicy, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, fmt.Errorf("read egress policy %s: %w", path, err)
-	}
-	if !info.IsDir() {
-		return LoadFile(path)
-	}
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return nil, fmt.Errorf("read egress policy dir %s: %w", path, err)
-	}
-	var out []EgressPolicy
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".yaml") || strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-		loaded, err := LoadFile(filepath.Join(path, entry.Name()))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, loaded...)
-	}
-	return out, nil
-}
-
-// LoadFile reads every EgressPolicy document in a YAML file.
-func LoadFile(path string) ([]EgressPolicy, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read egress policy %s: %w", path, err)
-	}
-	docs, err := SplitYAMLDocuments(data)
-	if err != nil {
-		return nil, fmt.Errorf("egress policy %s: %w", path, err)
-	}
-	var out []EgressPolicy
-	for i, doc := range docs {
-		pol, err := Decode(doc)
-		if err != nil {
-			return nil, fmt.Errorf("egress policy %s (doc %d): %w", path, i+1, err)
-		}
-		out = append(out, *pol)
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("egress policy %s: file contains no YAML documents", path)
-	}
-	return out, nil
-}
-
-// DocumentKind returns the top-level kind field of a single YAML/JSON document.
-func DocumentKind(doc []byte) (string, error) {
-	var meta metav1.TypeMeta
-	err := yaml.Unmarshal(doc, &meta)
-	return meta.Kind, err
-}
-
-// SplitYAMLDocuments is each document of a YAML stream that holds more than
-// comments.
-func SplitYAMLDocuments(data []byte) ([][]byte, error) {
-	var docs [][]byte
-	decoder := yamlv3.NewDecoder(bytes.NewReader(data))
-	for {
-		var node yamlv3.Node
-		if err := decoder.Decode(&node); errors.Is(err, io.EOF) {
-			return docs, nil
-		} else if err != nil {
-			return nil, err
-		}
-		doc, err := yamlv3.Marshal(&node)
-		if err != nil {
-			return nil, err
-		}
-		if len(bytes.TrimSpace(doc)) > 0 {
-			docs = append(docs, doc)
-		}
-	}
-}
-
 func storedPolicy(layer, path string, data []byte) Stored {
 	name := strings.TrimSuffix(filepath.Base(path), ".yaml")
 	sum := sha256.Sum256(data)
 	item := Stored{Name: name, Layer: layer, Path: path, ResourceVersion: hex.EncodeToString(sum[:8]), Data: data}
-	pol, err := Decode(data)
+	pol, err := policy.Decode(data)
 	switch {
 	case err != nil:
 		item.Problem = err.Error()

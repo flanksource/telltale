@@ -7,6 +7,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/definition"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
+	policystore "github.com/flanksource/telltale/pkg/proxy/policy/store"
 )
 
 // newPoliciesCommand is `policies list|get|validate|crd` over EgressPolicy
@@ -19,7 +20,7 @@ func newPoliciesCommand() *cobra.Command {
 	list := &cobra.Command{
 		Use: "list", Short: "List effective egress policies across config layers", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := policy.OpenStore()
+			store, err := policystore.Open()
 			if err != nil {
 				return err
 			}
@@ -33,7 +34,7 @@ func newPoliciesCommand() *cobra.Command {
 	get := &cobra.Command{
 		Use: "get <name>", Short: "Show one egress policy", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store, err := policy.OpenStore()
+			store, err := policystore.Open()
 			if err != nil {
 				return err
 			}

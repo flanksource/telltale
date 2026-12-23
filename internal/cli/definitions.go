@@ -9,6 +9,7 @@ import (
 	"github.com/flanksource/telltale"
 	"github.com/flanksource/telltale/pkg/definition"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
+	policystore "github.com/flanksource/telltale/pkg/proxy/policy/store"
 	"github.com/spf13/cobra"
 )
 
@@ -154,7 +155,7 @@ func loadPoliciesForDefinition(stored definition.Stored, policyPaths []string) (
 		}
 		extra = append(extra, loaded...)
 	}
-	store, err := policy.OpenStore()
+	store, err := policystore.Open()
 	if err != nil {
 		return nil, err
 	}
