@@ -4,11 +4,11 @@
   "type": "module",
   "scripts": {
     "build": "vite build && vite build --config vite.check.config.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run test/worker.test.ts test/check.test.ts"
   },
   "dependencies": {
-    "@cedar-policy/cedar-wasm": "4.16.0",
-    "jose": "6.3.1"
+    "@cedar-policy/cedar-wasm": "4.16.0"
   },
   "devDependencies": {
     "vitest": "^4.1.10"

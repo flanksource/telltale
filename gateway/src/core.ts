@@ -1,7 +1,5 @@
 // Runs cmd/gateway-wasm: reads requests to Cloudflare's API and judges them with Cedar.
 
-export type BodyKind = "none" | "json" | "version" | "object";
-
 export interface ApiRequest {
   method: string;
   target: string;
@@ -18,13 +16,11 @@ export interface Access {
 
 export interface Answer {
   unknown?: string;
-  body?: BodyKind;
   access?: Access;
   decision: { allow: boolean; rules?: string[] };
 }
 
 export interface Core {
-  body(account: string, request: Omit<ApiRequest, "body">): Answer;
   decide(account: string, request: ApiRequest, claims: Record<string, string>): Answer;
 }
 
@@ -34,7 +30,6 @@ interface Exports {
   alloc(size: number): number;
   release(address: number): void;
   load(address: number, size: number): bigint;
-  body(address: number, size: number): bigint;
   decide(address: number, size: number): bigint;
 }
 
@@ -53,7 +48,7 @@ export function loadCore(module: WebAssembly.Module, policy: string): Core {
   core = new WebAssembly.Instance(module, { wasi_snapshot_preview1: imports }).exports as unknown as Exports;
   core._initialize();
 
-  const call = (name: "load" | "body" | "decide", text: string): Answer => {
+  const call = (name: "load" | "decide", text: string): Answer => {
     const bytes = encoder.encode(text);
     const address = core.alloc(bytes.length);
     new Uint8Array(memory(), address, bytes.length).set(bytes);
@@ -70,7 +65,6 @@ export function loadCore(module: WebAssembly.Module, policy: string): Core {
 
   call("load", policy);
   return {
-    body: (account, request) => call("body", JSON.stringify({ account, request })),
     decide: (account, request, claims) => call("decide", JSON.stringify({ account, request, claims })),
   };
 }

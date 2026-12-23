@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/flanksource/telltale/pkg/proxy/cloudflare"
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	egresspolicy "github.com/flanksource/telltale/pkg/proxy/policy"
@@ -28,6 +29,8 @@ type Upstream struct {
 	// Transport authenticates what it sends. It is built once the address is
 	// known to be good, and may mint a credential to prove that it can.
 	Transport func() (http.RoundTripper, error)
+	// Cloudflare are the rules of a cloudflare connection, which needs them.
+	Cloudflare *Cloudflare
 }
 
 // Connect finds the connection an endpoint names, its secrets resolved.
@@ -49,6 +52,7 @@ type route struct {
 	prefix      string
 	placeholder string
 	transport   http.RoundTripper
+	cloudflare  *Cloudflare
 }
 
 // New arms policies and the EgressPolicies that authorize them, connecting
@@ -122,8 +126,14 @@ func newRoute(connect Connect, policy endpoint.Policy) (*route, error) {
 	if u.Scheme != "https" {
 		return nil, fmt.Errorf("connection %s url %s is not https: credentials only travel over TLS", policy.Connection, u.Redacted())
 	}
+	if f.judged {
+		if err := upstream.Cloudflare.validate(policy); err != nil {
+			return nil, fmt.Errorf("connection %s: %w", policy.Connection, err)
+		}
+	}
 	r := &route{
-		policy: policy, family: f, scheme: u.Scheme, hostport: withPort(u.Host, u.Scheme),
+		cloudflare: upstream.Cloudflare,
+		policy:     policy, family: f, scheme: u.Scheme, hostport: withPort(u.Host, u.Scheme),
 		prefix: strings.TrimSuffix(u.EscapedPath(), "/"), placeholder: policy.Placeholder,
 	}
 	if r.transport, err = upstream.Transport(); err != nil {
@@ -164,6 +174,10 @@ type Decision struct {
 	Endpoint  string
 	Upstream  *http.Request
 	Transport http.RoundTripper
+	// Access is what a request to Cloudflare would do, and Rules the ids of
+	// those that decided it.
+	Access *cloudflare.Access
+	Rules  []string
 }
 
 func refuse(endpoint string, format string, args ...any) Decision {
@@ -174,7 +188,10 @@ func refuse(endpoint string, format string, args ...any) Decision {
 // A nil caller, from a proxy that verifies no one, matches no policy. Its URL
 // must be absolute: a request decrypted from a tunnel carries its destination.
 func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
-	body := scanBody(r)
+	var body []byte
+	if d.scans() {
+		body = scanBody(r)
+	}
 	for _, raw := range []string{r.URL.String(), r.RequestURI, r.Host} {
 		if d.containsPlaceholder(raw) {
 			return refuse("", "credential placeholder in the URL is an exfiltration attempt")
@@ -200,6 +217,9 @@ func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
 	name := route.policy.Name
 	if requestPath := r.URL.EscapedPath(); requestPath != "" && cleanPath(requestPath) != requestPath {
 		return refuse(name, "request path is not canonical")
+	}
+	if route.family.judged {
+		return route.judge(caller, r)
 	}
 	permittedBy, reason := d.authorize(caller, route, target, verb, operation)
 	if permittedBy == "" {
@@ -319,6 +339,12 @@ func endpointName(r *route) string {
 		return ""
 	}
 	return r.policy.Name
+}
+
+// scans reports whether bodies matter to any endpoint. A judged one reads its
+// own, so a proxy with no other leaves files to stream.
+func (d *Dispatcher) scans() bool {
+	return slices.ContainsFunc(d.routes, func(r *route) bool { return !r.family.judged || r.placeholder != "" })
 }
 
 // scanBody reads a bounded prefix of the body and puts it back for the

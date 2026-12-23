@@ -16,6 +16,7 @@ func TestConnections(t *testing.T) {
 }
 
 var _ = It("knows connections by the types commons-db stores", func() {
-	Expect(egress.Types()).To(ConsistOf(
+	// commons-db has no cloudflare connection yet; the gateway makes its own.
+	Expect(egress.Types()).To(ConsistOf("cloudflare",
 		models.ConnectionTypeHTTP, models.ConnectionTypeGithub, models.ConnectionTypeAnthropic, models.ConnectionTypeOpenAI))
 })
