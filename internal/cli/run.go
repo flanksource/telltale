@@ -344,9 +344,9 @@ func runTraced(cmd *cobra.Command, options telltale.StartOptions, start func(con
 
 // parsePID reads a pid argument.
 func parsePID(value string) (int, error) {
-	pid, err := strconv.Atoi(value)
+	pid, err := strconv.ParseInt(value, 10, 32)
 	if err != nil || pid < 1 {
 		return 0, fmt.Errorf("%q is not a pid", value)
 	}
-	return pid, nil
+	return int(pid), nil
 }
