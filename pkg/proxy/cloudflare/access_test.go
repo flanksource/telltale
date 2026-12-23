@@ -107,6 +107,22 @@ var _ = Describe("Decode", func() {
 		Entry("no metadata", `null`, "metadata"),
 	)
 
+	DescribeTable("says how to read a body, whatever the request claims it is",
+		func(method, target string, want cloudflare.BodyKind) {
+			Expect(cloudflare.Body(account, method, target)).To(Equal(want))
+		},
+		Entry("a read", "GET", accounts+"/workers/services/app", cloudflare.BodyNone),
+		Entry("a query", "POST", accounts+"/d1/database/"+database+"/query", cloudflare.BodyJSON),
+		Entry("a new Worker", "PUT", accounts+"/workers/scripts/app", cloudflare.BodyVersion),
+		Entry("a new version", "POST", accounts+"/workers/scripts/app/versions", cloudflare.BodyVersion),
+		Entry("an object", "PUT", accounts+"/r2/buckets/files/objects/releases/a.json", cloudflare.BodyObject),
+	)
+
+	It("does not say how to read a request it does not know", func() {
+		_, err := cloudflare.Body(account, "POST", accounts+"/tokens")
+		Expect(err).To(MatchError(ContainSubstring("not a request")))
+	})
+
 	DescribeTable("refuses what it does not recognise",
 		func(method, target string) {
 			_, err := cloudflare.Decode(account, request(method, target, ""))
@@ -139,6 +155,7 @@ var _ = Describe("Decode", func() {
 		Entry("an empty segment", accounts+"/r2/buckets/files/objects//releases/a"),
 		Entry("a trailing slash", accounts+"/r2/buckets/files/objects/releases/"),
 		Entry("a backslash", accounts+`/r2/buckets/files/objects/releases\a`),
+		Entry("a character some encoders escape", accounts+"/r2/buckets/files/objects/releases/a!b"),
 		Entry("a fragment", accounts+"/r2/buckets/files/objects/releases/a#b"),
 	)
 })

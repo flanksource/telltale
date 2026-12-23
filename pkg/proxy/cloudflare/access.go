@@ -24,6 +24,21 @@ type Request struct {
 	Body   any    `json:"body"`
 }
 
+// BodyKind is how a request's body must be read to judge it. The route says,
+// never the request's own content type: an uploaded object may be JSON.
+type BodyKind string
+
+const (
+	// BodyNone is a request that must not have a body.
+	BodyNone BodyKind = "none"
+	// BodyJSON is judged whole.
+	BodyJSON BodyKind = "json"
+	// BodyVersion is a multipart upload whose metadata part is judged.
+	BodyVersion BodyKind = "version"
+	// BodyObject is a file, forwarded without being read.
+	BodyObject BodyKind = "object"
+)
+
 // Resource is what an operation acts on.
 type Resource struct {
 	Type string `json:"type"`
@@ -52,6 +67,18 @@ type route struct {
 	// inspect judges the body and fills in what the path does not say. A
 	// route without one takes no body.
 	inspect func(access *Access, body any) error
+	// body is how to read the body, when it is not JSON for inspect.
+	body BodyKind
+}
+
+func (r route) bodyKind() BodyKind {
+	switch {
+	case r.body != "":
+		return r.body
+	case r.inspect != nil:
+		return BodyJSON
+	}
+	return BodyNone
 }
 
 const scripts = "accounts/{account}/workers/scripts"
@@ -59,7 +86,7 @@ const scripts = "accounts/{account}/workers/scripts"
 var routes = []route{
 	{method: "POST", pattern: "accounts/{account}/d1/database/{}/query", operation: "d1:query", resource: "D1Database", inspect: fields("sql", "params")},
 	{method: "GET", pattern: "accounts/{account}/r2/buckets/{}", operation: "r2:read", resource: "Bucket"},
-	{method: "PUT", pattern: "accounts/{account}/r2/buckets/{}/objects/{*}", operation: "r2:put", resource: "Bucket"},
+	{method: "PUT", pattern: "accounts/{account}/r2/buckets/{}/objects/{*}", operation: "r2:put", resource: "Bucket", body: BodyObject},
 	{method: "GET", pattern: scripts, operation: "account:list-workers", resource: "Account"},
 	{method: "GET", pattern: "accounts/{account}/workers/services/{}", operation: "worker:read", resource: "Worker"},
 	{method: "GET", pattern: scripts + "/{}/secrets", operation: "worker:read", resource: "Worker"},
@@ -68,8 +95,8 @@ var routes = []route{
 	{method: "GET", pattern: scripts + "/{}/schedules", operation: "worker:read", resource: "Worker"},
 	{method: "GET", pattern: scripts + "/{}/subdomain", operation: "worker:read", resource: "Worker"},
 	{method: "POST", pattern: scripts + "/{}/assets-upload-session", operation: "worker:upload-assets", resource: "Worker", inspect: fields("manifest")},
-	{method: "PUT", pattern: scripts + "/{}", operation: "worker:upload", resource: "Worker", query: []string{"excludeScript", "bindings_inherit"}, inspect: inspectVersion},
-	{method: "POST", pattern: scripts + "/{}/versions", operation: "worker:upload", resource: "Worker", query: []string{"bindings_inherit"}, inspect: inspectVersion},
+	{method: "PUT", pattern: scripts + "/{}", operation: "worker:upload", resource: "Worker", query: []string{"excludeScript", "bindings_inherit"}, inspect: inspectVersion, body: BodyVersion},
+	{method: "POST", pattern: scripts + "/{}/versions", operation: "worker:upload", resource: "Worker", query: []string{"bindings_inherit"}, inspect: inspectVersion, body: BodyVersion},
 	{method: "POST", pattern: scripts + "/{}/deployments", operation: "worker:deploy", resource: "Worker", inspect: fields("strategy", "versions", "annotations")},
 	{method: "PATCH", pattern: scripts + "/{}/script-settings", operation: "worker:configure", resource: "Worker", inspect: inspectSettings},
 	{method: "POST", pattern: scripts + "/{}/subdomain", operation: "worker:configure", resource: "Worker", inspect: inspectSubdomain},
@@ -77,6 +104,24 @@ var routes = []route{
 	{method: "PUT", pattern: scripts + "/{}/domains/records", operation: "worker:set-domains", resource: "Worker", inspect: inspectDomains},
 	{method: "GET", pattern: "zones", operation: "zone:find", resource: "Zone", query: []string{"name", "account.id"}},
 	{method: "GET", pattern: "zones/{}/workers/routes", operation: "zone:read-routes", resource: "Zone"},
+}
+
+// Body is how to read the body of a request to target.
+func Body(account, method, target string) (BodyKind, error) {
+	path, _, err := split(target)
+	if err != nil {
+		return "", err
+	}
+	for _, route := range routes {
+		if _, _, ok := route.match(account, method, path); ok {
+			return route.bodyKind(), nil
+		}
+	}
+	return "", unknown(method, path)
+}
+
+func unknown(method string, path []string) error {
+	return fmt.Errorf("%s %s is not a request this gateway knows", method, strings.Join(path, "/"))
 }
 
 // Decode names what r would do in account.
@@ -111,12 +156,12 @@ func Decode(account string, r Request) (Access, error) {
 		}
 		return access, nil
 	}
-	return Access{}, fmt.Errorf("%s %s is not a request this gateway knows", r.Method, strings.Join(path, "/"))
+	return Access{}, unknown(r.Method, path)
 }
 
-// segment is a path segment that reads the same to every URL parser: nothing
-// escaped, no separators and no dots that navigate.
-var segment = regexp.MustCompile(`^[A-Za-z0-9_~!$&'()*+,;=:@.-]+$`)
+// segment is a path segment every program writes and reads the same way: only
+// characters no URL encoder escapes. Dots that navigate are refused in split.
+var segment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 
 func split(target string) ([]string, url.Values, error) {
 	rawPath, rawQuery, _ := strings.Cut(target, "?")
