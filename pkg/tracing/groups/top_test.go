@@ -60,7 +60,7 @@ var _ = Describe("Top", func() {
 		Expect(second.Overhead).To(HaveValue(And(
 			HaveField("CPUPercent", HaveValue(BeNumerically(">", 0))),
 			HaveField("TickMillis", BeNumerically(">", 0)),
-		)), "the ps and lsof each tick runs cost CPU")
+		)), "the ps each tick runs costs CPU")
 
 		byPID := top.Processes(groups.ProcessFilter{PID: sleeper.Process.Pid})
 		Expect(byPID).To(ConsistOf(And(HaveField("PID", sleeper.Process.Pid), HaveField("Name", "sleep"), HaveField("Processes", 1))))
@@ -108,7 +108,7 @@ var _ = Describe("Top", func() {
 
 		self, err := top.FacetsHeader(ctx, os.Getpid())
 		Expect(err).NotTo(HaveOccurred())
-		descriptors, err := groups.LsofDescriptors(ctx, self.PID)
+		descriptors, err := groups.OpenDescriptors(ctx, self.PID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(descriptors).To(HaveKeyWithValue(process.FacetPorts, ContainElement(HaveField("Port", port))))
 		Expect(descriptors).To(HaveKey(process.FacetOpenFiles))

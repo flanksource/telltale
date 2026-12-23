@@ -118,7 +118,7 @@ Open `/top?topTab=rules` to see configured conditions, incident states, escalati
 
 Open `/top?topTab=events`, or use a rule's **View events** button, to inspect transitions, action intents and results. Filters cover rule, group, incident, timestamp and event limit. Inspecting an event shows targets, errors, exit status and captured output; the full payload is available on demand. Tabs, filters and selected events are preserved in the URL.
 
-**Refresh interval** controls periodic UI requests: 1, 2, 5, 10, 30 or 60 seconds, or **Paused**. The default is one second and the choice is saved in this browser. **Refresh now** updates the active monitoring queries, including while paused. The setting applies to live groups, running group recordings, process views, rules and events; process facets retain a five-second minimum because they run lsof. Event filter edits are debounced for 250 ms. Background rule sampling and enforcement continue independently every two seconds.
+**Refresh interval** controls periodic UI requests: 1, 2, 5, 10, 30 or 60 seconds, or **Paused**. The default is one second and the choice is saved in this browser. **Refresh now** updates the active monitoring queries, including while paused. The setting applies to live groups, running group recordings, process views, rules and events; process facets retain a five-second minimum because each reading lists every file and socket the process has open. Event filter edits are debounced for 250 ms. Background rule sampling and enforcement continue independently every two seconds.
 
 ## API and history
 

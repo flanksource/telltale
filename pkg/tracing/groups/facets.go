@@ -13,7 +13,7 @@ import (
 var ErrNotListed = errors.New("not listed at the latest tick")
 
 // FacetsHeader is what a process runs with, as process_tree records it: its
-// context and its environment with secrets masked. It needs no lsof, so it
+// context and its environment with secrets masked. It lists no open files, so it
 // reads in milliseconds; the process's descriptors come from a
 // DescriptorCache, by page or as FacetFrames.
 type FacetsHeader struct {

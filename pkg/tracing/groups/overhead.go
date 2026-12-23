@@ -3,7 +3,7 @@ package groups
 import "time"
 
 // Overhead is what reading a tick cost the telltale reading it: the CPU it
-// and the commands it ran and waited on (ps, lsof, launchctl) used since the
+// and the commands it ran and waited on (ps, launchctl) used since the
 // tick before, of one core, and how long the tick took. What it runs and
 // keeps running, such as nettop, shows in its SelfGroup group.
 type Overhead struct {

@@ -195,7 +195,7 @@ var _ = Describe("DescriptorCache", func() {
 
 	It("keeps processes apart by key and caches no failed read", func(ctx SpecContext) {
 		var reads atomic.Int32
-		failing := errors.New("lsof refused")
+		failing := errors.New("read refused")
 		cache := groups.NewDescriptorCache(time.Minute, func(_ context.Context, pid int) (map[string][]clickyprocess.Descriptor, error) {
 			reads.Add(1)
 			if pid == 7 {

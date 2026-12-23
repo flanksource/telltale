@@ -14,15 +14,15 @@ require (
 	github.com/ebitengine/purego v0.10.2
 	github.com/elazarl/goproxy v1.7.2
 	github.com/flanksource/captain v0.0.118
-	github.com/flanksource/clicky v1.21.102
-	github.com/flanksource/clicky/valkey v1.21.101
+	github.com/flanksource/clicky v1.21.135
+	github.com/flanksource/clicky/valkey v1.21.135
 	github.com/flanksource/commons v1.67.0
 	github.com/flanksource/commons-db v0.1.119
 	github.com/flanksource/commons-db/cmd/query v0.1.119
 	github.com/flanksource/commons-db/recordstore v0.1.119
 	github.com/flanksource/deps v1.0.60
 	github.com/flanksource/gavel/sdk v0.1.0
-	github.com/flanksource/gomplate/v4 v4.0.13
+	github.com/flanksource/gomplate/v4 v4.0.15
 	github.com/flanksource/sqlglot-go v1.7.4
 	github.com/flanksource/telltale/sdk v0.0.6
 	github.com/flanksource/telltale/sdk/captain v0.0.6

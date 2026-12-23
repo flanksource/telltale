@@ -315,10 +315,10 @@ github.com/firebase/genkit/go v1.13.1 h1:6fgQ0ogxG+SIgtYQD/yf8T0+39lacioB5voFdFY
 github.com/firebase/genkit/go v1.13.1/go.mod h1:nWewix7d2O+oikJ035XPmY4mrO2phXwmk6NekKmaDLU=
 github.com/flanksource/captain v0.0.118 h1:hj/c8hRqsxKxtM/DBtEUWqDKXagZj86Kk4Dtrb+Z0nA=
 github.com/flanksource/captain v0.0.118/go.mod h1:jUhv1tm8ZJWg6SUQVoEq6hrRakwh4HbJLIznLELGYpg=
-github.com/flanksource/clicky v1.21.102 h1:2fN4x80xxZ/N9dMSxtaEOlrVGBIUpWRIhxQ/jyFJKjY=
-github.com/flanksource/clicky v1.21.102/go.mod h1:DzIY2DtytwFFDnaK0r/CKeUomMyVRwq8RB5osEBTa8U=
-github.com/flanksource/clicky/valkey v1.21.101 h1:VSZ2PnR4yO5yWPq+S2t6IkoYYIEVoimTi7R/uJCCzYU=
-github.com/flanksource/clicky/valkey v1.21.101/go.mod h1:3ySF9LObD4xmRyg2gh+hsP4tCzZiq7j1USqOOYq1VmA=
+github.com/flanksource/clicky v1.21.135 h1:zAJjsYaRk+wdNiNYCutedN6Ne9Lwf+vB4kptOLxBel4=
+github.com/flanksource/clicky v1.21.135/go.mod h1:nYP4eBXEr0a3RGQzqLC8QZJHx3bU98Kk72qHjbFPquA=
+github.com/flanksource/clicky/valkey v1.21.135 h1:C07kbVuuYhS8g9AHC6neRTUm8t3xxhMd00Dm3tzz6Qs=
+github.com/flanksource/clicky/valkey v1.21.135/go.mod h1:gocOzv2ZHkr1yeBkohqxzIw7h+SPETOTyIcmlhJ7Ozs=
 github.com/flanksource/commons v1.67.0 h1:cdOsM3mZYMMMTs0Lw0OGXfXlhvSF+X7C4OLdaiZH86Y=
 github.com/flanksource/commons v1.67.0/go.mod h1:4VgDi5b1qw6nTvpF9OQciwudvEpnQCa7HzHt6yasGgs=
 github.com/flanksource/commons-db v0.1.119 h1:JDWaTlBDWHsSRTPzwjtkjMytUkdWwg2qFpSHbxQ1SkU=
@@ -333,8 +333,8 @@ github.com/flanksource/deps/start v1.0.53 h1:Z+bKyjAzJXoJEI2pVVFIOGblb2c0HbOVoHJ
 github.com/flanksource/deps/start v1.0.53/go.mod h1:AKtj95vGQAnmy/eKOLE3LwSpBVa5oNwYVWDOuCL+/1s=
 github.com/flanksource/gavel/sdk v0.1.0 h1:ZdHm4JzHpB9WXMCOReUetlvTX2I/GQuwJc8CzDVJVx0=
 github.com/flanksource/gavel/sdk v0.1.0/go.mod h1:R//Jn0ncVHrgwR3rEKM8NHqk5lkEcj8hqMsYs/r85eY=
-github.com/flanksource/gomplate/v4 v4.0.13 h1:HJqzUbZzSAOApIbfamhkbiMcMMr9q6vGfsqq7i/iIYw=
-github.com/flanksource/gomplate/v4 v4.0.13/go.mod h1:6/9EOjx4uIQ3dJNMyH9HL8pwGj0XnrThIv4k7PKGAv0=
+github.com/flanksource/gomplate/v4 v4.0.15 h1:Nu1dLz/U7ebq3WJ9qjsqZNma3KZWjWCQFahWgeWp8Ng=
+github.com/flanksource/gomplate/v4 v4.0.15/go.mod h1:6/9EOjx4uIQ3dJNMyH9HL8pwGj0XnrThIv4k7PKGAv0=
 github.com/flanksource/is-healthy v1.0.93 h1:hpXkPfMXG+zawNs0HTjc/3ZIjrW7obAPDR/VoTJk59Q=
 github.com/flanksource/is-healthy v1.0.93/go.mod h1:Ee0lzss7zeLlfYOcr4r3eOUJqTD3fjVnxT5cv79UVF8=
 github.com/flanksource/sandbox-runtime v1.0.2 h1:dEaVyUpeaCAn3GOiWcNDrPguaey1Gx9eTsPAc27W3Eg=
@@ -621,6 +621,8 @@ github.com/mattn/go-runewidth v0.0.21/go.mod h1:XBkDxAl56ILZc9knddidhrOlY5R/pDhg
 github.com/mattn/go-sqlite3 v1.14.8/go.mod h1:NyWgC/yNuGj7Q9rpYnZvas74GogHl5/Z4A/KQRfk6bU=
 github.com/mattn/go-sqlite3 v1.14.38 h1:tDUzL85kMvOrvpCt8P64SbGgVFtJB11GPi2AdmITgb4=
 github.com/mattn/go-sqlite3 v1.14.38/go.mod h1:Uh1q+B4BYcTPb+yiD3kU8Ct7aC0hY9fxUwlHK0RXw+Y=
+github.com/maypok86/otter/v2 v2.4.0 h1:1XpRRWaq9DRIqZV7UtglS4VLzYKSsnFOQmzV+KZxLb0=
+github.com/maypok86/otter/v2 v2.4.0/go.mod h1:NknZPtvzEpW76MeRAmAuHvIAtdKAwFu+H6gLh0T45/I=
 github.com/mbleigh/raymond v0.0.0-20250414171441-6b3a58ab9e0a h1:v2cBA3xWKv2cIOVhnzX/gNgkNXqiHfUgJtA3r61Hf7A=
 github.com/mbleigh/raymond v0.0.0-20250414171441-6b3a58ab9e0a/go.mod h1:Y6ghKH+ZijXn5d9E7qGGZBmjitx7iitZdQiIW97EpTU=
 github.com/mfridman/tparse v0.18.0 h1:wh6dzOKaIwkUGyKgOntDW4liXSo37qg5AXbIhkMV3vE=
@@ -807,6 +809,8 @@ github.com/t14raptor/go-fast v0.1.0 h1:KqwQE+MNvC1NKhoAacqP87NrNOFavvWSP2m6BtCXx
 github.com/t14raptor/go-fast v0.1.0/go.mod h1:IyzuItbJu1DY1z+xBRE9Bk/jCvaJEFG/yeSupi/2HDU=
 github.com/tetratelabs/wazero v1.2.1 h1:J4X2hrGzJvt+wqltuvcSjHQ7ujQxA9gb6PeMs4qlUWs=
 github.com/tetratelabs/wazero v1.2.1/go.mod h1:wYx2gNRg8/WihJfSDxA1TIL8H+GkfLYm+bIfbblu9VQ=
+github.com/tidwall/btree v1.8.2 h1:mTY5iM4UTh2e80TG7RHDQQmnAY3xGNQA/DbU0olkhkA=
+github.com/tidwall/btree v1.8.2/go.mod h1:jBbTdUWhSZClZWoDg54VnvV7/54modSOzDN7VXftj1A=
 github.com/tidwall/gjson v1.14.2/go.mod h1:/wbyibRr2FHMks5tjHJ5F8dMZh3AcwJEMf5vlfC0lxk=
 github.com/tidwall/gjson v1.18.0 h1:FIDeeyB800efLX89e5a8Y0BNH+LOngJyGrIWxG2FKQY=
 github.com/tidwall/gjson v1.18.0/go.mod h1:/wbyibRr2FHMks5tjHJ5F8dMZh3AcwJEMf5vlfC0lxk=

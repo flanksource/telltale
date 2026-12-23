@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flanksource/telltale/pkg/tracing/process/starttime"
 	"github.com/flanksource/telltale/sdk/protocol"
 )
 
@@ -279,8 +280,16 @@ func (i Installer) Install(ctx context.Context, o Options) (Result, error) {
 // processIdentity tells pid's process from a later one reusing the pid: its
 // start time. Linux reads it from /proc/<pid>/stat (field 22, counted after
 // the parenthesised command, which may hold spaces), since slim JVM images
-// ship no ps; elsewhere ps reports it.
+// ship no ps. On this machine the kernel is asked directly; on any other, ps
+// reports it there.
 func processIdentity(ctx context.Context, transport Transport, linux bool, pid int) ([]byte, error) {
+	if command, ok := transport.(CommandTransport); ok && command.Destination.Kind == "local" && !linux {
+		started, err := starttime.Of(pid)
+		if err != nil {
+			return nil, fmt.Errorf("inspect target JVM pid %d: %w", pid, err)
+		}
+		return []byte(started.UTC().Format(time.RFC3339)), nil
+	}
 	args := []string{"ps", "-o", "lstart=", "-p", strconv.Itoa(pid)}
 	if linux {
 		args = []string{"cat", "/proc/" + strconv.Itoa(pid) + "/stat"}
