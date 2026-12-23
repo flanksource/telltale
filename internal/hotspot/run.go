@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	clickyprocess "github.com/flanksource/clicky/process"
@@ -37,7 +38,7 @@ type Target struct {
 
 func (t Target) validate() error {
 	switch {
-	case t.PID < 1:
+	case t.PID < 1 || t.PID > math.MaxInt32:
 		return fmt.Errorf("%d is not a pid", t.PID)
 	case t.Seconds < 1:
 		return fmt.Errorf("profile for at least 1 second, not %d", t.Seconds)

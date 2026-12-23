@@ -231,6 +231,8 @@ var _ = Describe("presets", func() {
 		Entry("a process without a gops agent", []string{"gops", strconv.Itoa(os.Getpid())}, "runs no gops agent"),
 		Entry("a process without a gops agent, naming what reads it", []string{"gops", strconv.Itoa(os.Getpid())}, "telltale profile "+strconv.Itoa(os.Getpid())),
 		Entry("a profile of a pid that is not a number", []string{"profile", "nope"}, `"nope" is not a pid`),
+		Entry("a profile of a pid that would wrap to a running one", []string{"profile", strconv.FormatInt(1<<32+int64(os.Getpid()), 10)}, "is not a pid"),
+		Entry("a pid that would wrap to a running one", []string{"ps", strconv.FormatInt(1<<32+int64(os.Getpid()), 10)}, "is not a pid"),
 		Entry("a profile of a process that is not running", []string{"profile", "99999999"}, "process 99999999 is not running"),
 	)
 
