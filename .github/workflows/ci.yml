@@ -177,6 +177,8 @@ jobs:
           comment: "false"
           artifact-name: telltale-gavel-version
       - run: make lint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   java-compatibility:
     runs-on: ubuntu-latest
@@ -200,6 +202,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - name: Test Java integrations
         if: matrix.java == '17'
         run: ./sdk/java/gradlew -p sdk/java test testModern shadowJar war extensionApiJar exampleExtensionJar

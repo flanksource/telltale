@@ -1,1 +1,10 @@
+// Google's mirror of Maven Central comes first because Central rate limits
+// shared CI addresses (429), and Gradle only tries the next repository when a
+// file is missing. The plugin portal redirects to Central, so it needs this too.
+pluginManagement {
+    repositories {
+        maven { url = 'https://maven-central.storage-download.googleapis.com/maven2' }
+        gradlePluginPortal()
+    }
+}
 rootProject.name = 'telltale-agent'
