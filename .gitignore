@@ -14,6 +14,7 @@ go.work
 go.work.sum
 go.work.ci.sum
 .new
+gateway/dist/
 sdk/java/.gradle/
 sdk/java/build/
 pkg/agentinstall/java/assets/*
