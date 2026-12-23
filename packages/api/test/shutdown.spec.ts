@@ -201,8 +201,10 @@ describe.sequential("command shutdown", () => {
     const running = command(".bin/telltale", ["serve", "--port", "0", "--data-dir", directory]);
     const url = new URL(await ready(running));
     const socket = connect(Number(url.port), url.hostname.replace(/^\[|\]$/g, ""));
-    await new Promise<void>((resolveConnect, reject) => { socket.once("connect", resolveConnect); socket.once("error", reject); });
-    socket.write("GET /health HTTP/1.1\r\nHost: localhost\r\n");
+    // A connection opens before the server accepts it. It says "100 Continue" once it waits for the rest of this request.
+    const waiting = new Promise<string>((resolveData, reject) => { socket.once("data", chunk => resolveData(chunk.toString())); socket.once("error", reject); });
+    socket.write("POST /api/traces/definitions/validate HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 10\r\nExpect: 100-continue\r\n\r\n");
+    expect(await waiting).toContain("100 Continue");
     running.child.kill("SIGINT");
     await expect.poll(running.output).toContain("Shutting down");
     const before = performance.now();
