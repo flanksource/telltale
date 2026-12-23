@@ -118,10 +118,13 @@ var _ = ginkgo.Describe("eventWriter", func() {
 
 		const chunks = 60
 		var enqueued atomic.Int64
-		capture := make(chan struct{})
+		capture, overlapped := make(chan struct{}), make(chan struct{})
 		go func() {
 			defer close(capture)
 			for index := range chunks {
+				if index == chunks/2 {
+					<-overlapped
+				}
 				writer.Enqueue(one(fmt.Sprintf("select %d", index)))
 				enqueued.Add(1)
 			}
@@ -140,6 +143,9 @@ var _ = ginkgo.Describe("eventWriter", func() {
 			committed := env.meta(stream).HighSeq
 			Expect(ref.High).To(BeNumerically("<=", committed), "a checkpoint named rows the store does not hold")
 			Expect(ref.High).To(BeNumerically(">=", queuedBefore), "a checkpoint returned before rows queued ahead of it were committed")
+			if checkpoints == 0 {
+				close(overlapped)
+			}
 		}
 		Expect(checkpoints).To(BeNumerically(">", 1))
 		Expect(env.meta(stream).HighSeq).To(Equal(int64(chunks)))
