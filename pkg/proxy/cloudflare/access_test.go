@@ -1,0 +1,144 @@
+package cloudflare_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"github.com/flanksource/telltale/pkg/proxy/cloudflare"
+)
+
+func TestCloudflare(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "Cloudflare API access")
+}
+
+const (
+	account  = "0123456789abcdef0123456789abcdef"
+	accounts = "/client/v4/accounts/" + account
+	database = "8dd73741-d5a8-491d-b9ab-7dd272b89cb8"
+)
+
+func request(method, target, body string) cloudflare.Request {
+	r := cloudflare.Request{Method: method, Target: target}
+	if body != "" {
+		Expect(json.Unmarshal([]byte(body), &r.Body)).To(Succeed())
+	}
+	return r
+}
+
+func upload(metadata string) cloudflare.Request {
+	return request("POST", accounts+"/workers/scripts/app/versions?bindings_inherit=strict", metadata)
+}
+
+var _ = Describe("Decode", func() {
+	worker := cloudflare.Resource{Type: "Worker", ID: "app"}
+
+	DescribeTable("names what Wrangler asks for",
+		func(method, target, body string, want cloudflare.Access) {
+			access, err := cloudflare.Decode(account, request(method, target, body))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(access).To(Equal(want))
+		},
+		Entry("a database query", "POST", accounts+"/d1/database/"+database+"/query", `{"sql":"SELECT 1"}`,
+			cloudflare.Access{Operation: "d1:query", Resource: cloudflare.Resource{Type: "D1Database", ID: database}}),
+		Entry("an upload", "PUT", accounts+"/r2/buckets/files/objects/releases/v1/a.txt", "",
+			cloudflare.Access{Operation: "r2:put", Resource: cloudflare.Resource{Type: "Bucket", ID: "files"}, Key: "releases/v1/a.txt"}),
+		Entry("a bucket", "GET", accounts+"/r2/buckets/files", "",
+			cloudflare.Access{Operation: "r2:read", Resource: cloudflare.Resource{Type: "Bucket", ID: "files"}}),
+		Entry("a Worker", "GET", accounts+"/workers/services/app", "", cloudflare.Access{Operation: "worker:read", Resource: worker}),
+		Entry("its settings", "GET", accounts+"/workers/scripts/app/settings", "", cloudflare.Access{Operation: "worker:read", Resource: worker}),
+		Entry("the list of Workers", "GET", accounts+"/workers/scripts", "",
+			cloudflare.Access{Operation: "account:list-workers", Resource: cloudflare.Resource{Type: "Account", ID: account}}),
+		Entry("a list of static files", "POST", accounts+"/workers/scripts/app/assets-upload-session", `{"manifest":{}}`,
+			cloudflare.Access{Operation: "worker:upload-assets", Resource: worker}),
+		Entry("a deployment", "POST", accounts+"/workers/scripts/app/deployments", `{"strategy":"percentage","versions":[]}`,
+			cloudflare.Access{Operation: "worker:deploy", Resource: worker}),
+		Entry("schedules", "PUT", accounts+"/workers/scripts/app/schedules", `[{"cron":"0 3 * * *"}]`,
+			cloudflare.Access{Operation: "worker:schedule", Resource: worker}),
+		Entry("settings", "PATCH", accounts+"/workers/scripts/app/script-settings", `{"observability":{"enabled":true},"tags":[]}`,
+			cloudflare.Access{Operation: "worker:configure", Resource: worker}),
+		Entry("no workers.dev address", "POST", accounts+"/workers/scripts/app/subdomain", `{"enabled":false}`,
+			cloudflare.Access{Operation: "worker:configure", Resource: worker}),
+		Entry("a workers.dev address", "POST", accounts+"/workers/scripts/app/subdomain", `{"enabled":true,"previews_enabled":true}`,
+			cloudflare.Access{Operation: "worker:configure", Resource: worker, Hostnames: []string{"workers.dev"}}),
+		Entry("domains", "PUT", accounts+"/workers/scripts/app/domains/records", `{"override_scope":true,"origins":[{"hostname":"app.example.com"}]}`,
+			cloudflare.Access{Operation: "worker:set-domains", Resource: worker, Hostnames: []string{"app.example.com"}}),
+		Entry("a zone by name", "GET", "/client/v4/zones?name=example.com&account.id="+account, "",
+			cloudflare.Access{Operation: "zone:find", Resource: cloudflare.Resource{Type: "Zone", ID: "example.com"}}),
+		Entry("a zone's routes", "GET", "/client/v4/zones/"+account+"/workers/routes", "",
+			cloudflare.Access{Operation: "zone:read-routes", Resource: cloudflare.Resource{Type: "Zone", ID: account}}),
+	)
+
+	It("lists everything outside the Worker that a version attaches", func() {
+		access, err := cloudflare.Decode(account, upload(`{"main_module":"index.js","bindings":[
+			{"name":"A","type":"plain_text","text":"x"},
+			{"name":"B","type":"durable_object_namespace","class_name":"Own"},
+			{"name":"C","type":"durable_object_namespace","class_name":"Room","script_name":"other"},
+			{"name":"D","type":"d1","id":"`+database+`"},
+			{"name":"E","type":"r2_bucket","bucket_name":"files"},
+			{"name":"F","type":"service","service":"billing"},
+			{"name":"G","type":"send_email","allowed_sender_addresses":["a@example.com"]},
+			{"name":"H","type":"send_email"},
+			{"name":"I","type":"assets"},
+			{"name":"J","type":"images"}
+		],"tail_consumers":[{"service":"spy"}]}`))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(access).To(Equal(cloudflare.Access{
+			Operation: "worker:upload", Resource: worker,
+			Attachments: []string{"d1:" + database, "durable-object:other", "email:*", "email:a@example.com", "images", "r2:files", "service:billing", "service:spy"},
+		}))
+	})
+
+	DescribeTable("refuses a version it cannot fully judge",
+		func(metadata, reason string) {
+			_, err := cloudflare.Decode(account, upload(metadata))
+			Expect(err).To(MatchError(ContainSubstring(reason)))
+		},
+		Entry("an unknown binding", `{"bindings":[{"name":"X","type":"secrets_store_secret","store_id":"s","secret_name":"n"}]}`, `binding type "secrets_store_secret"`),
+		Entry("an unknown binding field", `{"bindings":[{"name":"X","type":"d1","id":"i","database_id":"j"}]}`, `"database_id"`),
+		Entry("a differently cased field", `{"bindings":[{"name":"X","type":"d1","id":"i","ID":"j"}]}`, `"ID"`),
+		Entry("a binding without its target", `{"bindings":[{"name":"X","type":"d1"}]}`, `"id"`),
+		Entry("an unknown setting", `{"bindings":[],"dispatch":{}}`, `"dispatch"`),
+		Entry("another Worker's Durable Objects", `{"bindings":[],"migrations":{"new_tag":"v2","steps":[{"transferred_classes":[{"from":"A","from_script":"other","to":"A"}]}]}}`, `"transferred_classes"`),
+		Entry("bindings that are not a list", `{"bindings":{"type":"d1"}}`, "bindings"),
+		Entry("no metadata", `null`, "metadata"),
+	)
+
+	DescribeTable("refuses what it does not recognise",
+		func(method, target string) {
+			_, err := cloudflare.Decode(account, request(method, target, ""))
+			Expect(err).To(HaveOccurred())
+		},
+		Entry("another account", "GET", "/client/v4/accounts/ffffffffffffffffffffffffffffffff/workers/scripts"),
+		Entry("deleting a Worker", "DELETE", accounts+"/workers/scripts/app"),
+		Entry("reading a Worker's code", "GET", accounts+"/workers/scripts/app"),
+		Entry("changing a secret", "PUT", accounts+"/workers/scripts/app/secrets"),
+		Entry("exporting a database", "POST", accounts+"/d1/database/"+database+"/export"),
+		Entry("listing databases", "GET", accounts+"/d1/database"),
+		Entry("reading an object", "GET", accounts+"/r2/buckets/files/objects/releases/a"),
+		Entry("creating a token", "POST", accounts+"/tokens"),
+		Entry("the user", "GET", "/client/v4/user"),
+		Entry("an unexpected option", "GET", accounts+"/workers/services/app?expand=script"),
+		Entry("a repeated option", "GET", "/client/v4/zones?name=a.com&name=b.com&account.id="+account),
+		Entry("zones of another account", "GET", "/client/v4/zones?name=a.com&account.id=other"),
+	)
+
+	DescribeTable("refuses a path another reader could take differently",
+		func(target string) {
+			_, err := cloudflare.Decode(account, request("PUT", target, ""))
+			Expect(err).To(MatchError(ContainSubstring("path")))
+		},
+		Entry("going up", accounts+"/r2/buckets/files/objects/releases/../private/a"),
+		Entry("a single dot", accounts+"/r2/buckets/files/objects/./releases/a"),
+		Entry("an encoded slash", accounts+"/r2/buckets/files/objects/releases%2Fa"),
+		Entry("encoded dots", accounts+"/r2/buckets/files/objects/releases/%2e%2e/a"),
+		Entry("double encoding", accounts+"/r2/buckets/files/objects/releases/%252e%252e/a"),
+		Entry("an empty segment", accounts+"/r2/buckets/files/objects//releases/a"),
+		Entry("a trailing slash", accounts+"/r2/buckets/files/objects/releases/"),
+		Entry("a backslash", accounts+`/r2/buckets/files/objects/releases\a`),
+		Entry("a fragment", accounts+"/r2/buckets/files/objects/releases/a#b"),
+	)
+})
