@@ -24,11 +24,11 @@ require (
 	github.com/flanksource/gavel/sdk v0.1.0
 	github.com/flanksource/gomplate/v4 v4.0.16
 	github.com/flanksource/sqlglot-go v1.7.4
-	github.com/flanksource/telltale/sdk v0.0.6
-	github.com/flanksource/telltale/sdk/captain v0.0.6
-	github.com/flanksource/telltale/sdk/clicky v0.0.6
-	github.com/flanksource/telltale/sdk/commonsdb v0.0.6
-	github.com/flanksource/telltale/sdk/commonslog v0.0.6
+	github.com/flanksource/telltale/sdk v0.0.25
+	github.com/flanksource/telltale/sdk/captain v0.0.25
+	github.com/flanksource/telltale/sdk/clicky v0.0.25
+	github.com/flanksource/telltale/sdk/commonsdb v0.0.25
+	github.com/flanksource/telltale/sdk/commonslog v0.0.25
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gofrs/flock v0.13.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
@@ -378,17 +378,3 @@ require (
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.0 // indirect
 )
-
-replace github.com/flanksource/telltale/sdk/auto => ./sdk/auto
-
-replace github.com/flanksource/telltale/sdk/captain => ./sdk/captain
-
-replace github.com/flanksource/telltale/sdk/clicky => ./sdk/clicky
-
-replace github.com/flanksource/telltale/sdk/commonsdb => ./sdk/commonsdb
-
-replace github.com/flanksource/telltale/sdk/commonslog => ./sdk/commonslog
-
-replace github.com/flanksource/telltale/sdk/otel => ./sdk/otel
-
-replace github.com/flanksource/telltale/sdk => ./sdk
