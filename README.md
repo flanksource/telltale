@@ -446,3 +446,5 @@ Go refuses to install a command whose `go.mod` has `replace` directives. Release
 ## License
 
 Copyright (c) 2026 Flanksource Inc. Telltale is under the [Business Source License 1.1](LICENSE): you may copy, change and share it, and use it for anything but production. Each version becomes Apache 2.0 four years after its release. Production use before then needs a commercial license from Flanksource.
+
+The SDKs in `sdk/` are under [Apache 2.0](sdk/LICENSE), so an application that links them can run in production.
