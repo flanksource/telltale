@@ -15,7 +15,7 @@ telltale run http_proxy --mode mitm -- curl -sS https://example.com
 | Encryption | From the command to the server | Ends at Telltale, which opens its own encrypted connection to the server |
 | The command must trust | Nothing new | A certificate authority that Telltale makes for the run |
 
-Start with `connect` to see which servers a command contacts. Use `mitm` to see the requests themselves, or to decode [GitHub, Kubernetes, AI and AWS calls](/traces/http#protocol-metadata).
+Start with `connect` to see which servers a command contacts. Use `mitm` to see the requests themselves, or to decode calls to [AI services](/proxies/ai), [Kubernetes](/proxies/kubernetes), [AWS](/proxies/aws) and [GitHub](/traces/http#protocol-metadata).
 
 ## Limit what is recorded
 

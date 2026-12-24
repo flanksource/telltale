@@ -87,6 +87,8 @@ An endpoint connects a server to a connection. The connection's type decides the
 | `openai` | `Authorization` | The same as `anthropic` |
 | `http` | `Authorization` | The path, with `read`, `write` or a method such as `POST` |
 
+For examples, see [AI services](/proxies/ai#give-an-agent-access-without-the-api-key) and [Kubernetes](/proxies/kubernetes#give-a-program-access-without-its-credentials), which uses an `http` connection. AWS [isn't supported](/proxies/aws#credentials).
+
 The server must use `https`. Credentials are read when the proxy starts, so restart it after you change a connection.
 
 Choose when the credential is added with `inject.mode`:

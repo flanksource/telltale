@@ -60,6 +60,9 @@ export default defineConfig({
           items: [
             { text: 'Record HTTP', link: '/proxies/http' },
             { text: 'Record PostgreSQL', link: '/proxies/postgres' },
+            { text: 'Record AI calls', link: '/proxies/ai' },
+            { text: 'Record Kubernetes calls', link: '/proxies/kubernetes' },
+            { text: 'Record AWS calls', link: '/proxies/aws' },
             { text: 'Give access without credentials', link: '/proxies/credentials' },
           ],
         },

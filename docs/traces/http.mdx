@@ -26,6 +26,8 @@ telltale run http --agent AGENT_ID --direction incoming --paths /api/projects --
 
 ## Protocol metadata
 
+For how to record each, see [AI services](/proxies/ai), [Kubernetes](/proxies/kubernetes) and [AWS](/proxies/aws).
+
 HTTP records for recognized exchanges include filterable `protocol` and `operation` fields. The `decoded` object contains details such as repository, Kubernetes resource, model and token usage, or AWS service and request ID. HAR exports include these fields under `_telltale`.
 
 | Protocol | Supported HTTP traffic |
