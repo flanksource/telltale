@@ -88,7 +88,7 @@ The requests that `wrangler deploy`, `wrangler d1 migrations apply` and `wrangle
 
 And when deploying: deleting Durable Object classes, which deletes their data; keeping an old binding without naming it, unless it is a plain value or a secret; IDs and hostnames in capitals; a JSON body or metadata over 1 MB; and R2 jurisdictions and storage classes. Wrangler's configuration must set both `workers_dev` and `preview_urls`.
 
-**It cannot judge:** the SQL a job runs; what a version uploaded earlier had attached, when a job deploys it again; and static files, which Wrangler sends with a token from Cloudflare for an upload the policy allowed. A Worker's code can do anything with what is attached to it.
+**It cannot judge:** the SQL a job runs; what a version uploaded earlier had attached, when a job deploys it again; and static files, which Wrangler sends with a token from Cloudflare for an upload the policy allowed. A Worker's code can do anything with what is attached to it. And whoever may write to the Secrets Store that holds the gateway's token can break it, though not read it.
 
 ## Deploying
 
