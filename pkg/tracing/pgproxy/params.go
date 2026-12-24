@@ -32,36 +32,36 @@ const defaultListen = "127.0.0.1:0"
 type Options struct {
 	// DSN is the upstream postgres://, with $VAR references expanded. Empty
 	// falls back to GAVEL_DB_DSN, then DATABASE_URL.
-	DSN string `json:"dsn,omitempty" clicky:"title=Upstream DSN,desc=The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL"`
+	DSN string `json:"dsn,omitempty" clicky:"title=Upstream DSN,desc=The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL" seams:"proxy"`
 	// Env names the variable a process reads its DSN from, such as FIN_DB_URL.
 	// When DSN is unset the upstream is read from it, and the proxied DSN is
 	// exported under it so a process that reads only that variable is observed.
-	Env string `json:"env,omitempty" clicky:"title=DSN variable,desc=Variable the command reads its DSN from; the upstream is read from it and the proxied DSN exported under it"`
+	Env string `json:"env,omitempty" clicky:"title=DSN variable,desc=Variable the command reads its DSN from; the upstream is read from it and the proxied DSN exported under it" seams:"proxy"`
 	// Params keeps bind parameter values in each statement's args. Off by
 	// default: bind values carry row data, the likeliest place for a secret.
-	Params bool `json:"params,omitempty" clicky:"title=Capture bind values,desc=Keep bind parameter values which carry row data and may hold secrets"`
+	Params bool `json:"params,omitempty" clicky:"title=Capture bind values,desc=Keep bind parameter values which carry row data and may hold secrets" seams:"proxy"`
 	// Connection labels the statements in the SQL connection column.
-	Connection string `json:"connection,omitempty" clicky:"title=Connection label,desc=Label the statements are recorded under"`
+	Connection string `json:"connection,omitempty" clicky:"title=Connection label,desc=Label the statements are recorded under" seams:"proxy"`
 	// MaxStatements bounds what one capture stores; reaching it marks the
 	// capture truncated rather than growing without limit.
-	MaxStatements int `json:"maxStatements,omitempty" clicky:"title=Maximum statements,desc=Most statements one capture stores before it is marked truncated"`
+	MaxStatements int `json:"maxStatements,omitempty" clicky:"title=Maximum statements,desc=Most statements one capture stores before it is marked truncated" seams:"proxy"`
 	// MinDuration, a duration such as 100ms, records only statements that ran
-	// at least that long. Every seam reads it, unlike the proxy's other options.
-	MinDuration string `json:"minDuration,omitempty" clicky:"title=Minimum duration,desc=Record statements that ran at least this long" seams:"self,agent,proxy"`
+	// at least that long. Every seam reads it.
+	MinDuration string `json:"minDuration,omitempty" clicky:"title=Minimum duration,desc=Record statements that ran at least this long"`
 	// Listen is the host:port the proxy binds; empty is a free loopback port.
 	// A port another process holds fails the start.
-	Listen string `json:"listen,omitempty" clicky:"title=Listen,desc=host:port the proxy listens on such as 127.0.0.1:15432; empty takes a free loopback port"`
+	Listen string `json:"listen,omitempty" clicky:"title=Listen,desc=host:port the proxy listens on such as 127.0.0.1:15432; empty takes a free loopback port" seams:"proxy"`
 	// Export, when set, are the only variables the proxied DSN is exported
 	// under, in place of GAVEL_DB_DSN, DATABASE_URL and libpq's PG* variables,
 	// so several proxies in one run each point the command at their own
 	// database. Env is exported either way.
-	Export []string `json:"export,omitempty" clicky:"title=Export,desc=The only variables the proxied DSN is exported under instead of GAVEL_DB_DSN DATABASE_URL and the PG* variables"`
+	Export []string `json:"export,omitempty" clicky:"title=Export,desc=The only variables the proxied DSN is exported under instead of GAVEL_DB_DSN DATABASE_URL and the PG* variables" seams:"proxy"`
 }
 
 // Params are a capture's Options on the seam it is armed through.
 type Params struct {
-	Options `seams:"proxy"`
-	Target  target.Target `json:"target,omitzero"`
+	Options
+	Target target.Target `json:"target,omitzero"`
 }
 
 // Validate is the static check of a proxy's options: it reads no environment,
