@@ -45,7 +45,7 @@ var _ = Describe("Transforms", func() {
 				return p, err
 			},
 			Credential: func(context.Context, string) (mcp.Header, error) { panic("there is none") },
-			Verify:     func(raw string) (*identity.Caller, error) { return callers[raw], nil },
+			Verify:     func(_ context.Context, raw, _ string) (*identity.Caller, error) { return callers[raw], nil },
 			Transform: func(_ context.Context, expression string, variables map[string]jsontext.Value) (jsontext.Value, error) {
 				return transform.Evaluate(expression, variables)
 			},

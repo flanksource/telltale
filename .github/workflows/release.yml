@@ -207,7 +207,7 @@ jobs:
             task
       - run: pnpm install --frozen-lockfile
       - run: task gateway:build
-      - run: go test ./pkg/proxy/cloudflare ./pkg/proxy/cedar ./pkg/proxy/gateway ./pkg/proxy/mcp ./pkg/proxy/policy ./pkg/proxy/transform
+      - run: go test ./pkg/proxy/cloudflare ./pkg/proxy/cedar ./pkg/proxy/gateway ./pkg/proxy/mcp ./pkg/proxy/oauth ./pkg/proxy/policy ./pkg/proxy/signin ./pkg/proxy/transform
       - run: pnpm --filter @flanksource/telltale-gateway test
       - uses: actions/upload-artifact@v4
         with:
