@@ -46,8 +46,6 @@ export OTEL_EXPORTER_OTLP_TRACES_COMPRESSION=gzip
 
 Run the instrumented application after setting these variables. The traces-specific HTTP endpoint includes `/v1/traces`; a generic `OTEL_EXPORTER_OTLP_ENDPOINT` instead uses the base URL, and the SDK adds the signal path. SDKs with programmatic exporter configuration may require their own endpoint options.
 
-From this source checkout, `go run ./examples/otel` exports a two-span demonstration trace using the selected environment configuration. It includes a child span with error status, typed attributes, and an event.
-
 ## Forward from an OpenTelemetry Collector
 
 The runnable [Collector configuration](https://github.com/flanksource/telltale/blob/main/examples/otel-collector.yaml) listens on ports 14317 and 14318 and forwards traces to Telltale over HTTP/protobuf. With Telltale already listening on 4318:

@@ -1,10 +1,10 @@
 # JVM diagnostics
 
-Telltale includes the generic diagnostic services ported from `oipa-cli` revision `c9e0ce0099d335543d9ef28bde5b9b111fe3842c`, under `com.flanksource.telltale.diag`. JMX, threads, metrics, logging, class browsing/decompilation, method instrumentation, compilation, redefinition and restoration use those implementations. Application settings, Spring/OIPA operations and rule-location interpretation belong in extensions.
+Inspect a running JVM and change it without a restart: JMX, threads, metrics, logging, decompiled classes, method tracing, and replacement and restoration of classes. Add operations of your own with [extensions](#hot-extensions).
 
-## Build and install
+## Install
 
-`make build` creates the embedded agent at `pkg/agentinstall/java/assets/telltale-agent.jar` and three artifacts in `sdk/java/build/libs`: `telltale-diag.war`, `telltale-extension-api.jar` and `telltale-example-extension.jar`. Runtime classes target Java 8. CI tests Java 8, 11, 17, 21 and 25. The WAR uses `javax.servlet` and requires Servlet 3.1+ (for example, Tomcat 9).
+Telltale includes the agent, which supports Java 8 and later. For servlet containers there is a [standalone WAR](#standalone-war). It uses `javax.servlet` and requires Servlet 3.1+ (for example, Tomcat 9).
 
 Substitute a disposable application's PID and absolute target-host directories:
 
@@ -54,13 +54,13 @@ In Classes, **Edit** opens the decompiled source in the editor and **Compile pre
 
 ### Record methods and notifications
 
-The Instrument, Traces and Notifications tabs use Clicky UI panels, workspace panes, tables and live event feeds. Instrument accepts up to eight class/method targets, concrete loader identities, watch/trace options, event limits, filters on which calls are kept and a capture duration. Method selectors accept a name, wildcard or a name with its JVM descriptor, such as `compute(J)D`. **Trace method** in Classes and the notifications link in MBeans seed the corresponding form. The selected recording and the recording filters persist in the URL; reloading the page reconnects to the selected server-owned recording. A running capture shows how long it has recorded and, in the browser that started it, when it ends. **Stop and restore** ends a method capture and restores instrumented bytecode; leaving a page does not stop it.
+The Instrument, Traces and Notifications tabs show live events. Instrument accepts up to eight class/method targets, concrete loader identities, watch/trace options, event limits, filters on which calls are kept and a capture duration. Method selectors accept a name, wildcard or a name with its JVM descriptor, such as `compute(J)D`. **Trace method** in Classes and the notifications link in MBeans seed the corresponding form. The selected recording and the recording filters persist in the URL; reloading the page reconnects to the selected server-owned recording. A running capture shows how long it has recorded and, in the browser that started it, when it ends. **Stop and restore** ends a method capture and restores instrumented bytecode; leaving a page does not stop it.
 
 Traces keeps an agent-specific catalog beside runtime probe inspection. Notifications keeps the recording form, durable history, event stream and subscriber queue/drop counts together. The Records tab reuses the existing query browser, including the method call tree for JVM traces. Run responses and saved manifests carry each capture's target. Selector-based captures and older recordings without a target remain available through All runs instead of being attributed to a JVM by guesswork.
 
-In Records / call tree, run a query and choose a call to load its parent invocation and nested calls independently of the query's filters and pagination. The viewer reads a fixed committed sequence for the selected thread and probe, with a 10,000-event limit per thread snapshot. Arguments, return values, exceptions, thread identity and measured counters remain available in the shared Clicky UI execution tree and object browser. Missing entries or closing events are marked incomplete; truncated and opaque values retain their explanations. Refresh invocation takes a new snapshot of a running capture.
+In Records / call tree, run a query and choose a call to load its parent invocation and nested calls independently of the query's filters and pagination. The viewer reads a fixed committed sequence for the selected thread and probe, with a 10,000-event limit per thread snapshot. Arguments, return values, exceptions, thread identity and measured counters remain available in the call tree and object browser. Missing entries or closing events are marked incomplete; truncated and opaque values retain their explanations. Refresh invocation takes a new snapshot of a running capture.
 
-Replacement Java source in Classes, and the source of an operation run from Operations, use Clicky UI's Monaco editor; the Expressions console is a plain text area that also loads a Groovy file. Compile preview shows compiler messages with line/column markers; editing the source invalidates approval to apply the previous compilation. Direct patches offer explicit 2-, 5- or 15-minute restore leases. Runtime-disabled mutations remain unavailable while drafts can still be edited. Instrument offers optional overload lookup alongside manual JVM selectors and retains recent methods; Expressions retains recent successful OGNL expressions and Groovy scripts in this browser, scoped to the agent.
+Replacement Java source in Classes, and the source of an operation run from Operations, use a code editor; the Expressions console is a plain text area that also loads a Groovy file. Compile preview shows compiler messages with line/column markers; editing the source invalidates approval to apply the previous compilation. Direct patches offer explicit 2-, 5- or 15-minute restore leases. Runtime-disabled mutations remain unavailable while drafts can still be edited. Instrument offers optional overload lookup alongside manual JVM selectors and retains recent methods; Expressions retains recent successful OGNL expressions and Groovy scripts in this browser, scoped to the agent.
 
 ### CLI commands
 
@@ -90,7 +90,7 @@ telltale jvm profiler --agent 1234 --engine async-profiler --duration 30s
 telltale jvm heap histogram --agent 1234 --top 20 --class-pattern 'com.example.*'
 ```
 
-Every operation's result has a typed model in `pkg/tracing/jvm` and its subpackages (`jvmruntime`, `classes`, `jmx`, `agentops`). In a terminal, a status or an acknowledgement prints on one line, such as `mutations allowed · instrumentation on · 0 patches` or `✓ logger global → FINE`. Lists print as a table under a one-line heading. Decompiled source is syntax-highlighted, and thread dumps and stacks print one frame per line. `--format json` (or yaml, csv and the others) prints the same model as structured data. An operation without a model, such as an extension's through `jvm call`, prints its JSON indented. A result that reports a failure, such as a compile with errors, a patch that was not applied or an instrument that armed no method, prints its diagnostics and the command exits non-zero. A test fails when a built-in operation in the catalog has no model.
+In a terminal, a status or an acknowledgement prints on one line, such as `mutations allowed · instrumentation on · 0 patches` or `✓ logger global → FINE`. Lists print as a table under a one-line heading. Decompiled source is syntax-highlighted, and thread dumps and stacks print one frame per line. `--format json` (or yaml, csv and the others) prints the same result as structured data. An extension's operation, run through `jvm call`, prints indented JSON. A result that reports a failure, such as a compile with errors, a patch that was not applied or an instrument that armed no method, prints its diagnostics and the command exits non-zero.
 
 `watch`, `trace` and `profiler` are the `jvm_trace` and `jvm_jfr` kinds with preset defaults. They record under the base kind, so the existing views read them. They take every flag of `telltale run jvm_trace|jvm_jfr`, which remain the generic forms, and their flags override the presets (`jvm trace --calls=false`). OpenAPI documents their typed inputs.
 
@@ -113,9 +113,9 @@ Over HTTP, start the same capture with `POST /api/traces`, which records into th
 
 Each parameter is a flag (`objectName` is `--object-name`). Open-ended values such as `jvm.jmx.write`'s `--value` or `jvm.jmx.invoke`'s `--args` take JSON. An empty `--level` for `jvm.logging.set` sends `null`, which inherits the parent's level. Source parameters also accept `--source-file`, and `jvm.extensions.install`/`replace` take `--jar-file`. These file flags read the local filesystem, so a request that arrives over HTTP must send the content inline. Mutating operations add `--allow-mutation`. The same commands appear in `/api/openapi.json` under `/api/v1/jvm/…` with typed inputs. `jvm call --operation <name> --params '{…}'` remains for operations only the live catalog knows, such as extension operations.
 
-The commands come from the definitions. Each operation declares its command in `DiagnosticSchemas`, and each kind preset is a `Commands` entry on the kind's `traces.Registration`. Go reads operations from `internal/jvm/catalog.json`, a snapshot of the Java registry's `Diagnostics.catalog()`. After changing an operation, its command or its schema in `Diagnostics`/`DiagnosticSchemas`, regenerate the snapshot with `task generate`, or with `./sdk/java/gradlew -p sdk/java jvmCatalog`. `CatalogSnapshotTest` fails while the snapshot is stale. `jvm.classes.source` returns source, descriptors and line mappings. `jvm.classes.bytecode` returns base64 class bytes. `jvm.classes.compile` previews compilation without applying bytecode.
+`jvm.classes.source` returns source, descriptors and line mappings. `jvm.classes.bytecode` returns base64 class bytes. `jvm.classes.compile` previews compilation without applying bytecode.
 
-Instrumented classes are armed by retransformation through a retransform-capable transformer, so a later retransformation of the class by another agent (an APM agent, Arthas) or by a bytecode read re-applies every probe still armed on it instead of dropping them.
+Probes stay armed when another agent, such as an APM agent, changes the same class.
 
 ### Capture kinds
 
@@ -143,7 +143,7 @@ Method captures stream events and restore bytecode on stop, deadline, disconnect
 
 ```bash
 telltale jvm groovy eval --agent 1234 --allow-mutation --source 'println args.name; return 3 + 4' --args '{"name":"example"}'
-telltale jvm groovy eval --agent 1234 --allow-mutation --source-file sdk/java/examples/inspect.groovy --args '{"name":"orders"}' --timeout-seconds 30
+telltale jvm groovy eval --agent 1234 --allow-mutation --source-file inspect.groovy --args '{"name":"orders"}' --timeout-seconds 30
 ```
 
 `--loader` selects an application loader hash from `jvm.loaders`; omitting it selects the system loader. Bindings are `args` (JSON object), `application` (selected loader), `jmx`, `extensions`, `out` and `err`. Every execution isolates and closes its Groovy loader. Scalars return as `value`; other results use bounded object graphs. Standard output/error each have a 1 MiB limit. Errors propagate to the caller. Deadlines and cancellation are cooperative and cannot forcibly stop blocking application methods. Scripts and extensions are trusted operator code, not a sandbox.
@@ -151,14 +151,14 @@ telltale jvm groovy eval --agent 1234 --allow-mutation --source-file sdk/java/ex
 ## Hot extensions
 
 ```bash
-telltale jvm extensions install --jar-file sdk/java/build/libs/telltale-example-extension.jar --agent 1234 --allow-mutation
+telltale jvm extensions install --jar-file telltale-example-extension.jar --agent 1234 --allow-mutation
 telltale jvm call --agent 1234 --operation extension.example.greet --params '{"name":"operator"}'
-telltale jvm extensions replace --jar-file sdk/java/build/libs/telltale-example-extension.jar --agent 1234 --allow-mutation
+telltale jvm extensions replace --jar-file telltale-example-extension.jar --agent 1234 --allow-mutation
 telltale jvm extensions list --agent 1234
 telltale jvm extensions unload --id example --agent 1234 --allow-mutation
 ```
 
-Each JAR has exactly one `DiagnosticExtension` provider listed in `META-INF/services/com.flanksource.telltale.DiagnosticExtension`. Compile against `telltale-extension-api.jar`; runnable source and a service descriptor live in `sdk/java/examples`. API version 1 defines ID, version, startup and cleanup. `OperationSpec` supplies operation schemas, title, description, mutation flag and handler. Names must start with `extension.<id>.`. Handlers return JSON-compatible JDK values. Child-first loaders isolate bundled dependencies while retaining one shared SPI identity.
+Each JAR has exactly one `DiagnosticExtension` provider listed in `META-INF/services/com.flanksource.telltale.DiagnosticExtension`. Compile against `telltale-extension-api.jar`; the repository has a [complete example](https://github.com/flanksource/telltale/tree/main/sdk/java/examples). API version 1 defines ID, version, startup and cleanup. `OperationSpec` supplies operation schemas, title, description, mutation flag and handler. Names must start with `extension.<id>.`. Handlers return JSON-compatible JDK values. Child-first loaders isolate bundled dependencies while retaining one shared SPI identity.
 
 `ExtensionContext.bindings` supplies application-loader-specific Groovy values under `extensions.<id>`. `mbeans()` exposes the MBean server. Register owned listeners/executors/resources using `own(AutoCloseable)`; unload closes them in reverse order. Failed cleanup remains visible as a failed extension and disables its operations. Cleanup must support retry after partial failure.
 
@@ -166,7 +166,7 @@ Installation verifies SHA-256 and stores immutable digest-named JARs under the a
 
 ## Standalone WAR
 
-A `Deployer` (below) hot-deploys the WAR with its configuration embedded as `WEB-INF/telltale-diag.properties`. To deploy it by hand instead, configure an absolute properties file using the servlet/context `configFile` parameter or `-Dtelltale.diag.config=/etc/telltale/diagnostics.properties`; an embedded and an external configuration together are an error. Start from `sdk/java/examples/diagnostics.properties`:
+A `Deployer` (below) hot-deploys the WAR with its configuration embedded as `WEB-INF/telltale-diag.properties`. To deploy it by hand instead, configure an absolute properties file using the servlet/context `configFile` parameter or `-Dtelltale.diag.config=/etc/telltale/diagnostics.properties`; an embedded and an external configuration together are an error. Start from this [example](https://github.com/flanksource/telltale/blob/main/sdk/java/examples/diagnostics.properties):
 
 - `issuer` and `audience`: the `iss` and `aud` every token must carry. The audience is the target id.
 - `jwks` (inline JWKS JSON) or `jwksFile` (an absolute path), and/or `jwksUrl`: the issuer's public keys. On an unknown `kid` the WAR re-reads `jwksUrl`, at most once every 30 seconds, so a key rotation needs no redeploy.
@@ -201,25 +201,25 @@ The first adapter creates the JVM-wide `com.flanksource.telltale:type=Diagnostic
 
 ## Deployers
 
-A `Deployer` (`crds/telltale.flanksource.com_deployers.yaml`, Go package `pkg/deploy`) puts the agent into the JVMs a selector picks and owns their auth. Executions never install anything. They reach a deployed target with a short-lived token the deployer's issuer minted. `examples/deployers/orders.yaml` shows both kinds.
+A `Deployer` puts the agent into the JVMs a selector picks and owns their auth. Executions never install anything. They reach a deployed target with a short-lived token the deployer's issuer minted. [orders.yaml](https://github.com/flanksource/telltale/blob/main/examples/deployers/orders.yaml) shows both kinds.
 
 - **`spec.selector`** has `kind`, `namespace`, `name` or `labels`, and `container`.
   - `kind` is `Deployment`, `StatefulSet` or `Pod`. `labels` match the workloads of that kind, and the targets are the running pods the workloads' own pod selectors match.
   - `name` selects the one workload (or pod) of that kind instead, which is what the web wizard's workload picker sends. A Helm-managed Deployment often carries only release labels, so naming it is the way to reach exactly its pods. A selector with both `name` and `labels` is refused.
   - `container` is the JVM container. A selector that matches no running pods, or names a container a pod lacks, is an error.
   - Each target is named `deployer/<deployer>/<namespace>/<pod>`. That name is the audience of its tokens.
-- **`spec.javaContainer`** is keyed by `kind`, and each kind is a registry entry (`deploy.RegisterJavaContainer`) that validates its own fields.
-  - **`tomcat`** embeds commons-db `HTTPConnection` as the Tomcat manager login: `connection`, `username`/`password`, `bearer`, `oauth` and `tls`.
+- **`spec.javaContainer`** says how the agent gets into the JVM, by `kind`.
+  - **`tomcat`** logs in to the Tomcat manager with `connection`, `username`/`password`, `bearer`, `oauth` and `tls`.
     - `url` is a Go template rendered per target to the Tomcat base URL. It binds `.Pod.Name`, `.Pod.Namespace`, `.Pod.Labels`, `.Pod.IP`, `.Container` and `.Port "<name>"`. A binding the target lacks is an error, never `<no value>`.
-    - The rendered URL goes through commons-db `ResolveConnectionURL` (`proxy://`, `portforward://`, `svc://`, `http(s)://`).
+    - The rendered URL can use `proxy://`, `portforward://`, `svc://`, `http(s)://`.
     - `url` is what the deploy uses: the manager upload and the `/health` probe. The deployer uploads a per-target `telltale-diag.war` to `<url><managerPath>/text/deploy?path=<contextPath>&update=true`. `managerPath` defaults to `/manager` and `contextPath` to `/telltale-diag`; `runtimeDir` is required.
     - The manager login needs its `Authorization` header, which the apiserver deletes from proxied requests. So `url` is a `portforward://<pod>.<namespace>:<port>?kind=pod` or a direct `http(s)://` URL. A `proxy://` URL, or a literal apiserver `.../pods|services/<name>/proxy` URL, is refused when the deployer is decoded.
-    - `executionUrl` (optional, default `url`) is the base executions use, with `contextPath` appended ahead of any query. It may be `proxy://<pod>.<namespace>:<port>?kind=pod`, because the token travels in `X-Telltale-Authorization`. Executions use the connection's TLS and no manager login. The commons-db connection transport adds the apiserver's own credentials to proxy URLs.
+    - `executionUrl` (optional, default `url`) is the base executions use, with `contextPath` appended ahead of any query. It may be `proxy://<pod>.<namespace>:<port>?kind=pod`, because the token travels in `X-Telltale-Authorization`. Executions use the connection's TLS and no manager login. The apiserver's own credentials are added to proxy URLs.
   - **`attach`** copies the agent jar with `kubectl exec` and attaches it to `pid`. It starts the agent's HTTP listener on `bind`:`port`, which serves the same routes and verification as the WAR. `url` is the listener's URL template.
   - **`javaagent`** is registered but not implemented yet. A deployer naming it fails with that message.
 - **`spec.auth.issuer`** names the connection whose `signingKey` named secret (an RSA PEM key) signs tokens. Its reference is the tokens' `iss`.
   - Agents are provisioned with the public JWKS only.
-  - `spec.auth.jwksUrl` names where the issuer runtime serves its JWKS (`auth.Issuer` is an `http.Handler`), so a rotated key is picked up on its first unknown `kid`.
+  - `spec.auth.jwksUrl` names where the issuer runtime serves its JWKS so a rotated key is picked up on its first unknown `kid`.
 
 Deploying is idempotent. The deployer reads each target's `/health`, and a target already running agent API `1` with the same provision digest is left alone. A different provision is redeployed with `tomcat`. An attached runtime is replaced only when `--upgrade` is given.
 
@@ -240,9 +240,9 @@ An agent installed before the upgrade-capable launcher requires one JVM restart 
 
 Each target reports `{target, namespace, pod, container, state, agentAPIVersion, endpoint, error}`, where `state` is `deployed`, `outdated` or `failed`. `outdated` means the JVM still runs another agent API after the deploy; restart the JVM to replace it.
 
-`deploy.Connect` dials each deployed target over direct HTTP (`agentclient.DialHTTP`) into an agent registry. The agent ID is the target id, and its resource carries `telltale.deployer`, `telltale.target.id`, `k8s.namespace.name`, `k8s.pod.name` and `k8s.container.name`. Captures then name the target (`target.agent: <target id>`) or select it (`target.selector: {telltale.deployer: orders}`), never a URL.
+Telltale connects to each deployed target over HTTP. The agent ID is the target id, and its resource carries `telltale.deployer`, `telltale.target.id`, `k8s.namespace.name`, `k8s.pod.name` and `k8s.container.name`. Captures then name the target (`target.agent: <target id>`) or select it (`target.selector: {telltale.deployer: orders}`), never a URL.
 
-Arm, checkpoint, renew, disarm and calls run through the same `agentclient.Agent` and `seam.AgentSeam` as hub agents:
+Arm, checkpoint, renew, disarm and calls work as they do for agents connected to a hub:
 
 - Each request carries a token for the scope the agent's `/hello` names.
 - Streaming captures are read every 250 ms and renewed every 30 seconds.
@@ -280,7 +280,7 @@ A Deployer built from flags is one `attach` container per selected pod. Everythi
 
 `--java-home`, `--extensions-dir` and `--allow-mutation` apply as for a single attach. The `tomcat` kind is deployed from a Deployer document.
 
-On first use the default issuer is created as `<config>/flanksource/connections/issuer.yaml`, the connections every Flanksource tool shares: namespace `telltale`, name `issuer`, a new 3072-bit RSA key as its `signingKey` secret, readable only by you. The command says so on stderr. An existing issuer, in any connection layer, keeps its key, so agents deployed with it stay valid. A dry run never creates it. `go run ./hack/signing-connection <name> <dir>` writes another issuer the same way.
+On first use the default issuer is created as `<config>/flanksource/connections/issuer.yaml`, the connections every Flanksource tool shares: namespace `telltale`, name `issuer`, a new 3072-bit RSA key as its `signingKey` secret, readable only by you. The command says so on stderr. An existing issuer, in any connection layer, keeps its key, so agents deployed with it stay valid. A dry run never creates it.
 
 ```bash
 telltale agents install java --namespace shop sts/orders          # every running pod of StatefulSet orders
@@ -310,23 +310,3 @@ telltale jvm watch --agent deployer/orders-batch/orders/orders-batch-7d9f-abcde 
 ```
 
 The first use of a target id in a process loads its deployer, builds the issuer from the connection, resolves the target's endpoint (opening its port-forward) and connects. Each request then carries a token minted for that target, the scope of the operation or capture, and the subject `<user>@<host>`. Only `deployer/…` ids reach a cluster, so local agent lookups never depend on it. A server started with `telltale serve` resolves the same ids for `/api/v1/jvm/…` and `POST /api/traces`.
-
-## Verification
-
-For an interactive local demo, first run `make build`, then:
-
-```bash
-gavel fixtures examples/jvm-diagnostics.fixture.yaml --ui --addr 127.0.0.1
-```
-
-The fixture builds a disposable Spring application with embedded Tomcat, H2 and Artemis using the pinned dependencies in Gradle's `jvmDemo` task. It starts a local Telltale OTLP receiver, warms the application's clients and existing OpenTelemetry exporter, then attaches Telltale without restarting the JVM. A full JDK 17+ (`java`, `javac`, `jcmd`), Go, curl and the built `.bin/telltale` must be available. Use a Gavel build that includes `kind: telltale` and form steps. All listeners bind to loopback on allocated ports; no external application or database is required.
-
-Native capture steps retain the Groovy, method tracing, compile preview, managed redefinition, OGNL and original-byte restoration checks. Protocol checks exercise incoming Spring MVC requests, outgoing RestTemplate/WebClient calls, JDBC/R2DBC statements and Spring JMS sending/listening. Deterministic held operations verify successive HTTP/SQL Top snapshots retain their operation IDs while elapsed time increases. Releasing the operations verifies the schema-v2 Profiles control sample clears the Top rows. Mirrored spans are compared with normal OTLP exporter delivery.
-
-After verification, periodic traffic keeps the captures active. The final Exit form shows the diagnostics, capture and workload URLs and waits while you explore. Submit Exit or cancel to stop the owned captures, JVM and server. Captures, native snapshot evidence and agent artifacts remain in the unique `.tmp/jvm-demo/run.*` directory. Without `--ui`, run from a terminal to answer the same final form there. To run the same checks and clean up immediately, use:
-
-```bash
-gavel fixtures examples/jvm-diagnostics.fixture.yaml --param interactive=false
-```
-
-Java tests cover the copied services, real extension JAR lifecycle, isolated Groovy and embedded Tomcat WAR reload. The disposable-JVM installer integration checks packaged calls, trace budget completion, deadlines, method replacement/restoration and JFR decoding. API specs check live catalog changes, script integer precision and extension install/replace/unload over HTTP. UI tests check mutation consent and result conversion. Work is tracked by Gavel TODO `821b9a83-f816-4e6b-8b3d-c96ce5751f57`.

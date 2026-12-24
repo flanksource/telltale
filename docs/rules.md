@@ -3,18 +3,17 @@
 Rules evaluate live groups and run configured hooks when a CEL condition remains true. Start with observation and inspect the proposed targets:
 
 ```sh
-make build
-.bin/telltale rules validate --rules examples/rules.yaml
-.bin/telltale rules preview --rules examples/rules.yaml
-.bin/telltale serve --rules examples/rules.yaml
-.bin/telltale rules status
-.bin/telltale rules events --rule agent-cpu --limit 20
+telltale rules validate --rules examples/rules.yaml
+telltale rules preview --rules examples/rules.yaml
+telltale serve --rules examples/rules.yaml
+telltale rules status
+telltale rules events --rule agent-cpu --limit 20
 ```
 
 After reviewing the configuration and preview, enable hooks by starting the server with `--enforce-rules`:
 
 ```sh
-.bin/telltale serve --rules examples/rules.yaml --enforce-rules
+telltale serve --rules examples/rules.yaml --enforce-rules
 ```
 
 The rules loop runs every two seconds even when no browser is open. Configuration is loaded once from the explicit file; restart to load edits. Process classification uses `./.telltale/groups.yaml`, else the global config dir's `groups.yaml` (`$XDG_CONFIG_HOME/telltale` or `~/.config/telltale`). One enforcing instance per OS user holds an advisory lock. Observation instances never invoke hooks.
@@ -105,9 +104,9 @@ timeout: 5s
 After 15 seconds above the limit, the rules renice excess job trees to 10. If the excess continues for another 30 seconds, they send SIGTERM to those job trees. The lowest root PIDs fill the allowed slots; higher root PIDs and their descendants are selected deterministically. The selectors are evaluated again for each stage. Each stage runs once per incident; these sampled policies do not prevent new jobs from starting. Change both the trigger threshold and the target slice boundary when adjusting a limit. These rules depend on the corresponding process catalog names; custom catalog overrides must preserve those names or update the expressions.
 
 ```sh
-.bin/telltale rules validate --rules examples/concurrency-rules.yaml
-.bin/telltale rules preview --rules examples/concurrency-rules.yaml
-.bin/telltale serve --rules examples/concurrency-rules.yaml
+telltale rules validate --rules examples/concurrency-rules.yaml
+telltale rules preview --rules examples/concurrency-rules.yaml
+telltale serve --rules examples/concurrency-rules.yaml
 ```
 
 The final command observes the concurrency rules. Add `--enforce-rules` to execute their hooks. To combine these policies with CPU/memory policies, put their entries under the same `rules` list in one configuration file.

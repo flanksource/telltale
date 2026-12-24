@@ -6,22 +6,21 @@ The kind catalog advertises Top capabilities for `sql_top`, `sql_plancache`, `pr
 
 ## Start a capture
 
-Use `-i` or `--interactive` to fill a command's arguments in Clicky's JSON Schema form before it runs. Saved connections appear in the Connection chooser, limited to the types that kind accepts: PostgreSQL and SQL Server for `sql_top`, and SQL Server for `sql_plancache`. Existing flags and arguments prefill the form. Tab moves between fields, Enter edits a field, Ctrl+S submits, and Ctrl+C cancels before capture starts. The web Arm captures wizard uses the same schema metadata and saved-connection lookup.
+Use `-i` or `--interactive` to fill a command's arguments in a form before it runs. Saved connections appear in the Connection chooser, limited to the types that kind accepts: PostgreSQL and SQL Server for `sql_top`, and SQL Server for `sql_plancache`. Existing flags and arguments prefill the form. Tab moves between fields, Enter edits a field, Ctrl+S submits, and Ctrl+C cancels before capture starts. The web Arm captures wizard uses the same schema metadata and saved-connection lookup.
 
 ```sh
-.bin/telltale run sql_top -i
-.bin/telltale run sql_top -i --duration 30s --poll 2s
-.bin/telltale run sql_plancache -i
+telltale run sql_top -i
+telltale run sql_top -i --duration 30s --poll 2s
+telltale run sql_plancache -i
 ```
 
 ## Read recorded samples
 
 ```sh
-make build
-.bin/telltale records sql_top --run <run-id> --view top --filter 'elapsedMs=>1s' --limit 20
-.bin/telltale records sql_top --run <run-id> --view top --frame <sample-id> --sort elapsedMs --desc --json
-.bin/telltale trace replay <run-id> --tui
-.bin/telltale trace replay <run-id> --ui
+telltale records sql_top --run <run-id> --view top --filter 'elapsedMs=>1s' --limit 20
+telltale records sql_top --run <run-id> --view top --frame <sample-id> --sort elapsedMs --desc --json
+telltale trace replay <run-id> --tui
+telltale trace replay <run-id> --ui
 ```
 
 ## Web viewer
@@ -35,14 +34,3 @@ The TUI uses `s` to change sort, `S` to reverse, `/` for search, `f` for a nativ
 ## HTTP API
 
 The records route accepts `view=frames` to list completion metadata and `view=top` with `frame`, `source`, `metric`, `q`, repeatable `filter`, `where`, `sort`, `desc`, `limit` and `cursor`. Its Top response includes `selection`, the exact frame selection to send when continuing a page or freezing multiple endpoint samples. `Accept: application/schema+json` with `view=top` returns the same native column contract used for reads. Unavailable SQL measurements are null; measured zero remains zero.
-
-## Work on Top views
-
-```sh
-go run ./hack/top-fixture
-.bin/telltale serve --dev --port 8080 --data-dir .tmp/top-ux-review/data
-```
-
-The fixture creates an embedded local PostgreSQL database, records a lock holder and waiter, then closes the database. Its output names the new recording. It writes only under `.tmp/top-ux-review/`.
-
-The reusable implementations live in Clicky (`tui/table`), commons-db (`recordstore/sampleframe`, typed query presentation and SQL activity), and Clicky UI (`TopView`, `WeightedProfile`). Consumers must use released package versions for production. Development uses the existing Go workspace and `serve --dev` sibling-source resolution; local replacement directives must not be published.

@@ -1,4 +1,9 @@
-.kind-table { overflow-x: auto; }
+.kind-table { overflow-x: auto; margin: 0.75rem 0; }
+.kind-table table { width: 100%; margin: 0; font-size: 0.8125rem; line-height: 1.4; }
+.kind-table :is(th, td) { padding: 0.25rem 0.625rem; vertical-align: baseline; }
+.kind-table td:first-child { white-space: nowrap; }
+.kind-table td:last-child { overflow-wrap: anywhere; }
+.kind-type { color: var(--rp-c-text-2); font-size: 0.75rem; }
 .kind-required { color: #c42b1c; font-weight: 700; margin-left: 0.2rem; }
 .kind-output [role='tablist'] { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--rp-c-divider); }
 .kind-output [role='tab'] { padding: 0.5rem 1rem; border-bottom: 2px solid transparent; cursor: pointer; }

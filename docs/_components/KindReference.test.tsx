@@ -36,11 +36,20 @@ describe('trace kind enum choices', () => {
     const html = renderToStaticMarkup(<KindReference kind="http" />);
     expect(html).not.toContain('Allowed values');
     expect(html).not.toContain('(one of connect, mitm)');
-    expect(html).toContain('<td><code>--mode</code></td><td><strong>connect</strong> | mitm</td>');
+    expect(html).toMatch(/<td><code>--mode<\/code><\/td><td>[^<]*<strong>connect<\/strong> \| mitm<\/td>/);
     expect(html).toContain('<td><code>mode</code></td><td><strong>connect</strong> | mitm</td>');
-    expect(html).toContain('<td><code>--bodies</code></td><td>string</td>');
+    expect(html).toContain('<td><code>--bodies</code> <span class="kind-type">string</span></td>');
     const profile = renderToStaticMarkup(<KindReference kind="goprof" />);
     expect(profile).toContain('<strong>heap</strong> | cpu | allocs | mutex | block | goroutine');
+  });
+
+  it('puts a kind\'s own flags before those of every capture', () => {
+    const html = renderToStaticMarkup(<KindReference kind="jms_top" />);
+    const [own, shared] = html.split('Options of every capture');
+    expect(own).toContain('--destinations');
+    expect(own).toContain('--seam');
+    expect(own).not.toContain('--csv');
+    expect(shared).toContain('--csv');
   });
 
   it('marks required flags and parameters with an accessible asterisk', () => {

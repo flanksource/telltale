@@ -37,10 +37,8 @@ Start remote captures in the connected hub's browser, selecting the agent seam a
 
 The generated `/api/openapi.json` also exposes `agents install java`. Calls to it execute on the server, and therefore use its filesystem, SSH configuration, and kubeconfig.
 
-## Verify the installer
-
-`make test` builds the shaded agent and runs its Java and Go tests. The hub fixture normally starts its own local JVM. `TELLTALE_JVM_FIXTURE_DESTINATION` can select a disposable SSH destination, or a Kubernetes pod running `pkg/agentinstall/testdata/Workload.java` as PID 1. Set `TELLTALE_JVM_FIXTURE_HUB_HOST` to a controller address that JVM can reach, and use an absolute `KUBECONFIG` for an isolated cluster. Never point these variables at application workloads.
+## Check the agent
 
 ```sh
-go test ./pkg/agentinstall
+telltale jvm status --agent orders
 ```
