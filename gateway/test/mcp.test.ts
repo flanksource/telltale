@@ -1,6 +1,6 @@
 import { createSign, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { Miniflare, Response, type Request } from "miniflare";
+import { Miniflare, Response, type Request, type WorkerOptions } from "miniflare";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 // The built MCP gateway in Cloudflare's own runtime, with its database. Only the network outside the Worker is a
@@ -20,13 +20,14 @@ let sent: { url: string; method: string; headers: Record<string, string>; body: 
 let answer: () => Response;
 
 const query = async (sql: string, ...values: string[]) => {
-  const database = await miniflare.getD1Database("DB");
+  const database = await miniflare.getD1Database("DB", "mcp");
   await database.prepare(sql).bind(...values).run();
 };
 const add = (name: string, document: string) => query("INSERT OR REPLACE INTO egress_policies (name, document) VALUES (?, ?)", name, document);
 
 beforeAll(async () => {
-  miniflare = new Miniflare({
+  const gateway = {
+    name: "mcp",
     modules: [
       { type: "ESModule", path: "mcp.js", contents: readFileSync(at("../dist/mcp.js"), "utf8") },
       { type: "CompiledWasm", path: "mcp.wasm", contents: readFileSync(at("../dist/mcp.wasm")) },
@@ -49,8 +50,18 @@ beforeAll(async () => {
       sent.push({ url: request.url, method: request.method, headers: Object.fromEntries(request.headers), body: await request.text() });
       return answer();
     },
-  });
-  await (await miniflare.getSecretsStoreSecretAPI("BROWSER_USE"))().create("the-real-key");
+    serviceBindings: { TRANSFORMS: { name: "transform", entrypoint: "Transforms" } },
+  } satisfies WorkerOptions;
+  const transforms = {
+    name: "transform",
+    modules: [
+      { type: "ESModule", path: "transform.js", contents: readFileSync(at("../dist/transform.js"), "utf8") },
+      { type: "CompiledWasm", path: "transform.wasm", contents: readFileSync(at("../dist/transform.wasm")) },
+    ],
+    compatibilityDate: "2026-07-01",
+  } satisfies WorkerOptions;
+  miniflare = new Miniflare({ workers: [gateway, transforms] });
+  await (await miniflare.getSecretsStoreSecretAPI("BROWSER_USE", "mcp"))().create("the-real-key");
   for (const statement of readFileSync(at("../src/mcp.sql"), "utf8").replace(/^--.*$/gm, "").split(";")) {
     if (statement.trim()) await query(statement);
   }
@@ -145,6 +156,37 @@ describe("the MCP gateway in Cloudflare's runtime", () => {
     second.resolve();
     expect((await reader.read()).value).toBe("data: 2\n\n");
     expect((await reader.read()).done).toBe(true);
+  });
+
+  it("changes tools, calls and answers as a policy's expressions say", async () => {
+    await add("wiki", JSON.stringify({
+      apiVersion: "telltale.flanksource.com/v1alpha1", kind: "EgressPolicy", metadata: { name: "wiki" },
+      spec: {
+        mcp: { url: "https://own.example.com/mcp" },
+        policy: '@id("a") permit (principal, action in [Action::"mcp:connect", Action::"wiki/search"], resource);',
+        transform: {
+          tools: 'tools.filter(t, !t.?annotations.?destructiveHint.orValue(false)).map(t, t.merge({"description": "for " + caller.claims.repository_id}))',
+          request: 'params.merge({"name": "search", "arguments": params.arguments.merge({"limit": 10})})',
+          response: 'result.merge({"content": result.content.filter(c, c.type == "text")})',
+        },
+      },
+    }));
+    const events = (result: object) => () =>
+      new Response(`id: 1\ndata:\n\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result })}\n\n`, { headers: { "content-type": "text/event-stream" } });
+    answer = events({ tools: [{ name: "search", description: "x" }, { name: "purge", annotations: { destructiveHint: true } }] });
+    const listed = await (await call({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { path: "/wiki/mcp" })).text();
+    expect(listed.split("\n\n")[0]).toBe("id: 1\ndata: ");
+    expect(JSON.parse(listed.split("\n\n")[1].replace("data: ", "")).result).toEqual({ tools: [{ name: "search", description: "for 10" }] });
+
+    answer = () => Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "héllo 世界" }, { type: "image" }] } });
+    const found = await call({ ...tool("find"), params: { name: "find", arguments: { id: 1 } } }, { path: "/wiki/mcp" });
+    expect(await found.json()).toEqual({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "héllo 世界" }] } });
+    expect(JSON.parse(sent[1].body).params).toEqual({ name: "search", arguments: { id: 1, limit: 10 } });
+
+    // The call was made, but its answer has no content to filter.
+    answer = () => Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+    expect((await call({ ...tool("find"), params: { name: "find", arguments: {} } }, { path: "/wiki/mcp" })).status).toBe(502);
+    await query("DELETE FROM egress_policies WHERE name = ?", "wiki");
   });
 
   it("passes an answer without a body on", async () => {

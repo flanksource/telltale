@@ -1,6 +1,7 @@
 package policy_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -20,7 +21,7 @@ kind: EgressPolicy
 metadata: {name: docs}
 spec:
   mcp: {url: "https://docs.example.com/mcp", credential: docs}
-  cedar: |
+  policy: |
     @id("everyone")
     permit (principal, action, resource);
 `
@@ -61,10 +62,24 @@ var _ = Describe("a policy with an MCP server", func() {
 	DescribeTable("is decided in one place", func(from, to, expected string) {
 		Expect(check(strings.Replace(open, from, to, 1))).To(MatchError(ContainSubstring(expected)))
 	},
-		Entry("not also by rules", "spec:", "spec:\n  principals: [{anyAuthenticated: true}]", "decided by spec.cedar alone"),
-		Entry("not by a definition's", "spec:", "spec:\n  definitionRef: egress", "decided by spec.cedar alone"),
-		Entry("not by nothing", "permit (principal, action, resource);", "", "spec.cedar"),
+		Entry("not also by rules", "spec:", "spec:\n  principals: [{anyAuthenticated: true}]", "decided by spec.policy alone"),
+		Entry("not by a definition's", "spec:", "spec:\n  definitionRef: egress", "decided by spec.policy alone"),
+		Entry("not by nothing", "permit (principal, action, resource);", "", "spec.policy"),
 		Entry("not under a name that is no address", "name: docs", "name: Docs_1", "metadata.name"),
-		Entry("nor by Cedar without a server", `  mcp: {url: "https://docs.example.com/mcp", credential: docs}`, "", "needs spec.mcp"),
+		Entry("not by a transform that has nothing", "  policy: |", "  transform: {}\n  policy: |", "spec.transform has neither"),
+		Entry("nor by Cedar without a server", `  mcp: {url: "https://docs.example.com/mcp", credential: docs}`, "", "need spec.mcp"),
 	)
+
+	It("has each transform checked with the variables it gets", func() {
+		p, err := policy.Decode([]byte(strings.Replace(open, "  policy: |", "  transform: {tools: a, response: b}\n  policy: |", 1)))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(p.Validate()).To(Succeed())
+		checked := map[string][]string{}
+		Expect(p.Spec.Transform.Check(func(expression string, variables []string) error {
+			checked[expression] = variables
+			return errors.New("it does not compile")
+		})).To(MatchError("spec.transform.tools: it does not compile\nspec.transform.response: it does not compile"))
+		Expect(checked).To(Equal(map[string][]string{"a": {"tools", "caller", "server"}, "b": {"result", "method", "params", "caller", "server"}}))
+		Expect((*policy.Transform)(nil).Check(nil)).To(Succeed())
+	})
 })

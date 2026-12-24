@@ -24,11 +24,6 @@ spec:
             type: object
           spec:
             properties:
-              cedar:
-                description: Cedar policies that say who may use the MCP server and
-                  which of its tools
-                title: Cedar
-                type: string
               definitionRef:
                 description: Name of the TraceDefinition whose endpoints this policy
                   authorizes
@@ -55,6 +50,11 @@ spec:
                 - url
                 title: MCP server
                 type: object
+              policy:
+                description: Cedar policies that say who may use the MCP server and
+                  which of its tools
+                title: Policy
+                type: string
               principals:
                 description: Callers this policy applies to (OR across entries; AND
                   within an entry); required without mcp
@@ -119,6 +119,25 @@ spec:
                 title: Rules
                 type: array
                 x-kubernetes-list-type: atomic
+              transform:
+                description: CEL expressions that change what passes between callers
+                  and the MCP server
+                nullable: true
+                properties:
+                  request:
+                    description: The params sent to the server; given method
+                    title: Request
+                    type: string
+                  response:
+                    description: The result that callers get; given result
+                    title: Response
+                    type: string
+                  tools:
+                    description: The list of tools that callers get; given tools
+                    title: Tools
+                    type: string
+                title: Transform
+                type: object
             type: object
         required:
         - apiVersion

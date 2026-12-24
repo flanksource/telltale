@@ -6,7 +6,7 @@ spec:
   mcp:
     url: https://api.example.com/v3/mcp?a=1
     credential: browser-use
-  cedar: |
+  policy: |
     @id("app")
     permit (
       principal is Workload,

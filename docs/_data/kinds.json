@@ -1788,11 +1788,6 @@
               "spec": {
                 "type": "object",
                 "properties": {
-                  "cedar": {
-                    "type": "string",
-                    "title": "Cedar",
-                    "description": "Cedar policies that say who may use the MCP server and which of its tools"
-                  },
                   "definitionRef": {
                     "type": "string",
                     "title": "Definition reference",
@@ -1822,6 +1817,11 @@
                       "url"
                     ],
                     "nullable": true
+                  },
+                  "policy": {
+                    "type": "string",
+                    "title": "Policy",
+                    "description": "Cedar policies that say who may use the MCP server and which of its tools"
                   },
                   "principals": {
                     "type": "array",
@@ -1895,6 +1895,29 @@
                         "actions"
                       ]
                     }
+                  },
+                  "transform": {
+                    "type": "object",
+                    "title": "Transform",
+                    "description": "CEL expressions that change what passes between callers and the MCP server",
+                    "properties": {
+                      "request": {
+                        "type": "string",
+                        "title": "Request",
+                        "description": "The params sent to the server; given method"
+                      },
+                      "response": {
+                        "type": "string",
+                        "title": "Response",
+                        "description": "The result that callers get; given result"
+                      },
+                      "tools": {
+                        "type": "string",
+                        "title": "Tools",
+                        "description": "The list of tools that callers get; given tools"
+                      }
+                    },
+                    "nullable": true
                   }
                 }
               }
@@ -3023,11 +3046,6 @@
               "spec": {
                 "type": "object",
                 "properties": {
-                  "cedar": {
-                    "type": "string",
-                    "title": "Cedar",
-                    "description": "Cedar policies that say who may use the MCP server and which of its tools"
-                  },
                   "definitionRef": {
                     "type": "string",
                     "title": "Definition reference",
@@ -3057,6 +3075,11 @@
                       "url"
                     ],
                     "nullable": true
+                  },
+                  "policy": {
+                    "type": "string",
+                    "title": "Policy",
+                    "description": "Cedar policies that say who may use the MCP server and which of its tools"
                   },
                   "principals": {
                     "type": "array",
@@ -3130,6 +3153,29 @@
                         "actions"
                       ]
                     }
+                  },
+                  "transform": {
+                    "type": "object",
+                    "title": "Transform",
+                    "description": "CEL expressions that change what passes between callers and the MCP server",
+                    "properties": {
+                      "request": {
+                        "type": "string",
+                        "title": "Request",
+                        "description": "The params sent to the server; given method"
+                      },
+                      "response": {
+                        "type": "string",
+                        "title": "Response",
+                        "description": "The result that callers get; given result"
+                      },
+                      "tools": {
+                        "type": "string",
+                        "title": "Tools",
+                        "description": "The list of tools that callers get; given tools"
+                      }
+                    },
+                    "nullable": true
                   }
                 }
               }

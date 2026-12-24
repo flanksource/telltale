@@ -11,6 +11,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/url"
 	"slices"
@@ -49,19 +50,24 @@ type Options struct {
 	Credential func(ctx context.Context, name string) (Header, error)
 	// Verify checks a caller's token.
 	Verify func(raw string) (*identity.Caller, error)
+	// Transform evaluates a CEL expression of a policy, as transform.Evaluate
+	// does. Without one, a server whose policy has transforms is closed.
+	Transform func(ctx context.Context, expression string, variables map[string]jsontext.Value) (jsontext.Value, error)
 	// Transport reaches the servers. It must not follow redirects.
 	Transport http.RoundTripper
 	Log       func(Entry)
 }
 
 // Entry is one line of the log: a decision, and then its result. It never
-// holds a token, a tool's arguments or an answer.
+// holds a token, a tool's arguments or an answer. Asked is the tool a caller
+// named, when a transform made it another.
 type Entry struct {
 	Event  string            `json:"event"`
 	Caller map[string]string `json:"caller,omitempty"`
 	Server string            `json:"server,omitempty"`
 	Method string            `json:"method,omitempty"`
 	Tool   string            `json:"tool,omitempty"`
+	Asked  string            `json:"asked,omitempty"`
 	Allow  bool              `json:"allow"`
 	Rules  []string          `json:"rules,omitempty"`
 	Reason string            `json:"reason,omitempty"`
@@ -76,6 +82,8 @@ type upstream struct {
 	url        *url.URL
 	credential string
 	policies   *cedar.Policies
+	transform  policy.Transform
+	caller     *identity.Caller
 }
 
 // New is a gateway to the servers of the policies it finds.
@@ -117,7 +125,13 @@ func (g *gateway) find(ctx context.Context, name string) (upstream, error) {
 	if err != nil {
 		return upstream{}, broken(err)
 	}
-	return upstream{name: name, url: to, credential: found.Spec.MCP.Credential, policies: policies}, nil
+	server := upstream{name: name, url: to, credential: found.Spec.MCP.Credential, policies: policies}
+	if found.Spec.Transform != nil {
+		if server.transform = *found.Spec.Transform; g.Transform == nil {
+			return upstream{}, broken(errors.New("it has transforms, which this gateway is not set up for"))
+		}
+	}
+	return server, nil
 }
 
 var errNoServer = refuse(http.StatusNotFound, codeInvalid, "there is no MCP server at this address")
@@ -169,43 +183,62 @@ func (g *gateway) judge(r *http.Request, entry *Entry) (to upstream, m message, 
 	if to, err = g.find(r.Context(), name); err != nil {
 		return to, m, err
 	}
-	if err := permit(caller, to, m, entry); err != nil {
+	to.caller = caller
+	policies := to.asks(entry)
+	if !policies.permit("mcp:connect") {
+		return to, m, refuse(http.StatusForbidden, codeForbidden, "no policy permits this caller to use %s", to.name)
+	}
+	if err := m.known(); err != nil {
 		return to, m, err
 	}
-	return to, m, m.known()
-}
-
-// permit asks the policies whether caller may use the server at all, and then
-// the tool that a call names. Each tool is an action of its own, in a group
-// with the server's name: a rule on the group permits also the tools a server
-// adds later, and one that names tools does not.
-func permit(caller *identity.Caller, to upstream, m message, entry *Entry) error {
-	principal, entities := describe(caller)
-	at := cedargo.NewEntityUID("Server", cedargo.String(to.name))
-	connect := cedargo.NewEntityUID("Action", "mcp:connect")
-	tool := cedargo.NewEntityUID("Action", cedargo.String(to.name+"/"+m.tool))
-	entities[at] = cedargo.Entity{UID: at}
-	entities[tool] = cedargo.Entity{UID: tool, Parents: cedargo.NewEntityUIDSet(cedargo.NewEntityUID("Action", cedargo.String(to.name)))}
-	// The log names the rules that refused, or all that together permitted.
-	decide := func(action cedargo.EntityUID) bool {
-		decision := to.policies.Decide(entities, cedargo.Request{Principal: principal, Action: action, Resource: at})
-		if !decision.Allow {
-			entry.Rules = nil
-		}
-		entry.Rules = append(entry.Rules, decision.Rules...)
-		slices.Sort(entry.Rules)
-		entry.Rules = slices.Compact(entry.Rules)
-		return decision.Allow
+	// Policies decide on what a transform makes of a call, which is what is sent.
+	asked := m.tool
+	if m, err = g.transformRequest(r.Context(), to, m); err != nil {
+		return to, m, err
 	}
-	if !decide(connect) {
-		return refuse(http.StatusForbidden, codeForbidden, "no policy permits this caller to use %s", to.name)
+	if entry.Tool = m.tool; asked != m.tool {
+		entry.Asked = asked
 	}
-	if m.method == callTool && !decide(tool) {
+	if m.method == callTool && !policies.permit(to.name+"/"+m.tool) {
 		// With 200, so that a client shows its model the reason: many take any
 		// other status for a broken connection.
-		return refuse(http.StatusOK, codeForbidden, "no policy permits this caller to call %s", m.tool)
+		return to, m, refuse(http.StatusOK, codeForbidden, "no policy permits this caller to call %s", m.tool)
 	}
-	return nil
+	return to, m, nil
+}
+
+// asking puts one caller's actions on one server to its policies.
+type asking struct {
+	to        upstream
+	entry     *Entry
+	principal cedargo.EntityUID
+	entities  cedargo.EntityMap
+}
+
+func (u upstream) asks(entry *Entry) asking {
+	principal, entities := describe(u.caller)
+	at := cedargo.NewEntityUID("Server", cedargo.String(u.name))
+	entities[at] = cedargo.Entity{UID: at}
+	return asking{to: u, entry: entry, principal: principal, entities: entities}
+}
+
+// permit asks whether the caller may do action. Each tool is an action of its
+// own, in a group with the server's name: a rule on the group permits also the
+// tools a server adds later, and one that names tools does not. The log names
+// the rules that refused, or all that together permitted.
+func (a asking) permit(action string) bool {
+	uid := cedargo.NewEntityUID("Action", cedargo.String(action))
+	if strings.HasPrefix(action, a.to.name+"/") {
+		a.entities[uid] = cedargo.Entity{UID: uid, Parents: cedargo.NewEntityUIDSet(cedargo.NewEntityUID("Action", cedargo.String(a.to.name)))}
+	}
+	decision := a.to.policies.Decide(a.entities, cedargo.Request{Principal: a.principal, Action: uid, Resource: cedargo.NewEntityUID("Server", cedargo.String(a.to.name))})
+	if !decision.Allow {
+		a.entry.Rules = nil
+	}
+	a.entry.Rules = append(a.entry.Rules, decision.Rules...)
+	slices.Sort(a.entry.Rules)
+	a.entry.Rules = slices.Compact(a.entry.Rules)
+	return decision.Allow
 }
 
 // describe is a caller as policies see it: its issuer's name and its subject,
@@ -254,6 +287,9 @@ func (g *gateway) send(w http.ResponseWriter, r *http.Request, entry Entry, to u
 			request.Header[name] = values
 		}
 	}
+	if entry.Asked != "" && request.Header.Get("Mcp-Name") != "" {
+		request.Header.Set("Mcp-Name", encodeHeader(m.tool))
+	}
 	request.Header.Set("User-Agent", "telltale")
 	if credential.Name != "" {
 		request.Header.Set(credential.Name, credential.Prefix+credential.Value)
@@ -274,6 +310,23 @@ func (g *gateway) send(w http.ResponseWriter, r *http.Request, entry Entry, to u
 		fail(fmt.Sprintf("%s redirects with %d, which is not followed", to.name, status), to.name+" is not at the address the gateway has")
 		return
 	}
+	kind, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
+	change := g.changes(r.Context(), to, m)
+	if response.StatusCode >= 300 {
+		change = nil // a refusal of the server's, which holds no result
+	}
+	var changed []byte
+	switch {
+	case change == nil:
+	case kind == "application/json":
+		if changed, err = change.all(response.Body); err != nil {
+			fail("done, but the answer was not passed on: "+err.Error(), to.name+" answered, but the gateway could not change its answer as the policy says")
+			return
+		}
+	case kind != "text/event-stream":
+		fail(fmt.Sprintf("done, but the answer is %.64q, which cannot be transformed", kind), to.name+" answered, but the gateway could not change its answer as the policy says")
+		return
+	}
 	g.Log(entry)
 	for _, name := range sentBack {
 		if values := response.Header.Values(name); len(values) > 0 {
@@ -281,7 +334,17 @@ func (g *gateway) send(w http.ResponseWriter, r *http.Request, entry Entry, to u
 		}
 	}
 	w.WriteHeader(response.StatusCode)
-	relay(w, response.Body)
+	switch {
+	case changed != nil:
+		_, _ = w.Write(changed)
+	case change != nil:
+		if err := change.events(w, response.Body); err != nil {
+			entry.Reason = "the answer was cut short: " + err.Error()
+			g.Log(entry)
+		}
+	default:
+		relay(w, response.Body)
+	}
 }
 
 // authenticate is the credential a server's policy names, or none without one.

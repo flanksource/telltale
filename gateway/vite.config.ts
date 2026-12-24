@@ -1,14 +1,14 @@
 import { defineConfig } from "vite";
 
-// The program and the policy stay imports: a deployment supplies both beside gateway.js, or beside mcp.js with --mode mcp.
+// Each mode is a Worker. Its program and policy stay imports: a deployment supplies both beside the script.
+const workers: Record<string, string> = { gateway: "src/worker.mjs", mcp: "src/mcp.mjs", transform: "src/transform.mjs" };
+
 export default defineConfig(({ mode }) => ({
   build: {
     target: "es2023",
     minify: false,
     emptyOutDir: false,
-    lib: mode === "mcp"
-      ? { entry: "src/mcp.mjs", formats: ["es"], fileName: () => "mcp.js" }
-      : { entry: "src/worker.mjs", formats: ["es"], fileName: () => "gateway.js" },
-    rollupOptions: { external: ["./gateway.wasm", "./mcp.wasm", "./policy.cedar"] },
+    lib: { entry: workers[mode], formats: ["es"], fileName: () => `${mode}.js` },
+    rollupOptions: { external: ["./gateway.wasm", "./mcp.wasm", "./transform.wasm", "./policy.cedar", "cloudflare:workers"] },
   },
 }));

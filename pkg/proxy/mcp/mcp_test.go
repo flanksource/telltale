@@ -367,7 +367,7 @@ var _ = Describe("Gateway", func() {
 		Expect(answer(r).Code).To(Equal(http.StatusOK))
 	},
 		Entry("a field it does not have", "description:", "descripton:", "unknown field"),
-		Entry("Cedar that cannot be read", "permit (", "allow (", "spec.cedar"),
+		Entry("Cedar that cannot be read", "permit (", "allow (", "spec.policy"),
 		Entry("a rule without a name", `@id("app")`, "", "has no @id"),
 		Entry("another name", "name: browser-use}", "name: docs}", `it is called "docs"`),
 		Entry("an address inside", "api.example.com", "metadata.google.internal", "not a host on the public internet"),

@@ -4,7 +4,7 @@ metadata: {name: docs}
 spec:
   description: A public server, all of whose tools anyone here may use, also those it adds later.
   mcp: {url: "https://docs.example.com/mcp"}
-  cedar: |
+  policy: |
     @id("everyone")
     permit (principal, action in [Action::"mcp:connect", Action::"docs"], resource == Server::"docs");
 
