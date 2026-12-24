@@ -26,6 +26,7 @@ beforeAll(async () => {
     compatibilityDate: "2026-07-01",
     bindings: { ACCOUNT_ID: account, AUDIENCE: audience, OWNER_ID: "1", BUCKETS: { files: "FILES" } },
     r2Buckets: { FILES: "files" },
+    ratelimits: { RATE_LIMIT: { namespace_id: "1", simple: { limit: 40, period: 10 } } },
     secretsStoreSecrets: { CLOUDFLARE_TOKEN: { store_id: "store", secret_name: "token" } },
     outboundService: async (request: Request) => {
       if (request.url === `${github}/.well-known/jwks`) return Response.json({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k" }] });
@@ -53,8 +54,13 @@ function sign(changes: Record<string, string> = {}, key: KeyObject = privateKey)
   return `${text}.${createSign("RSA-SHA256").update(text).sign(key).toString("base64url")}`;
 }
 
+let address = 0;
+beforeEach(() => {
+  address++;
+});
+
 const call = async (path: string, { headers, ...init }: { method?: string; body?: string | Buffer; headers?: Record<string, string> } = {}, token = sign()) =>
-  fetch(new URL(path, await miniflare.ready), { ...init, headers: { authorization: `Bearer ${token}`, ...headers } } as RequestInit);
+  fetch(new URL(path, await miniflare.ready), { ...init, headers: { authorization: `Bearer ${token}`, "cf-connecting-ip": `192.0.2.${address}`, ...headers } } as RequestInit);
 
 describe("the gateway in Cloudflare's runtime", () => {
   it("is healthy", async () => {
@@ -98,6 +104,15 @@ describe("the gateway in Cloudflare's runtime", () => {
         size, httpMetadata: { contentEncoding: "gzip", cacheControl: "public, max-age=60", cacheExpiry: new Date("2026-10-21T07:28:00Z") },
       });
     }
+  });
+
+  it("refuses an address that asks too often, and only that one", async () => {
+    // The count can start over once in between, when 10 seconds end.
+    const statuses = [];
+    for (let i = 0; i < 81; i++) statuses.push((await call("/health")).status);
+    expect(new Set(statuses.slice(0, 40))).toEqual(new Set([200]));
+    expect(statuses).toContain(429);
+    expect((await call("/health", { headers: { "cf-connecting-ip": "198.51.100.1" } })).status).toBe(200);
   });
 
   it("answers requests side by side", async () => {

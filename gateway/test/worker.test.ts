@@ -147,6 +147,24 @@ describe("the Worker", () => {
     expect(instantiate).not.toHaveBeenCalled();
   });
 
+  it("starts no program for an address that asks too often", async () => {
+    const instantiate = vi.spyOn(WebAssembly, "instantiate");
+    const limit = vi.fn(async () => ({ success: false }));
+    const limited = { ...env(), RATE_LIMIT: { limit } };
+    const headers = { "cf-connecting-ip": "192.0.2.1" };
+    for (const path of ["https://gateway.example.com/health", `${accounts}/workers/services/app`]) {
+      const response = await call(path, { token: sign(), headers }, limited);
+      expect([response.status, response.headers.get("retry-after")]).toEqual([429, "10"]);
+    }
+    expect(limit).toHaveBeenCalledWith({ key: "192.0.2.1" });
+    expect(instantiate).not.toHaveBeenCalled();
+
+    limit.mockClear();
+    expect((await call(`${accounts}/workers/services/app`, { token: "x", headers }, limited)).status).toBe(401);
+    expect((await call(`${accounts}/workers/assets/upload?base64=true`, { method: "POST", body: "files", token: "a.b.c", headers }, limited)).status).toBe(201);
+    expect(limit).not.toHaveBeenCalled();
+  });
+
   it("does not believe a token that only says it is for it", async () => {
     const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
     const response = await call(`${accounts}/workers/services/app`, { token: sign({}, other) });

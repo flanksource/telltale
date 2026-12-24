@@ -23,6 +23,7 @@ export default {
     if (url.pathname !== "/health" && !(token && claimsToFit(env, token))) {
       return refuse(401, "send a GitHub Actions OIDC token, made for this gateway by a repository it serves, as the API token");
     }
+    if (await asksTooOften(request, env)) return refuse(429, "too many requests from this address; wait 10 seconds", { "retry-after": "10" });
     return start(request, env, ctx);
   },
 };
@@ -45,6 +46,13 @@ async function start(request, env, ctx) {
     console.error("the gateway crashed:", String(error));
     return refuse(500, "it crashed; see its log");
   }
+}
+
+/** Counts only what would start a program: a forged token passes the check above, and /health needs none. */
+async function asksTooOften(request, env) {
+  if (!env.RATE_LIMIT) return false;
+  const { success } = await env.RATE_LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "unknown" });
+  return !success;
 }
 
 /** What the token says of itself, unchecked: enough to turn it away, never to let it in. */
@@ -81,6 +89,6 @@ async function relayAssets(request, { pathname, search }) {
 }
 
 /** In Cloudflare's own shape, so Wrangler prints the reason. */
-function refuse(status, reason) {
-  return Response.json({ success: false, errors: [{ code: status, message: `telltale gateway: ${reason}` }], messages: [], result: null }, { status });
+function refuse(status, reason, headers = {}) {
+  return Response.json({ success: false, errors: [{ code: status, message: `telltale gateway: ${reason}` }], messages: [], result: null }, { status, headers });
 }

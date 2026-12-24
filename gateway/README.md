@@ -57,6 +57,7 @@ A release holds `gateway.js`, `gateway.wasm` and `SHA256SUMS`, and `check.js` wi
 | `OWNER_ID` | The numeric ID of the GitHub organization it serves. Anybody can get a GitHub token for any audience, so others are refused before their request is read |
 | `CLOUDFLARE_TOKEN` | A Secrets Store secret holding the real token, with no more access than all jobs together need |
 | `BUCKETS` | Optional. An object with the R2 binding for each bucket jobs may upload to, such as `{"my-files": "MY_FILES"}` |
+| `RATE_LIMIT` | Optional. A [rate limit](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) for each address. Set it to 40 requests in 10 seconds, or anybody can keep starting the program. Batches of static files are not counted |
 
 Attach buckets this way rather than giving the real token access to R2: Cloudflare's API accepts only tokens that may edit every bucket.
 
