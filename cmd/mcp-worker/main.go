@@ -65,7 +65,7 @@ func build() (http.Handler, error) {
 		return nil, err
 	}
 	return mcp.New(mcp.Options{
-		Find: find, Policies: policies, Log: cfworker.Log[mcp.Entry],
+		Find: find, Policies: policies, Log: cfworker.Log[mcp.Entry], Transform: cfworker.Transform,
 		Transport: fetch.NewClient().HTTPClient(fetch.RedirectModeManual).Transport,
 		Credential: func(_ context.Context, name string) (mcp.Header, error) {
 			known, ok := listed[name]

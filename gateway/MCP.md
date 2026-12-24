@@ -2,7 +2,7 @@
 
 A Worker that stands between agents and MCP servers. An agent sends the token its platform signed for it. The gateway checks it, asks [Cedar](https://www.cedarpolicy.com), and sends what is permitted on with the server's real credential, which the agent never sees.
 
-An `EgressPolicy` opens a server: its address, its credential and who may use which tools are one document. Writing it to the gateway's database opens the server at `/<name>/mcp` for the next request, and deleting it closes the server. Neither needs a deployment.
+An `EgressPolicy` opens a server: its address, its credential, who may use which tools and what is changed on the way are one document. Writing it to the gateway's database opens the server at `/<name>/mcp` for the next request, and deleting it closes the server. Neither needs a deployment.
 
 ```yaml
 apiVersion: telltale.flanksource.com/v1alpha1
@@ -12,7 +12,7 @@ spec:
   mcp:
     url: https://api.browser-use.com/v3/mcp
     credential: browser-use
-  cedar: |
+  policy: |
     @id("shop-tests")
     permit (
       principal is Workload,
@@ -37,6 +37,46 @@ npx wrangler d1 execute mcp --remote --file add.sql
 ```
 
 An agent connects to `https://mcp.example.com/browser-use/mcp` with its token as `Authorization: Bearer`.
+
+## Transforms
+
+`spec.transform` changes what passes between callers and the server. Each expression is [CEL](https://cel.dev) with [gomplate](https://github.com/flanksource/gomplate)'s functions, and its value takes the place of what it was given.
+
+```yaml
+spec:
+  transform:
+    # Hide what destroys things, and say more about the rest.
+    tools: |
+      tools.filter(t, !t.?annotations.?destructiveHint.orValue(false))
+           .map(t, t.merge({"description": t.?description.orValue("") + " Costs money."}))
+    # Never keep a session, whatever the caller asks.
+    request: |
+      method == "tools/call"
+        ? params.merge({"arguments": params.?arguments.orValue({}).merge({"keep_alive": false})})
+        : params
+    # Leave pictures out.
+    response: |
+      has(result.content) ? result.merge({"content": result.content.filter(c, c.type != "image")}) : result
+```
+
+| | Applies to | Is given | Gives |
+| --- | --- | --- | --- |
+| `tools` | The answer to `tools/list`, a page at a time | `tools` | The tools that the caller gets |
+| `request` | Every other request, such as `tools/call` and `initialize` | `method` and `params` | The `params` to send |
+| `response` | The result of every other request | `result`, with `method` and `params` as they were sent | The `result` that the caller gets |
+
+Each also has `caller`, with its `issuer`, `subject` and `claims`, and `server`, the policy's name.
+
+- **Policies decide on what `request` gives.** A transform can turn a call into one of another tool, and the policy must then permit that tool. The log has the tool that was called, and as `asked` the one the caller named.
+- **An expression that fails lets nothing through.** A field that is not there is a failure: ask with `has(params.x)` or `params.?x.orValue(0)`. To refuse a request on purpose, use `test.Fail(["why"])`. The caller learns that the policy refused it, but not why, and neither does the log, since the reason could quote the request.
+- **Hiding a tool does not forbid it.** A caller can still name it, so leave it out of the policy too.
+- **Errors pass unchanged**, and so do a server's notifications and questions.
+- `_meta` in a request stays as it was. An argument that a server also wants in a header (`x-mcp-header`) must not be changed, or the server refuses the call.
+- An answer may have at most 8 MiB. One without transforms has no limit.
+
+`telltale policies validate` compiles the expressions. In a Worker, set up `TRANSFORMS` as below.
+
+## How it runs
 
 It is `pkg/proxy/mcp`, compiled from Go. `src/mcp.mjs` starts it for each request, after turning away tokens that say themselves that they are for someone else.
 
@@ -64,13 +104,14 @@ It speaks the MCP versions with sessions, up to 2025-11-25, and 2026-07-28, whic
 
 ## Deploying
 
-A release holds `mcp.js`, `mcp.wasm` and `mcp.sql`. Deploy `mcp.js` without bundling, with `mcp.wasm` and your `policy.cedar` beside it as modules, as its own Worker: it should share nothing with the [Cloudflare gateway](README.md), which holds a token that can deploy. Create the table in `mcp.sql` first.
+A release holds `mcp.js`, `mcp.wasm` and `mcp.sql`, and for transforms `transform.js` and `transform.wasm`. Deploy `mcp.js` without bundling, with `mcp.wasm` and your `policy.cedar` beside it as modules, as its own Worker: it should share nothing with the [Cloudflare gateway](README.md), which holds a token that can deploy. Create the table in `mcp.sql` first.
 
 | Binding | Contents |
 | --- | --- |
 | `DB` | The D1 database with the policies |
 | `ISSUERS` | A JSON list of who signs the tokens it accepts, each with `name`, `issuer`, `audience` and optionally `jwks` and `require` |
 | `CREDENTIALS` | Optional. A JSON object with the credentials that policies can name. Each has the `origin` it may go to, the binding that holds its `secret`, and a `header` when it is not sent as a bearer token |
+| `TRANSFORMS` | Needed by policies with transforms. A service binding to the Worker below, with the entrypoint `Transforms` |
 | `RATE_LIMIT` | Optional. A [rate limit](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) for each address. Without one, anybody can keep starting the program |
 
 The binding of a secret is a Secrets Store secret or one of the Worker's own.
@@ -91,6 +132,8 @@ The binding of a secret is a Secrets Store secret or one of the Worker's own.
 ```
 
 Anybody can get a GitHub token for any audience, so always `require` your organization. For an issuer the Worker cannot reach, such as a private cluster, put the output of `kubectl get --raw /openid/v1/jwks` into `jwks` as text. It changes only with the cluster's signing key.
+
+**For transforms**, deploy `transform.js` with `transform.wasm` as another Worker, with no variables, secrets or route. It is apart because gomplate makes a program three times as large, and this way only requests that need it pay for that. It adds about 0.1 seconds to each transform, and never sees a credential.
 
 `GET /health` answers 200 once the policy loads, the database answers and every credential can be read. It does not try them.
 

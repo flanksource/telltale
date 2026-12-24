@@ -51,9 +51,11 @@ type Spec struct {
 	// MCP is a server that an MCP gateway opens, in place of principals and
 	// rules. Adding the policy adds the server.
 	MCP *MCP `json:"mcp,omitempty" clicky:"title=MCP server,desc=An MCP server the gateway answers for under the policy's name"`
-	// Cedar are the rules of the MCP server. Each of its tools is an action,
-	// Action::"<name>/<tool>", in the group Action::"<name>".
-	Cedar string `json:"cedar,omitempty" clicky:"title=Cedar,desc=Cedar policies that say who may use the MCP server and which of its tools"`
+	// Policy are the Cedar rules of the MCP server. Each of its tools is an
+	// action, Action::"<name>/<tool>", in the group Action::"<name>".
+	Policy string `json:"policy,omitempty" clicky:"title=Policy,desc=Cedar policies that say who may use the MCP server and which of its tools"`
+	// Transform changes what passes between callers and the MCP server.
+	Transform *Transform `json:"transform,omitempty" clicky:"title=Transform,desc=CEL expressions that change what passes between callers and the MCP server"`
 }
 
 // Principal matches a verified caller. All non-empty fields inside one
@@ -104,8 +106,8 @@ func (p *EgressPolicy) Validate() error {
 	if p.Spec.MCP != nil {
 		return errors.Join(append(errs, p.validateMCP())...)
 	}
-	if p.Spec.Cedar != "" {
-		errs = append(errs, errors.New("spec.cedar decides an MCP server: it needs spec.mcp"))
+	if p.Spec.Policy != "" || p.Spec.Transform != nil {
+		errs = append(errs, errors.New("spec.policy and spec.transform are for an MCP server: they need spec.mcp"))
 	}
 	if len(p.Spec.Principals) == 0 {
 		errs = append(errs, errors.New("spec.principals is required: name at least one principal matcher"))

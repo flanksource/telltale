@@ -17,6 +17,7 @@ const (
 	maxMessage = 4 << 20
 	maxName    = 256
 	callTool   = "tools/call"
+	listTools  = "tools/list"
 	// perRequest is the first version that mirrors a message's method and tool
 	// in headers, which must then be there.
 	perRequest = "2026-07-28"
@@ -33,7 +34,7 @@ const (
 
 // connecting are the methods that only connect to a server and list its tools.
 var connecting = []string{
-	"initialize", "ping", "server/discover", "tools/list", "logging/setLevel", "subscriptions/listen",
+	"initialize", "ping", "server/discover", listTools, "logging/setLevel", "subscriptions/listen",
 	"notifications/initialized", "notifications/cancelled", "notifications/progress", "notifications/roots/list_changed",
 }
 
@@ -43,6 +44,7 @@ type message struct {
 	raw    []byte
 	id     jsontext.Value
 	method string
+	params jsontext.Value
 	tool   string
 }
 
@@ -105,7 +107,7 @@ func readMessage(r *http.Request) (message, error) {
 	case envelope.Method == nil || envelope.Result != nil || envelope.Error != nil:
 		return m, refuse(http.StatusBadRequest, codeInvalid, "the message is not a request, a notification or a response")
 	}
-	m.method = *envelope.Method
+	m.method, m.params = *envelope.Method, envelope.Params
 	version, err := m.readParams(envelope.Params)
 	if err != nil {
 		return m, err
@@ -189,6 +191,18 @@ func decodeHeader(value string) (string, error) {
 	}
 	decoded, err := base64.StdEncoding.DecodeString(encoded)
 	return string(decoded), err
+}
+
+// encodeHeader is the reverse of decodeHeader.
+func encodeHeader(value string) string {
+	plain := value == strings.TrimSpace(value) && !strings.HasPrefix(value, "=?base64?")
+	for _, char := range []byte(value) {
+		plain = plain && char >= ' ' && char <= '~'
+	}
+	if plain {
+		return value
+	}
+	return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(value)) + "?="
 }
 
 // known refuses a method that no policy decides.
