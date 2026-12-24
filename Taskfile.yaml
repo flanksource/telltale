@@ -34,6 +34,11 @@ tasks:
       - mkdir -p .bin
       - go build -trimpath -ldflags '-s -w -X main.version={{.VERSION}}' -o .bin/telltale ./cmd/telltale
 
+  cli:archives:
+    desc: Build the CLI for every platform with existing embedded assets into .bin/cli
+    cmds:
+      - VERSION={{.VERSION}} bash hack/cli-archives.sh
+
   gateway:build:
     desc: Build the Cloudflare gateway Worker and its policy checker into gateway/dist
     cmds:
@@ -80,7 +85,7 @@ tasks:
       - pnpm lint
       - pnpm typecheck
       - actionlint
-      - bash -n hack/release.sh hack/release-version.sh
+      - bash -n hack/release.sh hack/release-version.sh hack/cli-archives.sh
 
   test:
     desc: Run Go, frontend, and live API integration tests

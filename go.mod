@@ -379,8 +379,6 @@ require (
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.0 // indirect
 )
 
-replace github.com/glebarez/sqlite => github.com/clarkmcc/gorm-sqlite v0.0.0-20240426202654-00ed082c0311
-
 replace github.com/flanksource/telltale/sdk/auto => ./sdk/auto
 
 replace github.com/flanksource/telltale/sdk/captain => ./sdk/captain

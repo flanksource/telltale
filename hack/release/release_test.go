@@ -124,22 +124,28 @@ var _ = Describe("release-only assets", func() {
 		Expect(run("rev-parse", "HEAD")).To(Equal(source))
 	})
 
-	It("preserves non-SDK replacements and removes SDK replacements", func() {
+	replacing := func(replacements string) ([]byte, error) {
 		modPath := filepath.Join(directory, "go.mod")
 		mod, err := os.ReadFile(modPath)
 		Expect(err).NotTo(HaveOccurred())
-		mod = append(mod, []byte("\nrequire github.com/glebarez/sqlite v1.11.0\nreplace github.com/glebarez/sqlite => github.com/clarkmcc/gorm-sqlite v0.0.0-20240426202654-00ed082c0311\nreplace github.com/flanksource/telltale/sdk => ./sdk\nreplace github.com/flanksource/telltale/sdk/adapter v0.0.0 => ./sdk/adapter\nreplace github.com/flanksource/telltale/sdkx v1.0.0 => ./sdk/adapter\n")...)
-		Expect(os.WriteFile(modPath, mod, 0644)).To(Succeed())
+		Expect(os.WriteFile(modPath, append(mod, []byte("\n"+replacements)...), 0644)).To(Succeed())
 		run("add", "go.mod")
 		run("commit", "-m", "test: add replacement")
 		source = run("rev-parse", "HEAD")
-		output, err := prepare("v0.0.1")
+		return prepare("v0.0.1")
+	}
+
+	It("removes the SDK's replacements, which go install would refuse", func() {
+		output, err := replacing("replace github.com/flanksource/telltale/sdk => ./sdk\nreplace github.com/flanksource/telltale/sdk/adapter v0.0.0 => ./sdk/adapter\n")
 		Expect(err).NotTo(HaveOccurred(), string(output))
-		released := run("show", "v0.0.1:go.mod")
-		Expect(released).To(ContainSubstring("replace github.com/glebarez/sqlite => github.com/clarkmcc/gorm-sqlite v0.0.0-20240426202654-00ed082c0311"))
-		Expect(released).To(ContainSubstring("replace github.com/flanksource/telltale/sdkx v1.0.0 => ./sdk/adapter"))
-		Expect(released).NotTo(ContainSubstring("github.com/flanksource/telltale/sdk =>"))
-		Expect(released).NotTo(ContainSubstring("github.com/flanksource/telltale/sdk/adapter v0.0.0 =>"))
+		Expect(run("show", "v0.0.1:go.mod")).NotTo(ContainSubstring("replace"))
+	})
+
+	It("refuses any other replacement", func() {
+		output, err := replacing("replace github.com/flanksource/telltale/sdkx v1.0.0 => ./sdk/adapter\n")
+		Expect(err).To(HaveOccurred())
+		Expect(string(output)).To(ContainSubstring("go.mod replaces github.com/flanksource/telltale/sdkx"))
+		Expect(run("tag", "--list")).To(BeEmpty())
 	})
 
 	It("selects the patch after the highest stable root or SDK version", func() {

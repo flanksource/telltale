@@ -59,6 +59,13 @@ jobs:
             gateway/dist
             gateway/build
 
+  cli:
+    needs: build
+    uses: ./.github/workflows/cli.yml
+    with:
+      version: ci
+      assets: build
+
   # test runs the suites in parallel shards. --ignore pkg keeps the root
   # module's own packages; the SDK modules are their own roots, so that shard
   # runs them too. Together the shards hold every Go package once.

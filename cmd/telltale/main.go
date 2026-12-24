@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 
 	"github.com/flanksource/telltale/internal/cli"
@@ -15,6 +16,11 @@ var version = "dev"
 
 func main() {
 	os.Exit(execute())
+}
+
+func buildInfo() *debug.BuildInfo {
+	info, _ := debug.ReadBuildInfo()
+	return info
 }
 
 func execute() int {
@@ -34,7 +40,7 @@ func execute() int {
 		return 1
 	}
 	defer lifecycle.Close()
-	err = cli.NewRoot(version).ExecuteContext(lifecycle.Context())
+	err = cli.NewRoot(releaseVersion(version, buildInfo())).ExecuteContext(lifecycle.Context())
 	cli.FlushHAR()
 	if err != nil {
 		return 1

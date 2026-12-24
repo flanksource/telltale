@@ -100,6 +100,11 @@ func run(version string) (err error) {
 				}
 			}
 		}
+		// Go refuses to install a command whose module replaces anything.
+		m.file.Cleanup()
+		if m == root && len(m.file.Replace) > 0 {
+			return fmt.Errorf("go.mod replaces %s, so `go install` would refuse this release", m.file.Replace[0].Old.Path)
+		}
 		data, err := m.file.Format()
 		if err != nil {
 			return err
