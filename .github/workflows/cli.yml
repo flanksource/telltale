@@ -4,25 +4,16 @@ name: CLI downloads
 on:
   workflow_call:
     inputs:
-      ref:
-        description: What to check out. A release tag already holds the frontend and the Java agent.
-        type: string
-        default: ''
       version:
         type: string
         required: true
       assets:
-        description: An artifact of this run with the frontend and the Java agent, for any other ref.
+        description: An artifact of this run with the frontend and the Java agent.
         type: string
-        default: ''
+        required: true
 
 permissions:
   contents: read
-
-# A release's modules are read from here: Go's proxy may not know them yet.
-env:
-  GONOPROXY: github.com/flanksource/telltale
-  GONOSUMDB: github.com/flanksource/telltale
 
 jobs:
   archives:
@@ -33,13 +24,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - if: inputs.assets != ''
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.assets }}
       - run: bash hack/cli-archives.sh
