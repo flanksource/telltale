@@ -1,0 +1,92 @@
+name: CLI downloads
+
+# Builds the CLI for every platform, and starts each on its own system.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: What to check out. A release tag already holds the frontend and the Java agent.
+        type: string
+        default: ''
+      version:
+        type: string
+        required: true
+      assets:
+        description: An artifact of this run with the frontend and the Java agent, for any other ref.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# A release's modules are read from here: Go's proxy may not know them yet.
+env:
+  GONOPROXY: github.com/flanksource/telltale
+  GONOSUMDB: github.com/flanksource/telltale
+
+jobs:
+  archives:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GOWORK: ${{ github.workspace }}/go.work.ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - if: inputs.assets != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.assets }}
+      - run: bash hack/cli-archives.sh
+        env:
+          VERSION: ${{ inputs.version }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli
+          path: .bin/cli/*
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  try:
+    needs: archives
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, archive: telltale_linux_amd64.tar.gz }
+          - { os: ubuntu-24.04-arm, archive: telltale_linux_arm64.tar.gz }
+          - { os: macos-latest, archive: telltale_darwin_arm64.tar.gz }
+          - { os: windows-latest, archive: telltale_windows_amd64.zip }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCHIVE: ${{ matrix.archive }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli
+      - name: Unpack
+        run: |
+          grep -F "$ARCHIVE" checksums.txt | shasum -a 256 -c -
+          case "$ARCHIVE" in
+            *.zip) 7z x "$ARCHIVE" > /dev/null ;;
+            *) tar -xzf "$ARCHIVE" ;;
+          esac
+      - name: It starts, and serves its frontend
+        run: |
+          ./telltale --version | tee version.txt
+          grep -F "$VERSION" version.txt
+          ./telltale explain http > /dev/null
+          ./telltale serve --port 18080 --data-dir "$RUNNER_TEMP/telltale" > serve.log 2>&1 &
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://localhost:18080/health
+          curl -fsS http://localhost:18080/ | grep -qi '<script' || { cat serve.log; exit 1; }

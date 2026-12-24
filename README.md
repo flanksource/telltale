@@ -2,7 +2,18 @@
 
 A Flanksource Go CLI and HTTP server with a React frontend built with Vite and Clicky UI.
 
-## Setup
+## Install
+
+Each [release](https://github.com/flanksource/telltale/releases/latest) has `telltale` for macOS, Linux and Windows. For a Mac with Apple silicon:
+
+```sh
+curl -fsSL https://github.com/flanksource/telltale/releases/latest/download/telltale_darwin_arm64.tar.gz | tar -xz telltale
+./telltale serve
+```
+
+The others are `telltale_darwin_amd64.tar.gz`, `telltale_linux_amd64.tar.gz`, `telltale_linux_arm64.tar.gz` and `telltale_windows_amd64.zip`, with their checksums in `checksums.txt`. With Go 1.27.1 or later, `go install github.com/flanksource/telltale/cmd/telltale@latest` works too. `ghcr.io/flanksource/telltale` is the image for Linux on amd64.
+
+## Build from source
 
 Install Go 1.27.1, a JDK (17 or 21 recommended for builds), Node 24, pnpm 11.22.0, [Task](https://taskfile.dev/installation/), Gavel, and actionlint. The root `packageManager` field pins pnpm; enable your package manager's version management before installing.
 
@@ -428,4 +439,6 @@ main:        A --- B --- C
 
 Versions start at `v0.0.1` and advance the patch version past stable versions already used by root or SDK tags. SDK module tags and the root tag point to the same release commit. Checksums are calculated from the tracked release tree before that commit is created, so the SDK tags can be pushed first and the root build can resolve them with `GOWORK=off` before the root tag is published. A retry reuses the release commit only when its parent matches the verified source and its changes are limited to assets and module files. Tags are never force-moved. Release preparation is covered by disposable Git-repository tests and is not a command to run in a developer checkout.
 
-Tagged source includes the embedded files, but `go install github.com/flanksource/telltale/cmd/telltale@<version>` remains blocked by the root module's pre-existing `github.com/glebarez/sqlite` replacement. Go does not permit versioned installation of a main module whose `go.mod` contains directives that would change its interpretation as a dependency. Build from a checkout of the release tag instead.
+Then every download is built and started on its own system, and the release is installed with `go install`. Only after all of that is the GitHub release published, with the CLI (`checksums.txt`) and the Cloudflare gateway (`SHA256SUMS`).
+
+Go refuses to install a command whose `go.mod` has `replace` directives. Release preparation removes the SDK's, and fails on any other.

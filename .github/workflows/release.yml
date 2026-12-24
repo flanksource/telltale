@@ -109,6 +109,22 @@ jobs:
           go mod download
           go mod verify
           go build -o /dev/null ./cmd/telltale
+      - name: The release can be installed by its name
+        env:
+          GOWORK: "off"
+          RELEASE_TAG: ${{ needs.tag.outputs.tag }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          go install "github.com/flanksource/telltale/cmd/telltale@$RELEASE_TAG"
+          "$(go env GOPATH)/bin/telltale" --version | tee version.txt
+          grep -F "$RELEASE_TAG" version.txt
+
+  cli:
+    needs: tag
+    uses: ./.github/workflows/cli.yml
+    with:
+      ref: refs/tags/${{ needs.tag.outputs.tag }}
+      version: ${{ needs.tag.outputs.tag }}
 
   image:
     needs: tag
@@ -160,10 +176,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
     env:
       GOWORK: ${{ github.workspace }}/go.work.ci
-      RELEASE_TAG: ${{ needs.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -186,18 +201,44 @@ jobs:
       - run: task gateway:build
       - run: go test ./pkg/proxy/cloudflare ./pkg/proxy/cedar ./pkg/proxy/gateway
       - run: pnpm --filter @flanksource/telltale-gateway test
-      - name: Attach it to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gateway
+          path: gateway/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Only what was tried is published.
+  publish:
+    needs: [tag, sdk, cli, gateway]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gateway
+          path: files
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli
+          path: files
+      - name: Attach everything to the release
         # A release that a stopped run began is finished, never changed once it is whole.
         run: |
           found=$(gh release list --limit 200 --json tagName,isDraft --jq '.[] | select(.tagName == env.RELEASE_TAG) | if .isDraft then "draft" else "published" end')
           if [ -z "$found" ]; then
             gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --generate-notes
           elif [ "$found" = published ]; then
-            gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -Fx SHA256SUMS
+            gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | sort > published.txt
+            find files -type f -exec basename {} \; | sort | diff - published.txt
             echo "$RELEASE_TAG is published already"
             exit 0
           fi
-          gh release upload "$RELEASE_TAG" --clobber gateway/dist/*
+          gh release upload "$RELEASE_TAG" --clobber files/*
           gh release edit "$RELEASE_TAG" --draft=false

@@ -4,11 +4,15 @@ Telltale combines a CLI and an HTTP server with a browser workspace. This guide 
 
 ## Start the server
 
-There is no packaged `telltale` yet. [Build it from source](https://github.com/flanksource/telltale#setup), and put it on your `PATH`. Then run:
+Download `telltale` and put it on your `PATH`. For a Mac with Apple silicon:
 
 ```sh
+curl -fsSL https://github.com/flanksource/telltale/releases/latest/download/telltale_darwin_arm64.tar.gz | tar -xz telltale
+sudo mv telltale /usr/local/bin/
 telltale serve
 ```
+
+The [latest release](https://github.com/flanksource/telltale/releases/latest) also has it for Intel Macs, Linux and Windows. With Go 1.27.1 or later you can run `go install github.com/flanksource/telltale/cmd/telltale@latest` instead.
 
 Open `http://localhost:8080`. The server also exposes `/health` and `/api/openapi.json`. Use `--host` and `--port` to change the listener.
 
