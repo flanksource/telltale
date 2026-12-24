@@ -1,0 +1,79 @@
+package policy
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/flanksource/telltale/pkg/proxy/cedar"
+)
+
+// MCP is an MCP server that a gateway answers for at /<policy name>/mcp for as
+// long as the policy is there.
+type MCP struct {
+	// URL is the server's Streamable HTTP endpoint.
+	URL string `json:"url" clicky:"required,title=URL,desc=The server's https address on the public internet"`
+	// Credential names what the gateway authenticates with. The gateway knows
+	// where each may be sent, so a policy cannot take one elsewhere. Empty for
+	// a server that needs none.
+	Credential string `json:"credential,omitempty" clicky:"title=Credential,desc=Name of the gateway's credential for this server; empty when it needs none"`
+}
+
+// The name of an MCP server is part of its address and of its actions' names.
+var mcpName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$`)
+
+// ValidMCPName reports whether an MCP server can have this name.
+func ValidMCPName(name string) bool { return mcpName.MatchString(name) }
+
+// validateMCP is the static check of a policy with an MCP server, which is
+// decided by its Cedar alone.
+func (p *EgressPolicy) validateMCP() error {
+	var errs []error
+	if !ValidMCPName(p.Name) {
+		errs = append(errs, fmt.Errorf("metadata.name %q names an MCP server: use lowercase letters, digits and hyphens", p.Name))
+	}
+	if err := publicAddress(p.Spec.MCP.URL); err != nil {
+		errs = append(errs, fmt.Errorf("spec.mcp.url: %w", err))
+	}
+	if len(p.Spec.Principals) > 0 || len(p.Spec.Rules) > 0 || p.Spec.DefinitionRef != "" {
+		errs = append(errs, errors.New("spec.mcp is decided by spec.cedar alone: leave out principals, rules and definitionRef"))
+	}
+	if _, err := p.CedarPolicies(); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// CedarPolicies are the rules in spec.cedar.
+func (p *EgressPolicy) CedarPolicies() (*cedar.Policies, error) {
+	policies, err := cedar.Load("spec.cedar", []byte(p.Spec.Cedar))
+	if err != nil {
+		return nil, fmt.Errorf("spec.cedar: %w", err)
+	}
+	return policies, nil
+}
+
+// publicAddress refuses an address that is not https on the public internet as
+// far as its name tells. What a name resolves to is for who connects to check.
+func publicAddress(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
+		return errors.New("it must be a plain https address")
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if _, err := netip.ParseAddr(host); err == nil {
+		return errors.New("name the server's host: an IP address is not accepted")
+	}
+	labels := strings.Split(host, ".")
+	last := labels[len(labels)-1]
+	switch {
+	case len(labels) < 2, last == "", last[0] >= '0' && last[0] <= '9':
+		return fmt.Errorf("%q is not a host on the public internet", host)
+	case last == "local", last == "localhost", last == "internal", last == "arpa":
+		return fmt.Errorf("%q is not a host on the public internet", host)
+	}
+	return nil
+}

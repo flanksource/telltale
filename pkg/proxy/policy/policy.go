@@ -1,6 +1,7 @@
 // Package policy implements the EgressPolicy custom resource: authorization
 // binding verified caller principals to proxy endpoints with Cedar-style
-// permit/forbid rules (default deny, forbid overrides permit).
+// permit/forbid rules (default deny, forbid overrides permit), and, for an MCP
+// server, the server itself with its rules in Cedar.
 package policy
 
 import (
@@ -37,15 +38,22 @@ type EgressPolicy struct {
 	Spec              Spec `json:"spec"`
 }
 
-// Spec binds Principals to Rules over named endpoints.
+// Spec binds Principals to Rules over named endpoints, or opens an MCP server
+// to whom Cedar permits.
 type Spec struct {
 	Description string `json:"description,omitempty" clicky:"title=Description"`
 	// DefinitionRef names the TraceDefinition this policy applies to; empty
 	// matches whichever definition loads it explicitly (such as a sibling
 	// document in the same YAML file or --policy).
 	DefinitionRef string      `json:"definitionRef,omitempty" clicky:"title=Definition reference,desc=Name of the TraceDefinition whose endpoints this policy authorizes"`
-	Principals    []Principal `json:"principals" clicky:"required,title=Principals,desc=Callers this policy applies to (OR across entries; AND within an entry)"`
-	Rules         []Rule      `json:"rules" clicky:"required,title=Rules,desc=Permit and forbid rules over named endpoints (default deny; forbid wins)"`
+	Principals    []Principal `json:"principals,omitempty" clicky:"title=Principals,desc=Callers this policy applies to (OR across entries; AND within an entry); required without mcp"`
+	Rules         []Rule      `json:"rules,omitempty" clicky:"title=Rules,desc=Permit and forbid rules over named endpoints (default deny; forbid wins); required without mcp"`
+	// MCP is a server that an MCP gateway opens, in place of principals and
+	// rules. Adding the policy adds the server.
+	MCP *MCP `json:"mcp,omitempty" clicky:"title=MCP server,desc=An MCP server the gateway answers for under the policy's name"`
+	// Cedar are the rules of the MCP server. Each of its tools is an action,
+	// Action::"<name>/<tool>", in the group Action::"<name>".
+	Cedar string `json:"cedar,omitempty" clicky:"title=Cedar,desc=Cedar policies that say who may use the MCP server and which of its tools"`
 }
 
 // Principal matches a verified caller. All non-empty fields inside one
@@ -92,6 +100,12 @@ func (p *EgressPolicy) Validate() error {
 	var errs []error
 	if strings.TrimSpace(p.Name) == "" {
 		errs = append(errs, errors.New("metadata.name is required"))
+	}
+	if p.Spec.MCP != nil {
+		return errors.Join(append(errs, p.validateMCP())...)
+	}
+	if p.Spec.Cedar != "" {
+		errs = append(errs, errors.New("spec.cedar decides an MCP server: it needs spec.mcp"))
 	}
 	if len(p.Spec.Principals) == 0 {
 		errs = append(errs, errors.New("spec.principals is required: name at least one principal matcher"))
@@ -183,6 +197,9 @@ func (p *EgressPolicy) AppliesToDefinition(defName string) bool {
 func (p *EgressPolicy) ValidateAgainst(providers map[string]struct{}, endpoints map[string]struct{}) error {
 	if err := p.Validate(); err != nil {
 		return err
+	}
+	if p.Spec.MCP != nil {
+		return errors.New("spec.mcp is for an MCP gateway: a TraceDefinition has no use for it")
 	}
 	var errs []error
 	for i, principal := range p.Spec.Principals {

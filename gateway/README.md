@@ -6,7 +6,7 @@ A job sends its GitHub OIDC token as its API token. The gateway checks it, works
 
 It is telltale's egress proxy, compiled from Go: `pkg/proxy/identity` checks the token, `pkg/proxy/egress` decides, `pkg/proxy/cloudflare` reads the request, and `pkg/proxy/gateway` serves it. `src/worker.mjs` starts it for each request, after turning away tokens that say themselves that they are for someone else.
 
-[Set up the gateway](../docs/cloudflare-gateway.md) goes through it step by step. This page is the reference.
+[Set up the gateway](../docs/cloudflare-gateway.md) goes through it step by step. This page is the reference. The [MCP gateway](MCP.md) is a Worker of its own, built beside it.
 
 ```yaml
 permissions:
@@ -77,4 +77,4 @@ It validates the policy against the schema, then decides each request in `cases.
 
 ## Development
 
-`task gateway:build` builds everything into `dist`, which the specs in `test` run against. `test/runtime.test.ts` runs it in Cloudflare's own runtime, and `test/worker.test.ts` in Node, where more can be made to go wrong. The gateway itself has its specs in Go.
+`task gateway:build` builds everything into `dist`, which the specs in `test` run against. `test/runtime.test.ts` and `test/mcp.test.ts` run it in Cloudflare's own runtime, and `test/worker.test.ts` in Node, where more can be made to go wrong. The gateway itself has its specs in Go.

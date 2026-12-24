@@ -160,4 +160,4 @@ Each request is recorded with the caller, the decision and the rule that made it
 | `403` | No rule permits it, a rule forbids it, or the placeholder was in the wrong place |
 | `407` | The caller's token is missing, wrong or expired. Reconnect with a new one |
 
-To let GitHub Actions deploy to Cloudflare in this way, use the [Cloudflare gateway](/cloudflare-gateway).
+To let GitHub Actions deploy to Cloudflare in this way, use the [Cloudflare gateway](/cloudflare-gateway). To give agents an MCP server without its credential, use the [MCP gateway](https://github.com/flanksource/telltale/blob/main/gateway/MCP.md).

@@ -178,7 +178,7 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ needs.tag.outputs.tag }}
 
-  # The Cloudflare gateway, for a deployment to download and check against SHA256SUMS.
+  # The Cloudflare and MCP gateways, for a deployment to download and check against SHA256SUMS.
   gateway:
     needs: tag
     runs-on: ubuntu-latest
@@ -207,7 +207,7 @@ jobs:
             task
       - run: pnpm install --frozen-lockfile
       - run: task gateway:build
-      - run: go test ./pkg/proxy/cloudflare ./pkg/proxy/cedar ./pkg/proxy/gateway
+      - run: go test ./pkg/proxy/cloudflare ./pkg/proxy/cedar ./pkg/proxy/gateway ./pkg/proxy/mcp ./pkg/proxy/policy
       - run: pnpm --filter @flanksource/telltale-gateway test
       - uses: actions/upload-artifact@v4
         with:
