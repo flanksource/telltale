@@ -443,3 +443,9 @@ Versions start at `v0.0.1` and advance the patch version past stable versions al
 Then every download is built and started on its own system, and the release is installed with `go install`. Only after all of that is the GitHub release published, with the CLI (`checksums.txt`) and the Cloudflare and MCP gateways (`SHA256SUMS`).
 
 Go refuses to install a command whose `go.mod` has `replace` directives. Release preparation removes the SDK's, and fails on any other.
+
+## License
+
+Copyright (c) 2026 Flanksource Inc. Telltale is under the [Business Source License 1.1](LICENSE): you may copy, change and share it, and use it for anything but production. Each version becomes Apache 2.0 four years after its release. Production use before then needs a commercial license from Flanksource.
+
+The SDKs in `sdk/` are under [Apache 2.0](sdk/LICENSE), so an application that links them can run in production.
