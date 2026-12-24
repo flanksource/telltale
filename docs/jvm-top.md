@@ -15,7 +15,7 @@ telltale jvm top --agent orders --once --format json
 
 ## Terminal keys
 
-The terminal uses the same compact meters, styles and Clicky table as `telltale top`. Use arrows or j/k to select a thread, s to cycle sorting, S to reverse it, / to filter, P or space to pause/resume, d or Enter to inspect the selected thread's stack, ? for help, and q to quit. Enter keeps a filter; Esc clears it. In stack inspection, arrows scroll the wrapped stack, Esc or d closes it while remaining paused, and P or space resumes live sampling. Threads that exit before inspection produce an explicit error.
+Use arrows or j/k to select a thread, s to cycle sorting, S to reverse it, / to filter, P or space to pause/resume, d or Enter to inspect the selected thread's stack, ? for help, and q to quit. Enter keeps a filter; Esc clears it. In stack inspection, arrows scroll the wrapped stack, Esc or d closes it while remaining paused, and P or space resumes live sampling. Threads that exit before inspection produce an explicit error.
 
 ## Web dashboard
 
@@ -32,4 +32,4 @@ Process CPU is a percentage of the JVM's available processor capacity; thread CP
 
 ## HTTP API
 
-`POST /api/v1/jvm/top` accepts `agent`, `once` and `format: "json"` and always returns one snapshot through the usual Clicky command response. Its `output` string contains a frame with `agentId`, `sampledAt`, `metrics` and `threads`; the generated OpenAPI includes the `JVMTopFrame` schema. Sampling and stack reads share the existing API authentication rules.
+`POST /api/v1/jvm/top` accepts `agent`, `once` and `format: "json"` and always returns one snapshot in a command response. Its `output` string contains a frame with `agentId`, `sampledAt`, `metrics` and `threads`; the generated OpenAPI includes the `JVMTopFrame` schema. Sampling and stack reads share the existing API authentication rules.

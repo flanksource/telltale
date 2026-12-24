@@ -36,11 +36,3 @@ A kind may instead be an array of such objects, each its own capture with its ow
 ```
 
 Use the run's existing result and export routes to read stored rows. The generated `/api/openapi.json` also exposes the single-kind run commands.
-
-## Verification
-
-Set `COMMONS_DB_SQLSERVER_URL` only to a disposable SQL Server to run the live fixtures: they create and drop an XE session and a table, and deliberately cause a deadlock.
-
-```sh
-go test ./pkg/tracing/sqlserver/...
-```

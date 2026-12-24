@@ -65,6 +65,25 @@ function EnumOptions({ values, defaultValue }: { values: unknown[]; defaultValue
   return <>{ordered.map((value, index) => <Fragment key={JSON.stringify(value)}>{index > 0 && ' | '}{isDefault(value) ? <strong>{String(value)}</strong> : String(value)}</Fragment>)}</>;
 }
 
+// Flags that say nothing about a kind, because all of them have them.
+const shared = new Set((catalog as Kind[])[0].flags.map(({ name }) => name)
+  .filter((name) => name !== 'seam' && (catalog as Kind[]).every(({ flags }) => flags.some((flag) => flag.name === name))));
+
+const unset = ['', 'false', '0', '0s', '[]'];
+
+function Flags({ flags }: { flags: Argument[] }) {
+  return <div className="kind-table"><table><thead><tr><th>Flag</th><th>Details</th></tr></thead><tbody>
+    {flags.map((flag) => {
+      const options = flag.description.match(/\s*\(one of ([^)]+)\)$/)?.[1].split(',').map((value) => value.trim());
+      const description = flag.description.replace(/\s*\(one of ([^)]+)\)$/, '').replace(/\s*\(supported seams: \[[^\]]+\]\)$/, '');
+      return <tr key={flag.name}>
+        <td><code>--{flag.name}</code>{flag.required && <span className="kind-required" aria-label="required">*</span>}{!options && flag.type !== 'bool' && <> <span className="kind-type">{flag.type === 'stringSlice' ? 'list' : flag.type}</span></>}</td>
+        <td>{description || '—'}{options && <>: <EnumOptions values={options} defaultValue={flag.default} /></>}{!unset.includes(flag.default) && !options?.includes(flag.default) && <> <span className="kind-type">default {flag.default}</span></>}</td>
+      </tr>;
+    })}
+  </tbody></table></div>;
+}
+
 function tabsFor(kind: string) {
   const record = examples[kind];
   if (!record) throw new Error(`Missing output example for ${kind}`);
@@ -77,15 +96,12 @@ export function KindReference({ kind }: { kind: string }) {
   const params = fields(entry.params);
   return <>
     <h2 id="arguments" className="rp-toc-include">Arguments</h2>
-    <p>Options for <code>telltale run {kind}</code>, including common run controls. Enum defaults appear first in bold; <span className="kind-required" aria-label="required">*</span> marks required fields. Global formatting and logging options are listed in <code>--help</code>.</p>
-    <div className="kind-table"><table><thead><tr><th>Flag</th><th>Type</th><th>Details</th></tr></thead><tbody>
-      {entry.flags.map((flag) => {
-        const match = flag.description.match(/\s*\(one of ([^)]+)\)$/);
-        const options = match?.[1].split(',').map((value) => value.trim());
-        const description = flag.description.replace(/\s*\(one of ([^)]+)\)$/, '').replace(/\s*\(supported seams: \[[^\]]+\]\)$/, '');
-        return <tr key={flag.name}><td><code>--{flag.name}</code>{flag.required && <span className="kind-required" aria-label="required">*</span>}</td><td>{options ? <EnumOptions values={options} defaultValue={flag.default} /> : flag.type}</td><td>{description || '—'}{flag.default !== '' && !options?.includes(flag.default) && <> Default: <code>{flag.default}</code>.</>}</td></tr>;
-      })}
-    </tbody></table></div>
+    <p>Enum defaults appear first in bold; <span className="kind-required" aria-label="required">*</span> marks required flags.</p>
+    <Flags flags={entry.flags.filter(({ name }) => !shared.has(name))} />
+    <details>
+    <summary>Options of every capture</summary>
+    <Flags flags={entry.flags.filter(({ name }) => shared.has(name))} />
+    </details>
     <details>
     <summary>Capture parameter schema</summary>
     <p>These JSON parameter paths are used when configuring captures and can differ from CLI flag names.</p>
