@@ -38,20 +38,24 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := signIn{client: id, redirect: redirect, state: query.Get("state"), challenge: query.Get("code_challenge"), refreshes: client.MayRefresh()}
-	refuse := func(code, description string) {
-		http.Redirect(w, r, s.back(in, url.Values{"error": {code}, "error_description": {description}}), http.StatusFound)
+	// Anybody can publish a client of their own, so its address says nothing of
+	// where it leads. Until the person has seen that address and pressed a
+	// button, nothing sends them there: a link to here would otherwise lead
+	// anywhere (RFC 9700, section 4.11.2).
+	refuse := func(problem string) {
+		s.Log(Entry{Event: "sign-in", Client: id, Server: in.server, Reason: problem})
+		s.stop(w, http.StatusBadRequest, "The app that sent you here made a mistake: "+problem+".")
 	}
 	if len(in.state) > maxState {
-		in.state = ""
-		refuse("invalid_request", "state is too long")
+		refuse("state is too long")
 		return
 	}
 	if query.Get("response_type") != "code" {
-		refuse("unsupported_response_type", "response_type must be code")
+		refuse("response_type must be code")
 		return
 	}
 	if sum, err := base64.RawURLEncoding.DecodeString(in.challenge); err != nil || len(sum) != 32 || query.Get("code_challenge_method") != "S256" {
-		refuse("invalid_request", "PKCE with S256 is required")
+		refuse("PKCE with S256 is required")
 		return
 	}
 	if in.server, err = s.serverAt(r.Context(), query.Get("resource")); err != nil {
@@ -59,7 +63,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, "find the MCP server", err)
 			return
 		}
-		refuse("invalid_target", err.Error())
+		refuse(err.Error())
 		return
 	}
 	request := secret("")

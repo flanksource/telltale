@@ -291,21 +291,25 @@ var _ = Describe("Signing in", func() {
 			}
 		})
 
-		DescribeTable("goes back when it is wrong", func(name, value, code string) {
-			to := location(do(http.MethodGet, "/authorize?"+request(name, value).Encode(), nil))
-			Expect(to.Host).To(Equal("claude.ai"))
-			Expect(to.Query()).To(MatchKeys(IgnoreExtras, Keys{"error": ConsistOf(code), "iss": ConsistOf(address)}))
+		DescribeTable("that is wrong is refused here, and leads nowhere", func(name, value, problem string) {
+			r := do(http.MethodGet, "/authorize?"+request(name, value).Encode(), nil)
+			Expect(r.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(r.Header).NotTo(HaveKey("Location"))
+			page := text(r)
+			Expect(page).To(ContainSubstring(problem))
+			Expect(page).NotTo(ContainSubstring(back))
 			Expect(rows("sign_ins")).To(BeZero())
+			Expect(log).To(ConsistOf(MatchFields(IgnoreExtras, Fields{"Client": Equal(claude), "Allow": BeFalse()})))
 		},
-			Entry("without PKCE", "code_challenge", "", "invalid_request"),
-			Entry("with a challenge that is no hash", "code_challenge", "plain", "invalid_request"),
-			Entry("with plain PKCE", "code_challenge_method", "plain", "invalid_request"),
-			Entry("for a token at once", "response_type", "token", "unsupported_response_type"),
-			Entry("for no server", "resource", "", "invalid_target"),
-			Entry("for the gateway as a whole", "resource", address, "invalid_target"),
-			Entry("for an unknown server", "resource", address+"/other/mcp", "invalid_target"),
-			Entry("for another gateway", "resource", "https://evil.example.com/docs/mcp", "invalid_target"),
-			Entry("with a state too long", "state", strings.Repeat("x", 3000), "invalid_request"),
+			Entry("without PKCE", "code_challenge", "", "PKCE with S256 is required"),
+			Entry("with a challenge that is no hash", "code_challenge", "plain", "PKCE with S256 is required"),
+			Entry("with plain PKCE", "code_challenge_method", "plain", "PKCE with S256 is required"),
+			Entry("for a token at once", "response_type", "token", "response_type must be code"),
+			Entry("for no server", "resource", "", "resource must be the address"),
+			Entry("for the gateway as a whole", "resource", address, "resource must be the address"),
+			Entry("for an unknown server", "resource", address+"/other/mcp", "resource must be the address"),
+			Entry("for another gateway", "resource", "https://evil.example.com/docs/mcp", "resource must be the address"),
+			Entry("with a state too long", "state", strings.Repeat("x", 3000), "state is too long"),
 		)
 
 		It("cannot say anything twice", func() {
