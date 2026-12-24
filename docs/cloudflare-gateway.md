@@ -11,7 +11,7 @@ It is for the requests Wrangler makes to deploy a Worker, migrate a D1 database 
 
 This guide uses an app called `shop`, in the repository `acme/shop`. Replace its names and IDs with yours. `curl -s https://api.github.com/repos/acme/shop` shows a public repository's ID as `id`, and the organization's as `owner.id`.
 
-## 1. Download a release
+## Download a release
 
 Take the gateway's files from a [telltale release](https://github.com/flanksource/telltale/releases) into `dist`, and check them:
 
@@ -26,7 +26,7 @@ shasum -a 256 -c SHA256SUMS
 
 Set `VERSION` to v0.0.22 or later, which has the rate limit. To notice a release that was replaced, also write down the checksum of `SHA256SUMS` itself.
 
-## 2. Write the policy
+## Write the policy
 
 Whatever no rule permits is refused. Save this as `policy.cedar`:
 
@@ -130,11 +130,11 @@ node dist/check.js policy.cedar cases.json
 cp policy.cedar dist/policy.cedar
 ```
 
-## 3. Store the Cloudflare token
+## Store the Cloudflare token
 
 Create an account API token that may edit Workers scripts, D1 and the routes of your zone, and no more than your jobs need together. Leave R2 out: you attach buckets to the gateway instead. Put the token in [Secrets Store](https://developers.cloudflare.com/secrets-store/).
 
-## 4. Deploy the gateway
+## Deploy the gateway
 
 Save this as `wrangler.toml`, and run `npx wrangler deploy` with a login of your own:
 
@@ -197,7 +197,7 @@ binding = "SHOP_PHOTOS"
 bucket_name = "shop-photos"
 ```
 
-## 5. Deploy an app through it
+## Deploy an app through it
 
 Set both `workers_dev` and `preview_urls` in the app's own Wrangler configuration. Then in `acme/shop`:
 

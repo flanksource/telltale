@@ -1,0 +1,13 @@
+# task
+
+import { KindReference } from '../_components/KindReference';
+
+Records the tasks of a connected Go application built with [clicky](https://github.com/flanksource/clicky). The application has to register the task probe of `github.com/flanksource/clicky/telltale`.
+
+```sh
+telltale run task --agent AGENT_ID --name 'import*' --duration 5m
+```
+
+A record is written when a task changes status and, at most every `--progress-interval-ms`, when it makes progress. Tasks that were already there when the capture started have the phase `baseline`. `--name` and `--group` take globs. Records carry no logs or output.
+
+<KindReference kind="task" />

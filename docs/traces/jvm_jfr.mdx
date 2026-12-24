@@ -8,5 +8,28 @@ Profiles a local JVM or a connected Java agent with Flight Recorder or async-pro
 telltale run jvm_jfr --pid 1234 --duration 30s --every 10s
 ```
 
-The process seam requires a compatible JDK's `jcmd`, attach permission, and JFR. Select `--engine async-profiler --event cpu` (or `wall`, `alloc`, or `lock`) to use async-profiler; local captures require `asprof`. `--threads`, `--interval`, and `--max-stack-depth` control sampling and decoded output. See [SQL Server and JVM captures](/sqlserver-jvm#local-jvm) for prerequisites and [Java agent installation](/sqlserver-jvm#java-agent-installation).
+## Local JVM
+
+```sh
+telltale run jvm_jfr --pid 1234 --engine async-profiler --event wall --interval 10ms --duration 30s
+```
+
+The process seam requires a compatible JDK's `jcmd` on `PATH`, Attach API permission, and a JVM with Flight Recorder. Java 8 needs a distribution with the JFR backport, such as 8u262 or newer; Java 11+ provides it directly. The async-profiler process seam requires `asprof` on `PATH`, or `--async-profiler /absolute/path/asprof`.
+
+`--engine jfr` uses `--settings profile` by default. `--engine async-profiler` requires `--event cpu`, `wall`, `alloc`, or `lock`; `--interval` controls sampling. `--threads` retains thread identities and `--max-stack-depth` bounds decoded stacks. Telltale owns its recording and refuses to take over an already active async-profiler. Checkpoints decode samples newer than each recording's watermark; the final recording is drained before shutdown.
+
+## Connected agent
+
+[Install the Java agent](/java-agent) to profile a JVM on another machine, or one without `jcmd` beside it:
+
+```sh
+telltale run jvm_jfr --seam agent --pid 1234 --duration 30s --every 10s
+```
+
+Over HTTP, the same capture is a `POST /api/traces`:
+
+```json
+{"duration":"30s","every":"10s","traces":{"jvm_jfr":{"enabled":true,"target":{"seam":"agent","selector":{"service.name":"orders"}},"engine":"jfr","settings":"profile"}}}
+```
+
 <KindReference kind="jvm_jfr" />

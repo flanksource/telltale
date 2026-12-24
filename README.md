@@ -109,7 +109,7 @@ A run's detail has **Top**, **History**, **Tasks**, **Captures** and **Process d
 
 `POST` and `DELETE` run commands, so they take only same-origin requests, and `POST` takes only an `application/json` body. A start's `traces` compile as the entries of an inline definition named `adhoc` (each kind's params placed in the one typed list of its kind and seam that carries them all), so they are checked and labelled as a stored definition's are; any registered kind may be armed this way, a host kind such as `prometheus` included.
 
-See [SQL Server and JVM captures](docs/sqlserver-jvm.md) for XEvents, historical and live deadlocks, local JFR, and Java agent installation over SSH or Kubernetes.
+See [SQL Server captures](docs/sqlserver.md) for XEvents and historical and live deadlocks, [jvm_jfr](docs/traces/jvm_jfr.mdx) for local JFR, and [Install the Java agent](docs/java-agent.md) for SSH and Kubernetes.
 
 See [JVM diagnostics](docs/jvm-diagnostics-port.md) for JMX, OGNL/Groovy, watch/trace, class redefinition, hot extensions and the standalone diagnostic WAR.
 
