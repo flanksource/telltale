@@ -1,7 +1,7 @@
 //go:build js && wasm
 
 // Command transform-worker is pkg/proxy/transform as a Cloudflare Worker, for
-// the MCP gateway alone.
+// telltale's gateways alone.
 package main
 
 import (
@@ -23,8 +23,13 @@ func answer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var given cfworker.Transformed
-	value, err := transform.Evaluate(asked.Expression, asked.Variables)
-	if given.Value = value; err != nil {
+	var err error
+	if asked.Check != nil {
+		err = transform.Check(asked.Expression, asked.Check)
+	} else {
+		given.Value, err = transform.Evaluate(asked.Expression, asked.Variables)
+	}
+	if err != nil {
 		given.Error = err.Error()
 	}
 	w.Header().Set("Content-Type", "application/json")

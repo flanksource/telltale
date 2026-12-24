@@ -1,6 +1,6 @@
 # MCP gateway
 
-A Worker that stands between agents and MCP servers. An agent sends the token its platform signed for it. The gateway checks it, asks [Cedar](https://www.cedarpolicy.com), and sends what is permitted on with the server's real credential, which the agent never sees.
+A Worker that stands between agents and MCP servers. An agent sends the token its platform signed for it, or the one its app got when a [person signed in](#people). The gateway checks it, asks [Cedar](https://www.cedarpolicy.com), and sends what is permitted on with the server's real credential, which the agent never sees.
 
 An `EgressPolicy` opens a server: its address, its credential, who may use which tools and what is changed on the way are one document. Writing it to the gateway's database opens the server at `/<name>/mcp` for the next request, and deleting it closes the server. Neither needs a deployment.
 
@@ -36,7 +36,40 @@ printf "INSERT OR REPLACE INTO egress_policies (name, document) VALUES ('browser
 npx wrangler d1 execute mcp --remote --file add.sql
 ```
 
-An agent connects to `https://mcp.example.com/browser-use/mcp` with its token as `Authorization: Bearer`.
+An agent connects to `https://mcp.example.com/browser-use/mcp` with its token as `Authorization: Bearer`. A person gives that address to their app, such as Claude, and signs in.
+
+## People
+
+With `SIGN_IN`, people use the gateway from an app of theirs: Claude, an editor or anything else that speaks MCP's sign-in. The app needs only the address of a server. It finds the rest from there, and sends the person to a page that names the app and the server, then to Google, then back.
+
+```yaml
+policy: |
+  @id("staff")
+  permit (
+    principal is User,
+    action in [Action::"mcp:connect", Action::"browser-use/run_session"],
+    resource == Server::"browser-use"
+  )
+  when {
+    principal.issuer == "google" &&
+    principal has email && principal.email_verified && principal.email like "*@example.com" &&
+    context.client like "https://claude.ai/*"
+  };
+```
+
+- **A token is for one server.** One for `browser-use` opens nothing else here, and no server ever sees it, or Google's.
+- **An app has a document at an `https` address, which is its ID** ([client ID metadata documents](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/)). It gets answers only at the addresses in that document. An app that must register first cannot sign in.
+- **Policies decide at each request**, so a change counts from the next one. Somebody whom no policy lets use the server learns that as they sign in.
+- **Google is asked once.** A person who leaves the company keeps their access until their sign-in ends, 30 days at most, unless a policy or a deleted row ends it sooner.
+- An access token lasts 15 minutes, and the app replaces it by itself. A refresh token works once. When an old one comes back, two have it, so the sign-in ends for both.
+
+To end a person's sign-ins at once, delete them. Nothing else has to change:
+
+```sh
+npx wrangler d1 execute mcp --remote --command "DELETE FROM grants WHERE json_extract(claims, '$.email') = 'ada@example.com'"
+```
+
+The database has only hashes of tokens and codes, so reading it gives nobody access. It does have who signed in: the subject and claims that Google gives, such as name and email. They go 30 days after the sign-in, with the next one that anybody starts.
 
 ## Transforms
 
@@ -84,9 +117,10 @@ It is `pkg/proxy/mcp`, compiled from Go. `src/mcp.mjs` starts it for each reques
 
 | | |
 | --- | --- |
-| Principal | `Workload::"<issuer>/<subject>"`, where the issuer is its name in `ISSUERS`. It has the attributes `issuer` and `subject`, and a tag for each claim of its token that is text |
+| Principal | `Workload::"<issuer>/<subject>"`, where the issuer is its name in `ISSUERS`, or `User::"<provider>/<subject>"` for a person, with the provider's name in `SIGN_IN`. It has the attributes `issuer` and `subject`, and a tag for each claim of its token that is text. A `User` with an email also has `email` and `email_verified` |
 | Action | `mcp:connect` to use a server and list its tools, which every request needs. Then one for each tool, `<server>/<tool>` |
 | Resource | `Server::"<server>"` |
+| Context | `client`, the ID of the app that a person signed in to. A workload has none |
 
 - **Name tools to stay in control of what a server adds.** A rule that names tools permits those alone. A rule on the group, `action in Action::"browser-use"`, permits all of a server's tools, also those it adds later.
 - **A policy decides only for its own server.** It cannot permit another one's tools.
@@ -104,11 +138,12 @@ It speaks the MCP versions with sessions, up to 2025-11-25, and 2026-07-28, whic
 
 ## Deploying
 
-A release holds `mcp.js`, `mcp.wasm` and `mcp.sql`, and for transforms `transform.js` and `transform.wasm`. Deploy `mcp.js` without bundling, with `mcp.wasm` and your `policy.cedar` beside it as modules, as its own Worker: it should share nothing with the [Cloudflare gateway](README.md), which holds a token that can deploy. Create the table in `mcp.sql` first.
+A release holds `mcp.js`, `mcp.wasm` and `mcp.sql`, and for transforms `transform.js` and `transform.wasm`. Deploy `mcp.js` without bundling, with `mcp.wasm` and your `policy.cedar` beside it as modules, as its own Worker: it should share nothing with the [Cloudflare gateway](README.md), which holds a token that can deploy. Run `mcp.sql` in the database first. It adds the tables that are not there yet.
 
 | Binding | Contents |
 | --- | --- |
-| `DB` | The D1 database with the policies |
+| `DB` | The D1 database with the policies and sign-ins |
+| `SIGN_IN` | Who people sign in with, as below. Set this, `ISSUERS` or both |
 | `ISSUERS` | A JSON list of who signs the tokens it accepts, each with `name`, `issuer`, `audience` and optionally `jwks` and `require` |
 | `CREDENTIALS` | Optional. A JSON object with the credentials that policies can name. Each has the `origin` it may go to, the binding that holds its `secret`, and a `header` when it is not sent as a bearer token |
 | `TRANSFORMS` | Needed by policies with transforms. A service binding to the Worker below, with the entrypoint `Transforms` |
@@ -133,8 +168,25 @@ The binding of a secret is a Secrets Store secret or one of the Worker's own.
 
 Anybody can get a GitHub token for any audience, so always `require` your organization. For an issuer the Worker cannot reach, such as a private cluster, put the output of `kubectl get --raw /openid/v1/jwks` into `jwks` as text. It changes only with the cluster's signing key.
 
-**For transforms**, deploy `transform.js` with `transform.wasm` as another Worker, with no variables, secrets or route. It is apart because gomplate makes a program three times as large, and this way only requests that need it pay for that. It adds about 0.1 seconds to each transform, and never sees a credential.
+**For people**, make an OAuth client of the type "Web application" in the [Google Cloud console](https://console.cloud.google.com/auth/clients), with `https://mcp.example.com/callback` as its only redirect URI. Put its secret into the Secrets Store and the rest into `SIGN_IN`:
 
-`GET /health` answers 200 once the policy loads, the database answers and every credential can be read. It does not try them.
+```json
+{
+  "address": "https://mcp.example.com",
+  "provider": {
+    "name": "google",
+    "issuer": "https://accounts.google.com",
+    "client_id": "1234.apps.googleusercontent.com",
+    "secret": "GOOGLE_CLIENT_SECRET",
+    "require": {"hd": "example.com"}
+  }
+}
+```
 
-**The log** has a line for each decision, before the request is sent, and one for its result, with the caller, the server, the tool and the rules that decided. It never has a token, an argument or an answer. "Outcome unknown" means it was sent, but no answer came back. What `src/mcp.mjs` turns away is not logged.
+`secret` is the name of a binding, never the secret. `require` holds people to your Google Workspace. Without it, everybody with a Google account gets as far as the policies. Any provider that speaks OpenID Connect works in Google's place. A new secret ends only the sign-ins that are under way.
+
+**For transforms**, deploy `transform.js` with `transform.wasm` as another Worker, with no variables, secrets or route. The [Cloudflare gateway](README.md#transforms) can share it. It is apart because gomplate makes a program three times as large, and this way only requests that need it pay for that. It adds about 0.1 seconds to each transform, and never sees a credential.
+
+`GET /health` answers 200 once the policy loads, the database answers, every credential can be read and the sign-in provider can be reached. It does not try the credentials.
+
+**The log** has a line for each sign-in, whether or not it went through, and for each decision, before the request is sent, and one for its result, with the caller, the server, the tool and the rules that decided. It never has a token, a code, an argument or an answer. "Outcome unknown" means it was sent, but no answer came back. What `src/mcp.mjs` turns away is not logged.

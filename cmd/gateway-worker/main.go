@@ -6,6 +6,8 @@ package main
 
 import (
 	"context"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,12 +21,13 @@ import (
 	api "github.com/flanksource/telltale/pkg/proxy/cloudflare"
 	"github.com/flanksource/telltale/pkg/proxy/gateway"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
 const github = "https://token.actions.githubusercontent.com"
 
 func main() {
-	cfworker.Serve(build, func() error { _, err := token(); return err })
+	cfworker.Serve(build, ready)
 }
 
 func build() (http.Handler, error) {
@@ -40,9 +43,14 @@ func build() (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	transform, err := transforms()
+	if err != nil {
+		return nil, err
+	}
 	transport := fetch.NewClient().HTTPClient(fetch.RedirectModeManual).Transport
 	return gateway.New(gateway.Options{
 		Account: settings["ACCOUNT_ID"], Policies: policies, Token: token, Transport: transport, Buckets: buckets, Log: cfworker.Log[gateway.Entry],
+		Transform: transform, Evaluate: cfworker.Transform,
 		Verify: func(raw string) (*identity.Caller, error) {
 			issuer, err := identity.New(identity.Config{
 				Issuer: github, Audience: settings["AUDIENCE"], JWKS: github + "/.well-known/jwks",
@@ -54,6 +62,33 @@ func build() (http.Handler, error) {
 			return issuer.Verify(raw)
 		},
 	})
+}
+
+// ready reads the token, and has the transform compiled.
+func ready() error {
+	_, err := token()
+	transform, invalid := transforms()
+	return errors.Join(err, invalid, transform.Check(func(expression string, variables []string) error {
+		return cfworker.CheckTransform(context.Background(), expression, variables)
+	}))
+}
+
+// transforms is the optional variable TRANSFORM: an object with a request and
+// a response expression, as text or as JSON.
+func transforms() (*policy.HTTPTransform, error) {
+	raw := cloudflare.GetBinding("TRANSFORM")
+	if raw.IsUndefined() {
+		return nil, nil
+	}
+	document := raw.String()
+	if raw.Type() != js.TypeString {
+		document = js.Global().Get("JSON").Call("stringify", raw).String()
+	}
+	var transform policy.HTTPTransform
+	if err := json.Unmarshal([]byte(document), &transform, json.RejectUnknownMembers(true)); err != nil {
+		return nil, errors.New("TRANSFORM is not an object with a request and a response expression")
+	}
+	return &transform, nil
 }
 
 func token() (string, error) { return cfworker.Secret("CLOUDFLARE_TOKEN") }
@@ -89,11 +124,17 @@ var metadata = map[string]string{
 func (b bucket) Put(_ context.Context, key string, file io.Reader, size int64, header http.Header) error {
 	content := js.ValueOf("")
 	if size > 0 {
-		stream, ok := file.(interface{ GetRawJSBody() js.Value })
-		if !ok {
-			return api.NotSent{Err: fmt.Errorf("a %T is not the request's own stream", file)}
+		if stream, ok := file.(interface{ GetRawJSBody() js.Value }); ok {
+			content = stream.GetRawJSBody()
+		} else {
+			// A transform read it, and gives none that is large.
+			text, err := io.ReadAll(file)
+			if err != nil {
+				return api.NotSent{Err: fmt.Errorf("read the file: %w", err)}
+			}
+			content = js.Global().Get("Uint8Array").New(len(text))
+			js.CopyBytesToJS(content, text)
 		}
-		content = stream.GetRawJSBody()
 	}
 	described := map[string]any{}
 	for name, field := range metadata {

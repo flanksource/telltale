@@ -130,6 +130,19 @@ func CORS(next http.Handler) http.Handler {
 	})
 }
 
+type tokenResponse struct {
+	AccessToken  string `json:"access_token"`
+	TokenType    string `json:"token_type"`
+	ExpiresIn    int64  `json:"expires_in"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+}
+
+// WriteTokens answers with tokens. An empty refresh token is left out.
+func WriteTokens(w http.ResponseWriter, access, refresh string, seconds int64) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, tokenResponse{AccessToken: access, TokenType: "Bearer", ExpiresIn: seconds, RefreshToken: refresh})
+}
+
 type errorResponse struct {
 	Error       string `json:"error"`
 	Description string `json:"error_description,omitempty"`

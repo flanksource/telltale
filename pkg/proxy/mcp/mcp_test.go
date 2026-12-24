@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -102,7 +103,7 @@ var _ = Describe("Gateway", func() {
 				r.Body, r.ContentLength = io.NopCloser(strings.NewReader(string(text))), int64(len(text))
 				return upstream.Client().Transport.RoundTrip(r)
 			}),
-			Verify: func(raw string) (*identity.Caller, error) {
+			Verify: func(_ context.Context, raw, _ string) (*identity.Caller, error) {
 				if caller, ok := callers[raw]; ok {
 					return caller, nil
 				}
@@ -166,6 +167,63 @@ var _ = Describe("Gateway", func() {
 			{Event: "decision", Caller: job, Server: "browser-use", Method: "tools/call", Tool: "run_session", Allow: true, Rules: []string{"browser-use/app"}},
 			{Event: "result", Caller: job, Server: "browser-use", Method: "tools/call", Tool: "run_session", Allow: true, Rules: []string{"browser-use/app"}, Status: http.StatusOK},
 		}))
+	})
+
+	Describe("a person who signed in", func() {
+		const claude = "https://claude.ai/oauth/client.json"
+		person := func(claims jwt.MapClaims) *identity.Caller {
+			return &identity.Caller{Provider: "google", Subject: "1234", Client: claude, Claims: claims}
+		}
+		// open puts a server of one policy there.
+		open := func(policy string) *mcp.Gateway {
+			GinkgoHelper()
+			documents["wiki"] = `{"apiVersion": "telltale.flanksource.com/v1alpha1", "kind": "EgressPolicy", "metadata": {"name": "wiki"}, "spec": {"mcp": {"url": "https://wiki.example.com/mcp"}, "policy": ` + strconv.Quote(policy) + `}}`
+			gateway, err := mcp.New(options)
+			Expect(err).NotTo(HaveOccurred())
+			return gateway
+		}
+		const rule = `@id("staff") permit (principal is User, action == Action::"mcp:connect", resource)
+when { principal.issuer == "google" && principal has email && principal.email_verified && principal.email like "*@acme.com" && context has client && context.client like "https://claude.ai/*" };`
+
+		DescribeTable("is a User, with an email and the app that acts for them", func(caller *identity.Caller, permitted bool) {
+			gateway := open(rule)
+			Expect(gateway.Permits(context.Background(), caller, "wiki")).To(Equal(permitted))
+		},
+			Entry("who fits", person(jwt.MapClaims{"email": "ada@acme.com", "email_verified": true}), true),
+			Entry("of another company", person(jwt.MapClaims{"email": "ada@evil.com", "email_verified": true}), false),
+			Entry("whose email nobody checked", person(jwt.MapClaims{"email": "ada@acme.com"}), false),
+			Entry("without an email", person(jwt.MapClaims{}), false),
+			Entry("in another app", &identity.Caller{Provider: "google", Subject: "1234", Client: "https://evil.example.com/c.json", Claims: jwt.MapClaims{"email": "ada@acme.com", "email_verified": true}}, false),
+			Entry("who is a workload", &identity.Caller{Provider: "google", Subject: "1234", Claims: jwt.MapClaims{"email": "ada@acme.com", "email_verified": true}}, false),
+		)
+
+		It("may use only a server that is there", func() {
+			gateway := open(rule)
+			Expect(gateway.Has(context.Background(), "wiki")).To(BeTrue())
+			for _, name := range []string{"other", "../wiki", ""} {
+				Expect(gateway.Has(context.Background(), name)).To(BeFalse())
+				Expect(gateway.Permits(context.Background(), person(nil), name)).To(BeFalse())
+			}
+		})
+
+		It("is told where to sign in, for the server that they asked for", func() {
+			options.Challenge = func(name string) string { return "Bearer for " + name }
+			for _, token := range []string{"", "unknown"} {
+				w := answer(request(token, run))
+				Expect(w.Code).To(Equal(http.StatusUnauthorized))
+				Expect(w.Header()).To(HaveKeyWithValue("Www-Authenticate", []string{"Bearer for browser-use"}))
+			}
+		})
+
+		It("has a token checked for the server it is used at", func() {
+			var asked []string
+			options.Verify = func(_ context.Context, _, name string) (*identity.Caller, error) {
+				asked = append(asked, name)
+				return nil, errors.New("no")
+			}
+			answer(request("job", run))
+			Expect(asked).To(Equal([]string{"browser-use"}))
+		})
 	})
 
 	It("passes events on as they come", func() {

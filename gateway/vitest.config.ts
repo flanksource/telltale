@@ -17,5 +17,5 @@ export default defineConfig({
       },
     },
   ],
-  test: { name: "gateway", environment: "node", include: ["test/*.test.ts"] },
+  test: { name: "gateway", environment: "node", include: ["test/*.test.ts"], testTimeout: 30_000 /* a spec may start the runtime with 50 MB of programs */ },
 });

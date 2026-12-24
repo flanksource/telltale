@@ -4256,6 +4256,23 @@ spec:
                             signed by its CA
                           title: TLS
                           type: boolean
+                        transform:
+                          description: CEL expressions that change the requests no
+                            endpoint routes and their responses
+                          nullable: true
+                          properties:
+                            request:
+                              description: CEL expression whose value is the request
+                                to send. It has request and caller
+                              title: Request
+                              type: string
+                            response:
+                              description: CEL expression whose value is the response
+                                to give. It has response and request and caller
+                              title: Response
+                              type: string
+                          title: Transform
+                          type: object
                         upstreamCA:
                           description: PEM file of authorities the proxy trusts beside
                             the system roots under mitm

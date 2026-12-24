@@ -20,7 +20,9 @@ import (
 // with it takes three times the memory, for as long as a request lasts.
 type Transformation struct {
 	Expression string                    `json:"expression"`
-	Variables  map[string]jsontext.Value `json:"variables"`
+	Variables  map[string]jsontext.Value `json:"variables,omitempty"`
+	// Check has the expression only compiled, with these variables.
+	Check []string `json:"check,omitempty"`
 }
 
 type Transformed struct {
@@ -30,11 +32,21 @@ type Transformed struct {
 
 // Transform evaluates expression in the Worker bound as TRANSFORMS.
 func Transform(ctx context.Context, expression string, variables map[string]jsontext.Value) (jsontext.Value, error) {
+	return ask(ctx, Transformation{Expression: expression, Variables: variables})
+}
+
+// CheckTransform compiles expression there, with these variables and no others.
+func CheckTransform(ctx context.Context, expression string, variables []string) error {
+	_, err := ask(ctx, Transformation{Expression: expression, Check: variables})
+	return err
+}
+
+func ask(ctx context.Context, asked Transformation) (jsontext.Value, error) {
 	binding := cloudflare.GetBinding("TRANSFORMS")
 	if binding.IsUndefined() {
 		return nil, errors.New("TRANSFORMS is not bound")
 	}
-	question, err := json.Marshal(Transformation{expression, variables})
+	question, err := json.Marshal(asked)
 	if err != nil {
 		return nil, err
 	}

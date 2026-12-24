@@ -55,7 +55,7 @@ func newPoliciesCommand() *cobra.Command {
 				return err
 			}
 			for i := range loaded {
-				if err := errors.Join(loaded[i].Validate(), loaded[i].Spec.Transform.Check(transform.Check)); err != nil {
+				if err := errors.Join(loaded[i].Validate(), loaded[i].CheckTransform(transform.Check)); err != nil {
 					return fmt.Errorf("egress policy %s: %w", loaded[i].Name, err)
 				}
 			}

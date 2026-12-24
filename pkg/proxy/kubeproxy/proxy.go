@@ -20,6 +20,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/flanksource/telltale/pkg/proxy/intercept"
 	"github.com/flanksource/telltale/pkg/proxy/proxylog"
 )
 
@@ -76,6 +77,12 @@ type CommandEvent struct {
 // reverse proxy on a random localhost port, and returns the running Proxy.
 // Callers must Close it.
 func Start(kubeconfigPath string) (*Proxy, error) {
+	return StartWith(kubeconfigPath, intercept.Interceptor{})
+}
+
+// StartWith is Start with a transform of what passes. It is applied before the
+// cluster's credential is added, so its expressions never see that.
+func StartWith(kubeconfigPath string, transform intercept.Interceptor) (*Proxy, error) {
 	cfg, err := loadConfig(kubeconfigPath)
 	if err != nil {
 		return nil, fmt.Errorf("load kubeconfig: %w", err)
@@ -95,7 +102,7 @@ func Start(kubeconfigPath string) (*Proxy, error) {
 			r.Out.URL.Host = upstream.Host
 			r.Out.Host = upstream.Host
 		},
-		Transport: transport,
+		Transport: transform.RoundTripper(transport),
 	}
 
 	p := &Proxy{}

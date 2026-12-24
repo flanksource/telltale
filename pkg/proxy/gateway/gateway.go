@@ -16,6 +16,8 @@ import (
 	"github.com/flanksource/telltale/pkg/proxy/egress"
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/intercept"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
 const upstream = "https://api.cloudflare.com"
@@ -32,7 +34,11 @@ type Options struct {
 	Transport http.RoundTripper
 	// Buckets are used directly, so the real token needs no access to R2.
 	Buckets map[string]cloudflare.Bucket
-	Log     func(Entry)
+	// Transform changes requests before Policies decide on them, and their
+	// responses. Evaluate runs it.
+	Transform *policy.HTTPTransform
+	Evaluate  intercept.Evaluate
+	Log       func(Entry)
 }
 
 // Entry is one line of the log: a decision, and then its result. It never
@@ -63,13 +69,13 @@ func New(options Options) (http.Handler, error) {
 			Transport: func() (http.RoundTripper, error) {
 				return cloudflare.AttachBuckets(authenticated{g}, options.Account, options.Buckets), nil
 			},
-			Cloudflare: &egress.Cloudflare{Account: options.Account, Policies: options.Policies},
+			Cloudflare: &egress.Cloudflare{Account: options.Account, Policies: options.Policies, Transform: options.Transform, Evaluate: options.Evaluate},
 		}, nil
 	}
 	var err error
 	g.dispatcher, err = egress.New(connect, []endpoint.Policy{{
 		Name: "cloudflare", Connection: "connection://cloudflare", Inject: endpoint.Inject{Mode: endpoint.InjectReplace},
-	}}, nil)
+	}}, nil, nil)
 	return g, err
 }
 
@@ -107,12 +113,17 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	entry.Access, entry.Rules = decision.Access, decision.Rules
 	if decision.Status != 0 {
 		drain(r.Body)
-		g.refuse(w, entry, decision.Status, decision.Reason)
+		if entry.Reason = decision.Reason; decision.Cause != nil {
+			entry.Reason = decision.Cause.Error()
+		}
+		entry.Status = decision.Status
+		g.Log(entry)
+		answer(w, decision.Status, decision.Reason)
 		return
 	}
 	entry.Allow = true
 	g.Log(entry)
-	g.send(w, entry, decision.Transport, decision.Upstream)
+	g.send(w, entry, decision.Via(nil), decision.Upstream)
 }
 
 // maxDrained covers the uploads Wrangler makes.
@@ -133,7 +144,10 @@ func (g *gateway) send(w http.ResponseWriter, entry Entry, transport http.RoundT
 		entry.Status, entry.Reason = http.StatusBadGateway, "outcome unknown: "+err.Error()
 		told := "the request was allowed, but it failed, so Cloudflare may or may not have done it"
 		var unsent cloudflare.NotSent
-		if errors.As(err, &unsent) {
+		var failure *intercept.Failure
+		if errors.As(err, &failure) {
+			entry.Reason, told = failure.Error(), "the request was allowed and sent, but the answer could not be changed as the gateway says, so Cloudflare may have done it"
+		} else if errors.As(err, &unsent) {
 			entry.Reason, told = unsent.Error(), "the request was allowed, but the gateway could not send it, so nothing was changed"
 		}
 		g.Log(entry)

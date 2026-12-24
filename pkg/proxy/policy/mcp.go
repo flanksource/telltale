@@ -22,46 +22,6 @@ type MCP struct {
 	Credential string `json:"credential,omitempty" clicky:"title=Credential,desc=Name of the gateway's credential for this server; empty when it needs none"`
 }
 
-// Transform changes what passes between callers and an MCP server. Each is a CEL
-// expression with gomplate's functions, whose value takes the place of what it
-// was given. One that fails lets nothing pass.
-type Transform struct {
-	// Tools changes the list of tools, as the variable tools.
-	Tools string `json:"tools,omitempty" clicky:"title=Tools,desc=The list of tools that callers get; given tools, caller and server"`
-	// Request changes the params of every other request. Policies decide on
-	// what it makes of them, which is what is sent.
-	Request string `json:"request,omitempty" clicky:"title=Request,desc=The params sent to the server; given method, params, caller and server"`
-	// Response changes the result of every other request.
-	Response string `json:"response,omitempty" clicky:"title=Response,desc=The result that callers get; given result, method, params, caller and server"`
-}
-
-// The variables that each transform has.
-var (
-	ToolsVariables    = []string{"tools", "caller", "server"}
-	RequestVariables  = []string{"method", "params", "caller", "server"}
-	ResponseVariables = []string{"result", "method", "params", "caller", "server"}
-)
-
-// Check has check compile each expression there is, with its variables.
-func (t *Transform) Check(check func(expression string, variables []string) error) error {
-	if t == nil {
-		return nil
-	}
-	var errs []error
-	for _, each := range []struct {
-		name, expression string
-		variables        []string
-	}{{"tools", t.Tools, ToolsVariables}, {"request", t.Request, RequestVariables}, {"response", t.Response, ResponseVariables}} {
-		if each.expression == "" {
-			continue
-		}
-		if err := check(each.expression, each.variables); err != nil {
-			errs = append(errs, fmt.Errorf("spec.transform.%s: %w", each.name, err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
 // The name of an MCP server is part of its address and of its actions' names.
 var mcpName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$`)
 

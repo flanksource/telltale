@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flanksource/telltale/pkg/proxy/intercept"
 	"github.com/flanksource/telltale/pkg/proxy/proxylog"
 )
 
@@ -79,6 +80,12 @@ type ObservationEvent struct {
 // are added to forwarded requests (without removing existing ones — bearer
 // tokens and other headers from the client pass through untouched).
 func Start(name, upstreamURL string, inject map[string]string) (*Proxy, error) {
+	return StartWith(name, upstreamURL, inject, intercept.Interceptor{})
+}
+
+// StartWith is Start with a transform of the HTTP requests and responses that
+// pass. It is applied before inject, so its expressions never see that.
+func StartWith(name, upstreamURL string, inject map[string]string, transform intercept.Interceptor) (*Proxy, error) {
 	upstream, err := url.Parse(upstreamURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse upstream %q: %w", upstreamURL, err)
@@ -98,10 +105,8 @@ func Start(name, upstreamURL string, inject map[string]string) (*Proxy, error) {
 			r.Out.URL.Scheme = upstream.Scheme
 			r.Out.URL.Host = upstream.Host
 			r.Out.Host = upstream.Host
-			for k, v := range p.inject {
-				r.Out.Header.Set(k, v)
-			}
 		},
+		Transport: transform.RoundTripper(injecting(p.inject)),
 	}
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -123,6 +128,17 @@ func Start(name, upstreamURL string, inject map[string]string) (*Proxy, error) {
 	srv.Start()
 	p.server = srv
 	return p, nil
+}
+
+// injecting are the headers added to each request as it is sent.
+type injecting map[string]string
+
+func (headers injecting) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	for name, value := range headers {
+		r.Header.Set(name, value)
+	}
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 // URL is the proxy endpoint *with the upstream's path appended*. The MCP

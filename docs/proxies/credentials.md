@@ -147,6 +147,80 @@ An `EgressPolicy` says which callers can do what. Put it in the same file as the
 | `model/claude-*:call` | Calling models whose name starts with `claude-` |
 | `v1/orders/**:GET` | `GET` on anything under `/v1/orders` of an `http` connection |
 
+## Change requests and responses
+
+`spec.transform` changes what passes between a policy's callers and the endpoints that its rules name. Each expression is [CEL](https://cel.dev) with [gomplate](https://github.com/flanksource/gomplate)'s functions, and its value takes the place of the request or response.
+
+```yaml
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata: {name: assistants}
+spec:
+  definitionRef: agent-egress
+  principals:
+    - {provider: k8s, subject: "system:serviceaccount:agents:*"}
+  rules:
+    - endpoints: [claude]
+      actions: ["model/claude-haiku-*:call"]
+  transform:
+    # Use the small model, whatever the caller asks for.
+    request: |
+      has(request.body) ? request.merge({"body": request.body.merge({"model": "claude-haiku-5"})}) : request
+    # Say who asked, to whoever reads the answer.
+    response: |
+      response.merge({"headers": response.headers.merge({"x-asked-by": caller.subject})})
+```
+
+| Variable | Contents |
+| --- | --- |
+| `request` | `method`, `scheme`, `host`, `path`, `query`, `headers` and `body`. In `response`, it is the request that was sent, without its body |
+| `response` | `status`, `headers` and `body` |
+| `caller` | `issuer`, `subject` and `claims`. Empty when the proxy doesn't identify callers |
+| `endpoint` | The endpoint's name. Empty when no endpoint routes the request |
+
+- **The rules decide on what `request` gives.** A transform can't reach anything that they don't permit, or another endpoint. `scheme` and `host` can't be changed.
+- **An expression that fails lets nothing through.** The caller gets a `403` for a request and a `502` for a response. A field that isn't there is a failure: ask with `has(request.body)`, or `request.query.?page.orValue("1")`. To refuse a request on purpose, use `test.Fail(["why"])`. The recording says which expression failed, but not on what.
+- **Give a whole request or response.** Start from the one that you were given, with `merge` or `omit`. A header or query parameter that is missing, or `null`, is removed.
+- **Names of headers are in lowercase.** A header or query parameter that is there more than once is a list.
+- **Credentials stay out of sight.** The headers that recordings blank, such as `Authorization`, cookies and `X-Api-Key`, are neither given nor accepted. They pass unchanged, and Telltale adds the real credential last.
+- **Several policies can apply.** Every policy for the caller that names the endpoint takes part, whichever one permits the request. They change requests in the order of their names, and responses in reverse.
+
+### Bodies
+
+`body` is an object or a list for JSON, and text for other text. Some bodies are not read. They pass unchanged, and `unread` says why:
+
+| `unread` | Body |
+| --- | --- |
+| `stream` | It may never end: events, such as an AI service's streamed answer, a Kubernetes watch, a log that is followed, or a WebSocket |
+| `binary` | It isn't text |
+| `encoded` | It is compressed. Telltale asks servers for responses that it can read |
+| `large` | It is over 8 MiB |
+
+An expression that reads `body` therefore fails on these, so nothing gets past it unread. To let them through, check `has(response.body)` first.
+
+:::warning
+A changed body breaks a signature over it, as [AWS](/proxies/aws) requests and webhooks have.
+:::
+
+### Without endpoints
+
+A proxy can have a `transform` of its own, for the requests that no endpoint routes. It needs `mode: mitm`, and applies to the servers that `hosts` includes:
+
+```yaml
+spec:
+  proxy:
+    http:
+      - mode: mitm
+        hosts: [api.example.com]
+        transform:
+          request: |
+            request.merge({"headers": request.headers.merge({"x-team": "platform"})})
+```
+
+`telltale definitions validate` compiles the expressions of both, and `telltale policies validate` those of a policy.
+
+The recording has what the client sent and what it got.
+
 ## See what was decided
 
 Each request is recorded with the caller, the decision and the rule that made it, and with the placeholder instead of the credential. The caller gets the reason too:
@@ -157,7 +231,7 @@ Each request is recorded with the caller, the decision and the rule that made it
 
 | Status | Meaning |
 | --- | --- |
-| `403` | No rule permits it, a rule forbids it, or the placeholder was in the wrong place |
+| `403` | No rule permits it, a rule forbids it, a transform refuses it, or the placeholder was in the wrong place |
 | `407` | The caller's token is missing, wrong or expired. Reconnect with a new one |
 
 To let GitHub Actions deploy to Cloudflare in this way, use the [Cloudflare gateway](/cloudflare-gateway). To give agents an MCP server without its credential, use the [MCP gateway](https://github.com/flanksource/telltale/blob/main/gateway/MCP.md).

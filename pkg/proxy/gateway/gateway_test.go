@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"maps"
@@ -27,6 +28,8 @@ import (
 	"github.com/flanksource/telltale/pkg/proxy/cloudflare"
 	"github.com/flanksource/telltale/pkg/proxy/gateway"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/policy"
+	"github.com/flanksource/telltale/pkg/proxy/transform"
 )
 
 func TestGateway(t *testing.T) {
@@ -191,6 +194,62 @@ var _ = Describe("Gateway", func() {
 			Expect(last.authorization).To(Equal("Bearer the-real-token"))
 		}
 		Expect(reached).To(HaveLen(len(requests)))
+	})
+
+	Describe("with a transform", func() {
+		const query = accounts + "/d1/database/8dd73741-d5a8-491d-b9ab-7dd272b89cb8/query"
+		using := func(request, response string) {
+			options.Transform = &policy.HTTPTransform{Request: request, Response: response}
+			options.Evaluate = func(_ context.Context, expression string, variables map[string]jsontext.Value) (jsontext.Value, error) {
+				return transform.Evaluate(expression, variables)
+			}
+		}
+
+		It("decides on what it makes, and answers with what it makes of the response", func() {
+			using(`request.toJSON().contains("eyJ") ? test.Fail(["it sees the token"]) : request.merge({"body": {"sql": request.body.sql + " LIMIT 5"}})`,
+				`response.merge({"body": response.body.merge({"by": caller.subject})})`)
+			w := call("POST", query, strings.NewReader(`{"sql":"SELECT 1"}`), sign(nil, key), "Content-Type", "application/json")
+			Expect(w.Code).To(Equal(200), w.Body.String())
+			Expect(w.Body.String()).To(MatchJSON(`{"success":true,"by":"repo:acme/app:environment:production"}`))
+			Expect(reached).To(Equal([]sent{{"POST https://api.cloudflare.com" + query, "Bearer the-real-token", `{"sql":"SELECT 1 LIMIT 5"}`}}))
+
+			using(`request.merge({"path": request.path.replace("8dd73741-d5a8-491d-b9ab-7dd272b89cb8", "other")})`, "")
+			w = call("POST", query, strings.NewReader(`{"sql":"SELECT 1"}`), sign(nil, key), "Content-Type", "application/json")
+			Expect(w.Code).To(Equal(403))
+			Expect(reason(w)).To(ContainSubstring("may not d1:query D1Database other"))
+		})
+
+		It("lets nothing pass when it fails, and logs why without quoting anything", func() {
+			using(`test.Fail([request.body.sql])`, "")
+			w := call("POST", query, strings.NewReader(`{"sql":"SELECT secret"}`), sign(nil, key), "Content-Type", "application/json")
+			Expect(w.Code).To(Equal(403))
+			Expect(reason(w)).To(Equal("telltale gateway: the gateway does not let this request through"))
+			Expect(log[0].Reason).To(And(ContainSubstring("the request transform of the gateway"), Not(ContainSubstring("SELECT"))))
+			Expect(reached).To(BeEmpty())
+
+			using("", `response.merge({"body": response.body.missing})`)
+			w = call("POST", query, strings.NewReader(`{"sql":"SELECT 1"}`), sign(nil, key), "Content-Type", "application/json")
+			Expect(w.Code).To(Equal(502))
+			Expect(reason(w)).To(ContainSubstring("Cloudflare may have done it"))
+			Expect(log[2].Reason).To(ContainSubstring("the response transform of the gateway"))
+		})
+
+		It("leaves an upload as it is", func() {
+			using(`request`, `response`)
+			w := call("PUT", accounts+"/r2/buckets/files/objects/releases/v1/a", strings.NewReader("\x00file"), sign(nil, key), "Content-Type", "application/octet-stream")
+			Expect(w.Code).To(Equal(200), w.Body.String())
+			Expect(reached[0].body).To(Equal("\x00file"))
+		})
+
+		It("must be one for HTTP, with something to evaluate it", func() {
+			using("request", "")
+			options.Evaluate = nil
+			_, err := gateway.New(options)
+			Expect(err).To(MatchError(ContainSubstring("nothing here can evaluate")))
+			using("", "")
+			_, err = gateway.New(options)
+			Expect(err).To(MatchError(ContainSubstring("neither request nor response")))
+		})
 	})
 
 	DescribeTable("refuses a token",
