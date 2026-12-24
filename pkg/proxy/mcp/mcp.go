@@ -1,6 +1,7 @@
 // Package mcp is a gateway to MCP servers over Streamable HTTP. A caller sends
-// its workload identity token, and gets what Cedar policies allow done with a
-// credential of the server's that it never sees. A server is there for as long
+// its workload identity token, or the one a person's app got when they signed
+// in, and gets what Cedar policies allow done with a credential of the server's
+// that it never sees. A server is there for as long
 // as an EgressPolicy with its name is.
 package mcp
 
@@ -48,8 +49,11 @@ type Options struct {
 	// Credential is one that a policy names. It is asked for each request that
 	// is permitted: whoever supplies it keeps it for as long as it lasts.
 	Credential func(ctx context.Context, name string) (Header, error)
-	// Verify checks a caller's token.
-	Verify func(raw string) (*identity.Caller, error)
+	// Verify checks a caller's token for one server.
+	Verify func(ctx context.Context, raw, server string) (*identity.Caller, error)
+	// Challenge is the WWW-Authenticate header for a server that people sign in
+	// to. Without one, it is a plain "Bearer".
+	Challenge func(server string) string
 	// Transform evaluates a CEL expression of a policy, as transform.Evaluate
 	// does. Without one, a server whose policy has transforms is closed.
 	Transform func(ctx context.Context, expression string, variables map[string]jsontext.Value) (jsontext.Value, error)
@@ -74,7 +78,8 @@ type Entry struct {
 	Status int               `json:"status,omitempty"`
 }
 
-type gateway struct{ Options }
+// Gateway answers for the servers.
+type Gateway struct{ Options }
 
 // upstream is the server a request is for.
 type upstream struct {
@@ -87,16 +92,16 @@ type upstream struct {
 }
 
 // New is a gateway to the servers of the policies it finds.
-func New(options Options) (http.Handler, error) {
+func New(options Options) (*Gateway, error) {
 	if options.Find == nil || options.Policies == nil || options.Credential == nil || options.Verify == nil || options.Transport == nil || options.Log == nil {
 		return nil, errors.New("an MCP gateway needs a way to find policies and credentials, policies of its own, a verifier, a transport and a log")
 	}
-	return &gateway{options}, nil
+	return &Gateway{options}, nil
 }
 
 // find is the server called name. A policy that does not hold up closes its
 // server, and no other.
-func (g *gateway) find(ctx context.Context, name string) (upstream, error) {
+func (g *Gateway) find(ctx context.Context, name string) (upstream, error) {
 	broken := func(err error) error {
 		return &failure{refusal: refuse(http.StatusInternalServerError, codeInvalid, "the policy of %s cannot be used; see the gateway's log", name), cause: fmt.Sprintf("the policy of %s: %s", name, err)}
 	}
@@ -136,7 +141,7 @@ func (g *gateway) find(ctx context.Context, name string) (upstream, error) {
 
 var errNoServer = refuse(http.StatusNotFound, codeInvalid, "there is no MCP server at this address")
 
-func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	entry := Entry{Event: "decision"}
 	to, m, err := g.judge(r, &entry)
 	if err != nil {
@@ -150,7 +155,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // judge finds the server a request is for and the message it carries, and
 // refuses whatever the policies do not permit.
-func (g *gateway) judge(r *http.Request, entry *Entry) (to upstream, m message, err error) {
+func (g *Gateway) judge(r *http.Request, entry *Entry) (to upstream, m message, err error) {
 	// A page that got hold of a token must not be able to use it here.
 	if r.Header.Get("Origin") != "" {
 		return to, m, refuse(http.StatusForbidden, codeInvalid, "requests from web pages are not accepted")
@@ -159,14 +164,16 @@ func (g *gateway) judge(r *http.Request, entry *Entry) (to upstream, m message, 
 	if !strings.EqualFold(scheme, "Bearer") || token == "" {
 		return to, m, refuse(http.StatusUnauthorized, codeInvalid, "send a workload identity token as a bearer token")
 	}
-	caller, err := g.Verify(token)
+	name, found := serverOf(r)
+	caller, err := g.Verify(r.Context(), token, name)
 	if err != nil {
 		return to, m, refuse(http.StatusUnauthorized, codeInvalid, "the token was not accepted: %s", err)
 	}
 	entry.Caller = map[string]string{"issuer": caller.Provider, "sub": caller.Subject}
-
-	name, found := strings.CutSuffix(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/mcp")
-	if !found || !policy.ValidMCPName(name) || r.URL.RawQuery != "" {
+	if caller.Client != "" {
+		entry.Caller["client"] = caller.Client
+	}
+	if !found || r.URL.RawQuery != "" {
 		return to, m, errNoServer
 	}
 	entry.Server = name
@@ -207,19 +214,71 @@ func (g *gateway) judge(r *http.Request, entry *Entry) (to upstream, m message, 
 	return to, m, nil
 }
 
+// serverOf is the name in the address of a request, /<name>/mcp.
+func serverOf(r *http.Request) (name string, found bool) {
+	name, found = strings.CutSuffix(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/mcp")
+	if !found || !policy.ValidMCPName(name) {
+		return "", false
+	}
+	return name, true
+}
+
+// Has reports whether there is a server called name.
+func (g *Gateway) Has(ctx context.Context, name string) (bool, error) {
+	if !policy.ValidMCPName(name) {
+		return false, nil
+	}
+	_, err := g.find(ctx, name)
+	if errors.Is(err, errNoServer) {
+		return false, nil
+	}
+	return err == nil, cause(err)
+}
+
+// Permits reports whether the policies let caller use a server at all, so that
+// a person who may not learns it as they sign in.
+func (g *Gateway) Permits(ctx context.Context, caller *identity.Caller, name string) (bool, error) {
+	if !policy.ValidMCPName(name) {
+		return false, nil
+	}
+	to, err := g.find(ctx, name)
+	if errors.Is(err, errNoServer) {
+		return false, nil
+	}
+	if err != nil {
+		return false, cause(err)
+	}
+	to.caller = caller
+	return to.asks(&Entry{}).permit("mcp:connect"), nil
+}
+
+// cause is what the log has of an error, in place of what a caller is told.
+func cause(err error) error {
+	var failed *failure
+	if errors.As(err, &failed) {
+		return errors.New(failed.cause)
+	}
+	return err
+}
+
 // asking puts one caller's actions on one server to its policies.
 type asking struct {
 	to        upstream
 	entry     *Entry
 	principal cedargo.EntityUID
 	entities  cedargo.EntityMap
+	context   cedargo.Record
 }
 
 func (u upstream) asks(entry *Entry) asking {
 	principal, entities := describe(u.caller)
 	at := cedargo.NewEntityUID("Server", cedargo.String(u.name))
 	entities[at] = cedargo.Entity{UID: at}
-	return asking{to: u, entry: entry, principal: principal, entities: entities}
+	context := cedargo.RecordMap{}
+	if u.caller.Client != "" {
+		context["client"] = cedargo.String(u.caller.Client)
+	}
+	return asking{to: u, entry: entry, principal: principal, entities: entities, context: cedargo.NewRecord(context)}
 }
 
 // permit asks whether the caller may do action. Each tool is an action of its
@@ -231,7 +290,7 @@ func (a asking) permit(action string) bool {
 	if strings.HasPrefix(action, a.to.name+"/") {
 		a.entities[uid] = cedargo.Entity{UID: uid, Parents: cedargo.NewEntityUIDSet(cedargo.NewEntityUID("Action", cedargo.String(a.to.name)))}
 	}
-	decision := a.to.policies.Decide(a.entities, cedargo.Request{Principal: a.principal, Action: uid, Resource: cedargo.NewEntityUID("Server", cedargo.String(a.to.name))})
+	decision := a.to.policies.Decide(a.entities, cedargo.Request{Principal: a.principal, Action: uid, Resource: cedargo.NewEntityUID("Server", cedargo.String(a.to.name)), Context: a.context})
 	if !decision.Allow {
 		a.entry.Rules = nil
 	}
@@ -241,11 +300,21 @@ func (a asking) permit(action string) bool {
 	return decision.Allow
 }
 
-// describe is a caller as policies see it: its issuer's name and its subject,
-// and as tags every claim that is a string.
+// describe is a caller as policies see it: a User who signed in, or a Workload.
+// It has its issuer's name and its subject, and as tags every claim that is a
+// string. A User also has the email that the provider gives, and whether it
+// checked it.
 func describe(caller *identity.Caller) (cedargo.EntityUID, cedargo.EntityMap) {
 	// Escaped, so no subject of one issuer can be taken for another's.
-	uid := cedargo.NewEntityUID("Workload", cedargo.String(url.PathEscape(caller.Provider)+"/"+caller.Subject))
+	kind, attributes := cedargo.EntityType("Workload"), cedargo.RecordMap{"issuer": cedargo.String(caller.Provider), "subject": cedargo.String(caller.Subject)}
+	if caller.Client != "" {
+		kind = "User"
+		if email, ok := caller.Claims["email"].(string); ok && email != "" {
+			verified, _ := caller.Claims["email_verified"].(bool)
+			attributes["email"], attributes["email_verified"] = cedargo.String(email), cedargo.Boolean(verified)
+		}
+	}
+	uid := cedargo.NewEntityUID(kind, cedargo.String(url.PathEscape(caller.Provider)+"/"+caller.Subject))
 	claims := cedargo.RecordMap{}
 	for name, value := range caller.Claims {
 		if text, ok := value.(string); ok {
@@ -254,7 +323,7 @@ func describe(caller *identity.Caller) (cedargo.EntityUID, cedargo.EntityMap) {
 	}
 	return uid, cedargo.EntityMap{uid: {
 		UID: uid, Tags: cedargo.NewRecord(claims),
-		Attributes: cedargo.NewRecord(cedargo.RecordMap{"issuer": cedargo.String(caller.Provider), "subject": cedargo.String(caller.Subject)}),
+		Attributes: cedargo.NewRecord(attributes),
 	}}
 }
 
@@ -267,7 +336,7 @@ var (
 
 const mirroredParam = "Mcp-Param-"
 
-func (g *gateway) send(w http.ResponseWriter, r *http.Request, entry Entry, to upstream, m message) {
+func (g *Gateway) send(w http.ResponseWriter, r *http.Request, entry Entry, to upstream, m message) {
 	entry.Event = "result"
 	fail := func(reason, told string) {
 		g.refuse(w, r, entry, m, &failure{refusal: refuse(http.StatusBadGateway, codeInvalid, "%s", told), cause: reason})
@@ -349,7 +418,7 @@ func (g *gateway) send(w http.ResponseWriter, r *http.Request, entry Entry, to u
 
 // authenticate is the credential a server's policy names, or none without one.
 // It goes only where whoever supplied it said, whatever address a policy has.
-func (g *gateway) authenticate(ctx context.Context, to upstream) (Header, error) {
+func (g *Gateway) authenticate(ctx context.Context, to upstream) (Header, error) {
 	if to.credential == "" {
 		return Header{}, nil
 	}
@@ -376,7 +445,7 @@ type failure struct {
 func (f *failure) Unwrap() error { return f.refusal }
 
 // refuse answers with a JSON-RPC error, so that a client can say why.
-func (g *gateway) refuse(w http.ResponseWriter, r *http.Request, entry Entry, m message, err error) {
+func (g *Gateway) refuse(w http.ResponseWriter, r *http.Request, entry Entry, m message, err error) {
 	given := refuse(http.StatusInternalServerError, codeInvalid, "the gateway failed")
 	errors.As(err, &given)
 	status := given.status
@@ -395,7 +464,11 @@ func (g *gateway) refuse(w http.ResponseWriter, r *http.Request, entry Entry, m 
 	g.Log(entry)
 	switch status {
 	case http.StatusUnauthorized:
-		w.Header().Set("WWW-Authenticate", "Bearer")
+		challenge := "Bearer"
+		if name, found := serverOf(r); found && g.Challenge != nil {
+			challenge = g.Challenge(name)
+		}
+		w.Header().Set("WWW-Authenticate", challenge)
 	case http.StatusMethodNotAllowed:
 		w.Header().Set("Allow", "POST, DELETE")
 	}

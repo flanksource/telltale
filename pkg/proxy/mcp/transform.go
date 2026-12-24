@@ -20,7 +20,7 @@ const maxAnswer = 8 << 20
 
 // evaluate has a transform make a new value of some variables, beside those
 // that each has.
-func (g *gateway) evaluate(ctx context.Context, to upstream, expression string, variables map[string]jsontext.Value) (jsontext.Value, error) {
+func (g *Gateway) evaluate(ctx context.Context, to upstream, expression string, variables map[string]jsontext.Value) (jsontext.Value, error) {
 	caller, err := intercept.Caller(to.caller)
 	if err != nil {
 		return nil, err
@@ -58,7 +58,7 @@ func orEmpty(raw jsontext.Value) jsontext.Value {
 
 // transformRequest is the message with the params that the policy's transform
 // makes of them. Its _meta stays, because the headers repeat it.
-func (g *gateway) transformRequest(ctx context.Context, to upstream, m message) (message, error) {
+func (g *Gateway) transformRequest(ctx context.Context, to upstream, m message) (message, error) {
 	if to.transform.Request == "" || m.id == nil || m.method == "" || m.method == listTools {
 		return m, nil
 	}
@@ -103,7 +103,7 @@ type changing struct {
 }
 
 // changes is what the policy does to the answer to m, or nil when nothing.
-func (g *gateway) changes(ctx context.Context, to upstream, m message) *changing {
+func (g *Gateway) changes(ctx context.Context, to upstream, m message) *changing {
 	switch {
 	case m.id == nil || m.method == "":
 		return nil

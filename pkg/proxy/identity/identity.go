@@ -100,6 +100,9 @@ type Caller struct {
 	Subject   string
 	Claims    jwt.MapClaims
 	ExpiresAt time.Time
+	// Client is the ID of the app that a person signed in to, which acts for
+	// them. It is empty for a workload, which brings a token of its own.
+	Client string
 }
 
 // Expired reports whether the caller's token has expired at now.
