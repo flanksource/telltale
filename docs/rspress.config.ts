@@ -53,6 +53,7 @@ export default defineConfig({
             { text: 'Active operation profiles', link: '/traces/profiles' },
             { text: 'Resource monitoring rules', link: '/rules' },
             { text: 'SQL Server and JVM captures', link: '/sqlserver-jvm' },
+            { text: 'Cloudflare gateway', link: '/cloudflare-gateway' },
           ],
         },
         {
