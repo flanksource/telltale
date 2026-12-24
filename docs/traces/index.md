@@ -2,7 +2,7 @@
 
 Each trace kind records a particular source. Run one with `telltale run <kind>`, or combine captures using `telltale trace run --trace`. Run `telltale run <kind> --help` for the complete, schema-derived flags for your installed version.
 
-The target seam determines what is observed: `process` follows a command or PID, `host` observes host resources or remote services, `connection` uses a configured database, `proxy` routes a command through a local proxy, `agent` observes an instrumented agent, and `self` observes Telltale's own instrumented sources. A self capture does not automatically record the command's activity.
+The target [seam](/concepts/seams) determines what is observed: `process` follows a command or PID, `host` observes host resources or remote services, `connection` uses a configured database, `proxy` routes a command through a local proxy, `agent` observes an instrumented agent, and `self` observes Telltale's own instrumented sources. A self capture does not automatically record the command's activity.
 
 | Kind | Records |
 | --- | --- |

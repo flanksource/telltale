@@ -46,6 +46,24 @@ export default defineConfig({
           ],
         },
         {
+          text: 'Concepts',
+          items: [
+            { text: 'Runs and records', link: '/concepts/runs' },
+            { text: 'Seams', link: '/concepts/seams' },
+            { text: 'Connections', link: '/concepts/connections' },
+            { text: 'Trace definitions', link: '/concepts/definitions' },
+            { text: 'How proxies work', link: '/concepts/proxies' },
+          ],
+        },
+        {
+          text: 'Proxies',
+          items: [
+            { text: 'Record HTTP', link: '/proxies/http' },
+            { text: 'Record PostgreSQL', link: '/proxies/postgres' },
+            { text: 'Give access without credentials', link: '/proxies/credentials' },
+          ],
+        },
+        {
           text: 'Guides',
           items: [
             { text: 'Web workspace', link: '/web-ui' },
