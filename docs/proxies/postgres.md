@@ -41,9 +41,13 @@ Without `--params`, a prepared statement shows `$1` in place of its value. Value
 
 Telltale stops recording after 20,000 statements, and marks the run as truncated. Change that with `--max-statements`. The command keeps working, as it does with a single message over 1 MiB, which is passed on but not recorded.
 
-:::note
-`--min-duration` and `--connections` have no effect on the proxy: every statement is recorded. They apply when an [agent](/concepts/seams) records SQL.
-:::
+### Record only slow statements
+
+```sh
+telltale run pg_proxy --env ORDERS_DB_URL --min-duration 100ms -- ./server
+```
+
+Faster statements aren't recorded, even if they fail. They don't count towards the maximum either. A failed connection is always recorded. In a definition, use `minDuration: 100ms`.
 
 ## Encryption
 

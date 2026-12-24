@@ -51,17 +51,18 @@ func (p Options) Validate() error {
 			return errors.New("connections must not name a blank connection")
 		}
 	}
-	_, err := p.minimum()
+	_, err := ParseMinDuration(p.MinDuration)
 	return err
 }
 
-func (p Options) minimum() (time.Duration, error) {
-	if p.MinDuration == "" {
+// ParseMinDuration reads a minDuration; empty records every statement.
+func ParseMinDuration(value string) (time.Duration, error) {
+	if value == "" {
 		return 0, nil
 	}
-	minimum, err := time.ParseDuration(p.MinDuration)
+	minimum, err := time.ParseDuration(value)
 	if err != nil || minimum < 0 {
-		return 0, fmt.Errorf("minDuration %q is not a duration such as 100ms", p.MinDuration)
+		return 0, fmt.Errorf("minDuration %q is not a duration such as 100ms", value)
 	}
 	return minimum, nil
 }

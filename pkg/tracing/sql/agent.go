@@ -49,7 +49,7 @@ func decodeAgentStatement(raw json.RawMessage) (StatementRow, error) {
 }
 
 func agentArmParams(p Params) (json.RawMessage, error) {
-	minimum, err := p.minimum()
+	minimum, err := ParseMinDuration(p.MinDuration)
 	if err != nil {
 		return nil, err
 	}

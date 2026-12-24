@@ -14,6 +14,7 @@ import (
 
 	"github.com/flanksource/commons-db/connection/sqlobserve"
 	"github.com/flanksource/telltale/pkg/tracing"
+	tracesql "github.com/flanksource/telltale/pkg/tracing/sql"
 )
 
 // Postgres startup codes that arrive in place of a StartupMessage. The proxy
@@ -39,6 +40,7 @@ type proxy struct {
 	dsn      *url.URL // the resolved upstream DSN, rewritten for the child
 	listener net.Listener
 	emit     func(sqlobserve.Statement)
+	minimum  time.Duration // how long a statement must run to be emitted
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -54,12 +56,16 @@ type proxy struct {
 // connections: the proxy answers a client's SSLRequest with a refusal and
 // dials the upstream in the clear.
 func startProxy(params Params, dsn *url.URL, emit func(sqlobserve.Statement)) (*proxy, error) {
+	minimum, err := tracesql.ParseMinDuration(params.MinDuration)
+	if err != nil {
+		return nil, err
+	}
 	listener, err := tracing.Listen("sql proxy", params.listenAddress())
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &proxy{params: params, upstream: upstreamAddr(dsn), dsn: dsn, listener: listener, emit: emit, ctx: ctx, cancel: cancel}
+	p := &proxy{params: params, upstream: upstreamAddr(dsn), dsn: dsn, listener: listener, emit: emit, minimum: minimum, ctx: ctx, cancel: cancel}
 	p.wg.Add(1)
 	go p.serve()
 	return p, nil
@@ -157,7 +163,7 @@ func (p *proxy) handle(client net.Conn) {
 		return
 	}
 
-	session := newPGSession(p.params.Connection, p.params.Params, p.emit)
+	session := newPGSession(p.params.Connection, p.params.Params, p.emitSlow)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -181,6 +187,14 @@ func (p *proxy) handle(client net.Conn) {
 	_, _ = io.Copy(io.MultiWriter(&pgSniffer{onMessage: session.backend}, client), server)
 	<-done
 	session.flush()
+}
+
+// emitSlow emits a statement that ran for minimum. A failed connection ran
+// nothing, so handle emits it whatever the minimum.
+func (p *proxy) emitSlow(statement sqlobserve.Statement) {
+	if statement.Duration >= p.minimum {
+		p.emit(statement)
+	}
 }
 
 // negotiateStartup forwards the client's StartupMessage, refusing any TLS or

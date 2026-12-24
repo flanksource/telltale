@@ -16,7 +16,6 @@ import (
 type UnifiedParams struct {
 	Params
 	Connections []string `json:"connections,omitempty" clicky:"title=Connections,desc=Connections to observe; left out: self in telltale and every connection (* and self) of an attached process"`
-	MinDuration string   `json:"minDuration,omitempty" clicky:"title=Minimum duration,desc=Record statements that ran at least this long"`
 }
 
 func (p UnifiedParams) sqlParams() tracesql.Params {

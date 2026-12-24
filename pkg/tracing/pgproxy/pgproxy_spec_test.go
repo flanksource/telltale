@@ -102,6 +102,9 @@ func (f *fakePostgres) handle(conn net.Conn) {
 }
 
 func answer(backend *pgproto3.Backend, sql string) {
+	if strings.Contains(sql, "slow") {
+		time.Sleep(600 * time.Millisecond)
+	}
 	switch {
 	case sql == "fail":
 		backend.Send(&pgproto3.ErrorResponse{Severity: "ERROR", Message: `relation "missing" does not exist`})
@@ -277,6 +280,35 @@ var _ = Describe("pg_proxy trace kind", func() {
 		Expect(string(info.Summary)).To(ContainSubstring(`"truncated":true`))
 	})
 
+	It("stores only statements that ran for minDuration, which alone count toward maxStatements", func() {
+		managed, exports := start(paramsFor(`, "minDuration": "500ms", "maxStatements": 1`))
+		client := dialProxy(net.JoinHostPort(exports["PGHOST"], exports["PGPORT"]))
+		client.query("SELECT 1")
+		client.query("fail")
+		client.query("SELECT slow FROM users")
+		managed.Session().Stop("spec")
+		info := tracingtest.Ended(managed.Session())
+		rows := env.Rows(info)
+		Expect(rows).To(HaveLen(1))
+		Expect(rows[0]).To(HaveKeyWithValue("sql", "SELECT slow FROM users"))
+		Expect(string(info.Summary)).To(And(ContainSubstring(`"statements":1`), Not(ContainSubstring("truncated"))))
+	})
+
+	It("stores a failed connection whatever the minDuration", func() {
+		closed, err := net.Listen("tcp", "127.0.0.1:0")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(closed.Close()).To(Succeed())
+		managed, exports := start(`{"dsn": "postgres://` + closed.Addr().String() + `/db", "minDuration": "1h"}`)
+		conn, err := net.Dial("tcp", net.JoinHostPort(exports["PGHOST"], exports["PGPORT"]))
+		Expect(err).ToNot(HaveOccurred())
+		_, err = io.ReadAll(conn)
+		Expect(err).ToNot(HaveOccurred())
+		managed.Session().Stop("spec")
+		rows := env.Rows(tracingtest.Ended(managed.Session()))
+		Expect(rows).To(HaveLen(1))
+		Expect(rows[0]).To(HaveKeyWithValue("error", ContainSubstring("dial ")))
+	})
+
 	It("refuses TLS negotiation as the protocol expects and still connects", func() {
 		_, exports := start(paramsFor(""))
 		conn, err := net.Dial("tcp", net.JoinHostPort(exports["PGHOST"], exports["PGPORT"]))
@@ -326,6 +358,7 @@ var _ = Describe("pg_proxy trace kind", func() {
 		Entry("an export that is not a variable name", `{"dsn": "postgres://h/db", "export": ["ORDERS-DSN"]}`, "not an environment variable name"),
 		Entry("a listen address without a port", `{"dsn": "postgres://h/db", "listen": "127.0.0.1"}`, "host:port"),
 		Entry("a blank connection label", `{"dsn": "postgres://h/db", "connection": " "}`, "connection"),
+		Entry("a minDuration that is not a duration", `{"dsn": "postgres://h/db", "minDuration": "soon"}`, `minDuration "soon"`),
 		Entry("a non-positive maxStatements", `{"dsn": "postgres://h/db", "maxStatements": -1}`, "maxStatements"),
 	)
 
