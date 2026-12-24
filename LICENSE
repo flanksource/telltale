@@ -7,8 +7,9 @@ Parameters
 
 Licensor:             Flanksource Inc
 
-Licensed Work:        Telltale. The Licensed Work is Copyright (c) 2026
-                      Flanksource Inc.
+Licensed Work:        Telltale, except its SDKs in the sdk directory, which
+                      have a license of their own. The Licensed Work is
+                      Copyright (c) 2026 Flanksource Inc.
 
 Additional Use Grant: None
 
