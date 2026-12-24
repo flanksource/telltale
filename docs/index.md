@@ -7,7 +7,7 @@ Telltale records traces and process activity for commands, running processes, an
 ## Explore the guides
 
 - **Concepts:** [runs and records](/concepts/runs), [seams](/concepts/seams), [connections](/concepts/connections), [trace definitions](/concepts/definitions) and [proxies](/concepts/proxies).
-- **Proxies:** record a command's [HTTP requests](/proxies/http) or [PostgreSQL statements](/proxies/postgres), or [give it access without credentials](/proxies/credentials).
+- **Proxies:** record a command's [HTTP requests](/proxies/http) or [PostgreSQL statements](/proxies/postgres), its calls to [AI services](/proxies/ai), [Kubernetes](/proxies/kubernetes) or [AWS](/proxies/aws), or [give it access without credentials](/proxies/credentials).
 - [Web workspace](/web-ui): start captures, inspect records, manage connections, and explore traces.
 - [OpenTelemetry receiver](/otlp-receiver): receive traces over OTLP and inspect them in Telltale.
 - [Resource monitoring rules](/rules): preview CEL-based rules and configure hooks for process groups.
