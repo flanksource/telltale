@@ -4,14 +4,14 @@ A Flanksource Go CLI and HTTP server with a React frontend built with Vite and C
 
 ## Install
 
-Each [release](https://github.com/flanksource/telltale/releases/latest) has `telltale` for macOS, Linux and Windows. For a Mac with Apple silicon:
+Each [release](https://github.com/flanksource/telltale/releases/latest) has `telltale` for macOS and Linux. For a Mac with Apple silicon:
 
 ```sh
 curl -fsSL https://github.com/flanksource/telltale/releases/latest/download/telltale_darwin_arm64.tar.gz | tar -xz telltale
 ./telltale serve
 ```
 
-The others are `telltale_darwin_amd64.tar.gz`, `telltale_linux_amd64.tar.gz`, `telltale_linux_arm64.tar.gz` and `telltale_windows_amd64.zip`, with their checksums in `checksums.txt`. With Go 1.27.1 or later, `go install github.com/flanksource/telltale/cmd/telltale@latest` works too. `ghcr.io/flanksource/telltale` is the image for Linux on amd64.
+The others are `telltale_darwin_amd64.tar.gz`, `telltale_linux_amd64.tar.gz` and `telltale_linux_arm64.tar.gz`, with their checksums in `checksums.txt`. With Go 1.27.1 or later, `go install github.com/flanksource/telltale/cmd/telltale@latest` works too. `ghcr.io/flanksource/telltale` is the image for Linux on amd64.
 
 ## Build from source
 
