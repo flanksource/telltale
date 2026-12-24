@@ -12,7 +12,7 @@ sudo mv telltale /usr/local/bin/
 telltale serve
 ```
 
-The [latest release](https://github.com/flanksource/telltale/releases/latest) also has it for Intel Macs, Linux and Windows. With Go 1.27.1 or later you can run `go install github.com/flanksource/telltale/cmd/telltale@latest` instead.
+The [latest release](https://github.com/flanksource/telltale/releases/latest) also has it for Intel Macs and for Linux. With Go 1.27.1 or later you can run `go install github.com/flanksource/telltale/cmd/telltale@latest` instead.
 
 Open `http://localhost:8080`. The server also exposes `/health` and `/api/openapi.json`. Use `--host` and `--port` to change the listener.
 

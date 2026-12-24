@@ -16,7 +16,11 @@ permissions:
   contents: read
 
 jobs:
-  archives:
+  build:
+    strategy:
+      matrix:
+        os: [darwin, linux]
+        arch: [amd64, arm64]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -34,11 +38,31 @@ jobs:
       - run: bash hack/cli-archives.sh
         env:
           VERSION: ${{ inputs.version }}
+          PLATFORMS: ${{ matrix.os }}/${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.os }}-${{ matrix.arch }}
+          path: .bin/cli/*.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  archives:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          merge-multiple: true
+      - run: sha256sum telltale_*.tar.gz | tee checksums.txt
       - uses: actions/upload-artifact@v4
         with:
           name: cli
-          path: .bin/cli/*
-          include-hidden-files: true
+          path: |
+            telltale_*.tar.gz
+            checksums.txt
           if-no-files-found: error
           retention-days: 7
 
@@ -51,12 +75,8 @@ jobs:
           - { os: ubuntu-latest, archive: telltale_linux_amd64.tar.gz }
           - { os: ubuntu-24.04-arm, archive: telltale_linux_arm64.tar.gz }
           - { os: macos-latest, archive: telltale_darwin_arm64.tar.gz }
-          - { os: windows-latest, archive: telltale_windows_amd64.zip }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
     env:
       ARCHIVE: ${{ matrix.archive }}
       VERSION: ${{ inputs.version }}
@@ -67,10 +87,7 @@ jobs:
       - name: Unpack
         run: |
           grep -F "$ARCHIVE" checksums.txt | shasum -a 256 -c -
-          case "$ARCHIVE" in
-            *.zip) 7z x "$ARCHIVE" > /dev/null ;;
-            *) tar -xzf "$ARCHIVE" ;;
-          esac
+          tar -xzf "$ARCHIVE"
       - name: It starts, and serves its frontend
         run: |
           ./telltale --version | tee version.txt
