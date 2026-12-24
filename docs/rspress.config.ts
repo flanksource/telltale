@@ -50,17 +50,31 @@ export default defineConfig({
           items: [
             { text: 'Web workspace', link: '/web-ui' },
             { text: 'OpenTelemetry receiver', link: '/otlp-receiver' },
-            { text: 'Active operation profiles', link: '/traces/profiles' },
             { text: 'Resource monitoring rules', link: '/rules' },
-            { text: 'SQL Server and JVM captures', link: '/sqlserver-jvm' },
+            { text: 'Replay recorded traces', link: '/replay' },
+            { text: 'Top views of captures', link: '/top' },
+            { text: 'SQL Server captures', link: '/sqlserver' },
             { text: 'Cloudflare gateway', link: '/cloudflare-gateway' },
           ],
+        },
+        {
+          text: 'JVM',
+          items: [
+            { text: 'Install the Java agent', link: '/java-agent' },
+            { text: 'JVM diagnostics', link: '/jvm-diagnostics-port' },
+            { text: 'JVM Top', link: '/jvm-top' },
+            { text: 'JVM support snapshots', link: '/jvm-snapshot' },
+          ],
+        },
+        {
+          text: 'Reference',
+          items: [{ text: 'OTLP Profiles wire format', link: '/otlp-profiles' }],
         },
         {
           text: 'Trace kinds',
           items: [
             { text: 'Overview', link: '/traces/' },
-            ...['exec', 'goprof', 'http', 'http_top', 'jms', 'jvm_jfr', 'llm', 'logs', 'opensearch_top', 'process', 'prometheus', 'query', 'spans', 'sql', 'sql_deadlock', 'sql_plancache', 'sql_top', 'sql_xevent', 'stacks', 'terminal'].map((kind) => ({ text: kind, link: `/traces/${kind}` })),
+            ...['entity', 'exec', 'goprof', 'http', 'http_top', 'jms', 'jms_top', 'jvm_jfr', 'jvm_notifications', 'jvm_ognl', 'jvm_redefine', 'jvm_trace', 'llm', 'logs', 'opensearch_top', 'process', 'prometheus', 'query', 'spans', 'sql', 'sql_deadlock', 'sql_plancache', 'sql_top', 'sql_xevent', 'stacks', 'task', 'terminal'].map((kind) => ({ text: kind, link: `/traces/${kind}` })),
           ],
         },
       ],

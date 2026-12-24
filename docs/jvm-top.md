@@ -9,9 +9,15 @@ telltale jvm top --agent orders --server http://localhost:8080
 telltale jvm top --agent orders --once --format json
 ```
 
+## Command options
+
 `--every` sets the refresh delay after each completed sample (default 2s, minimum 1s). `--once` prints one snapshot and exits. Redirected output and structured formats also read one snapshot. `--server` samples through a running Telltale hub and uses `TELLTALE_API_TOKEN` for authenticated hubs.
 
+## Terminal keys
+
 The terminal uses the same compact meters, styles and Clicky table as `telltale top`. Use arrows or j/k to select a thread, s to cycle sorting, S to reverse it, / to filter, P or space to pause/resume, d or Enter to inspect the selected thread's stack, ? for help, and q to quit. Enter keeps a filter; Esc clears it. In stack inspection, arrows scroll the wrapped stack, Esc or d closes it while remaining paused, and P or space resumes live sampling. Threads that exit before inspection produce an explicit error.
+
+## Web dashboard
 
 Open `/jvm/{agent}`, or choose JVM diagnostics from the Agents page. The Dashboard is the default tab and replaces the former Top and Metrics tabs; `/jvm/{agent}/top` no longer exists. It reads one snapshot and then follows the same sample stream as `GET /api/v1/jvm/top?agent=…&follow=1`, so every region updates together, about every two seconds:
 
@@ -23,5 +29,7 @@ Open `/jvm/{agent}`, or choose JVM diagnostics from the Agents page. The Dashboa
 The panes can be resized, collapsed or maximized, and the layout is remembered per agent in the browser. The Dashboard keeps nothing in the URL. Pause stops the stream and keeps the last snapshot on screen; Resume live reconnects. The stream also stops while the browser tab is hidden and resumes when it is shown again, unless it was paused. A frame that fails validation, or a stream that drops, leaves the last snapshot on screen marked Stale beside an error with a Retry action. Returning to the Dashboard shows the last frame it had, marked Stale and kept out of the trends, until a fresh frame arrives.
 
 Process CPU is a percentage of the JVM's available processor capacity; thread CPU is a percentage of one core, sampled over 200ms. Garbage collector counts and times are lifetime totals. Unavailable values remain unavailable; unbounded memory pools have no artificial maximum. This view does not enable CPU timing, force garbage collection, instrument methods or record history.
+
+## HTTP API
 
 `POST /api/v1/jvm/top` accepts `agent`, `once` and `format: "json"` and always returns one snapshot through the usual Clicky command response. Its `output` string contains a frame with `agentId`, `sampledAt`, `metrics` and `threads`; the generated OpenAPI includes the `JVMTopFrame` schema. Sampling and stack reads share the existing API authentication rules.

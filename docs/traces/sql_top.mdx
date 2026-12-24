@@ -32,4 +32,7 @@ telltale run sql_top --connection connection://orders --duration 2m --poll 2s
 Sessions that hold an open transaction are always recorded, even when idle, because they are usually the blockers. `--idle` records every idle session as well. `--databases` and `--text` filter with wildcard and exclusion patterns, and `--min-elapsed` drops short requests. `--top` keeps the longest requests per poll and defaults to 50; `--poll` defaults to 5 seconds. Every recorded column can be filtered and sorted, for example `blocked`, `waitType` or `elapsedMs`. This connection capture does not need a local process. Run `telltale run sql_top --help` for all options.
 
 In a TraceDefinition, `collect.postgres.top` and `collect.sqlserver.top` arm it against that section's default connection.
+
+[Top views of captures](/top) explains the terminal and web views. To send JVM snapshots from your own producer, see the [OTLP Profiles wire format](/otlp-profiles).
+
 <KindReference kind="sql_top" />

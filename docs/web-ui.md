@@ -2,6 +2,8 @@
 
 Run `telltale serve` after `make build`, then open the printed server URL. `make dev` uses the sibling Clicky UI source while production builds use the published dependency.
 
+## Pages
+
 Every page uses the full width of the window. The sidebar groups the pages under **Observe** (Overview, Top, Traces), **Capture** (Arm captures, Definitions), **Targets** (Agents, Connections) and **Explore** (Query), each with an icon, and remembers in this browser whether it is collapsed. A page puts its title in the top bar, beside the search and the density and theme switchers, and its status and actions in a fixed row below it. ⌘K (Ctrl+K) opens a command palette that lists the pages and the JVM diagnostics tabs of each connected Java agent, and searches live processes by name, command or pid and trace runs. A page that fails while it renders, such as one opened with a URL parameter it cannot read, shows the error inside the shell with **Reload without the query string** (when the URL has one) and a link back to the overview. An unknown path gets the same link.
 
 - **Overview** (`/`) lists OpenTelemetry traces and recorded runs together, newest first, with its filters in the URL. **Record a run** opens the recording form in a dialog, and the run it starts opens at `/?run=<id>`. A run has **Top**, **History**, **Tasks**, **Captures** and **Process details** tabs, each shown when the run has something for it, with the open tab in `runView`. **Captures** lists each capture's kind, stream, target seam and summary beside an **Export** menu of the kind's formats and **Open in query**. A run started from a definition links to that definition. The read-only viewer that `--ui` opens shows neither **Open in query** nor the definition link.
@@ -15,9 +17,15 @@ Every page uses the full width of the window. The sidebar groups the pages under
 - **Traces** (`/otel`) searches recorded SDK spans, recorded OpenSearch imports, spans the OTLP receiver received (the `receiver` run), or a saved OpenSearch/OpenTelemetry connection. The JSON Schema form filters by service, operation, trace ID, time window, status, exact span/resource tags, and whole-trace duration. Filters stay in the URL. Results open `/otel/<trace-id>` with a parent/child waterfall, collapse controls, error highlighting, and span/resource attributes; selecting a span adds `span` to the URL. Opening a trace retrieves all its available spans, including those outside the search window, and reports missing parents.
 - **Trace records** open from a capture's **Open in query** link, in the run's **Captures** tab, at `/records/<run>/<kind>/<stream>`. The page reads the kind's query profile for typed columns and filters, preserves the capture's sequence window, supports text search and a schema-driven form for a CEL row predicate and timestamp bounds, and pages with the server's continuation cursor. Export links continue to download the original trace format.
 
+## HTTP API
+
 The UI uses `/api/v1/connection` for CRUD and schema negotiation (`Accept: application/schema+json`), `/api/v1/connections/dashboard` for inventory, `/api/v1/connection/<id>/browser` for query capabilities, `/api/agents` for agents, and `/api/traces` for capture runs. Trace queries use `/api/traces/<run>/traces/<kind>/records`; requesting its schema returns query options and columns derived from the result profile.
 
 `GET /api/traces/start` returns the run form schema and its defaults. Each kind under `traces` accepts a single capture object or a nonempty array of capture objects. An enabled capture uses that kind's argument schema, including required fields, target-specific options, and connection lookups. The same argument schema feeds the kind's CLI flags and session API.
+
+Servers bound beyond loopback require API-scope authentication for the API routes on this page, following the existing Telltale token policy.
+
+## Definitions API
 
 Trace definitions are served under `/api/traces/definitions`; a write takes only a same-origin request:
 
@@ -29,13 +37,13 @@ Trace definitions are served under `/api/traces/definitions`; a write takes only
 - `DELETE /api/traces/definitions/<name>?layer=&resourceVersion=` answers 204, 409 when the file changed since read, and 404 when the layer does not have it.
 - `POST /api/traces` with `{definition: "<name>", command?, pid?, duration?, every?}` starts a run of a stored definition and answers as an ad-hoc start; naming `traces` too is a 400. The run's `definition` (`{name, resourceVersion, spec}`, the spec as resolved) is in its listing and `run.json`.
 
+## OpenTelemetry search API
+
 OpenTelemetry search uses `GET /api/otel`, with `/sources`, `/form`, and `/trace/<id>` for its catalog, schema, and full trace. Set `source=records` and optionally `run=<run-id>` (`run=receiver` for received spans), or use a connection ID from `/sources`. Filters match whole traces: `services` (any span's service), `operations` (the root operation), `statuses` (`error` when a span failed, else `ok`) and `attributes` (any span's attribute as `key`, `key=value` or `key=prefix*`) are each a JSON object of value to `include` or `exclude`, encoded as a query parameter; includes are any-of (attributes: any-of per key, all-of across keys) and excludes reject. `minSpans` keeps traces of at least that many spans. Besides the newest traces, a search returns `rootOperations`, the window's traces counted by root operation with p50/p95 durations (every filter applied but `operations` and `minSpans`), and `attributes`, frequent root-span `key=value` suggestions. Search defaults to the last hour, 100 traces (maximum 1,000) and, from the `/form` defaults the page uses, `minSpans=2`.
 
 The `/otel` page puts these filters on one bar: **Received** (the receiver run) or **Recorded** spans or a connection, service, root operation, attributes, status, a duration range, **Hide single-span traces** and the time window. It searches as filters change, keeping the previous results dimmed under an elapsed timer with **Cancel**. Beside the results, the root operations list counts and p50/p95 for the window and filters to one with a click; above them, a duration-over-time scatter opens a trace from its dot. **Jump to trace ID** opens a trace by its 16- or 32-hex-character ID. Reads exceeding 100,000 spans fail explicitly: select a recorded run or narrow the OpenSearch window/index.
 
 For OpenSearch, set the saved connection's `index`, `format` (`flat` or `jaeger`), and field mappings, or override the index/format in the form. OpenTelemetry connections reference an underlying OpenSearch connection. Jaeger documents use `startTimeMillis`, `traceID`, `spanID`, `process.serviceName`, `operationName`, and `CHILD_OF` references by default. OpenSearch imports are the `spans` kind's host seam (`run spans --seam host --opensearch-connection <name>`); `--opensearch-follow-index` keeps reading newly indexed spans, `--follow` prints captured rows, and `--opensearch-search` accepts a structured search JSON object.
-
-Servers bound beyond loopback require API-scope authentication for these API routes, following the existing Telltale token policy.
 
 ## Live Top and event history
 

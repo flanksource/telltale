@@ -1,0 +1,13 @@
+# entity
+
+import { KindReference } from '../_components/KindReference';
+
+Records the entity operations of a connected Go application built with [clicky](https://github.com/flanksource/clicky): which entity and verb ran, on what, for how long, and its error. The application has to register the entity probe of `github.com/flanksource/clicky/telltale`.
+
+```sh
+telltale run entity --agent AGENT_ID --entity 'order*' --verb get --duration 1m
+```
+
+`--entity` and `--verb` take globs, and `--errors-only` keeps failed operations. Sensitive parameters are masked, and an operation's result is never recorded.
+
+<KindReference kind="entity" />

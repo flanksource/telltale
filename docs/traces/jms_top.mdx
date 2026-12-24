@@ -1,0 +1,15 @@
+# jms_top
+
+import { KindReference } from '../_components/KindReference';
+
+Samples which handlers receive from which JMS destinations inside an attached JVM, and how many messages each is processing.
+
+```sh
+telltale run jms_top --agent java/checkout --allow-mutation --poll 1s --top 50 --duration 1m
+```
+
+A handler appears once it has been observed running, and stays visible while `idle`. Handlers that have never run cannot be listed from the JVM's heap. The active count and elapsed time describe message processing, not a consumer waiting for a message. `--destinations orders` selects a destination.
+
+Add `--tui` for the fullscreen [Top view](/top), or `--ui` for the browser. For the messages themselves, use [jms](/traces/jms).
+
+<KindReference kind="jms_top" />

@@ -15,11 +15,13 @@ telltale jvm jmx search --agent 1234 --pattern 'java.lang:*'
 telltale jvm loaders --agent 1234
 ```
 
-The installer also supports Kubernetes and SSH; `--hub-url` and `--token-file` connect the remote agent to Telltale. Local agents use PID identities; hub IDs come from `/api/agents`. Read-only inspection works by default. Writes, invocations, scripts, logging/bytecode changes and extension changes require both installation-time and per-call `--allow-mutation`. Operations affect the whole JVM, including other applications sharing a container.
+The [installer](java-agent.md) also supports Kubernetes and SSH; `--hub-url` and `--token-file` connect the remote agent to Telltale. Local agents use PID identities; hub IDs come from `/api/agents`. Read-only inspection works by default. Writes, invocations, scripts, logging/bytecode changes and extension changes require both installation-time and per-call `--allow-mutation`. Operations affect the whole JVM, including other applications sharing a container.
 
 ## Operations and captures
 
 `GET /api/agents/{agent}/catalog` returns live operation names, schemas and mutation flags. `POST /api/agents/{agent}/call` accepts `operation`, `params` and `allowMutation`. Agent identity comes from the route. Existing API authentication and cross-origin protection apply.
+
+### Web tabs
 
 The Agents page links each Java agent to its diagnostics at `/jvm/{agent}/{tab}`, and ⌘K lists the same tabs for every connected Java agent. `/jvm/{agent}` opens the Dashboard, and a tab name the page does not have shows a link to it. The top bar holds a breadcrumb back to Agents and a switcher that lists the Java agents and keeps the current tab when another is chosen. Below it, a status line says whether runtime changes are enabled and whether instrumentation is attached, beside an **Arm capture** link to `/arm/{agent}`. While any class runs modified bytecode, a callout above the tabs gives the number of patched classes and links to Patches, whichever tab is open; it becomes a caution when a patch has no lease that would restore it. The Patches tab carries the same count.
 
@@ -42,9 +44,15 @@ The Agents page links each Java agent to its diagnostics at `/jvm/{agent}/{tab}`
 
 Selecting a thread, an MBean, a class or its loader, an operation or a recording adds a browser-history entry, so Back returns to the previous selection. Filters, sort order and other refinements replace the current entry. Switching to another tab, or to another agent, starts it without a query string. Expression and script source is never written to the URL, only the language is. A consent box starts unticked each time its tab opens, and a notice replaces it while the agent has runtime changes disabled.
 
+### When instrumentation attaches
+
 Some operations load the instrumentation agent into a JVM that does not have it. Their Java handlers attach it through a helper JDK process whatever the operation's scope says, and most of them are read operations: `jvm.loaders`, `jvm.classes`, `jvm.classes.source`, `jvm.classes.bytecode`, `jvm.classes.compile`, `jvm.classes.patch`, `jvm.classes.instrument`, `jvm.classes.restore`, `jvm.classes.lease`, `jvm.classes.patches` and `jvm.telemetry` always, and `jvm.groovy.eval` and `jvm.ognl.eval` when they name a `loader`. Once `jvm.status` has reported that instrumentation is not attached, the web UI does not send any of them: the call fails in the browser with an error that names the operation. Classes, the Instrument form, the runtime probes pane of Traces and an always-attaching operation chosen in Operations show a "… needs instrumentation" notice in their place and ask the JVM for nothing. Its **Attach instrumentation** button is enabled only while the agent allows mutation and **Allow attaching instrumentation** is ticked, and attaches by reading the class loaders. Snapshot's collectors read class loaders and telemetry, so on such a JVM it warns that creating the bundle attaches instrumentation, also when the agent is configured read-only, and **Create support bundle** stays disabled until **Load the instrumentation agent into this JVM** is ticked. This protection is in the web UI only. The server does not enforce it and does not treat attaching as a mutation: any other client of `POST /api/agents/{agent}/call` still attaches the agent by sending one of these operations.
 
+### Patch a class
+
 In Classes, **Edit** opens the decompiled source in the editor and **Compile preview** compiles the draft with `jvm.classes.compile`, listing the compiler's messages against their lines. **Apply patch** is enabled only for a clean compile of the draft as it is now, with **Allow replacing class bytecode** ticked. It sends `jvm.classes.patch` with a restore lease of 2, 5 or 15 minutes (15 by default): the class is replaced directly, the agent restores the original bytecode when the lease ends, and until then the class is listed under Patches, where the lease can be renewed. **Restore original** puts the bytecode back at once. A group of loaders cannot be edited until the loader that defines the class is picked. **Record as capture** opens `/arm/{agent}/jvm_redefine` with the class, loader and selected method filled in, to make the replacement as a `jvm_redefine` capture run instead.
+
+### Record methods and notifications
 
 The Instrument, Traces and Notifications tabs use Clicky UI panels, workspace panes, tables and live event feeds. Instrument accepts up to eight class/method targets, concrete loader identities, watch/trace options, event limits, filters on which calls are kept and a capture duration. Method selectors accept a name, wildcard or a name with its JVM descriptor, such as `compute(J)D`. **Trace method** in Classes and the notifications link in MBeans seed the corresponding form. The selected recording and the recording filters persist in the URL; reloading the page reconnects to the selected server-owned recording. A running capture shows how long it has recorded and, in the browser that started it, when it ends. **Stop and restore** ends a method capture and restores instrumented bytecode; leaving a page does not stop it.
 
@@ -53,6 +61,8 @@ Traces keeps an agent-specific catalog beside runtime probe inspection. Notifica
 In Records / call tree, run a query and choose a call to load its parent invocation and nested calls independently of the query's filters and pagination. The viewer reads a fixed committed sequence for the selected thread and probe, with a 10,000-event limit per thread snapshot. Arguments, return values, exceptions, thread identity and measured counters remain available in the shared Clicky UI execution tree and object browser. Missing entries or closing events are marked incomplete; truncated and opaque values retain their explanations. Refresh invocation takes a new snapshot of a running capture.
 
 Replacement Java source in Classes, and the source of an operation run from Operations, use Clicky UI's Monaco editor; the Expressions console is a plain text area that also loads a Groovy file. Compile preview shows compiler messages with line/column markers; editing the source invalidates approval to apply the previous compilation. Direct patches offer explicit 2-, 5- or 15-minute restore leases. Runtime-disabled mutations remain unavailable while drafts can still be edited. Instrument offers optional overload lookup alongside manual JVM selectors and retains recent methods; Expressions retains recent successful OGNL expressions and Groovy scripts in this browser, scoped to the agent.
+
+### CLI commands
 
 Operation families include `jvm.jmx.*`, `jvm.metrics`, `jvm.settings`, `jvm.resources`, `jvm.flags`, `jvm.threads*`, `jvm.logging.*`, `jvm.classes*`, `jvm.loaders`, `jvm.probes.*`, `jvm.ognl.eval`, `jvm.groovy.eval`, `jvm.heap.histogram` and `jvm.extensions.*`. `jvm.heap.histogram` (`telltale jvm heap histogram`) returns the heap's classes by retained bytes from `GC.class_histogram`: `top` rows (default 100), `classPattern` as a glob over class names, and `live` to count only reachable objects, which forces a full GC first. `jvm snapshot` collects several of these into one redacted support bundle; see [JVM support snapshot](jvm-snapshot.md).
 
@@ -95,13 +105,19 @@ Run host20261116T001616Z · 1.1s
   jvm_trace · agent 88158 · 35 records · telltale records jvm_trace --run host20261116T001616Z
 ```
 
+### Start captures over HTTP
+
 Over HTTP, start the same capture with `POST /api/traces`, which records into the server's own data dir. Each capture goes under `traces` by kind, with `"enabled": true` (or an array of such objects to arm a kind more than once, each element its own capture); on the agent seam no `pid` or command is needed. For example: `{"duration":"10s","traces":{"jvm_trace":{"enabled":true,"target":{"seam":"agent","agent":"1234","allowMutation":true},"targets":[{"class":"example.Worker","method":"compute"}],"calls":true}}}`.
+
+### Command parameters
 
 Each parameter is a flag (`objectName` is `--object-name`). Open-ended values such as `jvm.jmx.write`'s `--value` or `jvm.jmx.invoke`'s `--args` take JSON. An empty `--level` for `jvm.logging.set` sends `null`, which inherits the parent's level. Source parameters also accept `--source-file`, and `jvm.extensions.install`/`replace` take `--jar-file`. These file flags read the local filesystem, so a request that arrives over HTTP must send the content inline. Mutating operations add `--allow-mutation`. The same commands appear in `/api/openapi.json` under `/api/v1/jvm/…` with typed inputs. `jvm call --operation <name> --params '{…}'` remains for operations only the live catalog knows, such as extension operations.
 
 The commands come from the definitions. Each operation declares its command in `DiagnosticSchemas`, and each kind preset is a `Commands` entry on the kind's `traces.Registration`. Go reads operations from `internal/jvm/catalog.json`, a snapshot of the Java registry's `Diagnostics.catalog()`. After changing an operation, its command or its schema in `Diagnostics`/`DiagnosticSchemas`, regenerate the snapshot with `task generate`, or with `./sdk/java/gradlew -p sdk/java jvmCatalog`. `CatalogSnapshotTest` fails while the snapshot is stale. `jvm.classes.source` returns source, descriptors and line mappings. `jvm.classes.bytecode` returns base64 class bytes. `jvm.classes.compile` previews compilation without applying bytecode.
 
 Instrumented classes are armed by retransformation through a retransform-capable transformer, so a later retransformation of the class by another agent (an APM agent, Arthas) or by a bytecode read re-applies every probe still armed on it instead of dropping them.
+
+### Capture kinds
 
 Captures share the existing run API, definitions, checkpoints and record stores:
 
@@ -246,7 +262,7 @@ On Linux, a JRE without the Attach API triggers automatic JDK provisioning. Tell
 |---|---|
 | `-f <deployer.yaml>` or `--deployer '<yaml or json>'` (at most one) | Deploy that Deployer. |
 | a `[kind/]name` target, or `--issuer connection://<ns>/<name>` | Deploy a Deployer built from the flags (below). |
-| neither | Attach to one `--pid` at a `local`, `ssh` or `kubernetes` `--destination`, verified by local discovery or by a hub (`--hub-url`, `--token-file`). See [sqlserver-jvm.md](sqlserver-jvm.md). |
+| neither | Attach to one `--pid` at a `local`, `ssh` or `kubernetes` `--destination`, verified by local discovery or by a hub (`--hub-url`, `--token-file`). See [Install the Java agent](java-agent.md). |
 
 A Deployer is deployed with your kubeconfig and the connections telltale reads, which must define the `spec.auth.issuer` connection and its `signingKey`. `--kubeconfig <file>` and `--context <name>` choose the cluster; the API client, the `kubectl exec` that attaches the agent and every port-forward use it. The command prints each target's state and keeps the deployer with that status in the global config dir (`deployers/<name>.yaml`), even when some targets fail, so the deployed ones stay reachable. The kept deployer records the kubeconfig and context as `telltale.flanksource.com/kubeconfig` and `telltale.flanksource.com/kubecontext` annotations, so a later `--agent deployer/…` reconnects to the same cluster whatever the current context is. Run it again after pods are replaced; it is idempotent. `telltale jvm deployers` lists the kept targets (`--format json` prints them as JSON records). `--dry-run` resolves the selector and prints each pod it picks with state `selected`, without an issuer, without installing anything and without keeping the deployer. In single-attach mode `--dry-run` previews the artifact and its path instead.
 

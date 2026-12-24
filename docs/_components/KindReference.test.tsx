@@ -1,6 +1,27 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { KindReference } from './KindReference';
+import { readdirSync, readFileSync } from 'node:fs';
+import catalog from '../_data/kinds.json';
+import { KindReference, examples } from './KindReference';
+
+const docs = `${import.meta.dirname}/..`;
+const traces = `${docs}/traces`;
+const pages = readdirSync(traces).filter((file) => file.endsWith('.mdx')).map((file) => file.replace('.mdx', ''));
+
+describe('trace kind pages', () => {
+  it.each(pages)('%s shows its reference and a sample with real fields', (kind) => {
+    expect(renderToStaticMarkup(<KindReference kind={kind} />)).toContain('Example output');
+    expect(catalog.find(({ name }) => name === kind)?.columns.map(({ name }) => name))
+      .toEqual(expect.arrayContaining(Object.keys(examples[kind])));
+  });
+
+  it('are all in the sidebar, and every kind is in the table', () => {
+    const sidebar = readFileSync(`${docs}/rspress.config.ts`, 'utf8');
+    expect(pages.filter((kind) => !sidebar.includes(`'${kind}'`))).toEqual([]);
+    const table = readFileSync(`${traces}/index.md`, 'utf8');
+    expect(catalog.map(({ name }) => name).filter((name) => !table.includes(`| [${name}](`))).toEqual([]);
+  });
+});
 
 describe('trace kind enum choices', () => {
   it('renders the unified process identity and both named result schemas', () => {

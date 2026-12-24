@@ -106,3 +106,5 @@ The receiver acknowledges accepted spans after the batch commits. A retry with t
 Native metadata includes resource and scope attributes, schema URLs, events, links, flags, status messages, and dropped-item counts. The existing secret-redaction policy runs before both projections and native payloads are stored. Attributes and resource values of received spans are read back from the native request, so typed values, 64-bit integers included, stay exact in the query API; native OTLP JSON preserves 64-bit integers as strings. The span inspector's **OpenTelemetry metadata** section allows expanding and copying the retained payload.
 
 Both listeners and storage must initialize before startup reports the API URL. Shutdown drains HTTP requests, flushes self-tracing when enabled, and then stops and drains the receiver before closing storage. Retention uses the shared backend's expiration and compaction behavior; it does not delete the database when ingestion is disabled.
+
+The receiver also accepts snapshots of active HTTP requests and SQL operations. Their format is in [OTLP Profiles wire format](otlp-profiles.mdx).
