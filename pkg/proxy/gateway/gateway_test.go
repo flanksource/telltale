@@ -338,6 +338,106 @@ var _ = Describe("Gateway", func() {
 		Expect(reached).To(BeEmpty())
 	})
 
+	Describe("with a policy that goes by the names of databases", func() {
+		const (
+			database = "8dd73741-d5a8-491d-b9ab-7dd272b89cb8"
+			lookup   = "GET https://api.cloudflare.com" + accounts + "/d1/database/" + database
+		)
+		var found string
+		var status int
+
+		BeforeEach(func() {
+			var err error
+			options.Policies, err = cedar.Load("policy.cedar", []byte(`
+@id("database") permit (principal, action in Action::"d1:write", resource in D1DatabaseName::"shop");
+@id("secret") permit (principal, action == Action::"workers:scripts:secrets:put", resource);`))
+			Expect(err).NotTo(HaveOccurred())
+			found, status = `{"success":true,"result":{"uuid":"`+database+`","name":"shop"}}`, 200
+			cloud = func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(found))}, nil
+			}
+		})
+		query := func() *httptest.ResponseRecorder {
+			return call("POST", accounts+"/d1/database/"+database+"/query", strings.NewReader(`{"sql":"SELECT 1"}`), sign(nil, key))
+		}
+
+		It("looks up what a database is called", func() {
+			Expect(query().Code).To(Equal(200))
+			Expect(reached).To(HaveLen(2))
+			Expect(reached[0]).To(Equal(sent{lookup, "Bearer the-real-token", ""}))
+			Expect(log[0].Access.Databases).To(Equal(map[string]string{database: "shop"}))
+
+			found = `{"result":{"uuid":"` + database + `","name":"billing"}}`
+			w := query()
+			Expect(w.Code).To(Equal(403))
+			Expect(reason(w)).To(ContainSubstring("may not d1:query D1Database " + database + " (billing)"))
+			Expect(reached).To(HaveLen(3))
+		})
+
+		It("creates one by its name, with nothing to look up", func() {
+			Expect(call("POST", accounts+"/d1/database", strings.NewReader(`{"name":"shop"}`), sign(nil, key)).Code).To(Equal(200))
+			Expect(reached).To(Equal([]sent{{"POST https://api.cloudflare.com" + accounts + "/d1/database", "Bearer the-real-token", `{"name":"shop"}`}}))
+			Expect(call("POST", accounts+"/d1/database", strings.NewReader(`{"name":"billing"}`), sign(nil, key)).Code).To(Equal(403))
+			Expect(reached).To(HaveLen(1))
+		})
+
+		It("refuses when it cannot tell", func() {
+			status = 404
+			Expect(query().Code).To(Equal(403))
+			status = 500
+			Expect(query().Code).To(Equal(502))
+			Expect(log[1].Reason).To(ContainSubstring("status 500"))
+			status, found = 200, `{"result":{"uuid":"another","name":"shop"}}`
+			Expect(query().Code).To(Equal(502))
+			for _, request := range reached {
+				Expect(request.request).To(Equal(lookup))
+			}
+		})
+
+		It("never logs a secret, nor quotes one", func() {
+			target := accounts + "/workers/scripts/shop/secrets"
+			Expect(call("PUT", target, strings.NewReader(`{"name":"KEY","text":"hush","type":"secret_text"}`), sign(nil, key)).Code).To(Equal(200))
+			Expect(reached[0].body).To(ContainSubstring("hush"))
+			answers := ""
+			for _, body := range []string{`{"name":"KEY","text":"hush"`, `{"text":"hush","hush.a":{}}`, `{"text":"hush"} hush`} {
+				answers += call("PUT", target, strings.NewReader(body), sign(nil, key)).Body.String()
+			}
+			answers += call("DELETE", target+"/KEY", strings.NewReader(`{"text":"hush"}`), sign(nil, key)).Body.String()
+			line, _ := json.Marshal(log)
+			Expect(strings.ReplaceAll(string(line)+answers, "hush.a", "")).NotTo(ContainSubstring("hush"))
+			Expect(reached).To(HaveLen(1))
+		})
+	})
+
+	It("is not changed through itself, whatever the policy allows", func() {
+		var err error
+		options.Policies, err = cedar.Load("policy.cedar", []byte(`@id("all") permit (principal, action in [Action::"workers:scripts:read", Action::"workers:scripts:write", Action::"workers:routes:write"], resource);`))
+		Expect(err).NotTo(HaveOccurred())
+		options.Worker = "gateway"
+		for _, r := range [][3]string{
+			{"PUT", accounts + "/workers/scripts/gateway/secrets", `{"name":"KEY","text":"x","type":"secret_text"}`},
+			{"DELETE", accounts + "/workers/scripts/gateway", ""},
+			{"POST", accounts + "/workers/scripts/gateway/deployments", `{"strategy":"percentage","versions":[]}`},
+			{"PUT", accounts + "/workers/domains", `{"hostname":"a.example.com","service":"gateway"}`},
+			{"POST", "/client/v4/zones/z/workers/routes", `{"pattern":"a.example.com/*","script":"gateway"}`},
+		} {
+			w := call(r[0], r[1], strings.NewReader(r[2]), sign(nil, key))
+			Expect(w.Code).To(Equal(403), r[1])
+			Expect(reason(w)).To(ContainSubstring("would change this gateway"))
+		}
+		Expect(reached).To(BeEmpty())
+		Expect(call("GET", accounts+"/workers/scripts/gateway/settings", nil, sign(nil, key)).Code).To(Equal(200))
+		Expect(call("DELETE", accounts+"/workers/scripts/app", nil, sign(nil, key)).Code).To(Equal(200))
+	})
+
+	It("does not start with a rule that permits everything", func() {
+		var err error
+		options.Policies, err = cedar.Load("policy.cedar", []byte(`@id("all") permit (principal, action, resource);`))
+		Expect(err).NotTo(HaveOccurred())
+		_, err = gateway.New(options)
+		Expect(err).To(MatchError(ContainSubstring(`"all" permits every action`)))
+	})
+
 	Describe("a bucket attached to it", func() {
 		BeforeEach(func() { options.Buckets = map[string]cloudflare.Bucket{"files": bucket{files: &files}} })
 

@@ -12,16 +12,28 @@ export interface Access {
   key?: string;
   attachments?: string[];
   hostnames?: string[];
+  /** Names of D1 databases, by ID. */
+  databases?: Record<string, string>;
+}
+
+/** What a policy sees beside the access. */
+export interface Details {
+  groups: string[] | null;
+  path: string;
+  query: Record<string, string>;
+  fields: string[] | null;
+  body: Record<string, string>;
 }
 
 export interface Answer {
   unknown?: string;
   access?: Access;
+  details?: Details;
   decision: { allow: boolean; rules?: string[] };
 }
 
 export interface Core {
-  decide(account: string, request: ApiRequest, claims: Record<string, string>): Answer;
+  decide(account: string, request: ApiRequest, claims: Record<string, string>, databases?: Record<string, string>): Answer;
 }
 
 interface Exports {
@@ -65,7 +77,7 @@ export function loadCore(module: WebAssembly.Module, policy: string): Core {
 
   call("load", policy);
   return {
-    decide: (account, request, claims) => call("decide", JSON.stringify({ account, request, claims })),
+    decide: (account, request, claims, databases = {}) => call("decide", JSON.stringify({ account, request, claims, databases })),
   };
 }
 

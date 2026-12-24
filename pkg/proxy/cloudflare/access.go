@@ -1,8 +1,9 @@
 // Package cloudflare names what a request to Cloudflare's API would do: its
-// operation, the resource it acts on and what it attaches. It knows only the
+// operation, the resource it acts on and what it attaches. It reads the
 // requests Wrangler sends to deploy a Worker, apply D1 migrations and upload
-// R2 objects; everything else, and anything it cannot read in full, is an
-// error, so a caller that refuses errors allows nothing it has not judged.
+// R2 objects itself, and knows others from Cloudflare's own description of
+// its API; everything else, and anything it cannot read in full, is an error,
+// so a caller that refuses errors allows nothing it has not judged.
 package cloudflare
 
 import (
@@ -34,6 +35,8 @@ const (
 	BodyNone BodyKind = "none"
 	// BodyJSON is judged whole.
 	BodyJSON BodyKind = "json"
+	// BodyOptional is JSON, or nothing.
+	BodyOptional BodyKind = "optional"
 	// BodyVersion is a multipart upload whose metadata part is judged.
 	BodyVersion BodyKind = "version"
 	// BodyObject is a file, forwarded without being read.
@@ -57,11 +60,40 @@ type Access struct {
 	Attachments []string `json:"attachments,omitempty"`
 	// Hostnames are the addresses the request makes the Worker answer on.
 	Hostnames []string `json:"hostnames,omitempty"`
+	// Databases are the names of the D1 databases it reaches, by ID, as far
+	// as they are known.
+	Databases map[string]string `json:"databases,omitempty"`
+	Details   *Details          `json:"-"`
+}
+
+// DatabaseIDs are the D1 databases it reaches or attaches.
+func (a Access) DatabaseIDs() []string {
+	var ids []string
+	if a.Resource.Type == "D1Database" && a.Resource.ID != newDatabase {
+		ids = append(ids, a.Resource.ID)
+	}
+	for _, attachment := range a.Attachments {
+		if id, ok := strings.CutPrefix(attachment, "d1:"); ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// Changes is whether a request that changes something changes this Worker.
+func (a Access) Changes(worker string) bool {
+	if a.Resource.Type == "Worker" {
+		return strings.EqualFold(a.Resource.ID, worker)
+	}
+	return a.Details != nil && (strings.EqualFold(a.Details.Body["service"], worker) || strings.EqualFold(a.Details.Body["script"], worker))
 }
 
 // String says it in words, with everything a rule may have refused it for.
 func (a Access) String() string {
 	text := a.Operation + " " + a.Resource.Type + " " + a.Resource.ID
+	if name := a.Databases[a.Resource.ID]; name != "" {
+		text += " (" + name + ")"
+	}
 	if extras := slices.Concat(a.Attachments, a.Hostnames); len(extras) > 0 {
 		text += " with " + strings.Join(extras, ", ")
 	}
@@ -82,6 +114,9 @@ type route struct {
 	inspect func(access *Access, body any) error
 	// body is how to read the body, when it is not JSON for inspect.
 	body BodyKind
+	// groups are Cloudflare's permissions that cover it, for a request that
+	// is missing from Cloudflare's description.
+	groups string
 }
 
 func (r route) bodyKind() BodyKind {
@@ -98,12 +133,12 @@ const scripts = "accounts/{account}/workers/scripts"
 
 var routes = []route{
 	{method: "POST", pattern: "accounts/{account}/d1/database/{}/query", operation: "d1:query", resource: "D1Database", inspect: fields("sql", "params")},
-	{method: "GET", pattern: "accounts/{account}/r2/buckets/{}", operation: "r2:read", resource: "Bucket"},
+	{method: "GET", pattern: "accounts/{account}/r2/buckets/{}", operation: "r2:read", resource: "Bucket", groups: "workers:r2:storage:read workers:r2:storage:write"},
 	{method: "PUT", pattern: "accounts/{account}/r2/buckets/{}/objects/{*}", operation: "r2:put", resource: "Bucket", body: BodyObject},
 	{method: "GET", pattern: scripts, operation: "account:list-workers", resource: "Account"},
 	{method: "GET", pattern: "accounts/{account}/workers/subdomain", operation: "account:read-subdomain", resource: "Account"},
 	{method: "GET", pattern: "accounts/{account}/workers/workers/{}", operation: "worker:read", resource: "Worker"},
-	{method: "GET", pattern: "accounts/{account}/workers/services/{}", operation: "worker:read", resource: "Worker"},
+	{method: "GET", pattern: "accounts/{account}/workers/services/{}", operation: "worker:read", resource: "Worker", groups: "workers:scripts:read workers:scripts:write"},
 	{method: "GET", pattern: scripts + "/{}/secrets", operation: "worker:read", resource: "Worker"},
 	{method: "GET", pattern: scripts + "/{}/deployments", operation: "worker:read", resource: "Worker"},
 	{method: "GET", pattern: scripts + "/{}/settings", operation: "worker:read", resource: "Worker"},
@@ -117,8 +152,8 @@ var routes = []route{
 	{method: "PATCH", pattern: scripts + "/{}/script-settings", operation: "worker:configure", resource: "Worker", inspect: inspectSettings},
 	{method: "POST", pattern: scripts + "/{}/subdomain", operation: "worker:configure", resource: "Worker", inspect: inspectSubdomain},
 	{method: "PUT", pattern: scripts + "/{}/schedules", operation: "worker:schedule", resource: "Worker", inspect: inspectSchedules},
-	{method: "PUT", pattern: scripts + "/{}/domains/records", operation: "worker:set-domains", resource: "Worker", inspect: inspectDomains},
-	{method: "GET", pattern: "zones", operation: "zone:find", resource: "Zone", query: []string{"name", "account.id"}},
+	{method: "PUT", pattern: scripts + "/{}/domains/records", operation: "worker:set-domains", resource: "Worker", inspect: inspectDomains, groups: "workers:scripts:write"},
+	{method: "GET", pattern: "zones", operation: "zone:find", resource: "Zone", query: []string{"name", "account.id"}, groups: "zone:zone:read"},
 	{method: "GET", pattern: "zones/{}/workers/routes", operation: "zone:read-routes", resource: "Zone"},
 }
 
@@ -133,7 +168,13 @@ func Body(account, method, target string) (BodyKind, error) {
 			return route.bodyKind(), nil
 		}
 	}
-	return "", unknown(method, path)
+	if _, ok := find(method, path); !ok {
+		return "", unknown(method, path)
+	}
+	if method == "GET" {
+		return BodyNone, nil
+	}
+	return BodyOptional, nil
 }
 
 func unknown(method string, path []string) error {
@@ -146,36 +187,57 @@ func Decode(account string, r Request) (Access, error) {
 	if err != nil {
 		return Access{}, err
 	}
+	operation, listed := find(r.Method, path)
 	for _, route := range routes {
 		id, key, ok := route.match(account, r.Method, path)
 		if !ok {
 			continue
 		}
-		access := Access{Operation: route.operation, Resource: Resource{Type: route.resource, ID: id}, Key: key}
-		if err := route.allowQuery(query); err != nil {
+		access, err := route.decode(account, Resource{Type: route.resource, ID: id}, key, query, r.Body)
+		if err != nil {
 			return Access{}, fmt.Errorf("%s: %w", route.operation, err)
 		}
-		if err := canonical(id); route.resource == "D1Database" && err != nil {
-			return Access{}, fmt.Errorf("%s: %w", route.operation, err)
-		}
-		if route.operation == "zone:find" {
-			if query.Get("account.id") != account || query.Get("name") == "" {
-				return Access{}, errors.New("zone:find: needs a name and this account's id")
-			}
-			access.Resource.ID = query.Get("name")
-		}
-		if route.inspect == nil {
-			if r.Body != nil {
-				return Access{}, fmt.Errorf("%s: takes no JSON body", route.operation)
-			}
-			return access, nil
-		}
-		if err := route.inspect(&access, r.Body); err != nil {
-			return Access{}, fmt.Errorf("%s: %w", route.operation, err)
+		access.Details = details(path)
+		access.Details.Fields = topLevel(r.Body)
+		access.Details.Groups = strings.Fields(route.groups)
+		if listed {
+			access.Details.Groups = strings.Fields(operation.Groups)
 		}
 		return access, nil
 	}
-	return Access{}, unknown(r.Method, path)
+	if !listed {
+		return Access{}, unknown(r.Method, path)
+	}
+	access, err := decodeOperation(account, operation, path, query, r.Body)
+	if err != nil {
+		return Access{}, err
+	}
+	access.Details.Groups = strings.Fields(operation.Groups)
+	return access, nil
+}
+
+func (r route) decode(account string, resource Resource, key string, query url.Values, body any) (Access, error) {
+	access := Access{Operation: r.operation, Resource: resource, Key: key}
+	if err := r.allowQuery(query); err != nil {
+		return Access{}, err
+	}
+	if err := canonical(resource.ID); resource.Type == "D1Database" && err != nil {
+		return Access{}, err
+	}
+	if r.operation == "zone:find" {
+		if query.Get("account.id") != account || query.Get("name") == "" {
+			return Access{}, errors.New("needs a name and this account's id")
+		}
+		access.Resource.ID = query.Get("name")
+	}
+	if r.inspect == nil {
+		if body != nil {
+			return Access{}, errors.New("takes no JSON body")
+		}
+		return access, nil
+	}
+	err := r.inspect(&access, body)
+	return access, err
 }
 
 // segment is a path segment every program writes and reads the same way: only

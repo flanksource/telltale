@@ -27,14 +27,18 @@ type question struct {
 	Account string             `json:"account"`
 	Request cloudflare.Request `json:"request"`
 	Claims  map[string]string  `json:"claims"`
+	// Databases are the names of D1 databases, by ID.
+	Databases map[string]string `json:"databases"`
 }
 
 type answer struct {
 	Error string `json:"error,omitempty"`
 	// Unknown is why a request could not be judged, which refuses it.
-	Unknown  string             `json:"unknown,omitempty"`
-	Access   *cloudflare.Access `json:"access,omitempty"`
-	Decision cedar.Decision     `json:"decision"`
+	Unknown string             `json:"unknown,omitempty"`
+	Access  *cloudflare.Access `json:"access,omitempty"`
+	// Details are for the checker alone. The gateway does not show them.
+	Details  *cloudflare.Details `json:"details,omitempty"`
+	Decision cedar.Decision      `json:"decision"`
 }
 
 //go:wasmexport alloc
@@ -54,6 +58,9 @@ func load(address, size uint32) uint64 {
 	if err != nil {
 		return reply(answer{Error: err.Error()})
 	}
+	if err := loaded.RequireActions(); err != nil {
+		return reply(answer{Error: err.Error()})
+	}
 	policies = loaded
 	return reply(answer{})
 }
@@ -68,11 +75,19 @@ func decide(address, size uint32) uint64 {
 	if err != nil {
 		return reply(answer{Unknown: err.Error()})
 	}
+	for _, id := range access.DatabaseIDs() {
+		if name := asked.Databases[id]; name != "" {
+			if access.Databases == nil {
+				access.Databases = map[string]string{}
+			}
+			access.Databases[id] = name
+		}
+	}
 	decision, err := policies.Authorize(asked.Claims, access)
 	if err != nil {
 		return reply(answer{Error: err.Error()})
 	}
-	return reply(answer{Access: &access, Decision: decision})
+	return reply(answer{Access: &access, Details: access.Details, Decision: decision})
 }
 
 func read(address, size uint32) (question, error) {

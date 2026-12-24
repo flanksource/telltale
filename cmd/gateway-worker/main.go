@@ -49,7 +49,7 @@ func build() (http.Handler, error) {
 	}
 	transport := fetch.NewClient().HTTPClient(fetch.RedirectModeManual).Transport
 	return gateway.New(gateway.Options{
-		Account: settings["ACCOUNT_ID"], Policies: policies, Token: token, Transport: transport, Buckets: buckets, Log: cfworker.Log[gateway.Entry],
+		Account: settings["ACCOUNT_ID"], Worker: optional("WORKER"), Policies: policies, Token: token, Transport: transport, Buckets: buckets, Log: cfworker.Log[gateway.Entry],
 		Transform: transform, Evaluate: cfworker.Transform,
 		Verify: func(raw string) (*identity.Caller, error) {
 			issuer, err := identity.New(identity.Config{
@@ -89,6 +89,13 @@ func transforms() (*policy.HTTPTransform, error) {
 		return nil, errors.New("TRANSFORM is not an object with a request and a response expression")
 	}
 	return &transform, nil
+}
+
+func optional(name string) string {
+	if value := cloudflare.GetBinding(name); value.Type() == js.TypeString {
+		return value.String()
+	}
+	return ""
 }
 
 func token() (string, error) { return cfworker.Secret("CLOUDFLARE_TOKEN") }

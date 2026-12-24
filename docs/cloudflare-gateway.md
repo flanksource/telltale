@@ -7,7 +7,7 @@ The gateway lets GitHub Actions deploy to Cloudflare without a stored Cloudflare
 3. Your [Cedar](https://www.cedarpolicy.com) policy decides.
 4. What the policy permits goes on to Cloudflare with the real token, which no job ever sees.
 
-It is for the requests Wrangler makes to deploy a Worker, migrate a D1 database and upload to R2, and refuses all others. The [reference](https://github.com/flanksource/telltale/tree/main/gateway#readme) lists every action, attachment and binding.
+It reads the requests Wrangler makes to deploy a Worker, migrate a D1 database and upload to R2 most closely, and knows most others by Cloudflare's own permissions, such as `d1:write`. The [reference](https://github.com/flanksource/telltale/tree/main/gateway#readme) has every kind of action, attachment and binding.
 
 This guide uses an app called `shop`, in the repository `acme/shop`. Replace its names and IDs with yours. `curl -s https://api.github.com/repos/acme/shop` shows a public repository's ID as `id`, and the organization's as `owner.id`.
 
@@ -77,6 +77,7 @@ when {
 
 - Pin `repository_id`, not the name. Somebody else can take a name you gave up.
 - Pin `ref` and `workflow_ref`, or any branch and any workflow of the repository may deploy.
+- To let a job create its database too, permit `action in Action::"d1:write", resource in D1DatabaseName::"shop"` in place of the ID, and compare `context.attachments_by_name` with `"d1:shop"`.
 - Keep the comparison with `context.attachments`. Without it, an app can attach another app's database to itself.
 
 Then say in `cases.json` what must be allowed and what must not:
@@ -160,6 +161,7 @@ globs = ["policy.cedar"]
 ACCOUNT_ID = "0123456789abcdef0123456789abcdef"
 AUDIENCE = "https://gateway.example.com"
 OWNER_ID = "7654321"
+WORKER = "cloudflare-gateway"
 
 [[secrets_store_secrets]]
 binding = "CLOUDFLARE_TOKEN"
@@ -226,7 +228,7 @@ The Worker's logs have a line for each decision, with the repository, the operat
 | --- | --- |
 | 401 | The job's token has expired, is for another audience, or comes from another organization. Fetch it in the same step, and compare `AUDIENCE` and `OWNER_ID` |
 | 403, refused by the policy | Add the request to `cases.json`, and then to `policy.cedar` if it should be allowed |
-| 403, an unknown request | The gateway does not know this request. A newer Wrangler may have started to make it: use a version from the [reference](https://github.com/flanksource/telltale/tree/main/gateway#what-it-knows) |
+| 403, an unknown request | The gateway does not know this request, or [no policy may allow it](https://github.com/flanksource/telltale/tree/main/gateway#deploying-workers). A newer Wrangler may have started to make it: use a version from the [reference](https://github.com/flanksource/telltale/tree/main/gateway#what-it-knows) |
 | 429 | Too many requests from one address. Wait 10 seconds |
 
 What is turned away before the program starts, such as with 429, is not in the logs.

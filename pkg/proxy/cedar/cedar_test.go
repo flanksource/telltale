@@ -97,6 +97,79 @@ var _ = Describe("Policies", func() {
 		Expect(policies.Authorize(job, upload())).To(Equal(cedar.Decision{Rules: []string{"no-pull-requests"}}))
 	})
 
+	Describe("with Cloudflare's permissions", func() {
+		const document = `
+@id("shop-database")
+permit (principal, action in Action::"d1:write", resource in D1DatabaseName::"shop");
+@id("shop-worker")
+permit (principal, action in [Action::"worker:upload", Action::"workers:scripts:secrets:put"], resource == Worker::"shop")
+when {
+  ["d1:shop", "images"].containsAll(context.attachments_by_name) &&
+  (action != Action::"workers:scripts:secrets:put" || (context.body.hasTag("name") && context.body.getTag("name") == "KEY"))
+};
+@id("reads")
+permit (principal, action in Action::"d1:metadata:read", resource == Account::"` + account + `")
+unless { context.query.hasTag("name") || context.path like "d1/insights/*" };`
+
+		decide := func(method, target, body string, databases map[string]string) cedar.Decision {
+			policies, err := cedar.Load("policy.cedar", []byte(document))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(policies.ByName()).To(BeTrue())
+			Expect(policies.RequireActions()).To(Succeed())
+			request := cloudflare.Request{Method: method, Target: "/client/v4/accounts/" + account + target}
+			if body != "" {
+				Expect(json.Unmarshal([]byte(body), &request.Body)).To(Succeed())
+			}
+			access, err := cloudflare.Decode(account, request)
+			Expect(err).NotTo(HaveOccurred())
+			if access.Databases == nil {
+				access.Databases = databases
+			}
+			decision, err := policies.Authorize(claims(nil), access)
+			Expect(err).NotTo(HaveOccurred())
+			return decision
+		}
+		shop := map[string]string{database: "shop"}
+
+		DescribeTable("allows",
+			func(method, target, body, rule string) {
+				Expect(decide(method, target, body, shop)).To(Equal(cedar.Decision{Allow: true, Rules: []string{rule}}))
+			},
+			Entry("creating the database", "POST", "/d1/database", `{"name":"shop"}`, "shop-database"),
+			Entry("querying it, by the older name of that request", "POST", "/d1/database/"+database+"/query", `{"sql":"SELECT 1"}`, "shop-database"),
+			Entry("attaching it", "POST", "/workers/scripts/shop/versions", `{"bindings":[{"name":"DB","type":"d1","id":"`+database+`"}]}`, "shop-worker"),
+			Entry("setting the one secret", "PUT", "/workers/scripts/shop/secrets", `{"name":"KEY","text":"x","type":"secret_text"}`, "shop-worker"),
+			Entry("listing databases", "GET", "/d1/database", "", "reads"),
+		)
+
+		DescribeTable("refuses",
+			func(method, target, body string, databases map[string]string) {
+				Expect(decide(method, target, body, databases).Allow).To(BeFalse())
+			},
+			Entry("creating another database", "POST", "/d1/database", `{"name":"billing"}`, shop),
+			Entry("a database of another name", "POST", "/d1/database/"+database+"/query", `{"sql":"SELECT 1"}`, map[string]string{database: "billing"}),
+			Entry("a database whose name is not known", "DELETE", "/d1/database/"+database, "", nil),
+			Entry("attaching another", "POST", "/workers/scripts/shop/versions", `{"bindings":[{"name":"DB","type":"d1","id":"`+database+`"}]}`, map[string]string{database: "billing"}),
+			Entry("attaching one whose ID is the allowed name", "POST", "/workers/scripts/shop/versions", `{"bindings":[{"name":"DB","type":"d1","id":"shop"}]}`, map[string]string{"shop": "billing"}),
+			Entry("another secret", "PUT", "/workers/scripts/shop/secrets", `{"name":"OTHER","text":"x","type":"secret_text"}`, shop),
+			Entry("an operation outside the permission", "PUT", "/d1/insights/settings", `{}`, shop),
+			Entry("an option the rule excludes", "GET", "/d1/database?name=billing", "", shop),
+			Entry("a path the rule excludes", "GET", "/d1/insights/queries", "", shop),
+		)
+	})
+
+	It("does not let a rule permit all of Cloudflare's API", func() {
+		for document, valid := range map[string]bool{
+			`@id("a") permit (principal, action, resource == Worker::"app");`:      false,
+			`@id("a") permit (principal, action in Action::"d1:write", resource);`: true,
+			`@id("a") forbid (principal, action, resource);`:                       true,
+		} {
+			loaded, err := cedar.Load("policy.cedar", []byte(document))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(loaded.RequireActions() == nil).To(Equal(valid), document)
+		}
+	})
+
 	It("refuses a caller without a subject", func() {
 		_, err := policies.Authorize(map[string]string{}, upload())
 		Expect(err).To(MatchError(ContainSubstring("subject")))

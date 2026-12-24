@@ -26,7 +26,41 @@ GitHub's token is short-lived, so fetch one in each step that needs it.
 
 ## What it knows
 
-The requests that `wrangler deploy`, `wrangler d1 migrations apply` and `wrangler r2 object put` make, tested with Wrangler 4.112.0 and 4.113.0. `src/gateway.cedarschema` lists the actions, resources and context a policy can use.
+About 3,400 requests of Cloudflare's API, each with a name for policies, and Cloudflare's own permissions, which hold them. Both come from [Cloudflare's description of its API](https://github.com/cloudflare/api-schemas). `src/gateway.cedarschema` lists every action, resource and context a policy can use.
+
+| In a policy | Means |
+| --- | --- |
+| `action in Action::"d1:write"` | Everything Cloudflare's permission D1 Write covers. Names are in lowercase, with `:` for spaces and punctuation: `mcp:portals:write`, `workers:scripts:read` |
+| `action == Action::"d1:database:create"` | One request: the words of its address, and `list`, `get`, `create`, `put`, `patch` or `delete`. `account:` or `zone:` is in front where both have it, and `-one` behind where two requests would share a name |
+| `action == Action::"worker:upload"` | One that Wrangler makes to deploy, under the name telltale gave it. These are read more closely, and belong to Cloudflare's permissions too |
+
+- **A permission to write is broad.** `d1:write` also covers exporting and deleting a database, and `workers:scripts:write` deleting a Worker. Pin the resource, and name single requests where that is too much.
+- **A permission to read holds only `GET` requests.** Cloudflare puts database queries in D1 Read, because it stops a token that can only read from writing. The gateway's token can write, so here they need `d1:write` or `d1:query`.
+- **A `permit` must say which actions it is for.** The gateway does not start with one that leaves them open.
+- `resource` is a `Worker`, `Bucket`, `D1Database` or `Zone`, or the `Account` for everything else. `context.path` is the address after the account or zone, such as `access/ai-controls/mcp/portals/p1`.
+- `context.body` and `context.query` hold what the request says, and `context.fields` the names at the top of its body:
+
+  ```cedar
+  context.body.hasTag("name") && context.body.getTag("name") == "GOOGLE_CLIENT_SECRET"
+  ```
+
+  A value deeper in the body is under its path, such as `settings.mode` or `rules.0.id`. What may be a secret, an address or longer than 300 characters is left out of `context.body`, though its name is still in `context.fields`. The log has none of it but the name of a new database. For the requests that telltale reads itself, `context.body` is empty.
+
+### Databases by name
+
+A database has no ID until it exists, so a policy can go by its name instead:
+
+```cedar
+@id("shop-database")
+permit (principal, action in Action::"d1:write", resource in D1DatabaseName::"shop")
+when { context.repository_id == "1234567" && context.ref == "refs/heads/main" };
+```
+
+That covers creating it and everything after. `context.attachments_by_name` has `d1:shop` where `context.attachments` has the ID. The gateway asks Cloudflare what a database is called, for each request that needs it, only if the policy uses one of the two. In `cases.json`, `"databases": {"<id>": "shop"}` says it.
+
+### Deploying Workers
+
+The requests that `wrangler deploy`, `wrangler d1 migrations apply` and `wrangler r2 object put` make, tested with Wrangler 4.112.0 and 4.113.0:
 
 - `worker:upload` stores a version. `worker:deploy` makes a stored one live, and `worker:replace` uploads one that is live at once, which Wrangler does when Durable Object classes change.
 - `context.attachments` is everything outside the Worker that a new version could use. Compare it with `[...].containsAll(context.attachments)`. An unknown kind of binding is refused before the policy is asked.
@@ -44,7 +78,15 @@ The requests that `wrangler deploy`, `wrangler d1 migrations apply` and `wrangle
 - `context.hostnames` is every address a request makes a Worker answer on. `workers.dev` stands for its workers.dev and preview addresses.
 - `context.key` is the R2 object an upload writes.
 
-**Refused whatever the policy says:** deleting Durable Object classes, which deletes their data; keeping an old binding without naming it, unless it is a plain value or a secret; IDs and hostnames in capitals; a JSON body or metadata over 1 MB; and R2 jurisdictions and storage classes. Wrangler's configuration must set both `workers_dev` and `preview_urls`.
+**Refused whatever the policy says:**
+
+- Requests that would give somebody access without the gateway: creating or changing API tokens, members, their groups and roles, single sign-on, the account itself, and R2 access keys.
+- Requests that change a Worker without showing what it attaches: Workers Builds, Pages projects, dispatch namespaces, `workers/workers`, `workers/services`, and uploading code or settings other than as Wrangler does.
+- Requests that would change the gateway's own Worker, if `WORKER` names it.
+- Requests outside one account or zone, and those with a body that is not JSON.
+- A header that changes what a request does, such as `cf-r2-jurisdiction`, because headers are not sent on.
+
+And when deploying: deleting Durable Object classes, which deletes their data; keeping an old binding without naming it, unless it is a plain value or a secret; IDs and hostnames in capitals; a JSON body or metadata over 1 MB; and R2 jurisdictions and storage classes. Wrangler's configuration must set both `workers_dev` and `preview_urls`.
 
 **It cannot judge:** the SQL a job runs; what a version uploaded earlier had attached, when a job deploys it again; and static files, which Wrangler sends with a token from Cloudflare for an upload the policy allowed. A Worker's code can do anything with what is attached to it.
 
@@ -57,6 +99,7 @@ A release holds `gateway.js`, `gateway.wasm` and `SHA256SUMS`, and `check.js` wi
 | `ACCOUNT_ID` | The Cloudflare account it serves |
 | `AUDIENCE` | What jobs request a GitHub token for: the gateway's own address |
 | `OWNER_ID` | The numeric ID of the GitHub organization it serves. Anybody can get a GitHub token for any audience, so others are refused before their request is read |
+| `WORKER` | Optional. The name of the gateway's own Worker, which no request may then change |
 | `CLOUDFLARE_TOKEN` | A Secrets Store secret holding the real token, with no more access than all jobs together need |
 | `BUCKETS` | Optional. An object with the R2 binding for each bucket jobs may upload to, such as `{"my-files": "MY_FILES"}` |
 | `TRANSFORM` | Optional. [Expressions that change requests and responses](#transforms) |
@@ -91,5 +134,7 @@ node check.js policy.cedar cases.json
 It validates the policy against the schema, then decides each request in `cases.json` with both the gateway's rules and Cedar's own engine, and fails unless both decide as the case says. A case for a request that no policy can allow says `"unknown": true`, so a mistyped address cannot pass for a refusal.
 
 ## Development
+
+`task generate` writes the table of requests and the schema. To take a newer description from Cloudflare, change `commit` in `hack/cloudflareops/main.go` first. It prints which permissions now cover more, for the pull request: a policy that names one allows that from the next release on. A request keeps its name.
 
 `task gateway:build` builds everything into `dist`, which the specs in `test` run against. `test/runtime.test.ts`, `test/transform.test.ts` and `test/mcp.test.ts` run it in Cloudflare's own runtime, and `test/worker.test.ts` in Node, where more can be made to go wrong. The gateway itself has its specs in Go.

@@ -4,11 +4,13 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
@@ -24,7 +26,10 @@ const upstream = "https://api.cloudflare.com"
 
 // Options are what a gateway is made of.
 type Options struct {
-	Account  string
+	Account string
+	// Worker is the one this gateway runs as. Requests that would change it
+	// are refused, whatever Policies say.
+	Worker   string
 	Policies *cedar.Policies
 	// Verify checks a caller's token.
 	Verify func(raw string) (*identity.Caller, error)
@@ -69,7 +74,7 @@ func New(options Options) (http.Handler, error) {
 			Transport: func() (http.RoundTripper, error) {
 				return cloudflare.AttachBuckets(authenticated{g}, options.Account, options.Buckets), nil
 			},
-			Cloudflare: &egress.Cloudflare{Account: options.Account, Policies: options.Policies, Transform: options.Transform, Evaluate: options.Evaluate},
+			Cloudflare: &egress.Cloudflare{Account: options.Account, Policies: options.Policies, Transform: options.Transform, Evaluate: options.Evaluate, Worker: options.Worker, DatabaseName: g.databaseName},
 		}, nil
 	}
 	var err error
@@ -92,6 +97,39 @@ func (a authenticated) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	r.Header.Set("Authorization", "Bearer "+token)
 	return a.Transport.RoundTrip(r)
+}
+
+// databaseName asks Cloudflare what a D1 database is called.
+func (g *gateway) databaseName(ctx context.Context, id string) (string, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, upstream+"/client/v4/accounts/"+g.Account+"/d1/database/"+url.PathEscape(id), nil)
+	if err != nil {
+		return "", err
+	}
+	r.Header.Set("User-Agent", "telltale")
+	response, err := authenticated{g}.RoundTrip(r)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode == http.StatusNotFound {
+		return "", nil
+	}
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("the answer has status %d", response.StatusCode)
+	}
+	var found struct {
+		Result struct {
+			UUID string `json:"uuid"`
+			Name string `json:"name"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&found); err != nil {
+		return "", errors.New("the answer is not JSON")
+	}
+	if found.Result.UUID != id {
+		return "", errors.New("the answer is about another database")
+	}
+	return found.Result.Name, nil
 }
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {

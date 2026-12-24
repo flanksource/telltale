@@ -3,9 +3,12 @@
 package cedar
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	cedargo "github.com/cedar-policy/cedar-go"
 
@@ -16,6 +19,8 @@ import (
 type Policies struct {
 	set     *cedargo.PolicySet
 	forbids map[cedargo.PolicyID]bool
+	// byName is whether a rule may know a database by its name.
+	byName bool
 }
 
 // Decision is what the policies made of one request. Rules are the ids of
@@ -36,6 +41,7 @@ func Load(name string, document []byte) (*Policies, error) {
 		return nil, fmt.Errorf("%s has no policies", name)
 	}
 	policies := &Policies{set: cedargo.NewPolicySet(), forbids: map[cedargo.PolicyID]bool{}}
+	policies.byName = bytes.Contains(document, []byte("D1DatabaseName")) || bytes.Contains(document, []byte("attachments_by_name"))
 	for _, policy := range list {
 		id := cedargo.PolicyID(policy.Annotations()["id"])
 		line := policy.Position().Line
@@ -53,7 +59,7 @@ func Load(name string, document []byte) (*Policies, error) {
 // With is p and other's rules together, whose ids get prefix. What either
 // forbids stays forbidden.
 func (p *Policies) With(prefix string, other *Policies) (*Policies, error) {
-	both := &Policies{set: cedargo.NewPolicySet(), forbids: map[cedargo.PolicyID]bool{}}
+	both := &Policies{set: cedargo.NewPolicySet(), forbids: map[cedargo.PolicyID]bool{}, byName: p.byName || other.byName}
 	for id, policy := range p.set.All() {
 		both.set.Add(id, policy)
 		both.forbids[id] = p.forbids[id]
@@ -68,29 +74,97 @@ func (p *Policies) With(prefix string, other *Policies) (*Policies, error) {
 	return both, nil
 }
 
+// ByName is whether the policies need the names of D1 databases.
+func (p *Policies) ByName() bool { return p.byName }
+
+// RequireActions refuses a rule that permits every action. Cloudflare's API
+// has thousands, and each release of telltale adds some.
+func (p *Policies) RequireActions() error {
+	for id, policy := range p.set.All() {
+		text, err := policy.MarshalJSON()
+		if err != nil {
+			return fmt.Errorf("@id %q: %w", id, err)
+		}
+		var scope struct {
+			Action struct {
+				Op string `json:"op"`
+			} `json:"action"`
+		}
+		if err := json.Unmarshal(text, &scope); err != nil {
+			return fmt.Errorf("@id %q: %w", id, err)
+		}
+		if policy.Effect() == cedargo.Permit && scope.Action.Op == "All" {
+			return fmt.Errorf("@id %q permits every action: name those it is for, such as action in [Action::\"d1:write\"]", id)
+		}
+	}
+	return nil
+}
+
 // Authorize decides whether the caller claims describe, whose subject is
-// claims["sub"], may do access. The claims are the context, beside
-// attachments and hostnames, which are always there, and key for an upload.
+// claims["sub"], may do access. The claims are the context, beside what the
+// request says, in the fields of hack/cloudflareops/base.cedarschema.
 func (p *Policies) Authorize(claims map[string]string, access cloudflare.Access) (Decision, error) {
 	if claims["sub"] == "" {
 		return Decision{}, errors.New("the caller has no subject")
+	}
+	details := access.Details
+	if details == nil {
+		details = &cloudflare.Details{}
 	}
 	context := cedargo.RecordMap{}
 	for name, value := range claims {
 		context[cedargo.String(name)] = cedargo.String(value)
 	}
+	entities := cedargo.EntityMap{}
+	values := func(id string, given map[string]string) cedargo.EntityUID {
+		uid := cedargo.NewEntityUID("Values", cedargo.String(id))
+		tags := cedargo.RecordMap{}
+		for name, value := range given {
+			tags[cedargo.String(name)] = cedargo.String(value)
+		}
+		entities[uid] = cedargo.Entity{UID: uid, Tags: cedargo.NewRecord(tags)}
+		return uid
+	}
 	context["attachments"] = set(access.Attachments)
+	context["attachments_by_name"] = set(byName(access))
 	context["hostnames"] = set(access.Hostnames)
+	context["path"] = cedargo.String(details.Path)
+	context["query"] = values("query", details.Query)
+	context["fields"] = set(details.Fields)
+	context["body"] = values("body", details.Body)
 	delete(context, "key")
 	if access.Key != "" {
 		context["key"] = cedargo.String(access.Key)
 	}
-	return p.Decide(cedargo.EntityMap{}, cedargo.Request{
+
+	action := cedargo.NewEntityUID("Action", cedargo.String(access.Operation))
+	var groups []cedargo.EntityUID
+	for _, group := range details.Groups {
+		groups = append(groups, cedargo.NewEntityUID("Action", cedargo.String(group)))
+	}
+	entities[action] = cedargo.Entity{UID: action, Parents: cedargo.NewEntityUIDSet(groups...)}
+
+	resource := cedargo.NewEntityUID(cedargo.EntityType(access.Resource.Type), cedargo.String(access.Resource.ID))
+	if name := access.Databases[access.Resource.ID]; name != "" && access.Resource.Type == "D1Database" {
+		entities[resource] = cedargo.Entity{UID: resource, Parents: cedargo.NewEntityUIDSet(cedargo.NewEntityUID("D1DatabaseName", cedargo.String(name)))}
+	}
+	return p.Decide(entities, cedargo.Request{
 		Principal: cedargo.NewEntityUID("Job", cedargo.String(claims["sub"])),
-		Action:    cedargo.NewEntityUID("Action", cedargo.String(access.Operation)),
-		Resource:  cedargo.NewEntityUID(cedargo.EntityType(access.Resource.Type), cedargo.String(access.Resource.ID)),
+		Action:    action,
+		Resource:  resource,
 		Context:   cedargo.NewRecord(context),
 	}), nil
+}
+
+// byName is what a request attaches, with each database by its name.
+func byName(access cloudflare.Access) []string {
+	named := slices.Clone(access.Attachments)
+	for i, attachment := range named {
+		if id, ok := strings.CutPrefix(attachment, "d1:"); ok && access.Databases[id] != "" {
+			named[i] = "d1:" + access.Databases[id]
+		}
+	}
+	return named
 }
 
 // Decide is the policies' decision over one request, with the entities it
