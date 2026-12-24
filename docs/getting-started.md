@@ -59,8 +59,10 @@ Redis or Valkey keeps the start record and session status for up to 30 days. Cap
 
 ## Next steps
 
+- Understand [runs and records](/concepts/runs), and [where captures get their data](/concepts/seams).
+- Record a command's [HTTP requests](/proxies/http) or [PostgreSQL statements](/proxies/postgres).
 - Learn how to [navigate the web workspace](/web-ui).
 - [Replay a recorded run](/replay).
 - [Receive OpenTelemetry traces](/otlp-receiver) from an instrumented application.
 - [Preview resource monitoring rules](/rules) before enabling hooks.
-- Consult the [README](https://github.com/flanksource/telltale#readme) for trace definitions, connections, and process grouping.
+- Save what you record as a [trace definition](/concepts/definitions), and your [connections](/concepts/connections).
