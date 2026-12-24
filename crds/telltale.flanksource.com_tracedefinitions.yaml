@@ -4302,6 +4302,10 @@ spec:
                           format: int32
                           title: Maximum statements
                           type: integer
+                        minDuration:
+                          description: Record statements that ran at least this long
+                          title: Minimum duration
+                          type: string
                         name:
                           description: Names the capture's session; empty takes <definition>-<section>-<group>-<type>-<n>
                           title: Name

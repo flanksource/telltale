@@ -29,6 +29,8 @@ var _ = Describe("a compiled definition", func() {
 			"http", `{"target":{"seam":"proxy"},"mode":"mitm","hosts":["api.example.com"],"bodies":"64KiB"}`, ""),
 		Entry("a postgres proxy", "  proxy: {postgres: [{env: DATABASE_URL, connection: orders, maxStatements: 20000}]}",
 			"sql", `{"target":{"seam":"proxy"},"env":"DATABASE_URL","connection":"orders","maxStatements":20000,"export":["DATABASE_URL"]}`, ""),
+		Entry("a postgres proxy that keeps only slow statements", "  proxy: {postgres: [{env: DATABASE_URL, minDuration: 50ms}]}",
+			"sql", `{"target":{"seam":"proxy"},"env":"DATABASE_URL","minDuration":"50ms","export":["DATABASE_URL"]}`, ""),
 		Entry("gops goroutine dumps", "  collect: {go: {gops: [{}]}}",
 			"stacks", `{"target":{"seam":"process"}}`, `{"transport":"gops"}`),
 		Entry("a pprof cpu profile", "  collect: {go: {pprof: [{source: pprof, profile: cpu, seconds: 10}]}}",

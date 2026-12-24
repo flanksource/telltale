@@ -10,6 +10,7 @@ import (
 
 	"github.com/flanksource/commons-db/query"
 	"github.com/flanksource/telltale/pkg/tracing"
+	tracesql "github.com/flanksource/telltale/pkg/tracing/sql"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 )
 
@@ -44,6 +45,9 @@ type Options struct {
 	// MaxStatements bounds what one capture stores; reaching it marks the
 	// capture truncated rather than growing without limit.
 	MaxStatements int `json:"maxStatements,omitempty" clicky:"title=Maximum statements,desc=Most statements one capture stores before it is marked truncated"`
+	// MinDuration, a duration such as 100ms, records only statements that ran
+	// at least that long. Every seam reads it, unlike the proxy's other options.
+	MinDuration string `json:"minDuration,omitempty" clicky:"title=Minimum duration,desc=Record statements that ran at least this long" seams:"self,agent,proxy"`
 	// Listen is the host:port the proxy binds; empty is a free loopback port.
 	// A port another process holds fails the start.
 	Listen string `json:"listen,omitempty" clicky:"title=Listen,desc=host:port the proxy listens on such as 127.0.0.1:15432; empty takes a free loopback port"`
@@ -70,6 +74,9 @@ func (p Options) Validate() error {
 	}
 	if p.MaxStatements < 1 {
 		errs = append(errs, fmt.Errorf("maxStatements %d must be at least 1", p.MaxStatements))
+	}
+	if _, err := tracesql.ParseMinDuration(p.MinDuration); err != nil {
+		errs = append(errs, err)
 	}
 	if p.Env != "" {
 		if err := query.ValidateEnvName(p.Env); err != nil {
