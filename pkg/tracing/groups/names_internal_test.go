@@ -126,9 +126,10 @@ var _ = ginkgo.Describe("contexts.anchors", func() {
 		ginkgo.DeferCleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
 		agent := clickyprocess.Process{PID: child.Process.Pid, Command: "/Users/acme/.local/bin/claude --session-id " + acmeSession}
 
-		read := newContexts().anchors(ctx, []clickyprocess.Process{agent})
-
-		Expect(read).To(ConsistOf(And(
+		// Linux shows an empty environment until the kernel has set up the new program.
+		Eventually(func() any {
+			return newContexts().anchors(ctx, []clickyprocess.Process{agent})
+		}).WithTimeout(5 * time.Second).Should(ConsistOf(And(
 			HaveField("Agent", "claude"), HaveField("Session", acmeSession),
 			HaveField("Workspace", workspace), HaveField("Surface", acmeSurface),
 		)))
