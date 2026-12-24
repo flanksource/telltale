@@ -21,8 +21,8 @@ beforeAll(() => {
   };
 });
 
-const run = (text: string, cases: CheckInput["table"]["cases"]) =>
-  check({ ...modules, policy: text, table: { account, jobs: { app: { sub: "s", repository_id: "10", ref: "refs/heads/main" } }, cases } });
+const run = (text: string, cases: CheckInput["table"]["cases"], databases?: Record<string, string>) =>
+  check({ ...modules, policy: text, table: { account, databases, jobs: { app: { sub: "s", repository_id: "10", ref: "refs/heads/main" } }, cases } });
 
 describe("check", () => {
   it("accepts a valid policy that decides every case as expected", () => {
@@ -44,6 +44,42 @@ describe("check", () => {
     ]);
   });
 
+  it("decides on Cloudflare's permissions, names of databases and what a request says, as Cedar does", () => {
+    const text = `
+@id("database")
+permit (principal, action in Action::"d1:write", resource in D1DatabaseName::"shop");
+@id("app")
+permit (principal, action in [Action::"worker:upload", Action::"workers:scripts:secrets:put"], resource == Worker::"app")
+when {
+  ["d1:shop"].containsAll(context.attachments_by_name) &&
+  (["bindings"].containsAll(context.fields) || (context.body.hasTag("name") && context.body.getTag("name") == "KEY"))
+};`;
+    const api = `/client/v4/accounts/${account}`;
+    const [shop, billing] = ["8dd73741-d5a8-491d-b9ab-7dd272b89cb8", "0dd73741-d5a8-491d-b9ab-7dd272b89cb8"];
+    const one = (name: string, allow: boolean, method: string, target: string, body?: unknown) => ({ name, allow, method, target: api + target, body, job: "app" });
+    const version = (id: string) => ({ bindings: [{ name: "DB", type: "d1", id }] });
+    expect(
+      run(
+        text,
+        [
+          one("creates it", true, "POST", "/d1/database", { name: "shop" }),
+          one("creates another", false, "POST", "/d1/database", { name: "billing" }),
+          one("queries it", true, "POST", `/d1/database/${shop}/query`, { sql: "SELECT 1" }),
+          one("queries another", false, "POST", `/d1/database/${billing}/query`, { sql: "SELECT 1" }),
+          one("attaches it", true, "POST", "/workers/scripts/app/versions", version(shop)),
+          one("attaches another", false, "POST", "/workers/scripts/app/versions", version(billing)),
+          one("sets the secret", true, "PUT", "/workers/scripts/app/secrets", { name: "KEY", text: "x", type: "secret_text" }),
+          one("sets another", false, "PUT", "/workers/scripts/app/secrets", { name: "OTHER", text: "x", type: "secret_text" }),
+        ],
+        { [shop]: "shop", [billing]: "billing" },
+      ),
+    ).toEqual([]);
+  });
+
+  it("refuses a rule that permits every action", () => {
+    expect(() => run('@id("all") permit (principal, action, resource);', [{ ...upload, allow: true }])).toThrow("permits every action");
+  });
+
   it("needs cases", () => {
     expect(run(policy, [])).toEqual(["there are no cases, so nothing shows that the policy works"]);
   });
@@ -57,6 +93,8 @@ describe("check", () => {
   it.each([
     ["a misspelled claim", policy.replace("context.ref ", "context.reff "), "reff"],
     ["an unknown action", policy.replace("r2:put", "r2:putt"), "r2:putt"],
+    ["an unknown permission", '@id("a") permit (principal, action in Action::"d1:wirte", resource);', "d1:wirte"],
+    ["a database's name in place of its ID", '@id("a") permit (principal, action in Action::"d1:write", resource == D1DatabaseName::"shop");', "impossible"],
     ["an optional field read unguarded", policy.replace("context has key && ", ""), "key"],
     ["a claim compared with a number", policy.replace('"10"', "10"), "type"],
   ])("refuses %s", (_name, text, mention) => {

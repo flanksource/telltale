@@ -1,0 +1,48 @@
+// What the gateway gives its Cedar policy. The checker refuses a policy that
+// does not fit: a misspelled claim, an unknown action, or an optional field
+// read without "context has" first.
+
+// The claims GitHub signs for every job, beside what the request would do.
+type Request = {
+  sub: String,
+  repository: String,
+  repository_id: String,
+  repository_owner: String,
+  repository_owner_id: String,
+  repository_visibility: String,
+  ref: String,
+  ref_type: String,
+  sha: String,
+  workflow: String,
+  workflow_ref: String,
+  job_workflow_ref: String,
+  event_name: String,
+  actor: String,
+  actor_id: String,
+  runner_environment: String,
+  environment?: String,
+  base_ref?: String,
+  head_ref?: String,
+  // What a Worker's new version could use outside itself, such as d1:<id>.
+  attachments: Set<String>,
+  // The same, with a D1 database by its name: d1:shop.
+  attachments_by_name: Set<String>,
+  // The addresses the request makes a Worker answer on.
+  hostnames: Set<String>,
+  // The object an upload writes.
+  key?: String,
+  // What follows the account or zone in the address.
+  path: String,
+  // The options in the address, such as context.query.getTag("force").
+  query: Values,
+  // The fields of the request's JSON, and what they say: context.body.getTag("name").
+  // A field that may hold a secret is in fields, but not in body.
+  fields: Set<String>,
+  body: Values,
+};
+
+entity Values tags String;
+entity Job;
+entity Account, Bucket, Worker, Zone;
+entity D1DatabaseName;
+entity D1Database in [D1DatabaseName];

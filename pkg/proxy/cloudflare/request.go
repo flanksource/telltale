@@ -1,6 +1,7 @@
 package cloudflare
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -50,12 +51,20 @@ func Read(account string, r *http.Request) (Access, *http.Request, error) {
 	var judged any
 	switch kind {
 	case BodyNone:
+		if err = refuseHeaders(r); err != nil {
+			break
+		}
 		if n, _ := io.ReadFull(body(r), make([]byte, 1)); n > 0 {
 			err = refuse(http.StatusBadRequest, "%s %s takes no body", r.Method, r.URL.Path)
 		}
 	case BodyJSON:
 		if judged, err = decodeJSON(body(r)); err == nil {
 			setJSON(out, judged)
+		}
+	case BodyOptional:
+		err = refuseHeaders(r)
+		if err == nil {
+			judged, err = optionalJSON(out, r)
 		}
 	case BodyVersion:
 		judged, err = readVersion(out, r)
@@ -73,6 +82,29 @@ func Read(account string, r *http.Request) (Access, *http.Request, error) {
 		out.Header.Set("Cloudflare-Workers-Script-Api-Date", apiDate)
 	}
 	return access, out, nil
+}
+
+// refuseHeaders refuses a request with a header that changes what it means.
+// Headers are not sent on, so it would act on something else.
+func refuseHeaders(r *http.Request) error {
+	for _, name := range meaningfulHeaders {
+		if r.Header.Get(name) != "" {
+			return refuse(http.StatusBadRequest, "this gateway cannot send on the header %s", name)
+		}
+	}
+	return nil
+}
+
+func optionalJSON(out, r *http.Request) (any, error) {
+	text := bufio.NewReader(body(r))
+	if _, err := text.Peek(1); errors.Is(err, io.EOF) {
+		return nil, nil
+	}
+	value, err := decodeJSON(text)
+	if err == nil {
+		setJSON(out, value)
+	}
+	return value, err
 }
 
 func outgoing(r *http.Request) *http.Request {
