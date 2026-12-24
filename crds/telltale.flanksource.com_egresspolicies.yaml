@@ -24,6 +24,11 @@ spec:
             type: object
           spec:
             properties:
+              cedar:
+                description: Cedar policies that say who may use the MCP server and
+                  which of its tools
+                title: Cedar
+                type: string
               definitionRef:
                 description: Name of the TraceDefinition whose endpoints this policy
                   authorizes
@@ -32,9 +37,27 @@ spec:
               description:
                 title: Description
                 type: string
+              mcp:
+                description: An MCP server the gateway answers for under the policy's
+                  name
+                nullable: true
+                properties:
+                  credential:
+                    description: Name of the gateway's credential for this server;
+                      empty when it needs none
+                    title: Credential
+                    type: string
+                  url:
+                    description: The server's https address on the public internet
+                    title: URL
+                    type: string
+                required:
+                - url
+                title: MCP server
+                type: object
               principals:
                 description: Callers this policy applies to (OR across entries; AND
-                  within an entry)
+                  within an entry); required without mcp
                 items:
                   properties:
                     anyAuthenticated:
@@ -62,7 +85,7 @@ spec:
                 x-kubernetes-list-type: atomic
               rules:
                 description: Permit and forbid rules over named endpoints (default
-                  deny; forbid wins)
+                  deny; forbid wins); required without mcp
                 items:
                   properties:
                     actions:
@@ -96,9 +119,6 @@ spec:
                 title: Rules
                 type: array
                 x-kubernetes-list-type: atomic
-            required:
-            - principals
-            - rules
             type: object
         required:
         - apiVersion

@@ -1,0 +1,13 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata: {name: docs}
+spec:
+  description: A public server, all of whose tools anyone here may use, also those it adds later.
+  mcp: {url: "https://docs.example.com/mcp"}
+  cedar: |
+    @id("everyone")
+    permit (principal, action in [Action::"mcp:connect", Action::"docs"], resource == Server::"docs");
+
+    // A policy decides only for its own server, so this permits nothing.
+    @id("elsewhere")
+    permit (principal, action, resource == Server::"browser-use");

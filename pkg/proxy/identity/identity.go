@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,9 +40,10 @@ type Config struct {
 	// Audience is an aud the token must carry, such as telltale, so a token
 	// minted for another service is refused.
 	Audience string `json:"audience" clicky:"title=Audience,desc=An aud the caller's token must carry"`
-	// JWKS is the issuer's key set: an https URL or a file. Empty discovers
-	// it from the issuer's /.well-known/openid-configuration.
-	JWKS string `json:"jwks,omitempty" clicky:"title=JWKS,desc=URL or file of the issuer's keys; empty discovers them from the issuer"`
+	// JWKS is the issuer's key set: an https URL, a file, or the set itself as
+	// JSON, for an issuer the proxy cannot reach. Empty discovers it from the
+	// issuer's /.well-known/openid-configuration.
+	JWKS string `json:"jwks,omitempty" clicky:"title=JWKS,desc=URL or file of the issuer's keys or the key set itself as JSON; empty discovers them from the issuer"`
 	// Require are claims every token must carry with exactly these values, such
 	// as repository_owner_id: anyone can get a token from a public issuer.
 	Require map[string]string `json:"require,omitempty" clicky:"title=Required claims,desc=Claims a token must carry with exactly these values, such as repository_owner_id for GitHub Actions"`
@@ -144,6 +146,13 @@ func (r *Registry) Verify(raw string) (*Caller, error) {
 		errs = append(errs, err)
 	}
 	return nil, errors.Join(errs...)
+}
+
+// Claimed are the configs of the issuer raw says it is from, so that a proxy
+// started for one token reads only the keys that could verify it.
+func Claimed(configs []Config, raw string) []Config {
+	issuer := unverifiedIssuer(raw)
+	return slices.DeleteFunc(slices.Clone(configs), func(c Config) bool { return c.Issuer != issuer })
 }
 
 func unverifiedIssuer(raw string) string {
@@ -288,15 +297,21 @@ func (v *Verifier) refreshLocked() error {
 		}
 	}
 	if len(keys) == 0 {
-		return fmt.Errorf("%s holds no RSA or EC signing key", source)
+		return fmt.Errorf("the key set of %s holds no RSA or EC signing key", v.config.Issuer)
 	}
 	v.keys, v.fetched = keys, time.Now()
 	return nil
 }
 
-// readJSON decodes an https URL or a file.
+// readJSON decodes an https URL, a file or JSON itself.
 func (v *Verifier) readJSON(source string, into any) error {
 	var body io.Reader
+	if strings.HasPrefix(source, "{") {
+		if err := json.Unmarshal([]byte(source), into); err != nil {
+			return fmt.Errorf("auth.oidc.jwks: %w", err)
+		}
+		return nil
+	}
 	if strings.HasPrefix(source, "https://") {
 		ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
 		defer cancel()

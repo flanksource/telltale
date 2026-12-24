@@ -1,0 +1,30 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata: {name: browser-use}
+spec:
+  description: Browser Use Cloud, for the app's own jobs. Captain may only look.
+  mcp:
+    url: https://api.example.com/v3/mcp?a=1
+    credential: browser-use
+  cedar: |
+    @id("app")
+    permit (
+      principal is Workload,
+      action in [
+        Action::"mcp:connect",
+        Action::"browser-use/run_session",
+        Action::"browser-use/list_browser_profiles"
+      ],
+      resource == Server::"browser-use"
+    )
+    when {
+      principal.issuer == "github" &&
+      principal.hasTag("repository_id") && principal.getTag("repository_id") == "10"
+    };
+
+    @id("captain")
+    permit (
+      principal == Workload::"cluster/system:serviceaccount:agents:captain",
+      action in [Action::"mcp:connect", Action::"browser-use/list_sessions"],
+      resource == Server::"browser-use"
+    );

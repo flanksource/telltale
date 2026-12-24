@@ -4101,8 +4101,9 @@ spec:
                                     title: Issuer
                                     type: string
                                   jwks:
-                                    description: URL or file of the issuer's keys;
-                                      empty discovers them from the issuer
+                                    description: URL or file of the issuer's keys
+                                      or the key set itself as JSON; empty discovers
+                                      them from the issuer
                                     title: JWKS
                                     type: string
                                   name:

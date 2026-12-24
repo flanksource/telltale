@@ -367,6 +367,7 @@ The other Go packages are importable too:
 | `pkg/traces` | Per-run trace store host |
 | `pkg/traceserve` | Opens a trace store and serves its read, export and checkpoint routes |
 | `pkg/proxy/{cloudflare,cedar,gateway}`, `cmd/gateway-worker`, `gateway` | Cloudflare API requests judged with Cedar, and the [Worker](gateway/README.md) that lets GitHub Actions deploy through it without a stored token ([guide](docs/cloudflare-gateway.md)) |
+| `pkg/proxy/mcp`, `cmd/mcp-worker`, `gateway` | MCP servers opened to agents by `EgressPolicy`, with a Cedar action for each tool, and the [Worker](gateway/MCP.md) that serves them |
 | `pkg/proxy/{credproxy,kubeproxy,mcpproxy,proxylog}` | Credential-injecting egress proxy, Kubernetes and MCP reverse proxies, JSONL request log |
 | `pkg/credentials` (vault), `pkg/credentials/{agentcreds,credsync,apitoken}` | Provider key vault, agent CLI logins, credential publishing, bearer tokens |
 
@@ -439,6 +440,6 @@ main:        A --- B --- C
 
 Versions start at `v0.0.1` and advance the patch version past stable versions already used by root or SDK tags. SDK module tags and the root tag point to the same release commit. Checksums are calculated from the tracked release tree before that commit is created, so the SDK tags can be pushed first and the root build can resolve them with `GOWORK=off` before the root tag is published. A retry reuses the release commit only when its parent matches the verified source and its changes are limited to assets and module files. Tags are never force-moved. Release preparation is covered by disposable Git-repository tests and is not a command to run in a developer checkout.
 
-Then every download is built and started on its own system, and the release is installed with `go install`. Only after all of that is the GitHub release published, with the CLI (`checksums.txt`) and the Cloudflare gateway (`SHA256SUMS`).
+Then every download is built and started on its own system, and the release is installed with `go install`. Only after all of that is the GitHub release published, with the CLI (`checksums.txt`) and the Cloudflare and MCP gateways (`SHA256SUMS`).
 
 Go refuses to install a command whose `go.mod` has `replace` directives. Release preparation removes the SDK's, and fails on any other.

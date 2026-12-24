@@ -1414,7 +1414,7 @@
                   "jwks": {
                     "type": "string",
                     "title": "JWKS",
-                    "description": "URL or file of the issuer's keys; empty discovers them from the issuer"
+                    "description": "URL or file of the issuer's keys or the key set itself as JSON; empty discovers them from the issuer"
                   },
                   "name": {
                     "type": "string",
@@ -1788,6 +1788,11 @@
               "spec": {
                 "type": "object",
                 "properties": {
+                  "cedar": {
+                    "type": "string",
+                    "title": "Cedar",
+                    "description": "Cedar policies that say who may use the MCP server and which of its tools"
+                  },
                   "definitionRef": {
                     "type": "string",
                     "title": "Definition reference",
@@ -1797,10 +1802,31 @@
                     "type": "string",
                     "title": "Description"
                   },
+                  "mcp": {
+                    "type": "object",
+                    "title": "MCP server",
+                    "description": "An MCP server the gateway answers for under the policy's name",
+                    "properties": {
+                      "credential": {
+                        "type": "string",
+                        "title": "Credential",
+                        "description": "Name of the gateway's credential for this server; empty when it needs none"
+                      },
+                      "url": {
+                        "type": "string",
+                        "title": "URL",
+                        "description": "The server's https address on the public internet"
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ],
+                    "nullable": true
+                  },
                   "principals": {
                     "type": "array",
                     "title": "Principals",
-                    "description": "Callers this policy applies to (OR across entries; AND within an entry)",
+                    "description": "Callers this policy applies to (OR across entries; AND within an entry); required without mcp",
                     "items": {
                       "type": "object",
                       "properties": {
@@ -1833,7 +1859,7 @@
                   "rules": {
                     "type": "array",
                     "title": "Rules",
-                    "description": "Permit and forbid rules over named endpoints (default deny; forbid wins)",
+                    "description": "Permit and forbid rules over named endpoints (default deny; forbid wins); required without mcp",
                     "items": {
                       "type": "object",
                       "properties": {
@@ -1870,11 +1896,7 @@
                       ]
                     }
                   }
-                },
-                "required": [
-                  "principals",
-                  "rules"
-                ]
+                }
               }
             },
             "required": [
@@ -2630,7 +2652,7 @@
                   "jwks": {
                     "type": "string",
                     "title": "JWKS",
-                    "description": "URL or file of the issuer's keys; empty discovers them from the issuer"
+                    "description": "URL or file of the issuer's keys or the key set itself as JSON; empty discovers them from the issuer"
                   },
                   "name": {
                     "type": "string",
@@ -3001,6 +3023,11 @@
               "spec": {
                 "type": "object",
                 "properties": {
+                  "cedar": {
+                    "type": "string",
+                    "title": "Cedar",
+                    "description": "Cedar policies that say who may use the MCP server and which of its tools"
+                  },
                   "definitionRef": {
                     "type": "string",
                     "title": "Definition reference",
@@ -3010,10 +3037,31 @@
                     "type": "string",
                     "title": "Description"
                   },
+                  "mcp": {
+                    "type": "object",
+                    "title": "MCP server",
+                    "description": "An MCP server the gateway answers for under the policy's name",
+                    "properties": {
+                      "credential": {
+                        "type": "string",
+                        "title": "Credential",
+                        "description": "Name of the gateway's credential for this server; empty when it needs none"
+                      },
+                      "url": {
+                        "type": "string",
+                        "title": "URL",
+                        "description": "The server's https address on the public internet"
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ],
+                    "nullable": true
+                  },
                   "principals": {
                     "type": "array",
                     "title": "Principals",
-                    "description": "Callers this policy applies to (OR across entries; AND within an entry)",
+                    "description": "Callers this policy applies to (OR across entries; AND within an entry); required without mcp",
                     "items": {
                       "type": "object",
                       "properties": {
@@ -3046,7 +3094,7 @@
                   "rules": {
                     "type": "array",
                     "title": "Rules",
-                    "description": "Permit and forbid rules over named endpoints (default deny; forbid wins)",
+                    "description": "Permit and forbid rules over named endpoints (default deny; forbid wins); required without mcp",
                     "items": {
                       "type": "object",
                       "properties": {
@@ -3083,11 +3131,7 @@
                       ]
                     }
                   }
-                },
-                "required": [
-                  "principals",
-                  "rules"
-                ]
+                }
               }
             },
             "required": [
