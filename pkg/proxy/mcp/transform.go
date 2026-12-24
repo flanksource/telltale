@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/flanksource/telltale/pkg/proxy/intercept"
 )
 
 // maxAnswer bounds a message from a server that a transform reads.
@@ -19,9 +21,9 @@ const maxAnswer = 8 << 20
 // evaluate has a transform make a new value of some variables, beside those
 // that each has.
 func (g *gateway) evaluate(ctx context.Context, to upstream, expression string, variables map[string]jsontext.Value) (jsontext.Value, error) {
-	caller, err := json.Marshal(map[string]any{"issuer": to.caller.Provider, "subject": to.caller.Subject, "claims": to.caller.Claims})
+	caller, err := intercept.Caller(to.caller)
 	if err != nil {
-		return nil, errors.New("the caller's claims are not JSON")
+		return nil, err
 	}
 	variables["caller"] = caller
 	variables["server"], _ = json.Marshal(to.name)

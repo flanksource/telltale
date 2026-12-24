@@ -54,8 +54,9 @@ type Spec struct {
 	// Policy are the Cedar rules of the MCP server. Each of its tools is an
 	// action, Action::"<name>/<tool>", in the group Action::"<name>".
 	Policy string `json:"policy,omitempty" clicky:"title=Policy,desc=Cedar policies that say who may use the MCP server and which of its tools"`
-	// Transform changes what passes between callers and the MCP server.
-	Transform *Transform `json:"transform,omitempty" clicky:"title=Transform,desc=CEL expressions that change what passes between callers and the MCP server"`
+	// Transform changes what passes between callers and the MCP server, or
+	// between the principals and the endpoints that the rules name.
+	Transform *Transform `json:"transform,omitempty" clicky:"title=Transform,desc=CEL expressions that change what passes between these callers and the MCP server or the rules' endpoints"`
 }
 
 // Principal matches a verified caller. All non-empty fields inside one
@@ -106,8 +107,11 @@ func (p *EgressPolicy) Validate() error {
 	if p.Spec.MCP != nil {
 		return errors.Join(append(errs, p.validateMCP())...)
 	}
-	if p.Spec.Policy != "" || p.Spec.Transform != nil {
-		errs = append(errs, errors.New("spec.policy and spec.transform are for an MCP server: they need spec.mcp"))
+	if p.Spec.Policy != "" {
+		errs = append(errs, errors.New("spec.policy is for an MCP server: it needs spec.mcp"))
+	}
+	if err := p.Spec.Transform.validateHTTP(); err != nil {
+		errs = append(errs, fmt.Errorf("spec.%w", err))
 	}
 	if len(p.Spec.Principals) == 0 {
 		errs = append(errs, errors.New("spec.principals is required: name at least one principal matcher"))

@@ -3,14 +3,18 @@ package credproxy
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/flanksource/telltale/pkg/proxy/intercept"
 )
 
 // maxScannedBody bounds how much request body is scanned for misplaced
@@ -41,6 +45,9 @@ type Proxy struct {
 	Authority *Authority
 	// Audit receives every decision; nil discards. Never receives a value.
 	Audit func(Decision)
+	// Transform changes requests before a grant is chosen for them, and their
+	// responses. Its expressions never see a granted header.
+	Transform intercept.Interceptor
 	// Dialer resolves and dials upstream. The proxy resolves DNS itself and
 	// the TLS layer validates the certificate against the granted host name —
 	// never the sandbox-controlled Host header or SNI (R9.1).
@@ -74,6 +81,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "telltale-proxy: absolute-form proxy requests only", http.StatusBadRequest)
 		return
 	}
+	r, ok := p.change(w, r)
+	if !ok {
+		return
+	}
 	canonicalPath, canonical := canonicalRequestPath(r.URL.Path)
 	if !canonical {
 		p.audit(Decision{Method: r.Method, Destination: r.URL.Host, Verdict: "rejected", Reason: "request path is not canonical (R9.6)"})
@@ -92,7 +103,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "telltale-proxy: method or path outside the grant's scope", http.StatusForbidden)
 		return
 	}
-	if reason := p.findMisplacedPlaceholder(r, grant); reason != "" {
+	if reason := p.findMisplacedPlaceholder(r, []Grant{grant}); reason != "" {
 		// Rejected and logged, never stripped-and-forwarded: the appearance
 		// is an exfiltration attempt and silently continuing hides it (R9.2).
 		p.audit(Decision{Method: r.Method, Destination: r.URL.Host, Verdict: "rejected", Reason: reason})
@@ -114,6 +125,39 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.forward(w, r, grant, substituted)
+}
+
+// change is the request that Transform makes of r. A misplaced placeholder is
+// looked for first, so that no expression can hide one. It reports whether to
+// go on, and otherwise has answered.
+func (p *Proxy) change(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	grants := p.grantsFor(r.URL.Hostname(), r.URL.Port(), r.URL.Scheme)
+	if p.Transform.Request == "" || len(grants) == 0 {
+		return r, true
+	}
+	if reason := p.findMisplacedPlaceholder(r, grants); reason != "" {
+		p.audit(Decision{Method: r.Method, Destination: r.URL.Host, Verdict: "rejected", Reason: reason})
+		http.Error(w, "telltale-proxy: "+reason, http.StatusForbidden)
+		return nil, false
+	}
+	changed, err := p.transform(grants).ChangeRequest(r, intercept.About{})
+	if err != nil {
+		p.audit(Decision{Method: r.Method, Destination: r.URL.Host, Verdict: "rejected", Reason: err.Error()})
+		http.Error(w, "telltale-proxy: "+intercept.ReplyTo(err), http.StatusForbidden)
+		return nil, false
+	}
+	return changed, true
+}
+
+// transform is Transform without a view of what grants put into headers.
+func (p *Proxy) transform(grants []Grant) intercept.Interceptor {
+	change := p.Transform
+	for _, grant := range grants {
+		for _, header := range grant.Headers {
+			change.Credentials = append(change.Credentials[:len(change.Credentials):len(change.Credentials)], header.Name)
+		}
+	}
+	return change
 }
 
 // grantsFor returns every grant for a destination. Scope selection happens
@@ -167,9 +211,9 @@ func canonicalRequestPath(requestPath string) (string, bool) {
 }
 
 // findMisplacedPlaceholder scans headers, URL and a bounded body prefix for
-// any placeholder that is not this grant's placeholder in this grant's
+// any placeholder that is not one of these grants' placeholder in that grant's
 // header. It returns the rejection reason, or "".
-func (p *Proxy) findMisplacedPlaceholder(r *http.Request, grant Grant) string {
+func (p *Proxy) findMisplacedPlaceholder(r *http.Request, grants []Grant) string {
 	if strings.Contains(r.URL.String(), PlaceholderPrefix) {
 		return "credential placeholder in the URL is an exfiltration attempt (R9.2)"
 	}
@@ -178,8 +222,10 @@ func (p *Proxy) findMisplacedPlaceholder(r *http.Request, grant Grant) string {
 			if !strings.Contains(value, PlaceholderPrefix) {
 				continue
 			}
-			granted, ok := grant.grantedHeader(name)
-			if !ok || value != grant.Placeholder(granted.Name) {
+			if !slices.ContainsFunc(grants, func(grant Grant) bool {
+				granted, ok := grant.grantedHeader(name)
+				return ok && value == grant.Placeholder(granted.Name)
+			}) {
 				return fmt.Sprintf("credential placeholder in header %s is not granted for this destination (R9.2)", name)
 			}
 		}
@@ -219,7 +265,7 @@ func (p *Proxy) substitute(r *http.Request, grant Grant) ([]string, error) {
 // forward relays the request upstream, resolving DNS itself and letting TLS
 // validate against the granted host name (R9.1).
 func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, grant Grant, substituted []string) {
-	transport := p.transport()
+	transport := intercept.Around(p.transport(), intercept.About{}, p.transform([]Grant{grant}))
 
 	out := r.Clone(r.Context())
 	out.RequestURI = ""
@@ -230,7 +276,11 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, grant Grant, sub
 	resp, err := transport.RoundTrip(out)
 	if err != nil {
 		p.audit(Decision{Method: r.Method, Destination: r.URL.Host, Verdict: "error", Reason: "upstream: " + err.Error()})
-		http.Error(w, "telltale-proxy: upstream unreachable", http.StatusBadGateway)
+		told := "upstream unreachable"
+		if failure := (*intercept.Failure)(nil); errors.As(err, &failure) {
+			told = failure.Reply()
+		}
+		http.Error(w, "telltale-proxy: "+told, http.StatusBadGateway)
 		return
 	}
 	// The response is relayed whole below; a failed close of the upstream body

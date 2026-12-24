@@ -12,6 +12,7 @@ import (
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	egresspolicy "github.com/flanksource/telltale/pkg/proxy/policy"
+	"github.com/flanksource/telltale/pkg/proxy/transform"
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 
@@ -94,6 +95,10 @@ type Options struct {
 	// client holds only each endpoint's placeholder. They are enforced apart
 	// from hosts and paths, which only choose what is recorded.
 	Endpoints []endpoint.Policy `json:"endpoints,omitempty" clicky:"title=Endpoints,desc=Routes to connections that authenticate the requests they forward" seams:"proxy"`
+	// Transform changes the requests that no endpoint routes, to the hosts that
+	// a mitm proxy decrypts, and their responses. Those that an endpoint routes
+	// are changed by the EgressPolicies that authorize them.
+	Transform *egresspolicy.HTTPTransform `json:"transform,omitempty" clicky:"title=Transform,desc=CEL expressions that change the requests no endpoint routes and their responses" seams:"proxy"`
 }
 
 // AuthMode is the scheme a proxy identifies its callers by.
@@ -199,7 +204,7 @@ func (p Options) Validate() error {
 	endpoints = append(endpoints, p.Auth.validate())
 	endpoints = append(endpoints, endpoint.ValidatePlaceholders(p.Endpoints))
 	return errors.Join(globs("hosts", p.Hosts), globs("paths", p.Paths), names("redact", p.Redact), names("noProxy", p.NoProxy),
-		tracing.ValidateListen(p.Listen), p.Export.validate(), errors.Join(endpoints...))
+		tracing.ValidateListen(p.Listen), p.Export.validate(), p.validateTransform(), errors.Join(endpoints...))
 }
 
 // loopback reports whether a listen address binds only this host; empty is
@@ -230,7 +235,7 @@ func (p Options) listenAddress() string {
 // configured reports whether any proxy-only option is set, which only the
 // proxy seam honours.
 func (p Options) configured() bool {
-	return p.Listen != "" || p.TLS || p.Export != Export{} || p.CA != CAFiles{} || p.Auth.Mode != "" || len(p.Auth.OIDC) > 0 || len(p.Endpoints) > 0
+	return p.Listen != "" || p.TLS || p.Export != Export{} || p.CA != CAFiles{} || p.Auth.Mode != "" || len(p.Auth.OIDC) > 0 || len(p.Endpoints) > 0 || p.Transform != nil
 }
 
 func (e Export) validate() error {
@@ -262,7 +267,7 @@ func (p Params) validatePolicies() error {
 		errs = append(errs, fmt.Errorf("policies apply only to mode %q with auth.mode %q: they authorize the callers it verifies", ModeMITM, AuthOIDC))
 	}
 	for _, pol := range p.Policies {
-		if err := pol.Validate(); err != nil {
+		if err := errors.Join(pol.Validate(), pol.CheckTransform(transform.Check)); err != nil {
 			errs = append(errs, fmt.Errorf("egress policy %s: %w", pol.Name, err))
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/flanksource/telltale/pkg/proxy/cloudflare"
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/intercept"
 	egresspolicy "github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
@@ -38,10 +39,11 @@ type Connect func(endpoint.Policy) (Upstream, error)
 
 // Dispatcher is a proxy's endpoints, armed: each with its connection's
 // address, placeholder and authenticating transport, and the EgressPolicies
-// that say which callers may do what through them.
+// that say which callers may do what through them, and what changes on the way.
 type Dispatcher struct {
 	routes   []*route
 	policies []egresspolicy.EgressPolicy
+	evaluate intercept.Evaluate
 }
 
 type route struct {
@@ -57,12 +59,16 @@ type route struct {
 
 // New arms policies and the EgressPolicies that authorize them, connecting
 // each now so a missing one, or an action its type has no verb
-// for, fails the start rather than a request.
-func New(connect Connect, policies []endpoint.Policy, egressPolicies []egresspolicy.EgressPolicy) (*Dispatcher, error) {
+// for, fails the start rather than a request. evaluate is for their transforms,
+// and may be nil when none has one.
+func New(connect Connect, policies []endpoint.Policy, egressPolicies []egresspolicy.EgressPolicy, evaluate intercept.Evaluate) (*Dispatcher, error) {
 	if err := endpoint.ValidatePlaceholders(policies); err != nil {
 		return nil, err
 	}
-	d := &Dispatcher{policies: egressPolicies}
+	// By name, so that the transforms of several policies have an order.
+	d := &Dispatcher{evaluate: evaluate, policies: slices.SortedStableFunc(slices.Values(egressPolicies), func(a, b egresspolicy.EgressPolicy) int {
+		return strings.Compare(a.Name, b.Name)
+	})}
 	for _, policy := range policies {
 		r, err := newRoute(connect, policy)
 		if err != nil {
@@ -78,6 +84,9 @@ func New(connect Connect, policies []endpoint.Policy, egressPolicies []egresspol
 	for _, pol := range egressPolicies {
 		if err := d.validActions(pol); err != nil {
 			return nil, fmt.Errorf("egress policy %s: %w", pol.Name, err)
+		}
+		if pol.Spec.Transform != nil && evaluate == nil {
+			return nil, fmt.Errorf("egress policy %s: nothing here can evaluate its transform", pol.Name)
 		}
 	}
 	return d, nil
@@ -157,6 +166,12 @@ func ValidateEndpoint(policy endpoint.Policy) error {
 	return nil
 }
 
+// RoutesRequest reports whether an endpoint routes r.
+func (d *Dispatcher) RoutesRequest(r *http.Request) bool {
+	found, _, _, _ := d.matchRoute(r, scanBody(r))
+	return found != nil
+}
+
 // Routes reports whether an endpoint routes https traffic to host:port,
 // whose tunnel must then be decrypted so each request can be judged.
 func (d *Dispatcher) Routes(hostport string) bool {
@@ -165,19 +180,33 @@ func (d *Dispatcher) Routes(hostport string) bool {
 }
 
 // Decision is what the dispatcher made of one request. A refused request has
-// Status set. An authenticated one has Upstream, a copy without the
-// placeholder, to send through Transport; the request the client sent is
-// left as it was, for the record.
+// Status set. One that is changed or authenticated has Upstream, the request
+// to send in its place, through Via; the request the client sent is left as it
+// was, for the record.
 type Decision struct {
-	Status    int
-	Reason    string
-	Endpoint  string
-	Upstream  *http.Request
-	Transport http.RoundTripper
+	Status   int
+	Reason   string
+	Endpoint string
+	Upstream *http.Request
+	// Cause is why a transform refused the request, which the caller is not told.
+	Cause error
 	// Access is what a request to Cloudflare would do, and Rules the ids of
 	// those that decided it.
 	Access *cloudflare.Access
 	Rules  []string
+
+	transport http.RoundTripper
+	changes   []intercept.Interceptor
+	about     intercept.About
+}
+
+// Via is what sends Upstream and changes its response: the endpoint's own
+// transport, which authenticates it, or else the proxy's.
+func (d Decision) Via(proxys http.RoundTripper) http.RoundTripper {
+	if d.transport != nil {
+		proxys = d.transport
+	}
+	return intercept.Around(proxys, d.about, d.changes...)
 }
 
 func refuse(endpoint string, format string, args ...any) Decision {
@@ -215,33 +244,105 @@ func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
 		return Decision{Reason: "no endpoint routes it; forwarded without credentials"}
 	}
 	name := route.policy.Name
-	if requestPath := r.URL.EscapedPath(); requestPath != "" && cleanPath(requestPath) != requestPath {
+	if !canonical(r) {
 		return refuse(name, "request path is not canonical")
 	}
-	if route.family.judged {
-		return route.judge(caller, r)
+	about, changes := intercept.About{Caller: caller, Endpoint: name}, d.interceptors(caller, route)
+	sent := r
+	for _, change := range changes {
+		changed, err := change.ChangeRequest(sent, about)
+		if err != nil {
+			decision := refuse(name, "%s", intercept.ReplyTo(err))
+			decision.Cause = err
+			return decision
+		}
+		sent = changed
 	}
-	permittedBy, reason := d.authorize(caller, route, target, verb, operation)
+	if sent != r {
+		// What was made is judged as if the client had sent it, and stays with
+		// the policies that changed it.
+		if d.scans() {
+			body = scanBody(sent)
+		}
+		to, newTarget, newVerb, newOperation := d.matchRoute(sent, body)
+		if target, verb, operation = newTarget, newVerb, newOperation; to != route {
+			return refuse(name, "a transform sends it past the endpoint")
+		}
+		if !canonical(sent) || d.containsPlaceholder(sent.URL.String()) || d.containsPlaceholder(string(body)) {
+			return refuse(name, "a transform made a request that the endpoint refuses")
+		}
+	}
+	decision := route.decide(d, caller, sent, target, verb, operation)
+	if decision.Status != 0 {
+		return decision
+	}
+	if decision.Upstream == nil && len(changes) > 0 {
+		decision.Upstream = sent
+	}
+	if len(changes) > 0 {
+		var names []string
+		for _, change := range changes {
+			names = append(names, change.Name)
+		}
+		decision.Reason += "; changed by " + strings.Join(names, " and ")
+	}
+	decision.about, decision.changes = about, changes
+	return decision
+}
+
+func canonical(r *http.Request) bool {
+	requestPath := r.URL.EscapedPath()
+	return requestPath == "" || cleanPath(requestPath) == requestPath
+}
+
+// interceptors change what passes between caller and an endpoint: the
+// transforms of every policy for the caller whose rules name the endpoint,
+// whether or not one of its rules permits the request.
+func (d *Dispatcher) interceptors(caller *identity.Caller, r *route) []intercept.Interceptor {
+	if r.family.judged {
+		return r.cloudflare.interceptors()
+	}
+	var found []intercept.Interceptor
+	for _, pol := range d.policies {
+		if pol.Spec.Transform == nil || !pol.MatchesCaller(caller) ||
+			!slices.ContainsFunc(pol.Spec.Rules, func(rule egresspolicy.Rule) bool { return rule.MatchesEndpoint(r.policy.Name) }) {
+			continue
+		}
+		found = append(found, intercept.Interceptor{
+			Name: "policy " + pol.Name, Request: pol.Spec.Transform.Request, Response: pol.Spec.Transform.Response,
+			Evaluate: d.evaluate, Credentials: []string{r.family.header},
+		})
+	}
+	return found
+}
+
+// decide authorizes and authenticates a request that r routes.
+func (r *route) decide(d *Dispatcher, caller *identity.Caller, request *http.Request, target, verb, operation string) Decision {
+	name := r.policy.Name
+	if r.family.judged {
+		return r.judge(caller, request)
+	}
+	permittedBy, reason := d.authorize(caller, r, target, verb, operation)
 	if permittedBy == "" {
 		return refuse(name, "%s:%s %s", target, verbOf(verb, operation), reason)
 	}
-	header := r.Header.Get(route.family.header)
+	header := request.Header.Get(r.family.header)
 	authenticate := false
-	switch route.policy.Inject.Mode {
+	switch r.policy.Inject.Mode {
 	case "", endpoint.InjectPlaceholder:
-		authenticate = route.matchesCredentialHeader(route.family.header, header)
+		authenticate = r.matchesCredentialHeader(r.family.header, header)
 	case endpoint.InjectAdd:
-		authenticate = header == "" || route.matchesCredentialHeader(route.family.header, header)
+		authenticate = header == "" || r.matchesCredentialHeader(r.family.header, header)
 	case endpoint.InjectReplace:
 		authenticate = true
 	}
 	if !authenticate {
 		return Decision{Endpoint: name, Reason: fmt.Sprintf("%s:%s permitted by %s; forwarded with the client's own credentials", target, verbOf(verb, operation), permittedBy)}
 	}
-	upstream := r.Clone(r.Context())
-	upstream.Header.Del(route.family.header)
-	return Decision{Endpoint: name, Upstream: upstream, Transport: route.transport,
-		Reason: fmt.Sprintf("%s:%s permitted by %s; authenticated by %s", target, verbOf(verb, operation), permittedBy, route.policy.Connection)}
+	upstream := request.Clone(request.Context())
+	upstream.Header.Del(r.family.header)
+	return Decision{Endpoint: name, Upstream: upstream, transport: r.transport,
+		Reason: fmt.Sprintf("%s:%s permitted by %s; authenticated by %s", target, verbOf(verb, operation), permittedBy, r.policy.Connection)}
 }
 
 // matchRoute finds the endpoint that routes r, and the access r decodes to

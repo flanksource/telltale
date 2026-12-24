@@ -18,6 +18,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/proxy/egress"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/intercept"
 	"github.com/flanksource/telltale/pkg/tracing"
 	tracehttp "github.com/flanksource/telltale/pkg/tracing/http"
 )
@@ -44,6 +45,8 @@ type recorder struct {
 	emit func(tracehttp.Exchange)
 	// dispatcher enforces the endpoints; nil records only.
 	dispatcher *egress.Dispatcher
+	// change is the proxy's own transform, for requests that no endpoint routes.
+	change intercept.Interceptor
 	// identities checks every caller's token; nil admits anyone who reaches the port.
 	identities *identity.Registry
 
@@ -70,7 +73,8 @@ func listen(params Params, rules policy, ca *authority, dispatcher *egress.Dispa
 	}
 	r := &recorder{
 		params: params, rules: rules, listener: listener, ca: ca, emit: emit, dispatcher: dispatcher,
-		conns: map[net.Conn]struct{}{}, streams: map[*streamCapture]tracehttp.Exchange{},
+		change: params.interceptor(),
+		conns:  map[net.Conn]struct{}{}, streams: map[*streamCapture]tracehttp.Exchange{},
 	}
 	if params.Auth.identifies() {
 		if r.identities, err = identity.NewRegistry(params.Auth.OIDC, identity.Transport(roots)); err != nil {
@@ -225,7 +229,7 @@ func roundTripVia(transport http.RoundTripper, req *http.Request, ctx *goproxy.P
 		return resp, nil
 	}
 	ctx.Error = err
-	text := fmt.Sprintf("http proxy: %s: %v", req.URL.Host, err)
+	text := fmt.Sprintf("http proxy: %s: %s", req.URL.Host, intercept.ReplyTo(err))
 	return &http.Response{
 		StatusCode: http.StatusBadGateway, Status: "502 Bad Gateway", Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
 		Header: http.Header{"Content-Type": {"text/plain; charset=utf-8"}}, Body: io.NopCloser(strings.NewReader(text)),
@@ -269,23 +273,56 @@ func (r *recorder) onRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Re
 		return req, resp
 	}
 	if r.dispatcher == nil {
-		return req, nil
+		return r.changed(req, ctx, state, caller)
 	}
 	// The request the client sent stays ctx.Req, which is what is recorded,
-	// placeholder and all; only an authenticated copy goes upstream.
+	// placeholder and all; only a changed or authenticated copy goes upstream.
 	decision := r.dispatcher.Decide(caller, req)
 	state.comment = joinComments(state.comment, "endpoint: "+decision.Reason)
-	ctx.UserData = state
-	if decision.Status != 0 {
-		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, decision.Status, "telltale-proxy: "+decision.Reason+"\n")
+	if decision.Cause != nil {
+		state.comment = joinComments(state.comment, decision.Cause.Error())
 	}
-	if decision.Upstream == nil {
+	ctx.UserData = state
+	switch {
+	case decision.Status != 0:
+		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, decision.Status, "telltale-proxy: "+decision.Reason+"\n")
+	case decision.Endpoint == "":
+		return r.changed(req, ctx, state, caller)
+	case decision.Upstream == nil:
 		return req, nil
 	}
-	ctx.RoundTripper = goproxy.RoundTripperFunc(func(upstream *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
-		return roundTripVia(decision.Transport, upstream, ctx)
-	})
+	ctx.RoundTripper = through(decision.Via(ctx.Proxy.Tr))
 	return decision.Upstream, nil
+}
+
+// changed is the request to send in place of one that no endpoint routes. The
+// proxy's transform changes those whose host is in scope: under mitm, the ones
+// it decrypts.
+func (r *recorder) changed(req *http.Request, ctx *goproxy.ProxyCtx, state exchangeState, caller *identity.Caller) (*http.Request, *http.Response) {
+	if r.params.Transform == nil || !r.records(req.URL.Host) {
+		return req, nil
+	}
+	about := intercept.About{Caller: caller}
+	sent, err := r.change.ChangeRequest(req, about)
+	if err == nil && r.dispatcher != nil && r.dispatcher.RoutesRequest(sent) {
+		err = errors.New("the proxy's transform sends it to an endpoint, whose policies did not see it")
+	}
+	if err != nil {
+		state.comment = joinComments(state.comment, err.Error())
+		ctx.UserData = state
+		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusForbidden, "telltale-proxy: "+intercept.ReplyTo(err)+"\n")
+	}
+	state.comment = joinComments(state.comment, "changed by "+r.change.Name)
+	ctx.UserData = state
+	ctx.RoundTripper = through(intercept.Around(ctx.Proxy.Tr, about, r.change))
+	return sent, nil
+}
+
+// through has goproxy send a request by transport.
+func through(transport http.RoundTripper) goproxy.RoundTripper {
+	return goproxy.RoundTripperFunc(func(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
+		return roundTripVia(transport, req, ctx)
+	})
 }
 
 func (r *recorder) onResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *http.Response {

@@ -59,6 +59,8 @@ A release holds `gateway.js`, `gateway.wasm` and `SHA256SUMS`, and `check.js` wi
 | `OWNER_ID` | The numeric ID of the GitHub organization it serves. Anybody can get a GitHub token for any audience, so others are refused before their request is read |
 | `CLOUDFLARE_TOKEN` | A Secrets Store secret holding the real token, with no more access than all jobs together need |
 | `BUCKETS` | Optional. An object with the R2 binding for each bucket jobs may upload to, such as `{"my-files": "MY_FILES"}` |
+| `TRANSFORM` | Optional. [Expressions that change requests and responses](#transforms) |
+| `TRANSFORMS` | Needed with `TRANSFORM`. A service binding to the [transform Worker](MCP.md#deploying), with the entrypoint `Transforms` |
 | `RATE_LIMIT` | Optional. A [rate limit](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) for each address. Set it to 40 requests in 10 seconds, or anybody can keep starting the program. Batches of static files are not counted, and Cloudflare counts only roughly |
 
 Attach buckets this way rather than giving the real token access to R2: Cloudflare's API accepts only tokens that may edit every bucket.
@@ -66,6 +68,19 @@ Attach buckets this way rather than giving the real token access to R2: Cloudfla
 `GET /health` answers 200 once the policy loads and the token can be read. It does not try the token.
 
 **The log** has a line for each decision, before the request is sent, and one for its result. "Outcome unknown" means it was sent, but no answer came back; "not sent" means nothing was changed. Static files have a line for each batch, without a caller. What `src/worker.mjs` turns away is not logged.
+
+### Transforms
+
+`TRANSFORM` is an object with a `request` and a `response` expression, or either one, as in an [EgressPolicy](../docs/proxies/credentials.md#change-requests-and-responses):
+
+```json
+{
+  "request": "request.path.endsWith(\"/versions\") ? request.merge({\"query\": {\"bindings_inherit\": \"strict\"}}) : request",
+  "response": "has(response.body) ? response.merge({\"body\": response.body.omit([\"messages\"])}) : response"
+}
+```
+
+The policy decides on what `request` gives, and `check.js` doesn't apply it. An expression never sees a token. One that fails lets nothing through, and `/health` answers 500 when one doesn't compile. The modules of an upload are not read, and batches of static files are not transformed. Each expression adds about 0.1 seconds.
 
 Check a policy first:
 
@@ -77,4 +92,4 @@ It validates the policy against the schema, then decides each request in `cases.
 
 ## Development
 
-`task gateway:build` builds everything into `dist`, which the specs in `test` run against. `test/runtime.test.ts` and `test/mcp.test.ts` run it in Cloudflare's own runtime, and `test/worker.test.ts` in Node, where more can be made to go wrong. The gateway itself has its specs in Go.
+`task gateway:build` builds everything into `dist`, which the specs in `test` run against. `test/runtime.test.ts`, `test/transform.test.ts` and `test/mcp.test.ts` run it in Cloudflare's own runtime, and `test/worker.test.ts` in Node, where more can be made to go wrong. The gateway itself has its specs in Go.

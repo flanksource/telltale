@@ -120,20 +120,22 @@ spec:
                 type: array
                 x-kubernetes-list-type: atomic
               transform:
-                description: CEL expressions that change what passes between callers
-                  and the MCP server
+                description: CEL expressions that change what passes between these
+                  callers and the MCP server or the rules' endpoints
                 nullable: true
                 properties:
                   request:
-                    description: The params sent to the server; given method
+                    description: 'The request to send. For an MCP server: its params'
                     title: Request
                     type: string
                   response:
-                    description: The result that callers get; given result
+                    description: 'The response that callers get. For an MCP server:
+                      its result'
                     title: Response
                     type: string
                   tools:
-                    description: The list of tools that callers get; given tools
+                    description: 'For an MCP server only: the list of tools that callers
+                      get'
                     title: Tools
                     type: string
                 title: Transform

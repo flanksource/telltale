@@ -67,7 +67,7 @@ var _ = Describe("a policy with an MCP server", func() {
 		Entry("not by nothing", "permit (principal, action, resource);", "", "spec.policy"),
 		Entry("not under a name that is no address", "name: docs", "name: Docs_1", "metadata.name"),
 		Entry("not by a transform that has nothing", "  policy: |", "  transform: {}\n  policy: |", "spec.transform has neither"),
-		Entry("nor by Cedar without a server", `  mcp: {url: "https://docs.example.com/mcp", credential: docs}`, "", "need spec.mcp"),
+		Entry("nor by Cedar without a server", `  mcp: {url: "https://docs.example.com/mcp", credential: docs}`, "", "needs spec.mcp"),
 	)
 
 	It("has each transform checked with the variables it gets", func() {
@@ -75,11 +75,41 @@ var _ = Describe("a policy with an MCP server", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(p.Validate()).To(Succeed())
 		checked := map[string][]string{}
-		Expect(p.Spec.Transform.Check(func(expression string, variables []string) error {
+		Expect(p.CheckTransform(func(expression string, variables []string) error {
 			checked[expression] = variables
 			return errors.New("it does not compile")
-		})).To(MatchError("spec.transform.tools: it does not compile\nspec.transform.response: it does not compile"))
+		})).To(MatchError("transform.tools: it does not compile\ntransform.response: it does not compile"))
 		Expect(checked).To(Equal(map[string][]string{"a": {"tools", "caller", "server"}, "b": {"result", "method", "params", "caller", "server"}}))
-		Expect((*policy.Transform)(nil).Check(nil)).To(Succeed())
+		Expect((*policy.HTTPTransform)(nil).Check(nil)).To(Succeed())
 	})
+})
+
+var _ = Describe("a policy with rules", func() {
+	const rules = `apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata: {name: coders}
+spec:
+  principals: [{anyAuthenticated: true}]
+  rules: [{endpoints: [github], actions: ["*:read"]}]
+  transform: `
+
+	DescribeTable("can change requests and responses", func(transform, expected string) {
+		p, err := policy.Decode([]byte(rules + transform))
+		Expect(err).NotTo(HaveOccurred())
+		if expected != "" {
+			Expect(p.Validate()).To(MatchError(ContainSubstring(expected)))
+			return
+		}
+		Expect(p.Validate()).To(Succeed())
+		var checked [][]string
+		Expect(p.CheckTransform(func(_ string, variables []string) error {
+			checked = append(checked, variables)
+			return nil
+		})).To(Succeed())
+		Expect(checked).To(Equal([][]string{{"request", "caller", "endpoint"}, {"response", "request", "caller", "endpoint"}}))
+	},
+		Entry("both", "{request: request, response: response}", ""),
+		Entry("but not tools", "{tools: tools}", "spec.transform.tools is for an MCP server"),
+		Entry("but not nothing", "{}", "spec.transform has neither request nor response"),
+	)
 })

@@ -4,15 +4,14 @@ package transform
 
 import (
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 
 	"cel.dev/cel-go/cel"
 	"github.com/flanksource/gomplate/v4"
 	"github.com/flanksource/gomplate/v4/celscript"
+
+	"github.com/flanksource/telltale/internal/jsonvalue"
 )
 
 // Evaluate is the value of expression as JSON. The error never quotes the
@@ -21,7 +20,7 @@ func Evaluate(expression string, variables map[string]jsontext.Value) (jsontext.
 	environment := map[string]any{}
 	var names []string
 	for name, raw := range variables {
-		value, err := decode(raw)
+		value, err := jsonvalue.Decode(raw)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
@@ -37,7 +36,7 @@ func Evaluate(expression string, variables map[string]jsontext.Value) (jsontext.
 		}
 		return nil, errors.New("the expression failed on what it was given")
 	}
-	result, err := json.Marshal(value, json.Deterministic(true))
+	result, err := jsonvalue.Encode(value)
 	if err != nil {
 		return nil, errors.New("the expression's value is not JSON")
 	}
@@ -65,29 +64,4 @@ func Check(expression string, variables []string) error {
 	}
 	_, issues := env.Compile(expression)
 	return issues.Err()
-}
-
-// decode reads JSON with its integers as integers, so that an ID passes
-// through an expression unchanged.
-func decode(raw jsontext.Value) (any, error) {
-	var value any
-	err := json.Unmarshal(raw, &value, json.WithUnmarshalers(json.UnmarshalFromFunc(func(from *jsontext.Decoder, to *any) error {
-		if from.PeekKind() != jsontext.KindNumber {
-			return errors.ErrUnsupported
-		}
-		number, err := from.ReadValue()
-		if err != nil {
-			return err
-		}
-		if strings.ContainsAny(string(number), ".eE") {
-			*to, err = strconv.ParseFloat(string(number), 64)
-			return err
-		}
-		*to, err = strconv.ParseInt(string(number), 10, 64)
-		return err
-	})))
-	if err != nil {
-		return nil, errors.New("it is not JSON, or has a number that is too large")
-	}
-	return value, nil
 }

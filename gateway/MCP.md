@@ -133,7 +133,7 @@ The binding of a secret is a Secrets Store secret or one of the Worker's own.
 
 Anybody can get a GitHub token for any audience, so always `require` your organization. For an issuer the Worker cannot reach, such as a private cluster, put the output of `kubectl get --raw /openid/v1/jwks` into `jwks` as text. It changes only with the cluster's signing key.
 
-**For transforms**, deploy `transform.js` with `transform.wasm` as another Worker, with no variables, secrets or route. It is apart because gomplate makes a program three times as large, and this way only requests that need it pay for that. It adds about 0.1 seconds to each transform, and never sees a credential.
+**For transforms**, deploy `transform.js` with `transform.wasm` as another Worker, with no variables, secrets or route. The [Cloudflare gateway](README.md#transforms) can share it. It is apart because gomplate makes a program three times as large, and this way only requests that need it pay for that. It adds about 0.1 seconds to each transform, and never sees a credential.
 
 `GET /health` answers 200 once the policy loads, the database answers and every credential can be read. It does not try them.
 

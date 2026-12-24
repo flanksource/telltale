@@ -1899,22 +1899,22 @@
                   "transform": {
                     "type": "object",
                     "title": "Transform",
-                    "description": "CEL expressions that change what passes between callers and the MCP server",
+                    "description": "CEL expressions that change what passes between these callers and the MCP server or the rules' endpoints",
                     "properties": {
                       "request": {
                         "type": "string",
                         "title": "Request",
-                        "description": "The params sent to the server; given method"
+                        "description": "The request to send. For an MCP server: its params"
                       },
                       "response": {
                         "type": "string",
                         "title": "Response",
-                        "description": "The result that callers get; given result"
+                        "description": "The response that callers get. For an MCP server: its result"
                       },
                       "tools": {
                         "type": "string",
                         "title": "Tools",
-                        "description": "The list of tools that callers get; given tools"
+                        "description": "For an MCP server only: the list of tools that callers get"
                       }
                     },
                     "nullable": true
@@ -1994,6 +1994,27 @@
           "description": "Serve the proxy over TLS with a certificate signed by its CA",
           "title": "TLS",
           "type": "boolean",
+          "x-telltale-seams": [
+            "proxy"
+          ]
+        },
+        "transform": {
+          "description": "CEL expressions that change the requests no endpoint routes and their responses",
+          "nullable": true,
+          "properties": {
+            "request": {
+              "type": "string",
+              "title": "Request",
+              "description": "CEL expression whose value is the request to send. It has request and caller"
+            },
+            "response": {
+              "type": "string",
+              "title": "Response",
+              "description": "CEL expression whose value is the response to give. It has response and request and caller"
+            }
+          },
+          "title": "Transform",
+          "type": "object",
           "x-telltale-seams": [
             "proxy"
           ]
@@ -2595,6 +2616,20 @@
         "required": false
       },
       {
+        "name": "transform-request",
+        "type": "string",
+        "description": "CEL expression whose value is the request to send. It has request and caller",
+        "default": "",
+        "required": false
+      },
+      {
+        "name": "transform-response",
+        "type": "string",
+        "description": "CEL expression whose value is the response to give. It has response and request and caller",
+        "default": "",
+        "required": false
+      },
+      {
         "name": "tree",
         "type": "bool",
         "description": "Display in tree structure (additive with format)",
@@ -3157,22 +3192,22 @@
                   "transform": {
                     "type": "object",
                     "title": "Transform",
-                    "description": "CEL expressions that change what passes between callers and the MCP server",
+                    "description": "CEL expressions that change what passes between these callers and the MCP server or the rules' endpoints",
                     "properties": {
                       "request": {
                         "type": "string",
                         "title": "Request",
-                        "description": "The params sent to the server; given method"
+                        "description": "The request to send. For an MCP server: its params"
                       },
                       "response": {
                         "type": "string",
                         "title": "Response",
-                        "description": "The result that callers get; given result"
+                        "description": "The response that callers get. For an MCP server: its result"
                       },
                       "tools": {
                         "type": "string",
                         "title": "Tools",
-                        "description": "The list of tools that callers get; given tools"
+                        "description": "For an MCP server only: the list of tools that callers get"
                       }
                     },
                     "nullable": true
@@ -3248,6 +3283,27 @@
           "description": "Serve the proxy over TLS with a certificate signed by its CA",
           "title": "TLS",
           "type": "boolean",
+          "x-telltale-seams": [
+            "proxy"
+          ]
+        },
+        "transform": {
+          "description": "CEL expressions that change the requests no endpoint routes and their responses",
+          "nullable": true,
+          "properties": {
+            "request": {
+              "type": "string",
+              "title": "Request",
+              "description": "CEL expression whose value is the request to send. It has request and caller"
+            },
+            "response": {
+              "type": "string",
+              "title": "Response",
+              "description": "CEL expression whose value is the response to give. It has response and request and caller"
+            }
+          },
+          "title": "Transform",
+          "type": "object",
           "x-telltale-seams": [
             "proxy"
           ]
@@ -3825,6 +3881,20 @@
         "type": "bool",
         "description": "Serve the proxy over TLS with a certificate signed by its CA",
         "default": "false",
+        "required": false
+      },
+      {
+        "name": "transform-request",
+        "type": "string",
+        "description": "CEL expression whose value is the request to send. It has request and caller",
+        "default": "",
+        "required": false
+      },
+      {
+        "name": "transform-response",
+        "type": "string",
+        "description": "CEL expression whose value is the response to give. It has response and request and caller",
+        "default": "",
         "required": false
       },
       {

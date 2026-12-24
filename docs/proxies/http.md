@@ -31,7 +31,7 @@ telltale run http_proxy --mode mitm --hosts 'api.example.com,*.partner.example' 
 | `--redact` | More headers to blank. Credential headers are always blanked |
 | `--no-proxy` | Servers that the command reaches directly |
 
-These options only change what is recorded. All other requests still go through.
+These options only change what is recorded. All other requests still go through. To change the requests and responses themselves, use a [transform](/proxies/credentials#change-requests-and-responses).
 
 ## Trust the certificate
 
