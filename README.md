@@ -355,7 +355,7 @@ The other Go packages are importable too:
 | `pkg/definition` | The `TraceDefinition` resource: typed captures, static validation, compilation to a run, the file store and its HTTP routes |
 | `pkg/traces` | Per-run trace store host |
 | `pkg/traceserve` | Opens a trace store and serves its read, export and checkpoint routes |
-| `pkg/proxy/{cloudflare,cedar,gateway}`, `cmd/gateway-worker`, `gateway` | Cloudflare API requests judged with Cedar, and the [Worker](gateway/README.md) that lets GitHub Actions deploy through it without a stored token |
+| `pkg/proxy/{cloudflare,cedar,gateway}`, `cmd/gateway-worker`, `gateway` | Cloudflare API requests judged with Cedar, and the [Worker](gateway/README.md) that lets GitHub Actions deploy through it without a stored token ([guide](docs/cloudflare-gateway.md)) |
 | `pkg/proxy/{credproxy,kubeproxy,mcpproxy,proxylog}` | Credential-injecting egress proxy, Kubernetes and MCP reverse proxies, JSONL request log |
 | `pkg/credentials` (vault), `pkg/credentials/{agentcreds,credsync,apitoken}` | Provider key vault, agent CLI logins, credential publishing, bearer tokens |
 
