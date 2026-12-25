@@ -48,8 +48,10 @@ export class Keeper {
       return value;
     } catch (thrown) {
       const error = thrown as Failure;
+      // Forgotten for good, or a later failure would bring it back.
+      if (error.missing) Object.assign(known, { value: "", at: -Infinity });
       const age = Date.now() - known.at;
-      const old = age < STALE && !error.missing;
+      const old = age < STALE;
       this.#log({ reference: name, reason: error.message, ...(old && { using: `the value from ${Math.round(age / MINUTE)} minutes ago` }) });
       if (old) return known.value;
       throw error;

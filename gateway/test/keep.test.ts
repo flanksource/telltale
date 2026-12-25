@@ -65,3 +65,13 @@ it("does not hold a missing item against the others, or go on using it", async (
   answer = async () => "there";
   expect(await keeper.read("b")).toBe("there");
 });
+
+it("forgets a value once its name is missing, also when asking fails after that", async () => {
+  await keeper.read("a");
+  answer = missing;
+  vi.advanceTimersByTime(5 * minute);
+  await expect(keeper.read("a")).rejects.toThrow("no such item");
+  answer = down;
+  await expect(keeper.read("a")).rejects.toThrow("unreachable");
+  expect(said.map(({ using }) => using)).toEqual([undefined, undefined]);
+});
