@@ -4458,6 +4458,7 @@ spec:
                           type: integer
                         minDuration:
                           description: Record statements that ran at least this long
+                          format: duration
                           title: Minimum duration
                           type: string
                         name:

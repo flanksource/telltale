@@ -53,7 +53,7 @@ var _ = Describe("the start form", func() {
 		Entry("HTTP CONNECT with a MITM-only CA", `{"traces":{"http_proxy":{"enabled":true,"mode":"connect","export":{"ca":"EXAMPLE_CA"}}}}`, false),
 		Entry("HTTP MITM with a CA variable", `{"traces":{"http_proxy":{"enabled":true,"mode":"mitm","export":{"ca":"EXAMPLE_CA"}}}}`, true),
 		Entry("Postgres proxy direct DSN", `{"traces":{"pg_proxy":{"enabled":true,"dsn":"postgres://localhost/example"}}}`, true),
-		Entry("Postgres proxy with an agent SQL option", `{"traces":{"pg_proxy":{"enabled":true,"minDuration":"10ms"}}}`, false),
+		Entry("Postgres proxy with an agent SQL option", `{"traces":{"pg_proxy":{"enabled":true,"connections":["example"]}}}`, false),
 		Entry("agent SQL with a proxy limit", `{"traces":{"sql":{"enabled":true,"target":{"seam":"agent","agent":"example"},"maxStatements":20}}}`, false),
 		Entry("SQL Top on a saved connection", `{"traces":{"sql_top":{"enabled":true,"connection":"connection://example-db","idle":true}}}`, true),
 		Entry("SQL Top missing a saved connection", `{"traces":{"sql_top":{"enabled":true}}}`, false),

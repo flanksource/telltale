@@ -49,8 +49,7 @@
       "type": "string",
       "title": "Minimum duration",
       "format": "duration",
-      "description": "Record statements that ran at least this long",
-      "x-telltale-seams": ["self", "agent"]
+      "description": "Record statements that ran at least this long"
     },
     "params": {
       "type": "boolean",
