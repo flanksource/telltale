@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-const retention = 7 * 24 * time.Hour
-const capacity = 20 << 30
 const reserve = 4096
 
 var validID = regexp.MustCompile("^[a-f0-9]{2,64}$")
@@ -38,10 +36,11 @@ type store struct {
 	sync.Mutex
 	root        *os.Root
 	used, limit int64
+	maxAge      time.Duration
 	runs        map[string]*run
 }
 
-func openStore(dir string, limit int64) (*store, error) {
+func openStore(dir string, limit int64, maxAge time.Duration) (*store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -49,7 +48,7 @@ func openStore(dir string, limit int64) (*store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &store{root: root, limit: limit, runs: map[string]*run{}}
+	s := &store{root: root, limit: limit, maxAge: maxAge, runs: map[string]*run{}}
 	if err := s.load(); err != nil {
 		return nil, errors.Join(err, root.Close())
 	}
@@ -152,7 +151,7 @@ func (s *store) prune(extra int64) error {
 	}
 	sort.Slice(done, func(i, j int) bool { return done[i].Finished.Before(done[j].Finished) })
 	for _, r := range done {
-		if time.Since(r.Finished) < retention && s.used+extra <= s.limit {
+		if time.Since(r.Finished) < s.maxAge && s.used+extra <= s.limit {
 			break
 		}
 		if err := s.root.RemoveAll(r.ID); err != nil {
