@@ -117,7 +117,7 @@ func (p *EgressPolicy) Validate() error {
 		errs = append(errs, errors.New("spec.principals is required: name at least one principal matcher"))
 	}
 	for i, principal := range p.Spec.Principals {
-		if err := principal.validate(); err != nil {
+		if err := principal.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("spec.principals[%d]: %w", i, err))
 		}
 	}
@@ -133,7 +133,8 @@ func (p *EgressPolicy) Validate() error {
 	return errors.Join(errs...)
 }
 
-func (p Principal) validate() error {
+// Validate is the static check of a matcher.
+func (p Principal) Validate() error {
 	var errs []error
 	if p.Provider == "" && p.Subject == "" && len(p.Claims) == 0 && !p.AnyAuthenticated {
 		return errors.New("principal must specify at least one selector (provider, subject, claims, or anyAuthenticated)")

@@ -77,24 +77,59 @@ func (p *Policies) With(prefix string, other *Policies) (*Policies, error) {
 // ByName is whether the policies need the names of D1 databases.
 func (p *Policies) ByName() bool { return p.byName }
 
-// RequireActions refuses a rule that permits every action. Cloudflare's API
-// has thousands, and each release of telltale adds some.
-func (p *Policies) RequireActions() error {
+// Scope is which actions one rule is for: those named, alone or as a group, or
+// Every one.
+type Scope struct {
+	ID      string
+	Permit  bool
+	Every   bool
+	Actions []string
+}
+
+// Scopes are the scopes of all rules, in the order of their ids.
+func (p *Policies) Scopes() ([]Scope, error) {
+	var scopes []Scope
 	for id, policy := range p.set.All() {
 		text, err := policy.MarshalJSON()
 		if err != nil {
-			return fmt.Errorf("@id %q: %w", id, err)
+			return nil, fmt.Errorf("@id %q: %w", id, err)
 		}
-		var scope struct {
+		type action struct {
+			ID string `json:"id"`
+		}
+		var rule struct {
 			Action struct {
-				Op string `json:"op"`
+				Op       string   `json:"op"`
+				Entity   *action  `json:"entity"`
+				Entities []action `json:"entities"`
 			} `json:"action"`
 		}
-		if err := json.Unmarshal(text, &scope); err != nil {
-			return fmt.Errorf("@id %q: %w", id, err)
+		if err := json.Unmarshal(text, &rule); err != nil {
+			return nil, fmt.Errorf("@id %q: %w", id, err)
 		}
-		if policy.Effect() == cedargo.Permit && scope.Action.Op == "All" {
-			return fmt.Errorf("@id %q permits every action: name those it is for, such as action in [Action::\"d1:write\"]", id)
+		scope := Scope{ID: string(id), Permit: policy.Effect() == cedargo.Permit, Every: rule.Action.Op == "All"}
+		if rule.Action.Entity != nil {
+			scope.Actions = append(scope.Actions, rule.Action.Entity.ID)
+		}
+		for _, entity := range rule.Action.Entities {
+			scope.Actions = append(scope.Actions, entity.ID)
+		}
+		scopes = append(scopes, scope)
+	}
+	slices.SortFunc(scopes, func(a, b Scope) int { return strings.Compare(a.ID, b.ID) })
+	return scopes, nil
+}
+
+// RequireActions refuses a rule that permits every action. Cloudflare's API
+// has thousands, and each release of telltale adds some.
+func (p *Policies) RequireActions() error {
+	scopes, err := p.Scopes()
+	if err != nil {
+		return err
+	}
+	for _, scope := range scopes {
+		if scope.Permit && scope.Every {
+			return fmt.Errorf("@id %q permits every action: name those it is for, such as action in [Action::\"d1:write\"]", scope.ID)
 		}
 	}
 	return nil
