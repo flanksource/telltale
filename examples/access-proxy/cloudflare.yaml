@@ -1,0 +1,16 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: cloudflare-access}
+spec:
+  callers: workloads
+  principals:
+    - provider: github-actions
+      subject: "repo:example/storefront:ref:refs/heads/main"
+  roles:
+    - name: migrate-database
+      cloudflare:
+        credential: migrations
+        account: "0123456789abcdef0123456789abcdef"
+        permissions: ["d1:write"]
+      approval: auto
+      access: [remote-proxy]

@@ -1,0 +1,74 @@
+# AWS access
+
+## Inventory staging instances for an incident
+
+A Google user in `engineering@example.com` needs a 20-minute inventory of staging instances in `eu-west-1`. The reason is “OPS-417 compare running instances with the deployment list”. Choose between a proxied session and a tool that needs its own AWS credentials.
+
+### Prepare the policy
+
+Save the following as `aws.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/aws.yaml`. You can [check it](/access-proxy/setup#write-a-policy) without a sign-in or a credential.
+
+```yaml file="../../examples/access-proxy/aws.yaml"
+```
+
+### Check the result
+
+```sh
+telltale access policies validate aws.yaml --yaml
+telltale access policies explain aws.yaml --json
+```
+
+Validation prints the policy. Compare these fields from the role summary.
+
+| Role | Target | Callers | Approval | Access | Longest |
+| --- | --- | --- | --- | --- | --- |
+| `inventory-proxy` | `aws` | `people` | `self-2fa` | `local-proxy, remote-proxy` | `30m` |
+| `inventory-cli` | `aws` | `people` | `self-2fa` | `install, install-auto` | `30m` |
+
+### Use the role
+
+```sh
+telltale access request inventory-proxy --duration 20m --reason "OPS-417 compare running instances with the deployment list"
+aws ec2 describe-instances --region eu-west-1
+```
+
+1. **Inspect through a proxy.** The AWS CLI signs with placeholder keys. The local proxy checks the request, then signs it again with the credentials of `staging-inventory`. The gateway is an alternative. The session policy allows only `ec2:DescribeInstances`, so AWS itself refuses `ec2:TerminateInstances`.
+2. **Run a single inventory command.** Ask for `inventory-cli`, then run `telltale access exec inventory-cli -- aws ec2 describe-instances`. Only that command gets the credential. For several commands that use a credential helper, add `--access install-auto` to the request. Both options put requests outside the proxy.
+3. **Compare limits.** Both roles require a second factor and allow 20 minutes. A 35-minute request exceeds both limits. Only the first role has a session policy. To keep the second equally narrow, copy the same `sessionPolicy` block into its `aws` section and revalidate.
+
+The role summary omits the session policy. Inspect that JSON in the validated document before concluding that both roles have the same permissions.
+
+### Reproduce a validation failure
+
+In the first `sessionPolicy` block, remove the value of `Resource` while leaving the colon. Replace `"Resource":"*"` with `"Resource":` in your copy.
+
+```sh
+telltale access policies validate aws.yaml
+```
+
+```text
+Error: access policy aws-access: role "inventory-proxy": aws: sessionPolicy is not JSON
+```
+
+Restore the quoted `"*"` value. The validator can parse the JSON again. Check the allowed action separately. Rerun validation to confirm the correction.
+
+The proxy refuses presigned URLs, streaming uploads and requests signed with SigV4a. Use an install mode for tools that need them.
+
+## Trust the broker
+
+Add the broker to the account as an OpenID Connect identity provider. In the trust policy of each role, allow `sts:AssumeRoleWithWebIdentity` and pin both claims of its token:
+
+- `aud`, the audience you gave the provider.
+- `sub`, which is `role:<role name>:<email>`, such as `role:inventory-proxy:ada@example.com`.
+
+Without a condition on `sub`, any role in any policy could assume it. No AWS key is stored anywhere.
+
+## AWS fields
+
+| Field | Meaning |
+| --- | --- |
+| `aws.role` | Required IAM role ARN with a 12-digit account ID and a role path or name. |
+| `aws.region` | Required region name. |
+| `aws.sessionPolicy` | Optional JSON string that narrows the session. Use a YAML block scalar to keep JSON intact. |
+
+All four [delivery modes](/access-proxy/modes) are valid. The CLI checks JSON syntax and ARN format locally. It does not assume the role or confirm the trust relationship. For recording calls from a command, see [Record AWS calls](/proxies/aws).

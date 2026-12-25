@@ -1,0 +1,47 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: delivery}
+spec:
+  principals:
+    - provider: google
+      claims: {groups: support@example.com}
+  roles:
+    - name: gateway
+      github:
+        app:
+          credential: support-app
+          repositories: [storefront]
+          permissions: {contents: read}
+      approval: auto
+      access: [remote-proxy]
+    - name: laptop
+      kubernetes: {cluster: staging, role: log-reader, namespaces: [orders]}
+      approval: self
+      maxDuration: 30m
+      access: [local-proxy]
+    - name: one-command
+      aws: {role: "arn:aws:iam::123456789012:role/inventory", region: eu-west-1}
+      approval: self-2fa
+      maxDuration: 15m
+      access: [install]
+      unenforced: true
+    - name: tool-helper
+      gcp:
+        serviceAccount:
+          email: reporting@example-prod.iam.gserviceaccount.com
+          scopes: [https://www.googleapis.com/auth/bigquery.readonly]
+      approval: two-man
+      approvers:
+        - claims: {groups: reports@example.com}
+      maxDuration: 1h
+      access: [install-auto]
+      unenforced: true
+    - name: team-member
+      github:
+        team: {org: example, team: support}
+      approval: self-2fa
+      maxDuration: 30m
+      unenforced: true
+  policy: |
+    @id("no-delete")
+    forbid (principal, action in Action::"delete", resource);

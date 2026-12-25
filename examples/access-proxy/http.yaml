@@ -1,0 +1,22 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: http-access}
+spec:
+  callers: people
+  principals:
+    - provider: google
+      claims: {groups: engineering@example.com}
+  roles:
+    - name: invoice-reader
+      http:
+        url: https://billing.example.com
+        credential: billing
+        methods: [GET, HEAD]
+        paths: ["/v2/invoices/*", "/v2/invoices/*/items/**"]
+      approval: self
+      maxDuration: 45m
+      access: [remote-proxy]
+      transform:
+        grant: grant
+        request: request
+        response: response

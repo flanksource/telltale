@@ -1,0 +1,111 @@
+# AccessPolicy and CLI reference
+
+## Commands
+
+| Command | Result |
+| --- | --- |
+| `telltale access login` | Signs in with your browser, for up to 12 hours. |
+| `telltale access list` | Lists the roles you can have, with how each is approved and delivered. |
+| `telltale access request <role>` | Asks for a role, and waits for approval if it needs one. |
+| `telltale access exec <role> -- <command>` | Runs one command with the credential of a role that allows `install`. |
+| `telltale access env <role>` | Prints that credential as environment variables, for a shell. |
+| `telltale access status` | Shows your grants and requests, and when each ends. |
+| `telltale access revoke <role>` | Ends a grant early. |
+
+`request` takes these flags.
+
+| Flag | Meaning |
+| --- | --- |
+| `--duration` | How long you need it, up to the role's `maxDuration`. |
+| `--reason` | Why you need it. Required unless approval is `auto`. |
+| `--access` | One of the role's [delivery modes](/access-proxy/modes). The first in the policy is the default. |
+
+## Policy commands
+
+These read local files. They need no sign-in and grant nothing.
+
+| Command | Input and result |
+| --- | --- |
+| `telltale access policies validate <path>` | Decodes each document, checks role constraints and Cedar scopes, compiles CEL expressions and prints the policies on success. |
+| `telltale access policies explain <path>` | Runs the same validation and prints one summary per role in document order. |
+| `telltale access policies crd` | Takes no path. Writes the namespaced Kubernetes CustomResourceDefinition as YAML to standard output. |
+
+Give a file with one or more YAML documents separated by `---`, or a directory to read each `.yaml` file directly in it. Hidden files are skipped. Each document must be an AccessPolicy. Unknown fields, duplicate YAML keys and empty inputs fail validation.
+
+```sh
+telltale access policies validate examples/access-proxy/github.yaml --yaml
+telltale access policies explain examples/access-proxy --json
+telltale access policies crd
+```
+
+Use `--json`, `--yaml`, `--csv` or `--markdown` for structured or shareable output from the first two commands. Run either command with `--help` for the complete list of global formatting flags. The CRD describes the resource shape. Run validation as well to check constraints across fields.
+
+## Explanation fields
+
+| JSON key | Meaning |
+| --- | --- |
+| `policy`, `role` | Policy and role names. |
+| `target` | Upstream identifier. Kubernetes appears as `k8s`. |
+| `callers`, `approval` | Resolved caller type and required approval mode. |
+| `access` | Comma-separated delivery methods in preference order, or `the person's own account`. |
+| `maxDuration` | Configured duration, shown as **Longest**. Empty if omitted. |
+| `privileged`, `emergency` | Boolean flags on the role. |
+| `unenforced` | Comma-separated shared request rule IDs and the word `transform` when applicable. Empty when none are skipped. |
+
+## Document fields
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `apiVersion` | string | Required. Use `telltale.flanksource.com/v1alpha1`. |
+| `kind` | string | Required. Use `AccessPolicy`. |
+| `metadata.name` | string | Required nonblank policy name. Standard Kubernetes object metadata is accepted. |
+| `spec.description` | string | Optional explanation of the audience and purpose. |
+| `spec.callers` | string | `people` by default or `workloads`. A policy covers one caller type. |
+| `spec.principals` | list | Required. One or more selectors. Matching any entry offers every role in the policy. |
+| `spec.roles` | list | Required. One or more [roles](#role-fields). |
+| `spec.policy` | string | Optional Cedar rules shared across roles. |
+| `spec.transform` | object | Optional [CEL expressions](/access-proxy/rules) shared across roles. |
+
+## Principal selectors
+
+Both `principals` and `approvers` use these fields. Supply at least one selector per entry. All conditions within the entry must match.
+
+| Field | Type | Match |
+| --- | --- | --- |
+| `provider` | string | Exact provider name or issuer identifier. |
+| `subject` | string | Exact subject or Go path glob. A wildcard does not cross a slash. |
+| `claims` | string map | Every named claim must match its pattern. For a list, one matching string in the list is enough. |
+| `anyAuthenticated` | boolean | Accept any authenticated identity of the selected caller type. May be restricted by `provider`. Cannot be combined with `subject` or `claims`. |
+
+For example, this fragment under `spec` matches members of one Google group or one named subject from a different provider.
+
+```yaml
+principals:
+  - provider: google
+    claims: {groups: engineering@example.com}
+  - provider: staff
+    subject: "support/on-call"
+```
+
+## Role fields
+
+Each item in `spec.roles` has the fields below and exactly one [upstream field](/access-proxy/). Put the upstream directly beside `name`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` | string | Required, unique within the policy. Use 1–64 lowercase letters, digits or hyphens. Start and end with a letter or digit. |
+| [Upstream](/access-proxy/) | object | Set exactly one of `github`, `aws`, `gcp`, `kubernetes`, `anthropic`, `openai`, `cloudflare`, `mcp` or `http`. Each upstream page lists its required fields. |
+| `description` | string | Optional purpose of this role. |
+| `privileged` | boolean | Defaults to false. Required for certain administrative targets. People need `self-2fa` or `two-man` when true. |
+| `approval` | string | Required. Choose `auto`, `self`, `self-2fa` or `two-man`. Workloads require `auto`. |
+| `approvers` | list | Required for `two-man` or emergency notification. Rejected in all other cases. |
+| `access` | string list | Required for delivered credentials. List distinct [modes](/access-proxy/modes), default first. Omit for account elevation. Workloads cannot use personal accounts, `local-proxy` or `install-auto`. |
+| `maxDuration` | string | Go duration such as `1h30m`, from `1m` through `12h`. Required except for `auto`, where omission leaves the 12-hour grant ceiling. |
+| `emergency` | boolean | Defaults to false. Requires `self-2fa`, notification recipients and a maximum of `1h`. |
+| `unenforced` | boolean | Defaults to false. Set true only to acknowledge shared request rules or transforms that cannot reach this role. |
+| `policy` | string | Optional Cedar rules for this role. |
+| `transform` | object | Optional CEL expressions for this role. Empty transform objects are rejected. |
+
+## Public URLs
+
+HTTP and MCP require HTTPS with a named host. Omit user information and fragments. IP addresses, single-label hosts, numeric-leading final labels and the suffixes `.local`, `.localhost`, `.internal` and `.arpa` are rejected. This is a syntax check. It does not resolve the hostname or contact the service.

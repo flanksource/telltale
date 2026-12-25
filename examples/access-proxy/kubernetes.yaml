@@ -1,0 +1,31 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: kubernetes-access}
+spec:
+  callers: people
+  principals:
+    - provider: google
+      claims: {groups: engineering@example.com}
+  roles:
+    - name: inspect-orders
+      kubernetes:
+        cluster: staging
+        role: log-reader
+        namespaces: [orders, payments]
+      approval: self
+      maxDuration: 1h
+      access: [local-proxy]
+    - name: incident-admin
+      kubernetes:
+        cluster: staging
+        clusterRole: cluster-admin
+      privileged: true
+      approval: two-man
+      approvers:
+        - claims: {groups: platform@example.com}
+      maxDuration: 30m
+      access: [local-proxy]
+  policy: |
+    @id("incident-ticket")
+    forbid (principal, action == Action::"access:request", resource)
+    when { resource.privileged && !(context.reason like "*OPS-*") };
