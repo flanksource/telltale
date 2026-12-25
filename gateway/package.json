@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "vite build --mode gateway && vite build --mode mcp && vite build --mode transform && vite build --config vite.check.config.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
