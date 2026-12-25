@@ -1,0 +1,35 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: github-access}
+spec:
+  callers: people
+  principals:
+    - provider: google
+      claims: {groups: engineering@example.com}
+  roles:
+    - name: review
+      github:
+        app:
+          credential: review-app
+          repositories: [storefront]
+          permissions: {contents: read, pull_requests: write}
+      approval: self
+      maxDuration: 2h
+      access: [remote-proxy, local-proxy]
+      policy: |
+        @id("no-merge")
+        forbid (principal, action == Action::"github:pulls/merge", resource);
+    - name: join-support
+      github:
+        team: {org: example, team: support}
+      approval: self-2fa
+      maxDuration: 1h
+    - name: emergency-owner
+      github:
+        orgRole: {org: example, role: admin}
+      privileged: true
+      approval: self-2fa
+      emergency: true
+      approvers:
+        - claims: {groups: owners@example.com}
+      maxDuration: 15m

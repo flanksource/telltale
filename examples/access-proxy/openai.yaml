@@ -1,0 +1,16 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: openai-access}
+spec:
+  callers: workloads
+  principals:
+    - provider: github-actions
+      subject: "repo:example/docs:ref:refs/heads/main"
+  roles:
+    - name: index-docs
+      openai:
+        credential: indexing-key
+        models: [text-embedding-3-small]
+      approval: auto
+      maxDuration: 20m
+      access: [remote-proxy]

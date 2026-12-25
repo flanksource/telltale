@@ -1,0 +1,85 @@
+# Review access policies
+
+An `AccessPolicy` describes which roles people or workloads can request, who must approve them, and how long access can last. Check each change with the CLI before you merge it. These commands read local files. They need no sign-in, and they change no access.
+
+## Check a Kubernetes role
+
+Suppose engineers need up to 30 minutes of administrator access to a staging cluster. A second person from the platform team must approve each request. Save this as `staging.yaml`.
+
+```yaml
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: staging
+spec:
+  principals:
+    - provider: google
+      claims:
+        groups: engineering@example.com
+  roles:
+    - name: staging-admin
+      kubernetes:
+        cluster: staging
+        clusterRole: cluster-admin
+      privileged: true
+      approval: two-man
+      approvers:
+        - claims:
+            groups: platform-owners@example.com
+      maxDuration: 30m
+      access: [local-proxy]
+```
+
+```sh
+telltale access policies validate staging.yaml
+telltale access policies explain staging.yaml
+```
+
+`validate` prints the policies that passed. It rejects unknown fields, invalid role combinations, invalid Cedar policies and CEL expressions that fail to compile. Try removing `privileged: true`. Validation rejects the role because `cluster-admin` can do everything in the cluster.
+
+`explain` runs the same checks and prints one row per role. For `staging-admin`, look for target `k8s` (the `kubernetes` field in YAML), callers `people`, approval `two-man`, access `local-proxy` and a maximum duration of `30m`. The row summarizes the role. Check the YAML for the exact requester and approver groups.
+
+Both commands accept multi-document YAML files. To inspect the Kubernetes CustomResourceDefinition, run `telltale access policies crd`. See the [CLI reference](/access-proxy/reference) for input formats and output fields. To use the role, see [setup](/access-proxy/setup).
+
+## Choose who can request a role
+
+Set `spec.callers` to `people` (the default) or `workloads`. Use separate policies for the two groups. A caller must match every condition in at least one `spec.principals` entry. In the example, both the Google provider and the engineering group must match.
+
+Give each role a unique name and one approval mode. Every mode except `auto` requires a reason for the request and a `maxDuration` in the policy. Durations range from `1m` to `12h`.
+
+| Approval | Who must agree |
+| --- | --- |
+| `auto` | No manual approval. This is the only mode for workloads. |
+| `self` | The requester. |
+| `self-2fa` | The requester with a second factor. |
+| `two-man` | The requester and a different person matching `approvers`, both with a second factor. |
+
+Privileged roles for people require `self-2fa` or `two-man`. For emergency access, set `emergency: true`, use `self-2fa`, name the people to notify in `approvers` and limit the duration to at most `1h`.
+
+## Choose how tools get access
+
+Each role has exactly one target. List the allowed delivery methods in `access`, with the default first.
+
+| Target | Allowed delivery methods |
+| --- | --- |
+| `github.app`, `aws`, `gcp.serviceAccount` | `remote-proxy`, `local-proxy`, `install`, `install-auto` |
+| `kubernetes` | `local-proxy`, `install`, `install-auto` |
+| `anthropic`, `openai`, `cloudflare`, `mcp`, `http` | `remote-proxy` only |
+| `github.team`, `github.orgRole`, `gcp.roles` | Omit `access`. These roles elevate a person's own account. |
+
+A remote proxy adds the credential at the gateway. A local proxy adds it in the laptop agent. With `install`, one command gets the credential directly. With `install-auto`, tool helpers keep it for the grant's lifetime. Workloads cannot use `local-proxy`, `install-auto` or personal account elevation.
+
+## Check which rules reach each request
+
+Use `spec.policy` for Cedar rules shared by every role or a role's `policy` for narrower restrictions. For example, add this under `spec` to require a ticket reference in the reason for privileged requests.
+
+```yaml
+policy: |
+  @id("tickets")
+  forbid (principal, action == Action::"access:request", resource)
+  when { resource.privileged && !(context.reason like "*OPS-*") };
+```
+
+Cedar can restrict grant actions (`access:request`, `access:approve`, `access:redeem`, `access:renew`) and individual proxy requests. CEL expressions under `transform` can change a `grant`, a proxy `request` or `response`, or the list of MCP `tools`.
+
+If even one delivery method gives a tool the credential directly, or the role elevates a personal account, requests can bypass the proxy. Validation rejects role-specific request rules and transforms in that case. For shared request rules, either limit the role to proxies or explicitly acknowledge the gap with `unenforced: true` on the role. Review **Rules that do not reach it** in `explain` for the affected Cedar rule IDs and transforms. Grant checks still apply.

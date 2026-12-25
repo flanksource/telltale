@@ -1,0 +1,16 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: anthropic-access}
+spec:
+  callers: people
+  principals:
+    - provider: google
+      claims: {groups: engineering@example.com}
+  roles:
+    - name: writing-assistant
+      anthropic:
+        credential: writing-key
+        models: ["claude-sonnet-*"]
+      approval: self
+      maxDuration: 1h
+      access: [remote-proxy]

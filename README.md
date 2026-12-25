@@ -274,6 +274,28 @@ Monitor groups continuously with CEL triggers such as `cores > 1`, `cpu > 25`, o
 
 The Top page includes Rules and Events tabs for conditions, escalation steps, live targets and hook results. The Events tab's filter bar accepts typed values for Rule, Group and Incident, and its time range sets only a start, kept in the URL as an absolute instant. A saved refresh interval, pause and manual refresh control apply across the monitoring views.
 
+### Access Proxy
+
+Give people, AI agents and CI jobs access to GitHub, clouds, clusters and APIs for a limited time. They ask for a role, and a proxy adds the credential to each request, so they never hold it.
+
+```sh
+telltale access login
+telltale access request inspect-orders --duration 20m --reason "Trace order 1042"
+kubectl logs deployment/checkout -n orders
+```
+
+An [AccessPolicy](docs/access-policies.md) says who can ask for a role, who approves it and how tools get access. See the [Access Proxy guide](docs/access-proxy/index.md), [field reference](docs/access-proxy/reference.md) and [Cedar and CEL reference](docs/access-proxy/rules.md).
+
+The [examples](examples/access-proxy) cover every delivery mode and all nine upstreams. Check a policy before you merge it:
+
+```sh
+telltale access policies validate examples/access-proxy/modes.yaml
+telltale access policies explain examples/access-proxy/modes.yaml
+telltale access policies crd
+```
+
+The first two check local files, including Cedar rules and CEL transforms. The last prints the Kubernetes CustomResourceDefinition.
+
 ### Go API
 
 The module root package starts, stops, lists and serves runs for other Go programs:
@@ -368,7 +390,7 @@ The other Go packages are importable too:
 | `pkg/traceserve` | Opens a trace store and serves its read, export and checkpoint routes |
 | `pkg/proxy/{cloudflare,cedar,gateway}`, `cmd/gateway-worker`, `gateway` | Cloudflare API requests judged with Cedar, and the [Worker](gateway/README.md) that lets GitHub Actions deploy through it without a stored token ([guide](docs/cloudflare-gateway.md)) |
 | `pkg/proxy/mcp`, `pkg/proxy/signin`, `pkg/proxy/transform`, `cmd/mcp-worker`, `cmd/transform-worker`, `gateway` | MCP servers opened to agents by `EgressPolicy`, with a Cedar action for each tool, CEL transforms and sign-in for people, and the [Workers](gateway/MCP.md) that serve them |
-| `pkg/access` | The `AccessPolicy` resource: typed roles that can be granted for a limited time, who approves them, how they reach tools, and Cedar policies and CEL transforms over all of them. `telltale access policies validate` and `explain` check a file; nothing issues credentials from it yet |
+| `pkg/access` | [AccessPolicy](docs/access-policies.md) validation, role summaries and grant decisions |
 | `pkg/proxy/{credproxy,kubeproxy,mcpproxy,proxylog}` | Credential-injecting egress proxy, Kubernetes and MCP reverse proxies, JSONL request log |
 | `pkg/credentials` (vault), `pkg/credentials/{agentcreds,credsync,apitoken}` | Provider key vault, agent CLI logins, credential publishing, bearer tokens |
 

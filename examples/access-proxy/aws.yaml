@@ -1,0 +1,25 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: aws-access}
+spec:
+  callers: people
+  principals:
+    - provider: google
+      claims: {groups: engineering@example.com}
+  roles:
+    - name: inventory-proxy
+      aws:
+        role: arn:aws:iam::123456789012:role/staging-inventory
+        region: eu-west-1
+        sessionPolicy: |
+          {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"ec2:DescribeInstances","Resource":"*"}]}
+      approval: self-2fa
+      maxDuration: 30m
+      access: [local-proxy, remote-proxy]
+    - name: inventory-cli
+      aws:
+        role: arn:aws:iam::123456789012:role/staging-inventory
+        region: eu-west-1
+      approval: self-2fa
+      maxDuration: 30m
+      access: [install, install-auto]

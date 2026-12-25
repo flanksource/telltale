@@ -1,0 +1,38 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: gcp-access}
+spec:
+  callers: people
+  principals:
+    - provider: google
+      claims: {groups: engineering@example.com}
+  roles:
+    - name: reporting
+      gcp:
+        serviceAccount:
+          email: reporting@example-prod.iam.gserviceaccount.com
+          scopes: [https://www.googleapis.com/auth/bigquery.readonly]
+      approval: self
+      maxDuration: 1h
+      access: [install-auto]
+    - name: project-admin
+      gcp:
+        project: example-prod
+        roles: [roles/container.admin]
+      privileged: true
+      approval: two-man
+      approvers:
+        - claims: {groups: platform@example.com}
+      maxDuration: 30m
+    - name: folder-logs
+      gcp:
+        folder: "123456789012"
+        roles: [roles/logging.viewer]
+      approval: self
+      maxDuration: 1h
+    - name: org-audit
+      gcp:
+        organization: "123456789012"
+        roles: [organizations/123456789012/roles/Auditor]
+      approval: self-2fa
+      maxDuration: 1h
