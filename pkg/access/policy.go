@@ -180,7 +180,7 @@ func LoadPath(path string) ([]AccessPolicy, error) {
 		return nil, fmt.Errorf("read access policies: %w", err)
 	}
 	if info.IsDir() {
-		if files, err = filepath.Glob(filepath.Join(path, "[!.]*.yaml")); err != nil {
+		if files, err = filepath.Glob(filepath.Join(path, "[^.]*.yaml")); err != nil {
 			return nil, fmt.Errorf("read access policies in %s: %w", path, err)
 		}
 	}
