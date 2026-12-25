@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/flanksource/clicky/rpc"
+	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
 	"sigs.k8s.io/yaml"
 )
@@ -139,6 +140,15 @@ func PolicyCRD() ([]byte, error) {
 		return nil, err
 	}
 	return CRDOf(policy.Kind, policy.Plural, "pkg/proxy/policy", schema)
+}
+
+// AccessPolicyCRD is the AccessPolicy CustomResourceDefinition.
+func AccessPolicyCRD() ([]byte, error) {
+	schema, err := SchemaOf(access.AccessPolicy{})
+	if err != nil {
+		return nil, err
+	}
+	return CRDOf(access.Kind, access.Plural, "pkg/access", schema)
 }
 
 // CRDOf is the CustomResourceDefinition of kind in this group with schema,

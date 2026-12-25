@@ -24,6 +24,7 @@ import (
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
+	"github.com/flanksource/telltale/pkg/proxy/principal"
 )
 
 // Header is a credential as the request header it travels in, as commons-db's
@@ -271,14 +272,14 @@ type asking struct {
 }
 
 func (u upstream) asks(entry *Entry) asking {
-	principal, entities := describe(u.caller)
+	who, entities := principal.Of(u.caller)
 	at := cedargo.NewEntityUID("Server", cedargo.String(u.name))
 	entities[at] = cedargo.Entity{UID: at}
 	context := cedargo.RecordMap{}
 	if u.caller.Client != "" {
 		context["client"] = cedargo.String(u.caller.Client)
 	}
-	return asking{to: u, entry: entry, principal: principal, entities: entities, context: cedargo.NewRecord(context)}
+	return asking{to: u, entry: entry, principal: who, entities: entities, context: cedargo.NewRecord(context)}
 }
 
 // permit asks whether the caller may do action. Each tool is an action of its
@@ -298,33 +299,6 @@ func (a asking) permit(action string) bool {
 	slices.Sort(a.entry.Rules)
 	a.entry.Rules = slices.Compact(a.entry.Rules)
 	return decision.Allow
-}
-
-// describe is a caller as policies see it: a User who signed in, or a Workload.
-// It has its issuer's name and its subject, and as tags every claim that is a
-// string. A User also has the email that the provider gives, and whether it
-// checked it.
-func describe(caller *identity.Caller) (cedargo.EntityUID, cedargo.EntityMap) {
-	// Escaped, so no subject of one issuer can be taken for another's.
-	kind, attributes := cedargo.EntityType("Workload"), cedargo.RecordMap{"issuer": cedargo.String(caller.Provider), "subject": cedargo.String(caller.Subject)}
-	if caller.Client != "" {
-		kind = "User"
-		if email, ok := caller.Claims["email"].(string); ok && email != "" {
-			verified, _ := caller.Claims["email_verified"].(bool)
-			attributes["email"], attributes["email_verified"] = cedargo.String(email), cedargo.Boolean(verified)
-		}
-	}
-	uid := cedargo.NewEntityUID(kind, cedargo.String(url.PathEscape(caller.Provider)+"/"+caller.Subject))
-	claims := cedargo.RecordMap{}
-	for name, value := range caller.Claims {
-		if text, ok := value.(string); ok {
-			claims[cedargo.String(name)] = cedargo.String(text)
-		}
-	}
-	return uid, cedargo.EntityMap{uid: {
-		UID: uid, Tags: cedargo.NewRecord(claims),
-		Attributes: cedargo.NewRecord(attributes),
-	}}
 }
 
 // What passes from a caller to a server, beside Mcp-Param-, and back. The

@@ -170,6 +170,21 @@ unless { context.query.hasTag("name") || context.path like "d1/insights/*" };`
 		}
 	})
 
+	It("says which actions each rule is for", func() {
+		loaded, err := cedar.Load("policy.cedar", []byte(`
+@id("c") forbid (principal, action, resource);
+@id("a") permit (principal, action == Action::"one", resource);
+@id("b") permit (principal, action in [Action::"two", Action::"three"], resource);
+@id("d") forbid (principal, action in Action::"group", resource);`))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(loaded.Scopes()).To(Equal([]cedar.Scope{
+			{ID: "a", Permit: true, Actions: []string{"one"}},
+			{ID: "b", Permit: true, Actions: []string{"two", "three"}},
+			{ID: "c", Every: true},
+			{ID: "d", Actions: []string{"group"}},
+		}))
+	})
+
 	It("refuses a caller without a subject", func() {
 		_, err := policies.Authorize(map[string]string{}, upload())
 		Expect(err).To(MatchError(ContainSubstring("subject")))

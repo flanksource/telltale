@@ -1,0 +1,93 @@
+# One role for each type of target, with rules and transforms that apply to them all.
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: engineers}
+spec:
+  principals:
+    - {provider: google, claims: {groups: engineering@example.com}}
+  roles:
+    - name: claude
+      anthropic: {credential: anthropic, models: ["claude-*"]}
+      approval: auto
+      access: [remote-proxy]
+    - name: gpt
+      openai: {credential: openai, models: ["*"]}
+      approval: auto
+      access: [remote-proxy]
+    - name: docs
+      mcp: {url: "https://docs.example.com/mcp", credential: docs, tools: [search]}
+      approval: auto
+      access: [remote-proxy]
+      transform:
+        request: params
+    - name: billing-api
+      http: {credential: billing, url: "https://billing.example.com", methods: [GET], paths: [/v2/invoices/**]}
+      approval: auto
+      access: [remote-proxy]
+    - name: shop-database
+      cloudflare: {credential: cloudflare, account: 0123456789abcdef0123456789abcdef, permissions: ["d1:write"]}
+      approval: self
+      access: [remote-proxy]
+      maxDuration: 1h
+    - name: github-write
+      github:
+        app: {credential: github-app, repositories: [storefront], permissions: {contents: write, pull_requests: write}}
+      approval: self
+      access: [remote-proxy, local-proxy]
+      maxDuration: 8h
+      policy: |
+        @id("no-merging")
+        forbid (principal, action == Action::"github:pulls/merge", resource);
+    - name: aws-staging
+      aws: {role: "arn:aws:iam::123456789012:role/staging-admin", region: eu-west-1}
+      approval: self-2fa
+      access: [local-proxy]
+      maxDuration: 1h
+    - name: cluster-admin
+      kubernetes: {cluster: staging, clusterRole: cluster-admin}
+      privileged: true
+      approval: two-man
+      approvers: [{claims: {groups: platform-owners@example.com}}]
+      access: [local-proxy]
+      maxDuration: 2h
+    - name: reporting
+      gcp:
+        serviceAccount: {email: reporting@example-prod.iam.gserviceaccount.com, scopes: ["https://www.googleapis.com/auth/bigquery.readonly"]}
+      approval: self
+      access: [local-proxy]
+      maxDuration: 4h
+    - name: gke-admin
+      gcp: {project: example-prod, roles: [roles/container.admin]}
+      privileged: true
+      approval: two-man
+      approvers: [{claims: {groups: platform-owners@example.com}}]
+      maxDuration: 1h
+      unenforced: true
+    - name: storefront-admins
+      github:
+        team: {org: example, team: storefront-admins}
+      approval: self-2fa
+      maxDuration: 1h
+      unenforced: true
+    - name: break-glass
+      github:
+        orgRole: {org: example, role: admin}
+      privileged: true
+      approval: self-2fa
+      emergency: true
+      approvers: [{claims: {groups: platform-owners@example.com}}]
+      maxDuration: 1h
+      unenforced: true
+
+  policy: |
+    @id("tickets")
+    forbid (principal, action == Action::"access:request", resource)
+    when { resource.privileged && !(context.reason like "*OPS-*") };
+
+    @id("agents-delete-nothing")
+    forbid (principal, action in Action::"delete", resource)
+    when { context.client like "https://claude.ai/*" };
+
+  transform:
+    grant: grant
+    response: response

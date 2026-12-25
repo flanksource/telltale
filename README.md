@@ -368,6 +368,7 @@ The other Go packages are importable too:
 | `pkg/traceserve` | Opens a trace store and serves its read, export and checkpoint routes |
 | `pkg/proxy/{cloudflare,cedar,gateway}`, `cmd/gateway-worker`, `gateway` | Cloudflare API requests judged with Cedar, and the [Worker](gateway/README.md) that lets GitHub Actions deploy through it without a stored token ([guide](docs/cloudflare-gateway.md)) |
 | `pkg/proxy/mcp`, `pkg/proxy/signin`, `pkg/proxy/transform`, `cmd/mcp-worker`, `cmd/transform-worker`, `gateway` | MCP servers opened to agents by `EgressPolicy`, with a Cedar action for each tool, CEL transforms and sign-in for people, and the [Workers](gateway/MCP.md) that serve them |
+| `pkg/access` | The `AccessPolicy` resource: typed roles that can be granted for a limited time, who approves them, how they reach tools, and Cedar policies and CEL transforms over all of them. `telltale access policies validate` and `explain` check a file; nothing issues credentials from it yet |
 | `pkg/proxy/{credproxy,kubeproxy,mcpproxy,proxylog}` | Credential-injecting egress proxy, Kubernetes and MCP reverse proxies, JSONL request log |
 | `pkg/credentials` (vault), `pkg/credentials/{agentcreds,credsync,apitoken}` | Provider key vault, agent CLI logins, credential publishing, bearer tokens |
 
