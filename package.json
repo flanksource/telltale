@@ -9,7 +9,7 @@
     "build": "task build",
     "test": "vitest run",
     "lint": "oxlint webapp packages/api/test gateway",
-    "typecheck": "tsc --noEmit -p webapp/tsconfig.json && tsc --noEmit -p gateway/tsconfig.json"
+    "typecheck": "tsrs --noEmit -p webapp/tsconfig.json && tsrs --noEmit -p gateway/tsconfig.json"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -22,7 +22,7 @@
     "jsdom": "^26.1.0",
     "oxlint": "^1.41.0",
     "tailwindcss": "^4.3.3",
-    "typescript": "~5.9.3",
+    "tsrs": "7.1.0",
     "vite": "8.3.7",
     "vitest": "^4.1.10"
   }
