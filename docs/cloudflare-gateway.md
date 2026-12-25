@@ -21,10 +21,10 @@ cd dist
 for file in gateway.js gateway.wasm check.js core.wasm cedar.wasm gateway.cedarschema SHA256SUMS; do
   curl -fsSLO "https://github.com/flanksource/telltale/releases/download/$VERSION/$file"
 done
-shasum -a 256 -c SHA256SUMS
+grep -E ' (gateway\.|check\.|core\.|cedar\.)' SHA256SUMS | shasum -a 256 -c -
 ```
 
-Set `VERSION` to v0.0.22 or later, which has the rate limit. To notice a release that was replaced, also write down the checksum of `SHA256SUMS` itself.
+`SHA256SUMS` also lists the files of the [MCP gateway](https://github.com/flanksource/telltale/blob/main/gateway/MCP.md), which this one does not need. Set `VERSION` to v0.0.31 or later, which knows everything this guide uses. To notice a release that was replaced, also write down the checksum of `SHA256SUMS` itself.
 
 ## Write the policy
 
