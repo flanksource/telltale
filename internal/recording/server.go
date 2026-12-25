@@ -15,14 +15,81 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
+	"syscall"
 	"time"
+
+	"github.com/flanksource/commons/properties"
+	"github.com/spf13/pflag"
 )
 
-func Serve(ctx context.Context, socket, dir, version string) error {
-	if !filepath.IsAbs(socket) {
+// Options configure the recording daemon. Finished recordings are removed after MaxAge, and the
+// oldest first once all recordings exceed MaxBytes.
+type Options struct {
+	Socket, DataDir, Version string
+	MaxAge                   time.Duration
+	MaxBytes                 int64
+}
+
+// BindLimits adds the retention flags.
+func (o *Options) BindLimits(flags *pflag.FlagSet) {
+	o.MaxAge, o.MaxBytes = 7*24*time.Hour, 20<<30
+	flags.DurationVar(&o.MaxAge, "recording-max-age", o.MaxAge, "Remove finished recordings after this time")
+	flags.Var((*byteSize)(&o.MaxBytes), "recording-max-size", "Remove the oldest finished recordings beyond this total size")
+}
+
+type byteSize int64
+
+func (b byteSize) String() string { return strconv.FormatInt(int64(b), 10) }
+func (byteSize) Type() string     { return "size" }
+func (b *byteSize) Set(value string) error {
+	size, err := properties.ParseBytes(value)
+	if err != nil {
+		return err
+	}
+	*b = byteSize(size)
+	return nil
+}
+
+func (o Options) validate() error {
+	if !filepath.IsAbs(o.Socket) {
 		return errors.New("absolute recording socket required")
 	}
-	listener, err := net.Listen("unix", socket)
+	if o.MaxAge <= 0 || o.MaxBytes < reserve {
+		return fmt.Errorf("recordings require a positive maximum age and at least %d bytes, got %s and %d", reserve, o.MaxAge, o.MaxBytes)
+	}
+	return nil
+}
+
+// removeStaleSocket deletes a socket that a killed daemon left behind. A live daemon answers and is kept.
+func removeStaleSocket(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		return fmt.Errorf("%s exists and is not a socket", path)
+	}
+	conn, err := net.DialTimeout("unix", path, time.Second)
+	if err == nil {
+		return errors.Join(fmt.Errorf("another recorder is serving %s", path), conn.Close())
+	}
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		return err
+	}
+	return os.Remove(path)
+}
+
+func Serve(ctx context.Context, options Options) error {
+	if err := options.validate(); err != nil {
+		return err
+	}
+	if err := removeStaleSocket(options.Socket); err != nil {
+		return err
+	}
+	listener, err := net.Listen("unix", options.Socket)
 	if err != nil {
 		return err
 	}
@@ -31,10 +98,10 @@ func Serve(ctx context.Context, socket, dir, version string) error {
 			log.Print(err)
 		}
 	}()
-	if err = os.Chmod(socket, 0600); err != nil {
+	if err = os.Chmod(options.Socket, 0600); err != nil {
 		return err
 	}
-	s, err := openStore(filepath.Join(dir, "recordings"), capacity)
+	s, err := openStore(filepath.Join(options.DataDir, "recordings"), options.MaxBytes, options.MaxAge)
 	if err != nil {
 		return err
 	}
@@ -60,7 +127,7 @@ func Serve(ctx context.Context, socket, dir, version string) error {
 				incomplete++
 			}
 		}
-		if err := json.NewEncoder(w).Encode(map[string]interface{}{"pid": os.Getpid(), "version": version, "heapBytes": mem.Alloc, "active": active, "incomplete": incomplete, "count": len(s.runs), "bytes": s.used, "limit": s.limit, "days": 7}); err != nil {
+		if err := json.NewEncoder(w).Encode(map[string]interface{}{"pid": os.Getpid(), "version": options.Version, "heapBytes": mem.Alloc, "active": active, "incomplete": incomplete, "count": len(s.runs), "bytes": s.used, "limit": s.limit, "days": s.maxAge.Hours() / 24}); err != nil {
 			log.Print(err)
 		}
 	})

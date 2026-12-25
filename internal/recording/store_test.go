@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -14,7 +17,10 @@ import (
 	"github.com/flanksource/telltale/pkg/tracing/processcapture"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/spf13/pflag"
 )
+
+const day = 24 * time.Hour
 
 func TestRecording(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "Recording") }
 
@@ -31,7 +37,7 @@ var _ = Describe("managed recording", func() {
 		}
 	})
 	It("retains file, listening socket and peer transitions independently", func() {
-		s, err := openStore(GinkgoT().TempDir(), 1<<20)
+		s, err := openStore(GinkgoT().TempDir(), 1<<20, day)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(s.root.Close)
 		r, err := s.start(meta{ID: "ab", Started: time.Now()})
@@ -57,7 +63,7 @@ var _ = Describe("managed recording", func() {
 		}
 	})
 	It("evicts completed runs oldest first and removes expired recordings", func() {
-		s, err := openStore(GinkgoT().TempDir(), 3*reserve)
+		s, err := openStore(GinkgoT().TempDir(), 3*reserve, day)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(s.root.Close)
 		for _, id := range []string{"aa", "bb", "cc", "dd"} {
@@ -69,13 +75,13 @@ var _ = Describe("managed recording", func() {
 		}
 		Expect(s.runs).To(HaveKey("aa"))
 		Expect(s.runs).NotTo(HaveKey("bb"))
-		s.runs["cc"].Finished = time.Now().Add(-retention)
+		s.runs["cc"].Finished = time.Now().Add(-day)
 		Expect(s.prune(0)).To(Succeed())
 		Expect(s.runs).NotTo(HaveKey("cc"))
 		Expect(s.used).To(Equal(int64(2 * reserve)))
 	})
 	It("pages a live stream without skipping the first row of the next page", func() {
-		s, err := openStore(GinkgoT().TempDir(), 1<<20)
+		s, err := openStore(GinkgoT().TempDir(), 1<<20, day)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(s.root.Close)
 		r, err := s.start(meta{ID: "aa", Started: time.Now()})
@@ -102,15 +108,44 @@ var _ = Describe("managed recording", func() {
 		Expect(page.Rows).To(Equal([]int{500}))
 		Expect(page.More).To(BeFalse())
 	})
+	It("parses, defaults and validates the retention flags", func() {
+		var options Options
+		flags := pflag.NewFlagSet("recorder", pflag.ContinueOnError)
+		options.BindLimits(flags)
+		Expect(options.MaxAge).To(Equal(7 * day))
+		Expect(options.MaxBytes).To(Equal(int64(20 << 30)))
+		Expect(flags.Parse([]string{"--recording-max-age=36h", "--recording-max-size=10737418240"})).To(Succeed())
+		Expect(options.MaxAge).To(Equal(36 * time.Hour))
+		Expect(options.MaxBytes).To(Equal(int64(10 << 30)))
+		Expect(flags.Parse([]string{"--recording-max-size=lots"})).NotTo(Succeed())
+		options.Socket, options.MaxBytes = "/run/recorder.sock", 0
+		Expect(options.validate()).To(MatchError(ContainSubstring("at least")))
+	})
+	It("replaces only the socket of a daemon that is gone", func() {
+		dir, err := os.MkdirTemp("/tmp", "recorder-")
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(os.RemoveAll, dir)
+		path := filepath.Join(dir, "s")
+		listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+		Expect(err).NotTo(HaveOccurred())
+		listener.SetUnlinkOnClose(false)
+		Expect(removeStaleSocket(path)).To(MatchError(ContainSubstring("another recorder")))
+		Expect(listener.Close()).To(Succeed())
+		Expect(path).To(BeAnExistingFile())
+		Expect(removeStaleSocket(path)).To(Succeed())
+		Expect(path).NotTo(BeAnExistingFile())
+		Expect(os.WriteFile(path, nil, 0600)).To(Succeed())
+		Expect(removeStaleSocket(path)).To(MatchError(ContainSubstring("not a socket")))
+	})
 	It("reserves active space and recovers interrupted writes", func() {
 		dir := GinkgoT().TempDir()
-		s, err := openStore(dir, 16384)
+		s, err := openStore(dir, 16384, day)
 		Expect(err).NotTo(HaveOccurred())
 		r, err := s.start(meta{ID: "aa", Started: time.Now()})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(s.append(r, "stdout", make([]byte, 16384))).To(HaveOccurred())
 		Expect(s.root.Close()).To(Succeed())
-		recovered, err := openStore(dir, 16384)
+		recovered, err := openStore(dir, 16384, day)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(recovered.root.Close)
 		Expect(recovered.runs["aa"].Reason).To(ContainSubstring("interrupted"))
