@@ -35,7 +35,7 @@ func (p *EgressPolicy) validateMCP() error {
 	if !ValidMCPName(p.Name) {
 		errs = append(errs, fmt.Errorf("metadata.name %q names an MCP server: use lowercase letters, digits and hyphens", p.Name))
 	}
-	if err := publicAddress(p.Spec.MCP.URL); err != nil {
+	if err := PublicAddress(p.Spec.MCP.URL); err != nil {
 		errs = append(errs, fmt.Errorf("spec.mcp.url: %w", err))
 	}
 	if len(p.Spec.Principals) > 0 || len(p.Spec.Rules) > 0 || p.Spec.DefinitionRef != "" {
@@ -59,9 +59,9 @@ func (p *EgressPolicy) CedarPolicies() (*cedar.Policies, error) {
 	return policies, nil
 }
 
-// publicAddress refuses an address that is not https on the public internet as
+// PublicAddress refuses an address that is not https on the public internet as
 // far as its name tells. What a name resolves to is for who connects to check.
-func publicAddress(raw string) error {
+func PublicAddress(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
 		return errors.New("it must be a plain https address")
