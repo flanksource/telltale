@@ -75,6 +75,7 @@ type Entry struct {
 // Server is the authorization server.
 type Server struct {
 	Options
+	// browser and key are there once it is opened.
 	browser *oauth.Browser
 	key     [32]byte
 }
@@ -94,18 +95,40 @@ func New(options Options) (*Server, error) {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
-	s := &Server{Options: options}
-	// From the provider's secret, so that there is no other to keep. A new one
-	// ends only the sign-ins that are under way.
-	if s.key, err = derive(options.Provider.Secret, "telltale sign-in"); err != nil {
-		return nil, err
-	}
-	cookies, err := derive(options.Provider.Secret, "telltale sign-in cookies")
+	return &Server{Options: options}, nil
+}
+
+// opened is the server with what signing somebody in takes: the provider's
+// secret, and keys made from it, so that there is no other to keep. A new
+// secret ends only the sign-ins that are under way.
+func (s *Server) opened(ctx context.Context) (*Server, error) {
+	provider, err := s.Provider.known(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s.browser = oauth.NewBrowser(cookies, options.Address)
-	return s, nil
+	open := *s
+	open.Provider = provider
+	if open.key, err = derive(provider.Secret, "telltale sign-in"); err != nil {
+		return nil, err
+	}
+	cookies, err := derive(provider.Secret, "telltale sign-in cookies")
+	if err != nil {
+		return nil, err
+	}
+	open.browser = oauth.NewBrowser(cookies, s.Address)
+	return &open, nil
+}
+
+// opening has handle answer with the server opened.
+func (s *Server) opening(handle func(*Server, http.ResponseWriter, *http.Request)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		open, err := s.opened(r.Context())
+		if err != nil {
+			s.fail(w, "read the sign-in provider's client", err)
+			return
+		}
+		handle(open, w, r)
+	}
 }
 
 func derive(secret, purpose string) (key [32]byte, err error) {
@@ -114,11 +137,14 @@ func derive(secret, purpose string) (key [32]byte, err error) {
 	return key, err
 }
 
-// Ready reads the tables and what the provider publishes. It does not try the
-// provider's secret.
+// Ready reads the tables, the provider's client and what the provider
+// publishes. It does not try the provider's secret.
 func (s *Server) Ready(ctx context.Context) error {
 	if _, err := s.find(ctx, kindAccess, ""); err != nil {
 		return fmt.Errorf("the tables of sign-in: %w", err)
+	}
+	if _, err := s.Provider.known(ctx); err != nil {
+		return err
 	}
 	_, err := s.Provider.discover(ctx)
 	return err
@@ -138,11 +164,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	switch path := r.URL.Path; path {
 	case oauth.AuthorizationPath:
-		method(w, r, http.MethodGet, s.authorize)
+		method(w, r, http.MethodGet, s.opening((*Server).authorize))
 	case approvalPath:
-		method(w, r, http.MethodPost, s.approve)
+		method(w, r, http.MethodPost, s.opening((*Server).approve))
 	case callbackPath:
-		method(w, r, http.MethodGet, s.callback)
+		method(w, r, http.MethodGet, s.opening((*Server).callback))
 	case oauth.TokenPath:
 		oauth.CORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { method(w, r, http.MethodPost, s.token) })).ServeHTTP(w, r)
 	case oauth.ServerMetadataPath:

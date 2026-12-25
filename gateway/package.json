@@ -3,11 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build --mode gateway && vite build --mode mcp && vite build --mode transform && vite build --config vite.check.config.ts",
+    "build": "vite build --mode gateway && vite build --mode mcp && vite build --mode transform && vite build --mode onepassword && vite build --config vite.check.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@1password/sdk": "0.6.0",
+    "@1password/sdk-core": "0.6.0",
     "@cedar-policy/cedar-wasm": "4.16.0"
   },
   "devDependencies": {
