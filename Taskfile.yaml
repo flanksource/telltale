@@ -41,19 +41,21 @@ tasks:
       - VERSION={{.VERSION}} bash hack/cli-archives.sh
 
   gateway:build:
-    desc: Build the Cloudflare gateway Worker, its policy checker and the MCP gateway Workers into gateway/dist
+    desc: Build the Cloudflare gateway Worker, its policy checker, the MCP gateway Workers and the access broker into gateway/dist
     cmds:
       - mkdir -p gateway/dist
       - go run github.com/syumai/workers-go/cmd/workers-assets-gen -mode=go -o gateway/build
       - GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o gateway/dist/gateway.wasm ./cmd/gateway-worker
       - GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o gateway/dist/mcp.wasm ./cmd/mcp-worker
+      - GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o gateway/dist/access.wasm ./cmd/access-worker
       - GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o gateway/dist/transform.wasm ./cmd/transform-worker
       - GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -trimpath -ldflags '-s -w' -o gateway/dist/core.wasm ./cmd/gateway-wasm
       - pnpm --filter @flanksource/telltale-gateway build
       - cp gateway/node_modules/@cedar-policy/cedar-wasm/web/cedar_wasm_bg.wasm gateway/dist/cedar.wasm
       - cp gateway/src/gateway.cedarschema gateway/dist/
       - cat gateway/src/mcp.sql pkg/proxy/signin/schema.sql > gateway/dist/mcp.sql
-      - cd gateway/dist && shasum -a 256 gateway.js gateway.wasm check.js core.wasm cedar.wasm gateway.cedarschema mcp.js mcp.wasm mcp.sql transform.js transform.wasm > SHA256SUMS
+      - cat pkg/access/broker/schema.sql pkg/proxy/signin/schema.sql > gateway/dist/access.sql
+      - cd gateway/dist && shasum -a 256 gateway.js gateway.wasm check.js core.wasm cedar.wasm gateway.cedarschema mcp.js mcp.wasm mcp.sql access.js access.wasm access.sql transform.js transform.wasm > SHA256SUMS
 
   build:
     desc: Build the frontend and standalone Go binary

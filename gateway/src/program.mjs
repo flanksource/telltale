@@ -52,3 +52,21 @@ export async function asksTooOften(request, env) {
   const { success } = await env.RATE_LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "unknown" });
   return !success;
 }
+
+/** Whether Go could accept the token. pkg/proxy/signin gives its own a prefix, and the rest are for a trusted issuer to have signed. */
+export function mayBeKnown(request, env) {
+  if (env.SIGN_IN && /^(Bearer|DPoP) telltale_access_[\w-]{43}$/i.test(request.headers.get("authorization") ?? "")) return true;
+  const token = bearer(request);
+  return Boolean(token) && claimsToFit(env, token);
+}
+
+/** Left to Go when ISSUERS cannot be read, which logs why. */
+function claimsToFit(env, token) {
+  const { iss, aud } = claimed(token);
+  if (!env.ISSUERS) return false;
+  try {
+    return JSON.parse(env.ISSUERS).some(({ issuer, audience }) => issuer === iss && [aud].flat().includes(audience));
+  } catch {
+    return true;
+  }
+}

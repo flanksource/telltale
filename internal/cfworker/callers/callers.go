@@ -1,0 +1,103 @@
+//go:build js && wasm
+
+// Package callers reads who may call a Worker from its bindings: the people that
+// SIGN_IN lets in, and the workloads whose tokens ISSUERS sign.
+package callers
+
+import (
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/syumai/workers-go/cloudflare"
+	"github.com/syumai/workers-go/cloudflare/d1"
+	"github.com/syumai/workers-go/cloudflare/fetch"
+
+	"github.com/flanksource/telltale/internal/cfworker"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/signin"
+)
+
+// signIn is SIGN_IN: the Worker's own address, and who people sign in with.
+type signIn struct {
+	Address  string `json:"address"`
+	Provider struct {
+		Name     string            `json:"name"`
+		Issuer   string            `json:"issuer"`
+		ClientID string            `json:"client_id"`
+		Secret   string            `json:"secret"`
+		Require  map[string]string `json:"require"`
+	} `json:"provider"`
+}
+
+// People are the options of the sign-in server that SIGN_IN and DB give, or nil
+// without SIGN_IN. What it is for is left to the Worker.
+func People() (*signin.Options, error) {
+	raw := cloudflare.Getenv("SIGN_IN")
+	if raw == "" {
+		return nil, nil
+	}
+	var set signIn
+	if err := json.Unmarshal([]byte(raw), &set, json.RejectUnknownMembers(true)); err != nil {
+		return nil, fmt.Errorf("SIGN_IN: %w", err)
+	}
+	secret, err := cfworker.Secret(set.Provider.Secret)
+	if err != nil {
+		return nil, fmt.Errorf("SIGN_IN: %w", err)
+	}
+	connector, err := d1.OpenConnector("DB")
+	if err != nil {
+		return nil, fmt.Errorf("DB: %w", err)
+	}
+	return &signin.Options{
+		Address: set.Address, Database: sql.OpenDB(connector), Log: cfworker.Log[signin.Entry],
+		Provider: signin.Provider{
+			Name: set.Provider.Name, Issuer: set.Provider.Issuer, ClientID: set.Provider.ClientID, Secret: strings.TrimSpace(secret),
+			Require: set.Provider.Require, Documents: cfworker.Keys{}, Transport: fetch.NewClient().HTTPClient(fetch.RedirectModeManual).Transport,
+		},
+	}, nil
+}
+
+// Issuers are ISSUERS, who sign the tokens of workloads. There may be none
+// where people sign in.
+func Issuers() ([]identity.Config, error) {
+	raw := cloudflare.Getenv("ISSUERS")
+	if raw == "" {
+		if cloudflare.Getenv("SIGN_IN") == "" {
+			return nil, errors.New("set ISSUERS, SIGN_IN or both")
+		}
+		return nil, nil
+	}
+	var listed []identity.Config
+	if err := json.Unmarshal([]byte(raw), &listed, json.RejectUnknownMembers(true)); err != nil {
+		return nil, fmt.Errorf("ISSUERS: %w", err)
+	}
+	if err := errors.Join(identity.ValidateConfigs(listed), named(listed)); err != nil {
+		return nil, fmt.Errorf("ISSUERS: %w", err)
+	}
+	return listed, nil
+}
+
+// Workload is whose token one of the issuers signed.
+func Workload(issuers []identity.Config, raw string) (*identity.Caller, error) {
+	registry, err := identity.NewRegistry(identity.Claimed(issuers, raw), cfworker.Keys{})
+	if err != nil {
+		return nil, err
+	}
+	return registry.Verify(raw)
+}
+
+// named refuses an issuer without a name: policies tell callers apart by it.
+func named(issuers []identity.Config) error {
+	if len(issuers) == 0 {
+		return errors.New("there are none")
+	}
+	for _, issuer := range issuers {
+		if issuer.Name == "" {
+			return fmt.Errorf("%s has no name", issuer.Issuer)
+		}
+	}
+	return nil
+}
