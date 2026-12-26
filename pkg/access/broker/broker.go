@@ -235,7 +235,8 @@ func (b *Broker) Request(ctx context.Context, caller *identity.Caller, wish Wish
 	return g, nil
 }
 
-// role finds a role in the policies of the moment.
+// role finds a role in the policies of the moment. None is found by a name that
+// another policy has too: access.CheckNames says why.
 func (b *Broker) role(ctx context.Context, policy, name string) (*access.AccessPolicy, *access.Role, error) {
 	policies, err := b.Policies(ctx)
 	if err != nil {
@@ -257,6 +258,11 @@ func (b *Broker) role(ctx context.Context, policy, name string) (*access.AccessP
 	at := slices.IndexFunc(found.Spec.Roles, func(role access.Role) bool { return role.Name == name })
 	if at < 0 {
 		return nil, nil, refuse("role %q is not offered to them", name)
+	}
+	for i := range policies {
+		if &policies[i] != found && slices.ContainsFunc(policies[i].Spec.Roles, func(role access.Role) bool { return role.Name == name }) {
+			return nil, nil, refuse("more than one policy has a role %q: one of them must be renamed", name)
+		}
 	}
 	return found, &found.Spec.Roles[at], nil
 }

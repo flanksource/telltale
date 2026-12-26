@@ -103,6 +103,20 @@ var _ = Describe("an access policy", func() {
 		Expect(loaded).To(HaveExactElements(HaveField("Name", "aws"), HaveField("Name", "github")))
 	})
 
+	It("tells apart policies and roles by name alone, whatever file they are in", func() {
+		named := func(policy string, roles ...string) access.AccessPolicy {
+			named := access.AccessPolicy{}
+			named.Name = policy
+			for _, role := range roles {
+				named.Spec.Roles = append(named.Spec.Roles, access.Role{Name: role})
+			}
+			return named
+		}
+		Expect(access.CheckNames([]access.AccessPolicy{named("a", "read", "admin"), named("b", "logs")})).To(Succeed())
+		Expect(access.CheckNames([]access.AccessPolicy{named("a", "admin"), named("b", "logs"), named("c", "admin")})).To(MatchError(`role "admin" is in the policies a and c: a credential says only the name of its role`))
+		Expect(access.CheckNames([]access.AccessPolicy{named("a", "read"), named("a", "logs")})).To(MatchError(`two policies are named "a"`))
+	})
+
 	It("combines each target with each approval and access that it can have, and no other", func() {
 		for name, target := range sample {
 			for _, approval := range approvals {
