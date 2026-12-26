@@ -62,7 +62,7 @@ func (p Provider) discover(ctx context.Context) (endpoints, error) {
 	if err != nil {
 		return found, err
 	}
-	if err := p.read(p.Documents, r, &found); err != nil {
+	if err := read(p.Documents, r, &found); err != nil {
 		return found, fmt.Errorf("the documents of %s: %w", p.Name, err)
 	}
 	if found.Issuer != p.Issuer {
@@ -113,7 +113,7 @@ func (p Provider) finish(ctx context.Context, redirect, code, nonce, verifier st
 	var given struct {
 		IDToken string `json:"id_token"`
 	}
-	if err := p.read(p.Transport, r, &given); err != nil {
+	if err := read(p.Transport, r, &given); err != nil {
 		return nil, fmt.Errorf("%s did not take the code: %w", p.Name, err)
 	}
 	keys, err := identity.New(p.identity(at.Keys), p.Documents)
@@ -132,7 +132,7 @@ func (p Provider) finish(ctx context.Context, redirect, code, nonce, verifier st
 
 // read does r and decodes the answer. The error has the provider's own code at
 // most, and nothing that was sent.
-func (p Provider) read(transport http.RoundTripper, r *http.Request, into any) error {
+func read(transport http.RoundTripper, r *http.Request, into any) error {
 	client := http.Client{Transport: transport, Timeout: providerTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(r)
 	if err != nil {

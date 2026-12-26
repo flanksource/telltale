@@ -155,6 +155,10 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	caller.Client = in.client
 	entry.Caller = describe(caller)
+	if err := s.group(r.Context(), caller); err != nil {
+		s.fail(w, "look up your groups", err)
+		return
+	}
 	permitted, err := s.Permits(r.Context(), caller, in.server)
 	if err != nil {
 		s.fail(w, "ask the policies", err)
