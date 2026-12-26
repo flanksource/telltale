@@ -59,7 +59,7 @@ The proxy refuses presigned URLs, streaming uploads and requests signed with Sig
 Add the broker to the account as an OpenID Connect identity provider. In the trust policy of each role, allow `sts:AssumeRoleWithWebIdentity` and pin both claims of its token:
 
 - `aud`, the audience you gave the provider.
-- `sub`, which is `role:<role name>:<email>`, such as `role:inventory-proxy:ada@example.com`.
+- `sub`, which is `role:<role name>:<email>`, such as `role:inventory-proxy:ada@example.com`. For a job it is `workload:<role name>:<issuer>/<subject>`, with the name that `issuer` has in your policies.
 
 Without a condition on `sub`, any role in any policy could assume it. No AWS key is stored anywhere.
 
