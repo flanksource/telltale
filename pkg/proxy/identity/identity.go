@@ -103,6 +103,10 @@ type Caller struct {
 	// Client is the ID of the app that a person signed in to, which acts for
 	// them. It is empty for a workload, which brings a token of its own.
 	Client string
+	// Key is the thumbprint of the device key that the caller's token is bound
+	// to (RFC 9449), or empty when whoever has the token can use it. A server
+	// that binds tokens must have a proof from this key with each request.
+	Key string
 }
 
 // Expired reports whether the caller's token has expired at now.

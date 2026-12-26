@@ -38,6 +38,9 @@ type ServerMetadata struct {
 	TokenAuthMethods  []string `json:"token_endpoint_auth_methods_supported"`
 	ClientDocuments   bool     `json:"client_id_metadata_document_supported"`
 	IssuerInResponses bool     `json:"authorization_response_iss_parameter_supported"`
+	// ProofAlgorithms are those of the proofs that tokens need, where they are
+	// bound to a key (RFC 9449).
+	ProofAlgorithms []string `json:"dpop_signing_alg_values_supported,omitempty"`
 }
 
 // NewServerMetadata describes the server at issuer. It offers registration only
@@ -137,10 +140,17 @@ type tokenResponse struct {
 	RefreshToken string `json:"refresh_token,omitempty"`
 }
 
-// WriteTokens answers with tokens. An empty refresh token is left out.
-func WriteTokens(w http.ResponseWriter, access, refresh string, seconds int64) {
+// How a client must send its access token: by itself, or with a proof of the key
+// that it is bound to.
+const (
+	Bearer = "Bearer"
+	DPoP   = "DPoP"
+)
+
+// WriteTokens answers with tokens of a type. An empty refresh token is left out.
+func WriteTokens(w http.ResponseWriter, tokenType, access, refresh string, seconds int64) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, tokenResponse{AccessToken: access, TokenType: "Bearer", ExpiresIn: seconds, RefreshToken: refresh})
+	writeJSON(w, http.StatusOK, tokenResponse{AccessToken: access, TokenType: tokenType, ExpiresIn: seconds, RefreshToken: refresh})
 }
 
 type errorResponse struct {
