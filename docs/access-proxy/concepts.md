@@ -33,7 +33,7 @@ The broker is an OpenID Connect issuer. AWS, Google Cloud and Kubernetes trust i
 3. **Ask for a role.** A role describes one upstream and its scope. For the engineer, that could be the Kubernetes role `log-reader` in `orders` and `payments`. The name of the role in the policy is independent of its name upstream.
 4. **Decide the grant.** A grant is a time-limited use of that role. The requested duration and delivery method must fit the role. The role may need a reason, a second factor or another person. Cedar can narrow the decision further.
 5. **Deliver access.** A proxy adds credentials as requests pass through it. An installed credential lets the tool call the upstream directly. A personal account grant changes the account's permissions without delivering a credential.
-6. **End it.** Credentials are shorter than the grant, and each renewal checks the grant again. Revoked access ends within the lifetime of one credential.
+6. **End it.** Credentials are shorter than the grant, and each renewal checks the grant again. Revoked access ends within the lifetime of one credential, which is at most 15 minutes. If somebody changes what the role opens or who has to approve it, the grant can no longer be renewed: ask for it again.
 
 ## Why delivery matters
 

@@ -9,7 +9,7 @@ Use Cedar to decide whether an action is allowed. Use CEL to describe a change t
 | `access:request` | May the caller ask for this role? |
 | `access:approve` | May this person approve the requester's grant? |
 | `access:redeem` | May the caller use the grant? |
-| `access:renew` | May the caller extend the grant? |
+| `access:renew` | May the caller keep using the grant, for the next credential? It never lasts longer than was agreed. |
 
 Before Cedar runs, Telltale checks the role offer, positive duration, delivery method and required reason. For approval, the approver must be a person matching the role's approvers. Matching provider and subject, or the same nonempty email ignoring case, prevents self-approval. A policy administrator cannot use ordinary self-approval with a second factor for a privileged role. The emergency path is an exception.
 
@@ -26,7 +26,7 @@ Deployment, policy and role rules are evaluated separately. All three must allow
 | `resource` | `Role` entity identified by the role name. |
 | `resource.target`, `resource.approval` | Upstream identifier and approval mode. |
 | `resource.privileged`, `resource.emergency` | Boolean role flags. |
-| `context.reason`, `context.minutes` | Trimmed reason and requested duration in whole minutes. |
+| `context.reason`, `context.minutes` | Trimmed reason and duration in whole minutes, after `transform.grant`. |
 | `context.access`, `context.client` | Delivery method and acting caller's client identifier. |
 | `context.requester` | Original requester when supplied for approval. |
 
@@ -57,5 +57,12 @@ Each expression returns the replacement value. One that fails lets nothing throu
 | `response` | Policy level or non-MCP role | `response`, `request`, `endpoint` | `response` |
 | `request` | MCP role | `method`, `params`, `server` | `params` |
 | `response` | MCP role | `result`, `method`, `params`, `server` | `result` |
+
+`grant` has `minutes`, `access` and `reason`. The expression runs before Cedar and before anybody is asked to approve, first the policy's and then the role's. It can lower `minutes` and change `access` to a proxy mode of the role. Anything else is refused, such as more time or another reason. This caps every grant at an hour:
+
+```yaml
+transform:
+  grant: 'grant.minutes > 60 ? grant.merge({"minutes": 60}) : grant'
+```
 
 The policy-level `tools` field requires at least one MCP role. Put expressions using `params` or `result` directly on the MCP role. For complete files, compare [filtering MCP tools](/access-proxy/mcp) with [HTTP request and response transforms](/access-proxy/http).

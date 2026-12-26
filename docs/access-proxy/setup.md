@@ -43,7 +43,7 @@ telltale access exec inventory-cli -- aws ec2 describe-instances
 
 ### Give it back
 
-Access ends by itself. To end it sooner:
+Access ends by itself. Its time runs from when everybody has agreed. To end it sooner:
 
 ```sh
 telltale access status
