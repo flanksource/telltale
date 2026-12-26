@@ -22,6 +22,7 @@ import (
 	"github.com/flanksource/telltale/pkg/access/broker"
 	"github.com/flanksource/telltale/pkg/access/proof"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/oauth"
 	"github.com/flanksource/telltale/pkg/proxy/principal"
 )
 
@@ -48,7 +49,7 @@ type Wish struct {
 
 // Grant is a grant as its holder sees it.
 type Grant struct {
-	ID       string        `json:"id"`
+	ID       string        `json:"id" pretty:"label=ID"`
 	Policy   string        `json:"policy" pretty:"label=Policy"`
 	Role     string        `json:"role" pretty:"label=Role"`
 	State    broker.State  `json:"state" pretty:"label=State"`
@@ -56,8 +57,8 @@ type Grant struct {
 	Reason   string        `json:"reason,omitempty" pretty:"label=Reason"`
 	Minutes  int64         `json:"minutes" pretty:"label=Minutes"`
 	Ends     time.Time     `json:"ends" pretty:"label=Ends"`
-	Confirms bool          `json:"confirms,omitempty"`
-	Approves bool          `json:"approves,omitempty"`
+	Confirms bool          `json:"confirms,omitempty" pretty:"hide"`
+	Approves bool          `json:"approves,omitempty" pretty:"hide"`
 }
 
 func show(g *broker.Grant) Grant {
@@ -97,13 +98,32 @@ type Options struct {
 
 type server struct{ Options }
 
+// CheckAddress refuses what cannot be the address of a broker.
+func CheckAddress(address string) error {
+	if parsed, err := url.Parse(address); err != nil || parsed.Scheme != "https" || parsed.Host == "" || "https://"+parsed.Host != address {
+		return fmt.Errorf("the address of an access broker must be https and a host alone, such as https://access.example.com, not %q", address)
+	}
+	return nil
+}
+
+// CallbackPath is where the command line waits for a browser to come back, on a
+// loopback port that it picks as it starts.
+const CallbackPath = "/callback"
+
+// CommandLine is the client that people sign in with from the command line, which
+// the sign-in server beside the API at address has to know by its ID.
+func CommandLine(address string) oauth.Client {
+	return oauth.Client{ID: address + Path + "/cli", Name: "Telltale command line", RedirectURIs: []string{"http://127.0.0.1" + CallbackPath},
+		GrantTypes: []string{"authorization_code", "refresh_token"}}
+}
+
 // New serves the API at Path and under it.
 func New(options Options) (http.Handler, error) {
 	if options.Broker == nil || options.Verify == nil || options.Log == nil || options.Challenge == "" {
 		return nil, errors.New("the access API needs a broker, a verifier, a challenge and a log")
 	}
-	if address, err := url.Parse(options.Address); err != nil || address.Scheme != "https" || address.Host == "" || "https://"+address.Host != options.Address {
-		return nil, fmt.Errorf("the address of the access API must be https and a host alone, not %q", options.Address)
+	if err := CheckAddress(options.Address); err != nil {
+		return nil, err
 	}
 	s := &server{options}
 	mux := http.NewServeMux()

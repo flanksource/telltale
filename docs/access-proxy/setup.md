@@ -2,15 +2,15 @@
 
 ## Use a role
 
-You need the [Telltale CLI](/getting-started) and an account that a policy names.
+You need the [Telltale CLI](/getting-started), the address of your access broker and an account that a policy names.
 
 ### Sign in
 
 ```sh
-telltale access login
+telltale access login --broker https://access.example.com
 ```
 
-Your browser opens Google's sign-in. A sign-in lasts up to 12 hours and belongs to this device. The first time, you also add a passkey, which another person has to confirm. Roles that need a second factor ask for it.
+After the first time, `telltale access login` is enough. Your browser opens Google's sign-in. A sign-in lasts up to 12 hours and belongs to this device. The first time, you also add a passkey, which another person has to confirm. Roles that need a second factor ask for it.
 
 ### Ask for access
 
@@ -50,6 +50,8 @@ telltale access status
 telltale access revoke inspect-orders
 ```
 
+This ends every grant and request that you have of the role.
+
 ## Approve a request
 
 An approver gets a notification on their phone, and a link in Slack. Both open the approval page, which shows who is asking, for what, why and for how long. Approve it with a passkey, shorten it or deny it. Approving is only possible on that page, and never for your own request. The policy is checked again at that moment.
@@ -87,6 +89,8 @@ Each upstream has to accept what the broker signs, or give it something to work 
 :::warning
 Whoever can deploy the broker or change its secrets can give themselves any role. Run it in an account of its own, with few administrators and an alert on every deployment.
 :::
+
+The broker is a Cloudflare Worker. See [how to deploy it](https://github.com/flanksource/telltale/blob/main/gateway/ACCESS.md).
 
 ## Other proxies
 
