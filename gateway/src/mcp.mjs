@@ -1,6 +1,6 @@
 // The MCP gateway: starts cmd/mcp-worker, compiled from Go, for each request, and Go decides.
 
-import { asksTooOften, bearer, claimed, start } from "./program.mjs";
+import { asksTooOften, mayBeKnown, start } from "./program.mjs";
 import module from "./mcp.wasm";
 import policy from "./policy.cedar";
 
@@ -19,13 +19,6 @@ export default {
   },
 };
 
-/** Whether Go could accept the token. pkg/proxy/signin gives its own a prefix, and the rest are for a trusted issuer to have signed. */
-function mayBeKnown(request, env) {
-  if (env.SIGN_IN && /^Bearer telltale_access_[\w-]{43}$/i.test(request.headers.get("authorization") ?? "")) return true;
-  const token = bearer(request);
-  return Boolean(token) && claimsToFit(env, token);
-}
-
 /** Where a client finds out how to sign in, as pkg/proxy/signin has it. */
 function challenge(env, pathname) {
   try {
@@ -35,17 +28,6 @@ function challenge(env, pathname) {
     // Without sign-in, or with one that Go says the fault of.
   }
   return "Bearer";
-}
-
-/** Left to Go when ISSUERS cannot be read, which logs why. */
-function claimsToFit(env, token) {
-  const { iss, aud } = claimed(token);
-  if (!env.ISSUERS) return false;
-  try {
-    return JSON.parse(env.ISSUERS).some(({ issuer, audience }) => issuer === iss && [aud].flat().includes(audience));
-  } catch {
-    return true;
-  }
 }
 
 /** A JSON-RPC error, so that a client can say why. */
