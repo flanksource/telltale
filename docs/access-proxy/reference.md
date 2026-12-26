@@ -8,17 +8,25 @@
 | `telltale access list` | Lists the roles you can have, with how each is approved and delivered. |
 | `telltale access request <role>` | Asks for a role, and waits for approval if it needs one. |
 | `telltale access exec <role> -- <command>` | Runs one command with the credential of a role that allows `install`. |
-| `telltale access env <role>` | Prints that credential as environment variables, for a shell. |
+| `telltale access env <role>` | Prints that credential as environment variables, for a shell. For AWS only. |
 | `telltale access status` | Shows your grants and requests, and when each ends. |
-| `telltale access revoke <role>` | Ends a grant early. |
+| `telltale access revoke <role>` | Ends your grants and requests of a role early. Give the ID of one, from `status`, to end only that. |
+
+`login` takes the address of the broker from `--broker`, then from `TELLTALE_ACCESS_BROKER`, and otherwise uses the last one. The sign-in is kept in the macOS keychain, and on Linux in `~/.config/telltale/access-session.json`, which only you can read.
 
 `request` takes these flags.
 
 | Flag | Meaning |
 | --- | --- |
-| `--duration` | How long you need it, up to the role's `maxDuration`. |
+| `--duration` | Required. How long you need it in whole minutes, such as `20m`, up to the role's `maxDuration`. |
 | `--reason` | Why you need it. Required unless approval is `auto`. |
 | `--access` | One of the role's [delivery modes](/access-proxy/modes). The first in the policy is the default. |
+
+`exec` and `env` use the grant that you have now, and the one that lasts longest if there are more. Their credential lasts up to 15 minutes, and never longer than the grant.
+
+- For AWS, the command gets the credential in `AWS_ACCESS_KEY_ID` and the variables beside it. Others that lead to a different sign-in, such as `AWS_PROFILE`, are removed.
+- For Kubernetes, `exec` sets `KUBECONFIG` to a file that only you can read, and deletes it when the command ends.
+- `exec` exits with the code of the command. Ctrl+C goes to the command.
 
 ## Policy commands
 
@@ -93,7 +101,7 @@ Each item in `spec.roles` has the fields below and exactly one [upstream field](
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `name` | string | Required, unique within the policy. Use 1–64 lowercase letters, digits or hyphens. Start and end with a letter or digit. |
+| `name` | string | Required, unique among all policies of a broker, because credentials name only the role. The broker refuses a role whose name two policies share. Use 1–64 lowercase letters, digits or hyphens. Start and end with a letter or digit. |
 | [Upstream](/access-proxy/) | object | Set exactly one of `github`, `aws`, `gcp`, `kubernetes`, `anthropic`, `openai`, `cloudflare`, `mcp` or `http`. Each upstream page lists its required fields. |
 | `description` | string | Optional purpose of this role. |
 | `privileged` | boolean | Defaults to false. Required for certain administrative targets. People need `self-2fa` or `two-man` when true. |

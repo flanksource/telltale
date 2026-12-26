@@ -58,6 +58,7 @@ var _ = Describe("a grant", func() {
 		b        *broker.Broker
 		now      time.Time
 		policy   string
+		others   []string // policies beside it
 		admins   map[string]bool
 		alerts   []string
 	)
@@ -70,15 +71,21 @@ var _ = Describe("a grant", func() {
 		DeferCleanup(database.Close)
 		_, err = database.Exec(broker.Schema)
 		Expect(err).NotTo(HaveOccurred())
-		now, policy, admins, alerts = time.Unix(1_800_000_000, 0), document, map[string]bool{}, nil
+		now, policy, others, admins, alerts = time.Unix(1_800_000_000, 0), document, nil, map[string]bool{}, nil
 		options = broker.Options{
 			Database: database, Now: func() time.Time { return now },
-			Policies: func(context.Context) ([]access.AccessPolicy, error) {
-				decoded, err := access.Decode([]byte(policy))
-				if err != nil {
-					return nil, err
+			Policies: func(context.Context) (policies []access.AccessPolicy, err error) {
+				for _, document := range append([]string{policy}, others...) {
+					decoded, err := access.Decode([]byte(document))
+					if err != nil {
+						return nil, err
+					}
+					if err := decoded.Validate(); err != nil {
+						return nil, err
+					}
+					policies = append(policies, *decoded)
 				}
-				return []access.AccessPolicy{*decoded}, decoded.Validate()
+				return policies, nil
 			},
 			Administers: func(_ context.Context, caller *identity.Caller) (bool, error) { return admins[caller.Subject], nil },
 			Verify: func(_ context.Context, step broker.Step) error {
@@ -127,6 +134,7 @@ var _ = Describe("a grant", func() {
 		lease, err := redeem(grant.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(lease.Until).To(Equal(now.Add(broker.CredentialLifetime)), "a credential is shorter than its grant")
+		Expect(lease.Target.Kubernetes).To(HaveField("Cluster", "staging"))
 		now = now.Add(20 * time.Minute)
 		lease, err = b.Renew(ctx, ada, grant.ID, "laptop")
 		Expect(err).NotTo(HaveOccurred())
@@ -155,6 +163,23 @@ var _ = Describe("a grant", func() {
 		}
 		_, err := b.Request(ctx, grace, wish("logs"))
 		Expect(err).To(refused("not offered"))
+	})
+
+	It("gives no role whose name another policy also has, since a credential says only the name", func() {
+		held := request("logs")
+		Expect(redeem(held.ID)).NotTo(BeNil())
+		others = []string{strings.NewReplacer("name: staging", "name: weaker", "approval: self,", "approval: auto,").Replace(document)}
+		others[0] = others[0][:strings.Index(others[0], "    - {name: inventory")]
+		for _, policy := range []string{"staging", "weaker"} {
+			wanted := wish("logs")
+			wanted.Policy = policy
+			_, err := b.Request(ctx, ada, wanted)
+			Expect(err).To(refused(`more than one policy has a role "logs"`))
+		}
+		_, err := b.Renew(ctx, ada, held.ID, "laptop")
+		Expect(err).To(refused("more than one policy"))
+		request("inventory")
+		Expect(b.Revoke(ctx, ada, held.ID)).To(Succeed())
 	})
 
 	It("waits for a second factor, which a missing or wrong one is not", func() {

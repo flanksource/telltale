@@ -58,10 +58,12 @@ The proxy refuses presigned URLs, streaming uploads and requests signed with Sig
 
 Add the broker to the account as an OpenID Connect identity provider. In the trust policy of each role, allow `sts:AssumeRoleWithWebIdentity` and pin both claims of its token:
 
-- `aud`, the audience you gave the provider.
-- `sub`, which is `role:<role name>:<email>`, such as `role:inventory-proxy:ada@example.com`.
+- `aud`, which is `sts.amazonaws.com`. Give the provider the same audience.
+- `sub`, which is `role:<role name>:<email>`, such as `role:inventory-proxy:ada@example.com`. For a job it is `workload:<role name>:<issuer>/<subject>`, with the name that `issuer` has in your policies.
 
 Without a condition on `sub`, any role in any policy could assume it. No AWS key is stored anywhere.
+
+The broker assumes the role itself, so that nobody can leave out the session policy. It adds a statement that denies everything once the credential is over, because AWS has no session shorter than 15 minutes and a grant can have less left. CloudTrail names the session after the person's email.
 
 ## AWS fields
 

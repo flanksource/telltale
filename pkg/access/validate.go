@@ -53,6 +53,45 @@ func (p *AccessPolicy) Validate() error {
 	return errors.Join(errs...)
 }
 
+// Validate checks policies that one broker has, each and together. Their
+// transforms are left to CheckTransforms.
+func Validate(policies []AccessPolicy) error {
+	if len(policies) == 0 {
+		return errors.New("there are no access policies")
+	}
+	errs := []error{CheckNames(policies)}
+	for i := range policies {
+		if err := policies[i].Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("access policy %s: %w", policies[i].Name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// CheckNames refuses policies that one broker cannot have together. The
+// credential of a grant says only the name of its role, so with that name in two
+// policies, the one that is easier to get would open the other's target too.
+func CheckNames(policies []AccessPolicy) error {
+	var errs []error
+	named, roles := map[string]bool{}, map[string]string{}
+	for i := range policies {
+		name := policies[i].Name
+		if named[name] {
+			errs = append(errs, fmt.Errorf("two policies are named %q", name))
+			continue
+		}
+		named[name] = true
+		for _, role := range policies[i].Spec.Roles {
+			if other, taken := roles[role.Name]; taken && other != name {
+				errs = append(errs, fmt.Errorf("role %q is in the policies %s and %s: a credential says only the name of its role", role.Name, other, name))
+				continue
+			}
+			roles[role.Name] = name
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func (p *AccessPolicy) validateTransform() error {
 	transform := p.Spec.Transform
 	switch {
@@ -205,6 +244,9 @@ func (r *Role) validateRules(kind string, possible []Access, spec Spec, every ru
 	}
 	return errors.Join(errs...)
 }
+
+// Gives reports whether the role can be had in a way.
+func (r *Role) Gives(access Access) bool { return slices.Contains(r.Access, access) }
 
 // unseen is why telltale does not see every request made with the role, or
 // empty when it does.

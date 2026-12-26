@@ -393,6 +393,10 @@ The other Go packages are importable too:
 | `pkg/access` | [AccessPolicy](docs/access-policies.md) validation, role summaries and grant decisions |
 | `pkg/access/broker` | Grants of those roles: request, second factor, approval, renewal and revocation, with a record of each step, on SQLite or D1 |
 | `pkg/access/broker/api` | The broker over HTTP, and its Go client |
+| `cmd/access-worker`, `gateway` | The [Worker](gateway/ACCESS.md) that runs the broker and signs people in |
+| `pkg/access/session` | A person's sign-in to a broker on their device: its key and tokens, in the macOS keychain or a private file |
+| `pkg/access/delivery` | The credential that a grant opens its target with: AWS sessions and Kubernetes tokens |
+| `pkg/access/issuer` | Tokens for who holds a grant, signed as an OpenID Connect issuer that clouds and clusters trust |
 | `pkg/access/proof` | Proof that a request comes from the device that holds a key (DPoP) |
 | `pkg/proxy/{credproxy,kubeproxy,mcpproxy,proxylog}` | Credential-injecting egress proxy, Kubernetes and MCP reverse proxies, JSONL request log |
 | `pkg/credentials` (vault), `pkg/credentials/{agentcreds,credsync,apitoken}` | Provider key vault, agent CLI logins, credential publishing, bearer tokens |
@@ -466,7 +470,7 @@ main:        A --- B --- C
 
 Versions start at `v0.0.1` and advance the patch version past stable versions already used by root or SDK tags. SDK module tags and the root tag point to the same release commit. Checksums are calculated from the tracked release tree before that commit is created, so the SDK tags can be pushed first and the root build can resolve them with `GOWORK=off` before the root tag is published. A retry reuses the release commit only when its parent matches the verified source and its changes are limited to assets and module files. Tags are never force-moved. Release preparation is covered by disposable Git-repository tests and is not a command to run in a developer checkout.
 
-Then every download is built and started on its own system, and the release is installed with `go install`. Only after all of that is the GitHub release published, with the CLI (`checksums.txt`) and the Cloudflare and MCP gateways (`SHA256SUMS`).
+Then every download is built and started on its own system, and the release is installed with `go install`. Only after all of that is the GitHub release published, with the CLI (`checksums.txt`) and the Cloudflare gateway, the MCP gateway and the access broker (`SHA256SUMS`).
 
 Go refuses to install a command whose `go.mod` has `replace` directives. Release preparation removes the SDK's, and fails on any other.
 

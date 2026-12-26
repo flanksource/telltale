@@ -101,6 +101,17 @@ func (b *Broker) find(ctx context.Context, id string) (*Grant, error) {
 	return g, err
 }
 
+// Ready reads the tables.
+func (b *Broker) Ready(ctx context.Context) error {
+	for _, table := range []string{"access_grants", "access_events", "access_proofs"} {
+		var rows int
+		if err := b.Database.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT 1 FROM "+table+" LIMIT 1)").Scan(&rows); err != nil {
+			return fmt.Errorf("the table %s: %w", table, err)
+		}
+	}
+	return nil
+}
+
 // Held are the open grants and requests of a caller, the newest first.
 func (b *Broker) Held(ctx context.Context, caller *identity.Caller) ([]Grant, error) {
 	rows, err := b.Database.QueryContext(ctx, `SELECT `+columns+` FROM access_grants

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -42,6 +43,9 @@ func execute() int {
 	defer lifecycle.Close()
 	err = cli.NewRoot(releaseVersion(version, buildInfo())).ExecuteContext(lifecycle.Context())
 	cli.FlushHAR()
+	if exit, ran := errors.AsType[*cli.ExitError](err); ran {
+		return exit.Code
+	}
 	if err != nil {
 		return 1
 	}

@@ -121,6 +121,8 @@ func (b *Broker) Deny(ctx context.Context, approver *identity.Caller, id string)
 // Lease is a grant that a credential may now be issued for, until Until.
 type Lease struct {
 	Grant Grant
+	// Target is what the role opened as this was decided.
+	Target access.Target
 	Until time.Time
 }
 
@@ -145,7 +147,7 @@ func (b *Broker) lease(ctx context.Context, caller *identity.Caller, id, device,
 	if err := g.in(from); err != nil {
 		return nil, err
 	}
-	policy, _, err := b.current(ctx, g)
+	policy, role, err := b.current(ctx, g)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +165,7 @@ func (b *Broker) lease(ctx context.Context, caller *identity.Caller, id, device,
 	if until.After(g.Ends) {
 		until = g.Ends
 	}
-	return &Lease{Grant: *g, Until: until}, nil
+	return &Lease{Grant: *g, Target: role.Target, Until: until}, nil
 }
 
 // Revoke ends a grant or a request. Its holder can, who approved it, and who

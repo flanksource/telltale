@@ -59,7 +59,21 @@ Restore the two explicit namespace names. Use a separate role if another namespa
 
 ## Trust the broker
 
-Add the broker to the API server's authentication configuration as a JWT issuer. Its tokens put the caller in the group `telltale:<role name>`. Bind that group to the role that the policy names, in each of its namespaces:
+Add the broker to the API server's [authentication configuration](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#using-authentication-configuration) as a JWT issuer. The audience is `telltale:` and the name that the cluster has in your policies, so that a token for one cluster opens no other:
+
+```yaml
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+jwt:
+  - issuer:
+      url: https://access.example.com
+      audiences: ["telltale:staging"]
+    claimMappings:
+      username: {claim: sub, prefix: "telltale:"}
+      groups: {claim: groups, prefix: ""}
+```
+
+The tokens put the caller in the group `telltale:<role name>`. Bind that group to the role that the policy names, in each of its namespaces:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
