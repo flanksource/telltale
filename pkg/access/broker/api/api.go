@@ -1,0 +1,245 @@
+// Package api is the access broker over HTTP, and its client. A person brings
+// the token of their sign-in and a proof of their device with each request, and
+// a workload the token that its platform signed.
+//
+// There is no route to confirm, approve or redeem a grant: those need passkeys
+// and somebody who signs credentials.
+package api
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/flanksource/telltale/pkg/access"
+	"github.com/flanksource/telltale/pkg/access/broker"
+	"github.com/flanksource/telltale/pkg/access/proof"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/principal"
+)
+
+// Audience is the name of the broker's API to the sign-in server, whose tokens
+// for it are for Address + Path.
+const (
+	Audience = "access"
+	Path     = "/" + Audience
+)
+
+const (
+	maxBody    = 16 << 10
+	maxMinutes = 1 << 20
+)
+
+// Wish is a request for a role. Without Access it is the role's default.
+type Wish struct {
+	Policy  string        `json:"policy"`
+	Role    string        `json:"role"`
+	Reason  string        `json:"reason,omitempty"`
+	Minutes int64         `json:"minutes"`
+	Access  access.Access `json:"access,omitempty"`
+}
+
+// Grant is a grant as its holder sees it.
+type Grant struct {
+	ID       string        `json:"id"`
+	Policy   string        `json:"policy" pretty:"label=Policy"`
+	Role     string        `json:"role" pretty:"label=Role"`
+	State    broker.State  `json:"state" pretty:"label=State"`
+	Access   access.Access `json:"access,omitempty" pretty:"label=Access"`
+	Reason   string        `json:"reason,omitempty" pretty:"label=Reason"`
+	Minutes  int64         `json:"minutes" pretty:"label=Minutes"`
+	Ends     time.Time     `json:"ends" pretty:"label=Ends"`
+	Confirms bool          `json:"confirms,omitempty"`
+	Approves bool          `json:"approves,omitempty"`
+}
+
+func show(g *broker.Grant) Grant {
+	return Grant{ID: g.ID, Policy: g.Policy, Role: g.Role, State: g.State, Access: g.Access, Reason: g.Reason, Minutes: int64(g.Duration / time.Minute), Ends: g.Ends.UTC(),
+		Confirms: g.Confirms && !g.Confirmed, Approves: g.Approves && !g.Approved}
+}
+
+// Problem is every answer that is not a success.
+type Problem struct {
+	Message string `json:"error"`
+}
+
+// Entry is one line of the log. It never holds a token.
+type Entry struct {
+	Event  string `json:"event"`
+	Issuer string `json:"issuer,omitempty"`
+	Sub    string `json:"sub,omitempty"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Status int    `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// Options are what the API is made of.
+type Options struct {
+	Broker *broker.Broker
+	// Address is the broker's own, such as https://broker.example.com. Proofs are
+	// for it, whatever host a request names.
+	Address string
+	// Verify is who a token for Audience speaks for, and for a person the device
+	// that they signed in with. Without one, a person is refused.
+	Verify func(ctx context.Context, token string) (caller *identity.Caller, device string, err error)
+	// Challenge is the WWW-Authenticate header that leads a client to sign in.
+	Challenge string
+	Log       func(Entry)
+}
+
+type server struct{ Options }
+
+// New serves the API at Path and under it.
+func New(options Options) (http.Handler, error) {
+	if options.Broker == nil || options.Verify == nil || options.Log == nil || options.Challenge == "" {
+		return nil, errors.New("the access API needs a broker, a verifier, a challenge and a log")
+	}
+	if address, err := url.Parse(options.Address); err != nil || address.Scheme != "https" || address.Host == "" || "https://"+address.Host != options.Address {
+		return nil, fmt.Errorf("the address of the access API must be https and a host alone, not %q", options.Address)
+	}
+	s := &server{options}
+	mux := http.NewServeMux()
+	mux.Handle("GET "+Path+"/roles", s.as(func(r *http.Request, by who) (any, error) {
+		return list(s.Broker.Offers(r.Context(), by.caller))
+	}))
+	mux.Handle("GET "+Path+"/grants", s.as(func(r *http.Request, by who) (any, error) {
+		held, err := s.Broker.Held(r.Context(), by.caller)
+		shown := make([]Grant, len(held))
+		for i := range held {
+			shown[i] = show(&held[i])
+		}
+		return shown, err
+	}))
+	mux.Handle("POST "+Path+"/grants", s.as(s.request))
+	mux.Handle("GET "+Path+"/grants/{id}", s.as(func(r *http.Request, by who) (any, error) {
+		g, err := s.Broker.Find(r.Context(), by.caller, r.PathValue("id"))
+		if err != nil {
+			return nil, err
+		}
+		return show(g), nil
+	}))
+	mux.Handle("POST "+Path+"/grants/{id}/revoke", s.as(func(r *http.Request, by who) (any, error) {
+		return struct{}{}, s.Broker.Revoke(r.Context(), by.caller, r.PathValue("id"))
+	}))
+	return mux, nil
+}
+
+// list is never null in JSON.
+func list[T any](values []T, err error) ([]T, error) {
+	if values == nil {
+		values = []T{}
+	}
+	return values, err
+}
+
+// who makes a request, and with which device if they are a person.
+type who struct {
+	caller *identity.Caller
+	device string
+}
+
+// problem is an error with a status, whose text is for the caller.
+type problem struct {
+	status int
+	text   string
+	cause  error
+}
+
+func (p *problem) Error() string { return p.text }
+
+func (s *server) as(handle func(*http.Request, who) (any, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		entry := Entry{Event: "access", Method: r.Method, Path: r.URL.Path, Status: http.StatusOK}
+		by, err := s.identify(r)
+		if by.caller != nil {
+			entry.Issuer, entry.Sub = by.caller.Provider, by.caller.Subject
+		}
+		var answer any
+		if err == nil {
+			answer, err = handle(r, by)
+		}
+		if err != nil {
+			var known *problem
+			switch {
+			case errors.As(err, &known):
+			case errors.Is(err, broker.ErrRefused):
+				known = &problem{status: http.StatusForbidden, text: err.Error()}
+			default:
+				known = &problem{status: http.StatusInternalServerError, text: "the broker failed; see its log", cause: err}
+			}
+			entry.Status, entry.Reason, answer = known.status, known.text, Problem{known.text}
+			if known.cause != nil {
+				entry.Reason += ": " + known.cause.Error()
+			}
+		}
+		if entry.Status == http.StatusUnauthorized {
+			w.Header().Set("WWW-Authenticate", s.Challenge)
+		}
+		s.Log(entry)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(entry.Status)
+		_ = json.MarshalWrite(w, answer)
+	})
+}
+
+func (s *server) identify(r *http.Request) (who, error) {
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	bound := strings.EqualFold(scheme, proof.Header)
+	if len(r.Header.Values("Authorization")) != 1 || !bound && !strings.EqualFold(scheme, "Bearer") || token == "" {
+		return who{}, &problem{status: http.StatusUnauthorized, text: "sign in first"}
+	}
+	caller, own, err := s.Verify(r.Context(), token)
+	if err != nil || caller == nil {
+		return who{}, &problem{status: http.StatusUnauthorized, text: "the token is not accepted: sign in again", cause: err}
+	}
+	if !principal.Person(caller) {
+		return who{caller: caller}, nil
+	}
+	if !bound {
+		return who{caller: caller}, &problem{status: http.StatusUnauthorized, text: "a person's token must come with a proof of its device"}
+	}
+	device, err := s.Broker.Prove(r, s.Address, token)
+	switch {
+	case errors.Is(err, broker.ErrRefused):
+		return who{caller: caller}, &problem{status: http.StatusUnauthorized, text: err.Error()}
+	case err != nil:
+		return who{caller: caller}, err
+	case own == "" || own != device:
+		return who{caller: caller}, &problem{status: http.StatusUnauthorized, text: "the token belongs to another device: sign in on this one"}
+	}
+	return who{caller: caller, device: device}, nil
+}
+
+func (s *server) request(r *http.Request, by who) (any, error) {
+	malformed := func(text string) error { return &problem{status: http.StatusBadRequest, text: text} }
+	if kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || kind != "application/json" {
+		return nil, malformed("the request must be JSON")
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	if err != nil || len(body) > maxBody {
+		return nil, malformed("the request is too long or was cut off")
+	}
+	var wish Wish
+	if err := json.Unmarshal(body, &wish, json.RejectUnknownMembers(true)); err != nil {
+		return nil, malformed("the request is not a wish for a role: " + err.Error())
+	}
+	// More would overflow a duration, and could come out as an allowed one.
+	if wish.Minutes < 1 || wish.Minutes > maxMinutes {
+		return nil, malformed("say for how many minutes")
+	}
+	g, err := s.Broker.Request(r.Context(), by.caller, broker.Wish{Policy: wish.Policy, Role: wish.Role, Reason: wish.Reason, Access: wish.Access,
+		Duration: time.Duration(wish.Minutes) * time.Minute, Device: by.device})
+	if err != nil {
+		return nil, err
+	}
+	return show(g), nil
+}
