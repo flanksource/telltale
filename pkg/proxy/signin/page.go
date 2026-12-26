@@ -1,10 +1,12 @@
 package signin
 
 import (
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/flanksource/telltale/pkg/proxy/oauth"
@@ -19,7 +21,7 @@ button[value=continue]{background:#1f5fbf;border-color:#1f5fbf;color:#fff}
 var pages = template.Must(template.New("ask").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{{if .Name}}Sign in{{else}}Sign-in stopped{{end}}</title><style>` + style + `</style></head>
 <body><main>{{if .Name}}<h1>Let {{.Name}} use {{.Server}} as you?</h1>
-<p>It will be able to use the tools of {{.Server}} that the policies here allow you, for up to 30 days. Go on only if you just asked for this.</p>
+<p>It will be able to {{.Purpose}}, for up to {{.Lifetime}}. Go on only if you just asked for this.</p>
 <dl><dt>The app says it is</dt><dd>{{.Name}}</dd><dt>Its address</dt><dd>{{.Client}}</dd><dt>You will go back to</dt><dd>{{.Redirect}}</dd></dl>
 <form method="post" action="/approve"><input type="hidden" name="request" value="{{.Request}}">
 <button name="answer" value="continue">Continue with {{.Provider}}</button><button name="answer" value="cancel">Cancel</button></form>
@@ -27,7 +29,7 @@ var pages = template.Must(template.New("ask").Parse(`<!doctype html>
 `))
 
 type page struct {
-	Name, Server, Client, Redirect, Request, Provider, Problem string
+	Name, Server, Client, Redirect, Request, Provider, Purpose, Lifetime, Problem string
 }
 
 // ask shows what a person is about to allow. The client chose its name, so the
@@ -45,6 +47,7 @@ func (s *Server) ask(w http.ResponseWriter, client oauth.Client, in signIn, requ
 	}
 	show(w, http.StatusOK, page{
 		Name: name, Server: in.server, Client: in.client, Redirect: to, Request: request, Provider: title(s.Provider.Name),
+		Purpose: s.Purpose, Lifetime: inWords(s.Lifetime),
 	})
 }
 
@@ -69,6 +72,18 @@ func show(w http.ResponseWriter, status int, p page) {
 	header.Set("X-Frame-Options", "DENY")
 	w.WriteHeader(status)
 	_ = pages.Execute(w, p)
+}
+
+// inWords is a number of whole hours, in days where it is two or more.
+func inWords(lifetime time.Duration) string {
+	hours := int(lifetime / time.Hour)
+	switch {
+	case hours == 1:
+		return "1 hour"
+	case hours >= 48 && hours%24 == 0:
+		return fmt.Sprintf("%d days", hours/24)
+	}
+	return fmt.Sprintf("%d hours", hours)
 }
 
 func title(name string) string {
