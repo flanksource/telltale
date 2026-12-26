@@ -52,6 +52,11 @@ func (c *Client) Request(ctx context.Context, wish Wish) (grant Grant, err error
 	return grant, c.do(ctx, http.MethodPost, "/grants", wish, &grant)
 }
 
+// Credential is a new one of a grant, which starts to use it if nothing has.
+func (c *Client) Credential(ctx context.Context, id string) (credential Credential, err error) {
+	return credential, c.do(ctx, http.MethodPost, "/grants/"+url.PathEscape(id)+"/credential", nil, &credential)
+}
+
 // Revoke ends a grant or a request.
 func (c *Client) Revoke(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodPost, "/grants/"+url.PathEscape(id)+"/revoke", nil, &struct{}{})

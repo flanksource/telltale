@@ -5,6 +5,7 @@
 package callers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/syumai/workers-go/cloudflare"
 	"github.com/syumai/workers-go/cloudflare/d1"
-	"github.com/syumai/workers-go/cloudflare/fetch"
 
 	"github.com/flanksource/telltale/internal/cfworker"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
@@ -55,9 +55,30 @@ func People() (*signin.Options, error) {
 		Address: set.Address, Database: sql.OpenDB(connector), Log: cfworker.Log[signin.Entry],
 		Provider: signin.Provider{
 			Name: set.Provider.Name, Issuer: set.Provider.Issuer, ClientID: set.Provider.ClientID, Secret: strings.TrimSpace(secret),
-			Require: set.Provider.Require, Documents: cfworker.Keys{}, Transport: fetch.NewClient().HTTPClient(fetch.RedirectModeManual).Transport,
+			Require: set.Provider.Require, Documents: cfworker.Keys{}, Transport: cfworker.Outside{},
 		},
 	}, nil
+}
+
+// Groups are the options' groups that GOOGLE_GROUPS says how to look up, or nil
+// without it. assertion signs in the name of the Worker.
+func Groups(assertion func(ctx context.Context, audience string) (string, error)) (func(context.Context, *identity.Caller) ([]string, error), error) {
+	raw := cloudflare.Getenv("GOOGLE_GROUPS")
+	if raw == "" {
+		return nil, nil
+	}
+	var set struct {
+		Account  string `json:"account"`
+		Provider string `json:"provider"`
+	}
+	if err := json.Unmarshal([]byte(raw), &set, json.RejectUnknownMembers(true)); err != nil {
+		return nil, fmt.Errorf("GOOGLE_GROUPS: %w", err)
+	}
+	groups := signin.GoogleGroups{Account: set.Account, Provider: set.Provider, Assertion: assertion, Transport: cfworker.Outside{}}
+	if err := groups.Validate(); err != nil {
+		return nil, fmt.Errorf("GOOGLE_GROUPS: %w", err)
+	}
+	return groups.Of, nil
 }
 
 // Issuers are ISSUERS, who sign the tokens of workloads. There may be none

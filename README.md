@@ -395,6 +395,8 @@ The other Go packages are importable too:
 | `pkg/access/broker/api` | The broker over HTTP, and its Go client |
 | `cmd/access-worker`, `gateway` | The [Worker](gateway/ACCESS.md) that runs the broker and signs people in |
 | `pkg/access/session` | A person's sign-in to a broker on their device: its key and tokens, in the macOS keychain or a private file |
+| `pkg/access/delivery` | The credential that a grant opens its target with: AWS sessions and Kubernetes tokens |
+| `pkg/access/issuer` | Tokens for who holds a grant, signed as an OpenID Connect issuer that clouds and clusters trust |
 | `pkg/access/proof` | Proof that a request comes from the device that holds a key (DPoP) |
 | `pkg/proxy/{credproxy,kubeproxy,mcpproxy,proxylog}` | Credential-injecting egress proxy, Kubernetes and MCP reverse proxies, JSONL request log |
 | `pkg/credentials` (vault), `pkg/credentials/{agentcreds,credsync,apitoken}` | Provider key vault, agent CLI logins, credential publishing, bearer tokens |

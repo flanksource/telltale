@@ -77,6 +77,10 @@ var _ = Describe("the access API", func() {
 		log      []api.Entry
 		failing  error
 		signedIn map[string]string // the device of each token
+		leases   []broker.Lease
+		// meanwhile happens once, as the policies are read.
+		meanwhile func()
+		deliver   func(*identity.Caller) (*api.Credential, error)
 	)
 	callers := map[string]*identity.Caller{
 		"ada":  {Provider: "google", Subject: "ada", Client: "cli", Claims: jwt.MapClaims{"groups": []any{"engineering"}}},
@@ -92,10 +96,17 @@ var _ = Describe("the access API", func() {
 		DeferCleanup(database.Close)
 		_, err = database.Exec(broker.Schema)
 		Expect(err).NotTo(HaveOccurred())
-		log, failing, signedIn = nil, nil, map[string]string{}
+		log, failing, signedIn, leases, meanwhile = nil, nil, map[string]string{}, nil, nil
+		deliver = func(by *identity.Caller) (*api.Credential, error) {
+			return &api.Credential{Role: by.Subject, Kubernetes: &api.Kubernetes{Token: "t"}}, nil
+		}
 		grants, err := broker.New(broker.Options{
 			Database: database, Administers: func(context.Context, *identity.Caller) (bool, error) { return false, nil },
 			Policies: func(context.Context) (policies []access.AccessPolicy, err error) {
+				if happens := meanwhile; happens != nil {
+					meanwhile = nil
+					happens()
+				}
 				for _, document := range []string{people, jobs} {
 					policy, err := access.Decode([]byte(document))
 					if err != nil {
@@ -109,6 +120,10 @@ var _ = Describe("the access API", func() {
 		Expect(err).NotTo(HaveOccurred())
 		handler, err := api.New(api.Options{
 			Broker: grants, Address: address, Challenge: `Bearer resource_metadata="x"`, Log: func(entry api.Entry) { log = append(log, entry) },
+			Deliver: func(_ context.Context, by *identity.Caller, lease *broker.Lease) (*api.Credential, error) {
+				leases = append(leases, *lease)
+				return deliver(by)
+			},
 			Verify: func(_ context.Context, token string) (*identity.Caller, string, error) {
 				if caller := callers[token]; caller != nil {
 					return caller, signedIn[token], nil
@@ -215,6 +230,7 @@ var _ = Describe("the access API", func() {
 		Entry("grants", func(c *api.Client) error { _, err := c.Grants(context.Background()); return err }),
 		Entry("one grant", func(c *api.Client) error { _, err := c.Grant(context.Background(), "x"); return err }),
 		Entry("request", func(c *api.Client) error { _, err := c.Request(context.Background(), wish); return err }),
+		Entry("credential", func(c *api.Client) error { _, err := c.Credential(context.Background(), "x"); return err }),
 		Entry("revoke", func(c *api.Client) error { return c.Revoke(context.Background(), "x") }),
 	)
 
@@ -258,6 +274,76 @@ var _ = Describe("the access API", func() {
 		failing = errors.New("secret detail")
 		Expect(client("ada").Roles(ctx)).Error().To(MatchError(And(ContainSubstring("the broker failed"), Not(ContainSubstring("secret detail")))))
 		Expect(log).To(ConsistOf(MatchFields(IgnoreExtras, Fields{"Status": Equal(500), "Reason": ContainSubstring("secret detail")})))
+	})
+
+	Describe("the credential of a grant", func() {
+		install := wish
+		install.Access = access.Install
+		used := func() (names []string) {
+			GinkgoHelper()
+			rows, err := database.Query("SELECT event FROM access_events ORDER BY id")
+			Expect(err).NotTo(HaveOccurred())
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var name string
+				Expect(rows.Scan(&name)).To(Succeed())
+				names = append(names, name)
+			}
+			return names
+		}
+
+		It("starts to use the grant, and then renews it", func() {
+			ada := client("ada")
+			grant, err := ada.Request(ctx, install)
+			Expect(err).NotTo(HaveOccurred())
+			for range 2 {
+				Expect(ada.Credential(ctx, grant.ID)).To(Equal(api.Credential{Role: "ada", Kubernetes: &api.Kubernetes{Token: "t"}}))
+			}
+			Expect(used()).To(Equal([]string{"requested", "redeemed", "renewed"}))
+			Expect(leases).To(HaveEach(And(HaveField("Target.Kubernetes.Cluster", "staging"), HaveField("Until", BeTemporally("~", time.Now().Add(15*time.Minute), 5*time.Second)))))
+			Expect(ada.Revoke(ctx, grant.ID)).To(Succeed())
+			Expect(ada.Credential(ctx, grant.ID)).Error().To(MatchError(ContainSubstring("revoked")))
+			Expect(leases).To(HaveLen(2))
+		})
+
+		It("stays with a proxy where the grant is for one", func() {
+			ada := client("ada")
+			grant, err := ada.Request(ctx, wish)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ada.Credential(ctx, grant.ID)).Error().To(MatchError(ContainSubstring("access install")))
+			Expect(used()).To(Equal([]string{"requested"}))
+			Expect(leases).To(BeEmpty())
+		})
+
+		It("is for nobody else, nor for another device", func() {
+			grant, err := client("ada").Request(ctx, install)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(client("alan").Credential(ctx, grant.ID)).Error().To(MatchError(ContainSubstring("no such grant")))
+			Expect(client("ada").Credential(ctx, grant.ID)).Error().To(MatchError(ContainSubstring("another device")))
+			Expect(leases).To(BeEmpty())
+		})
+
+		It("can be asked for again where none was made", func() {
+			ada := client("ada")
+			grant, err := ada.Request(ctx, install)
+			Expect(err).NotTo(HaveOccurred())
+			works := deliver
+			deliver = func(*identity.Caller) (*api.Credential, error) { return nil, errors.New("AccessDenied") }
+			Expect(ada.Credential(ctx, grant.ID)).Error().To(MatchError(ContainSubstring("there is no credential: AccessDenied")))
+			Expect(log[len(log)-1]).To(And(HaveField("Status", http.StatusBadGateway), HaveField("Reason", ContainSubstring("AccessDenied"))))
+			deliver = works
+			Expect(ada.Credential(ctx, grant.ID)).Error().NotTo(HaveOccurred())
+		})
+
+		It("goes to a command that another was faster than", func() {
+			ada := client("ada")
+			grant, err := ada.Request(ctx, install)
+			Expect(err).NotTo(HaveOccurred())
+			meanwhile = func() { Expect(ada.Credential(ctx, grant.ID)).Error().NotTo(HaveOccurred()) }
+			Expect(ada.Credential(ctx, grant.ID)).Error().NotTo(HaveOccurred())
+			Expect(meanwhile).To(BeNil())
+			Expect(used()).To(Equal([]string{"requested", "redeemed", "renewed"}))
+		})
 	})
 
 	It("does not start half set up", func() {

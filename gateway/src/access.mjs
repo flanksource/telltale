@@ -4,12 +4,13 @@ import { asksTooOften, mayBeKnown, start } from "./program.mjs";
 import module from "./access.wasm";
 import policies from "./policies.yaml";
 
-const signIn = /^\/(authorize|approve|callback|token|\.well-known\/oauth-(authorization-server|protected-resource\/access))$/;
+// The sign-in, and what the broker's signatures are checked with.
+const open = /^\/(authorize|approve|callback|token|\.well-known\/(openid-configuration|jwks\.json|oauth-(authorization-server|protected-resource\/access)))$/;
 
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
-    if (pathname !== "/health" && !signIn.test(pathname)) {
+    if (pathname !== "/health" && !open.test(pathname)) {
       if (!pathname.startsWith("/access/")) return refuse(404, "there is nothing here");
       if (!mayBeKnown(request, env)) return refuse(401, "sign in with telltale access login, or send the token of a workload that this broker trusts", { "www-authenticate": challenge(env) });
     }

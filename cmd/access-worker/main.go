@@ -4,12 +4,13 @@
 // of people, and pkg/access/broker over HTTP. The runtime starts it afresh for
 // each request.
 //
-// It has no passkeys and signs no credentials yet, so a role that needs a second
-// factor or an approver is never granted, and no grant can be redeemed.
+// It has no passkeys yet, so a role that needs a second factor or an approver is
+// never granted.
 package main
 
 import (
 	"context"
+	"crypto/rsa"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -17,11 +18,15 @@ import (
 	"slices"
 	"time"
 
+	"github.com/syumai/workers-go/cloudflare"
+
 	"github.com/flanksource/telltale/internal/cfworker"
 	"github.com/flanksource/telltale/internal/cfworker/callers"
 	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/broker"
 	"github.com/flanksource/telltale/pkg/access/broker/api"
+	"github.com/flanksource/telltale/pkg/access/delivery"
+	"github.com/flanksource/telltale/pkg/access/issuer"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/oauth"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
@@ -35,6 +40,7 @@ type parts struct {
 	policies []access.AccessPolicy
 	grants   *broker.Broker
 	people   *signin.Server
+	issuer   *issuer.Issuer
 	api      http.Handler
 }
 
@@ -44,11 +50,14 @@ func build() (http.Handler, error) {
 		return nil, err
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if signin.Handles(r.URL.Path) {
+		switch {
+		case issuer.Handles(r.URL.Path):
+			p.issuer.ServeHTTP(w, r)
+		case signin.Handles(r.URL.Path):
 			p.people.ServeHTTP(w, r)
-			return
+		default:
+			p.api.ServeHTTP(w, r)
 		}
-		p.api.ServeHTTP(w, r)
 	}), nil
 }
 
@@ -98,6 +107,19 @@ func assemble() (*parts, error) {
 	if len(options.Provider.Require) == 0 {
 		return nil, errors.New(`SIGN_IN: say whose people may sign in with "require", such as {"hd": "example.com"}`)
 	}
+	signer, err := signing(options.Address)
+	if err != nil {
+		return nil, err
+	}
+	if options.Groups, err = callers.Groups(func(_ context.Context, audience string) (string, error) {
+		return signer.Sign(issuer.Token{Subject: "service:groups", Audience: audience, Until: time.Now().Add(5 * time.Minute)})
+	}); err != nil {
+		return nil, err
+	}
+	credentials, err := deliveries(signer, policies)
+	if err != nil {
+		return nil, err
+	}
 	grants, err := broker.New(broker.Options{
 		Database: options.Database, Transform: cfworker.Transform,
 		Policies: func(context.Context) ([]access.AccessPolicy, error) { return policies, nil },
@@ -129,7 +151,7 @@ func assemble() (*parts, error) {
 		return nil, fmt.Errorf("SIGN_IN: %w", err)
 	}
 	handler, err := api.New(api.Options{
-		Broker: grants, Address: options.Address, Challenge: people.Challenge(api.Audience), Log: cfworker.Log[api.Entry],
+		Broker: grants, Address: options.Address, Deliver: credentials.Deliver, Challenge: people.Challenge(api.Audience), Log: cfworker.Log[api.Entry],
 		Verify: func(ctx context.Context, token string) (*identity.Caller, string, error) {
 			if !signin.Issued(token) {
 				caller, err := callers.Workload(issuers, token)
@@ -145,7 +167,47 @@ func assemble() (*parts, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &parts{policies: policies, grants: grants, people: people, api: handler}, nil
+	return &parts{policies: policies, grants: grants, people: people, issuer: signer, api: handler}, nil
+}
+
+// signing is the issuer whose key is SIGNING_KEY. OTHER_SIGNING_KEY is published
+// beside it, for the time that one replaces the other.
+func signing(address string) (*issuer.Issuer, error) {
+	names := []string{"SIGNING_KEY"}
+	if other := "OTHER_SIGNING_KEY"; !cloudflare.GetBinding(other).IsUndefined() {
+		names = append(names, other)
+	}
+	var keys []*rsa.PrivateKey
+	for _, name := range names {
+		text, err := cfworker.Secret(name)
+		if err != nil {
+			return nil, err
+		}
+		key, err := issuer.ParseKey(text)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		keys = append(keys, key)
+	}
+	return issuer.New(issuer.Options{Address: address, Keys: keys})
+}
+
+// deliveries are to AWS, and to the clusters that CLUSTERS describes by name.
+func deliveries(signer *issuer.Issuer, policies []access.AccessPolicy) (*delivery.Delivery, error) {
+	clusters := map[string]delivery.Cluster{}
+	if raw := cloudflare.Getenv("CLUSTERS"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &clusters, json.RejectUnknownMembers(true)); err != nil {
+			return nil, fmt.Errorf("CLUSTERS: %w", err)
+		}
+	}
+	made, err := delivery.New(delivery.Options{Issuer: signer, Clusters: clusters, Transport: cfworker.Outside{}})
+	if err != nil {
+		return nil, fmt.Errorf("CLUSTERS: %w", err)
+	}
+	if err := made.Check(policies); err != nil {
+		return nil, fmt.Errorf("CLUSTERS: %w", err)
+	}
+	return made, nil
 }
 
 // administrators are ADMINISTRATORS: who can change the policies or deploy the

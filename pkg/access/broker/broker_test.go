@@ -134,6 +134,7 @@ var _ = Describe("a grant", func() {
 		lease, err := redeem(grant.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(lease.Until).To(Equal(now.Add(broker.CredentialLifetime)), "a credential is shorter than its grant")
+		Expect(lease.Target.Kubernetes).To(HaveField("Cluster", "staging"))
 		now = now.Add(20 * time.Minute)
 		lease, err = b.Renew(ctx, ada, grant.ID, "laptop")
 		Expect(err).NotTo(HaveOccurred())

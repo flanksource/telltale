@@ -15,6 +15,7 @@ import (
 
 	"github.com/syumai/workers-go"
 	"github.com/syumai/workers-go/cloudflare"
+	"github.com/syumai/workers-go/cloudflare/fetch"
 )
 
 // Serve answers one request with what build makes. /health answers 200 once
@@ -79,6 +80,18 @@ func Log[E any](entry E) {
 		panic(err)
 	}
 	fmt.Println(string(line))
+}
+
+// Outside reaches the internet, and follows no redirect.
+type Outside struct{}
+
+func (Outside) RoundTrip(r *http.Request) (*http.Response, error) {
+	// Go gives a GET an empty body, and fetch throws at a GET with any.
+	if r.Body == http.NoBody {
+		r = r.Clone(r.Context())
+		r.Body = nil
+	}
+	return fetch.NewClient().HTTPClient(fetch.RedirectModeManual).Transport.RoundTrip(r)
 }
 
 // Keys reads issuers' keys through Cloudflare's cache.

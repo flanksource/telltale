@@ -245,6 +245,9 @@ func (r *Role) validateRules(kind string, possible []Access, spec Spec, every ru
 	return errors.Join(errs...)
 }
 
+// Gives reports whether the role can be had in a way.
+func (r *Role) Gives(access Access) bool { return slices.Contains(r.Access, access) }
+
 // unseen is why telltale does not see every request made with the role, or
 // empty when it does.
 func (r *Role) unseen(possible []Access) string {

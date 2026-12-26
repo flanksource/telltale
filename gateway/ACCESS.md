@@ -2,7 +2,7 @@
 
 A Worker that decides who gets access, and for how long. People sign in with Google from [`telltale access login`](../docs/access-proxy/setup.md), and workloads send the token that their platform signed. The broker checks each request against its [access policies](../docs/access-policies.md) and records every step.
 
-It has no passkeys and signs no credentials yet. A role with the approval `self-2fa` or `two-man` stays requested until it expires after 30 minutes. A role with `auto` or `self` is granted, but nothing can be opened with the grant.
+It has no passkeys yet, so a role with the approval `self-2fa` or `two-man` stays requested until it expires after 30 minutes. It makes credentials for `aws` and `kubernetes` roles, for grants with the access `install`. Other targets and ways of access are granted, but nothing can be opened with the grant.
 
 :warning: Whoever can deploy this Worker, or change its variables and secrets, can give themselves any role. Run it in a Cloudflare account of its own, with few administrators and an alert on every deployment. It should share nothing with the other gateways.
 
@@ -17,6 +17,10 @@ A release holds `access.js`, `access.wasm` and `access.sql`, and for transforms 
 | `DB` | The D1 database with the grants, their record and the sign-ins |
 | `SIGN_IN` | Who people sign in with, as for the [MCP gateway](MCP.md#deploying). Here `require` must say whose people, such as `{"hd": "example.com"}` |
 | `ADMINISTRATORS` | A JSON list of who can change the policies or deploy the Worker, each as in `spec.principals` of a policy. They can revoke anybody's grant, and cannot confirm a privileged role for themselves without an approver |
+| `SIGNING_KEY` | A secret: the RSA key that signs for clouds and clusters, in PKCS #8 |
+| `OTHER_SIGNING_KEY` | Optional. A second key to publish, while one [replaces the other](#replacing-the-signing-key) |
+| `CLUSTERS` | Needed by `kubernetes` roles with the access `install`. Where each cluster is, by its name in the policies |
+| `GOOGLE_GROUPS` | Needed by policies that name Google groups. The [service account that reads them](../docs/access-proxy/gcp.md#look-up-peoples-groups), and the provider that trusts the broker |
 | `ISSUERS` | Optional. Who signs the tokens of workloads, as for the MCP gateway. The `audience` is the broker's address |
 | `TRANSFORMS` | Needed by policies with transforms. A service binding to the Worker with `transform.js`, with the entrypoint `Transforms` |
 | `RATE_LIMIT` | Optional. A [rate limit](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) for each address |
@@ -33,19 +37,44 @@ A release holds `access.js`, `access.wasm` and `access.sql`, and for transforms 
       "require": {"hd": "example.com"}
     }
   },
-  "ADMINISTRATORS": [{"provider": "google", "claims": {"email": "ada@example.com"}}]
+  "ADMINISTRATORS": [{"provider": "google", "claims": {"email": "ada@example.com"}}],
+  "CLUSTERS": {
+    "staging": {"server": "https://staging.example.com:6443", "ca": "-----BEGIN CERTIFICATE-----\n…"}
+  },
+  "GOOGLE_GROUPS": {
+    "account": "group-reader@example-prod.iam.gserviceaccount.com",
+    "provider": "projects/123456789012/locations/global/workloadIdentityPools/telltale/providers/broker"
+  }
 }
 ```
 
 The redirect URI of the Google client is `https://access.example.com/callback`.
 
+Leave `ca` out if the certificate of the cluster is a public one. Make a signing key with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048`, and keep it in the Secrets Store alone.
+
 `GET /health` answers 200 once the policies hold, their transforms compile, the tables are there and the sign-in provider can be reached.
+
+## Signing for clouds and clusters
+
+The broker is an OpenID Connect issuer. [AWS](../docs/access-proxy/aws.md#trust-the-broker), [Kubernetes](../docs/access-proxy/kubernetes.md#trust-the-broker) and [Google Cloud](../docs/access-proxy/gcp.md#trust-the-broker) read its keys from `/.well-known/openid-configuration` and `/.well-known/jwks.json`. Its address is part of that trust: a broker that moves has to be trusted again everywhere.
+
+A token for the group lookup has the subject `service:groups`. Let that subject alone act as the service account.
+
+### Replacing the signing key
+
+1. Bind the new key as `OTHER_SIGNING_KEY` and deploy. It is published, and signs nothing.
+2. Wait until all that trust the broker have read it. How long each keeps the keys that it has read is up to it.
+3. Swap the two bindings and deploy.
+4. An hour later, no token of the old key is left. Remove `OTHER_SIGNING_KEY`.
+
+If a key may have leaked, replace it at once and leave the old one out. Credentials fail until everybody has read the new key.
 
 ## What it relies on
 
 - **A sign-in belongs to a device.** Each request brings a proof made with the device's key ([DPoP](https://datatracker.ietf.org/doc/html/rfc9449)), and each proof works once. A copied token opens nothing.
 - **Only telltale's command line can sign in**, for 12 hours, with an email that the provider has verified.
 - **No step happens without a record of it.** The database refuses to change or delete a row of `access_events`.
-- **Groups** in a policy match nobody yet: the lookup of Google groups needs the broker's signature.
+- **Groups are looked up each time** that a person asks, so leaving one counts at once. If Google does not answer, nobody gets in. Without `GOOGLE_GROUPS`, a group in a policy matches nobody from Google.
+- **The broker asks AWS itself**, so that nobody can leave out the limits of their role. A credential is over within 15 minutes, which is how long one can outlast a revoked grant.
 
 The log has a line for each sign-in and each request, with the caller and the outcome, and never a token.

@@ -2,8 +2,7 @@
 // the token of their sign-in and a proof of their device with each request, and
 // a workload the token that its platform signed.
 //
-// There is no route to confirm, approve or redeem a grant: those need passkeys
-// and somebody who signs credentials.
+// There is no route to confirm or approve a grant: those need passkeys.
 package api
 
 import (
@@ -91,6 +90,9 @@ type Options struct {
 	// Verify is who a token for Audience speaks for, and for a person the device
 	// that they signed in with. Without one, a person is refused.
 	Verify func(ctx context.Context, token string) (caller *identity.Caller, device string, err error)
+	// Deliver makes the credential of a grant that is in use. The caller is told
+	// its errors, so they must hold no secret.
+	Deliver func(ctx context.Context, caller *identity.Caller, lease *broker.Lease) (*Credential, error)
 	// Challenge is the WWW-Authenticate header that leads a client to sign in.
 	Challenge string
 	Log       func(Entry)
@@ -119,8 +121,8 @@ func CommandLine(address string) oauth.Client {
 
 // New serves the API at Path and under it.
 func New(options Options) (http.Handler, error) {
-	if options.Broker == nil || options.Verify == nil || options.Log == nil || options.Challenge == "" {
-		return nil, errors.New("the access API needs a broker, a verifier, a challenge and a log")
+	if options.Broker == nil || options.Verify == nil || options.Deliver == nil || options.Log == nil || options.Challenge == "" {
+		return nil, errors.New("the access API needs a broker, a verifier, a way to deliver, a challenge and a log")
 	}
 	if err := CheckAddress(options.Address); err != nil {
 		return nil, err
@@ -146,6 +148,7 @@ func New(options Options) (http.Handler, error) {
 		}
 		return show(g), nil
 	}))
+	mux.Handle("POST "+Path+"/grants/{id}/credential", s.as(s.credential))
 	mux.Handle("POST "+Path+"/grants/{id}/revoke", s.as(func(r *http.Request, by who) (any, error) {
 		return struct{}{}, s.Broker.Revoke(r.Context(), by.caller, r.PathValue("id"))
 	}))
