@@ -6,19 +6,17 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/syumai/workers-go/cloudflare"
-	"github.com/syumai/workers-go/cloudflare/d1"
 	"github.com/syumai/workers-go/cloudflare/fetch"
 
 	"github.com/flanksource/telltale/internal/cfworker"
+	"github.com/flanksource/telltale/internal/cfworker/callers"
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/mcp"
@@ -50,72 +48,21 @@ func credentials() (map[string]credential, error) {
 	return listed, nil
 }
 
-// signIn is SIGN_IN: the gateway's own address, and who people sign in with.
-type signIn struct {
-	Address  string `json:"address"`
-	Provider struct {
-		Name     string            `json:"name"`
-		Issuer   string            `json:"issuer"`
-		ClientID string            `json:"client_id"`
-		Secret   string            `json:"secret"`
-		Require  map[string]string `json:"require"`
-	} `json:"provider"`
-}
-
 // people is the sign-in server, or nil without SIGN_IN.
 func people(gateway *mcp.Gateway) (*signin.Server, error) {
-	raw := cloudflare.Getenv("SIGN_IN")
-	if raw == "" {
-		return nil, nil
+	options, err := callers.People()
+	if options == nil {
+		return nil, err
 	}
-	var set signIn
-	if err := json.Unmarshal([]byte(raw), &set, json.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("SIGN_IN: %w", err)
-	}
-	secret, err := cfworker.Secret(set.Provider.Secret)
-	if err != nil {
-		return nil, fmt.Errorf("SIGN_IN: %w", err)
-	}
-	connector, err := d1.OpenConnector("DB")
-	if err != nil {
-		return nil, fmt.Errorf("DB: %w", err)
-	}
-	transport := fetch.NewClient().HTTPClient(fetch.RedirectModeManual).Transport
 	// A Worker's fetch reaches the public internet alone.
-	documents := oauth.NewDocuments(transport)
-	server, err := signin.New(signin.Options{
-		Address: set.Address, Suffix: "/mcp", Purpose: "use its tools that the policies here allow you", Lifetime: 30 * 24 * time.Hour,
-		Database: sql.OpenDB(connector), Client: documents.Resolve, Log: cfworker.Log[signin.Entry],
-		Server: gateway.Has, Permits: gateway.Permits,
-		Provider: signin.Provider{
-			Name: set.Provider.Name, Issuer: set.Provider.Issuer, ClientID: set.Provider.ClientID, Secret: strings.TrimSpace(secret),
-			Require: set.Provider.Require, Documents: cfworker.Keys{}, Transport: transport,
-		},
-	})
+	documents := oauth.NewDocuments(options.Provider.Transport)
+	options.Suffix, options.Purpose, options.Lifetime = "/mcp", "use its tools that the policies here allow you", 30*24*time.Hour
+	options.Client, options.Server, options.Permits = documents.Resolve, gateway.Has, gateway.Permits
+	server, err := signin.New(*options)
 	if err != nil {
 		return nil, fmt.Errorf("SIGN_IN: %w", err)
 	}
 	return server, nil
-}
-
-// issuers are ISSUERS, who sign the tokens of workloads. There may be none
-// where people sign in.
-func issuers() ([]identity.Config, error) {
-	raw := cloudflare.Getenv("ISSUERS")
-	if raw == "" {
-		if cloudflare.Getenv("SIGN_IN") == "" {
-			return nil, errors.New("set ISSUERS, SIGN_IN or both")
-		}
-		return nil, nil
-	}
-	var listed []identity.Config
-	if err := json.Unmarshal([]byte(raw), &listed, json.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("ISSUERS: %w", err)
-	}
-	if err := errors.Join(identity.ValidateConfigs(listed), named(listed)); err != nil {
-		return nil, fmt.Errorf("ISSUERS: %w", err)
-	}
-	return listed, nil
 }
 
 func build() (http.Handler, error) {
@@ -123,7 +70,7 @@ func build() (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	trusted, err := issuers()
+	trusted, err := callers.Issuers()
 	if err != nil {
 		return nil, err
 	}
@@ -156,11 +103,7 @@ func build() (http.Handler, error) {
 			if server != nil && signin.Issued(raw) {
 				return server.Caller(ctx, raw, name)
 			}
-			registry, err := identity.NewRegistry(identity.Claimed(trusted, raw), cfworker.Keys{})
-			if err != nil {
-				return nil, err
-			}
-			return registry.Verify(raw)
+			return callers.Workload(trusted, raw)
 		},
 	})
 	if err != nil {
@@ -193,19 +136,6 @@ func find(_ context.Context, name string) (*policy.EgressPolicy, error) {
 		return nil, nil
 	}
 	return policy.Decode([]byte(document.String()))
-}
-
-// named refuses an issuer without a name: policies tell callers apart by it.
-func named(issuers []identity.Config) error {
-	if len(issuers) == 0 {
-		return errors.New("there are none")
-	}
-	for _, issuer := range issuers {
-		if issuer.Name == "" {
-			return fmt.Errorf("%s has no name", issuer.Issuer)
-		}
-	}
-	return nil
 }
 
 func (c credential) read() (mcp.Header, error) {
