@@ -141,6 +141,9 @@ func (s *Server) allow(ctx context.Context, caller *identity.Caller, in signIn) 
 	for _, name := range protocol {
 		delete(kept, name)
 	}
+	if s.Groups != nil {
+		delete(kept, groupsClaim)
+	}
 	claims, err := json.Marshal(kept, json.Deterministic(true))
 	if err != nil {
 		return "", err

@@ -298,6 +298,45 @@ var _ = Describe("Signing in", func() {
 		Expect(status).To(Equal(http.StatusBadRequest))
 	})
 
+	Describe("with groups to look up", func() {
+		var groups []string
+		var problem error
+
+		BeforeEach(func() {
+			groups, problem = []string{"Engineering@acme.com"}, nil
+			provider.claims = jwt.MapClaims{"groups": []string{"made-up@acme.com"}}
+			options.Groups = func(context.Context, *identity.Caller) ([]string, error) { return groups, problem }
+			options.Permits = func(_ context.Context, caller *identity.Caller, _ string) (bool, error) {
+				Expect(caller.Claims["groups"]).To(Equal([]any{"engineering@acme.com"}))
+				return true, nil
+			}
+			var err error
+			server, err = signin.New(options)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("knows those of the moment, and keeps none", func() {
+			access, _ := tokens()
+			var kept string
+			Expect(database.QueryRow("SELECT claims FROM grants").Scan(&kept)).To(Succeed())
+			Expect(kept).NotTo(ContainSubstring("groups"))
+			groups = nil
+			caller, err := server.Caller(context.Background(), access, "docs")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(caller.Claims["groups"]).To(BeEmpty())
+		})
+
+		It("lets nobody through when they cannot be looked up", func() {
+			access, _ := tokens()
+			problem = errors.New("google is down")
+			_, err := server.Caller(context.Background(), access, "docs")
+			Expect(err).To(MatchError(problem))
+			_, id := ask(request())
+			Expect(do(http.MethodGet, agree(id), nil).StatusCode).To(Equal(http.StatusBadGateway))
+			Expect(rows("grants")).To(Equal(1))
+		})
+	})
+
 	It("keeps no secret", func() {
 		access, refresh := tokens()
 		var kept string

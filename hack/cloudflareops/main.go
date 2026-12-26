@@ -21,6 +21,8 @@ import (
 	"strings"
 
 	"github.com/flanksource/telltale/pkg/proxy/cloudflare"
+	"github.com/flanksource/telltale/pkg/proxy/endpoint"
+	"github.com/flanksource/telltale/pkg/proxy/principal"
 )
 
 const (
@@ -416,7 +418,7 @@ func writeSchema(operations []cloudflare.Operation) error {
 			actions[o.Name] = a
 		}
 		a.resources[resource] = true
-		for _, group := range strings.Fields(o.Groups) {
+		for _, group := range append(strings.Fields(o.Groups), endpoint.MethodGroup(o.Method)) {
 			a.groups[group], groups[group] = true, true
 		}
 	}
@@ -437,13 +439,14 @@ func writeSchema(operations []cloudflare.Operation) error {
 	}
 	alike := map[string][]string{}
 	for name, a := range actions {
-		shape := fmt.Sprintf(" in [%s]\n  appliesTo { principal: Job, resource: [%s], context: Request };\n",
+		shape := fmt.Sprintf(" in [%s]\n  appliesTo { principal: Workload, resource: [%s], context: Request };\n",
 			quoted(slices.Sorted(maps.Keys(a.groups))), strings.Join(slices.Sorted(maps.Keys(a.resources)), ", "))
 		alike[shape] = append(alike[shape], name)
 	}
 	var out bytes.Buffer
 	out.Write(written)
-	fmt.Fprintf(&out, "\n// From here on, written by hack/cloudflareops from cloudflare/api-schemas %s.\n\n// Cloudflare's permissions.\naction %s;\n", commit, quoted(slices.Sorted(maps.Keys(groups))))
+	out.WriteString("\n// Who asks. A job is a Workload of the issuer \"github\", and its claims are also in the context.\n" + principal.Schema + "\n")
+	fmt.Fprintf(&out, "\n// From here on, written by hack/cloudflareops from cloudflare/api-schemas %s.\n\n// Cloudflare's permissions, and read, write and delete.\naction %s;\n", commit, quoted(slices.Sorted(maps.Keys(groups))))
 	var declarations []string
 	for shape, names := range alike {
 		slices.Sort(names)

@@ -13,6 +13,9 @@ import (
 	cedargo "github.com/cedar-policy/cedar-go"
 
 	"github.com/flanksource/telltale/pkg/proxy/cloudflare"
+	"github.com/flanksource/telltale/pkg/proxy/endpoint"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/principal"
 )
 
 // Policies are the rules of one Cedar document, each named by its @id.
@@ -30,6 +33,11 @@ type Decision struct {
 	Rules []string `json:"rules,omitempty"`
 }
 
+// New is no policies at all, which permit nothing.
+func New() *Policies {
+	return &Policies{set: cedargo.NewPolicySet(), forbids: map[cedargo.PolicyID]bool{}}
+}
+
 // Load reads a Cedar document, refusing a rule without its own @id: the id is
 // how a decision is traced back to the rule that made it.
 func Load(name string, document []byte) (*Policies, error) {
@@ -40,7 +48,7 @@ func Load(name string, document []byte) (*Policies, error) {
 	if len(list) == 0 {
 		return nil, fmt.Errorf("%s has no policies", name)
 	}
-	policies := &Policies{set: cedargo.NewPolicySet(), forbids: map[cedargo.PolicyID]bool{}}
+	policies := New()
 	policies.byName = bytes.Contains(document, []byte("D1DatabaseName")) || bytes.Contains(document, []byte("attachments_by_name"))
 	for _, policy := range list {
 		id := cedargo.PolicyID(policy.Annotations()["id"])
@@ -59,7 +67,8 @@ func Load(name string, document []byte) (*Policies, error) {
 // With is p and other's rules together, whose ids get prefix. What either
 // forbids stays forbidden.
 func (p *Policies) With(prefix string, other *Policies) (*Policies, error) {
-	both := &Policies{set: cedargo.NewPolicySet(), forbids: map[cedargo.PolicyID]bool{}, byName: p.byName || other.byName}
+	both := New()
+	both.byName = p.byName || other.byName
 	for id, policy := range p.set.All() {
 		both.set.Add(id, policy)
 		both.forbids[id] = p.forbids[id]
@@ -120,14 +129,18 @@ func (p *Policies) Scopes() ([]Scope, error) {
 	return scopes, nil
 }
 
-// RequireActions refuses a rule that permits every action. Cloudflare's API
-// has thousands, and each release of telltale adds some.
+// RequireActions refuses a rule that permits every action, or a group that cuts
+// across targets, such as Action::"write". Cloudflare's API has thousands, and
+// each release of telltale adds some.
 func (p *Policies) RequireActions() error {
 	scopes, err := p.Scopes()
 	if err != nil {
 		return err
 	}
 	for _, scope := range scopes {
+		if scope.Permit && slices.ContainsFunc(scope.Actions, func(action string) bool { return slices.Contains(endpoint.Groups, action) }) {
+			return fmt.Errorf("@id %q permits a group of every target's actions, which is for a forbid: name those it is for, such as action in [Action::\"d1:write\"]", scope.ID)
+		}
 		if scope.Permit && scope.Every {
 			return fmt.Errorf("@id %q permits every action: name those it is for, such as action in [Action::\"d1:write\"]", scope.ID)
 		}
@@ -135,11 +148,11 @@ func (p *Policies) RequireActions() error {
 	return nil
 }
 
-// Authorize decides whether the caller claims describe, whose subject is
-// claims["sub"], may do access. The claims are the context, beside what the
-// request says, in the fields of hack/cloudflareops/base.cedarschema.
-func (p *Policies) Authorize(claims map[string]string, access cloudflare.Access) (Decision, error) {
-	if claims["sub"] == "" {
+// Authorize decides whether caller may do access. Its claims are the context,
+// beside what the request says, in the fields of
+// hack/cloudflareops/base.cedarschema.
+func (p *Policies) Authorize(caller *identity.Caller, access cloudflare.Access) (Decision, error) {
+	if caller == nil || caller.Subject == "" {
 		return Decision{}, errors.New("the caller has no subject")
 	}
 	details := access.Details
@@ -147,10 +160,13 @@ func (p *Policies) Authorize(claims map[string]string, access cloudflare.Access)
 		details = &cloudflare.Details{}
 	}
 	context := cedargo.RecordMap{}
-	for name, value := range claims {
-		context[cedargo.String(name)] = cedargo.String(value)
+	for name, value := range caller.Claims {
+		if text, ok := value.(string); ok {
+			context[cedargo.String(name)] = cedargo.String(text)
+		}
 	}
-	entities := cedargo.EntityMap{}
+	context["sub"] = cedargo.String(caller.Subject)
+	who, entities := principal.Of(caller)
 	values := func(id string, given map[string]string) cedargo.EntityUID {
 		uid := cedargo.NewEntityUID("Values", cedargo.String(id))
 		tags := cedargo.RecordMap{}
@@ -184,7 +200,7 @@ func (p *Policies) Authorize(claims map[string]string, access cloudflare.Access)
 		entities[resource] = cedargo.Entity{UID: resource, Parents: cedargo.NewEntityUIDSet(cedargo.NewEntityUID("D1DatabaseName", cedargo.String(name)))}
 	}
 	return p.Decide(entities, cedargo.Request{
-		Principal: cedargo.NewEntityUID("Job", cedargo.String(claims["sub"])),
+		Principal: who,
 		Action:    action,
 		Resource:  resource,
 		Context:   cedargo.NewRecord(context),

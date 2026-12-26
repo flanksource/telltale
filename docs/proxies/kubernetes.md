@@ -70,25 +70,30 @@ spec:
 
 For a client certificate, leave out `bearer` and add `cert` and `key` under `tls`.
 
-[Set up the proxy](/proxies/credentials) with an endpoint for it, and give `kubectl` the placeholder as its token. Rules match the API's paths:
+[Set up the proxy](/proxies/credentials) with an endpoint for it, and give `kubectl` the placeholder as its token. Rules name the API's paths. These are for every caller that the proxy knows:
 
 ```yaml
-rules:
-  - name: discover
-    endpoints: [cluster]
-    actions: ["api:GET", "apis:GET", "api/v1:GET", "apis/*/*:GET"]
-  - name: read-pods-in-shop
-    endpoints: [cluster]
-    actions: ["api/v1/namespaces/shop/pods:GET", "api/v1/namespaces/shop/pods/**:GET"]
+endpoints: [cluster]
+policy: |
+  @id("discover")
+  permit (principal, action == Action::"http:GET", resource)
+  when {
+    [Path::"/api", Path::"/apis", Path::"/api/v1"].contains(resource) ||
+    (context.path like "/apis/*/*" && !(context.path like "/apis/*/*/*"))
+  };
+
+  @id("read-pods-in-shop")
+  permit (principal, action == Action::"http:GET", resource)
+  when { resource == Path::"/api/v1/namespaces/shop/pods" || context.path like "/api/v1/namespaces/shop/pods/*" };
 ```
 
 Anything else is refused before it reaches the cluster:
 
 ```text
-Error from server (Forbidden): telltale-proxy: /api/v1/namespaces/other/pods:GET is not permitted to this caller by any EgressPolicy rule for cluster (default deny)
+Error from server (Forbidden): telltale-proxy: http:GET on /api/v1/namespaces/other/pods is not permitted to this caller by any EgressPolicy for cluster (default deny)
 ```
 
-`pods/**` also covers a pod's logs and `exec`. Still give the token as few permissions as possible in the cluster itself.
+`pods/*` also covers a pod's logs and `exec`. Still give the token as few permissions as possible in the cluster itself.
 
 ## Without a proxy
 

@@ -62,12 +62,13 @@ var _ = Describe("a policy with an MCP server", func() {
 	DescribeTable("is decided in one place", func(from, to, expected string) {
 		Expect(check(strings.Replace(open, from, to, 1))).To(MatchError(ContainSubstring(expected)))
 	},
-		Entry("not also by rules", "spec:", "spec:\n  principals: [{anyAuthenticated: true}]", "decided by spec.policy alone"),
-		Entry("not by a definition's", "spec:", "spec:\n  definitionRef: egress", "decided by spec.policy alone"),
+		Entry("not also for endpoints", "spec:", "spec:\n  endpoints: [github]", "a server of its own"),
+		Entry("not by a definition's", "spec:", "spec:\n  definitionRef: egress", "a server of its own"),
+		Entry("not under the name of a group of actions", "name: docs", "name: call", "a group of actions"),
 		Entry("not by nothing", "permit (principal, action, resource);", "", "spec.policy"),
 		Entry("not under a name that is no address", "name: docs", "name: Docs_1", "metadata.name"),
 		Entry("not by a transform that has nothing", "  policy: |", "  transform: {}\n  policy: |", "spec.transform has neither"),
-		Entry("nor by Cedar without a server", `  mcp: {url: "https://docs.example.com/mcp", credential: docs}`, "", "needs spec.mcp"),
+		Entry("nor by Cedar without a server", `  mcp: {url: "https://docs.example.com/mcp", credential: docs}`, "", "spec.endpoints is required"),
 	)
 
 	It("has each transform checked with the variables it gets", func() {
@@ -84,13 +85,15 @@ var _ = Describe("a policy with an MCP server", func() {
 	})
 })
 
-var _ = Describe("a policy with rules", func() {
+var _ = Describe("a policy for endpoints", func() {
 	const rules = `apiVersion: telltale.flanksource.com/v1alpha1
 kind: EgressPolicy
 metadata: {name: coders}
 spec:
-  principals: [{anyAuthenticated: true}]
-  rules: [{endpoints: [github], actions: ["*:read"]}]
+  endpoints: [github]
+  policy: |
+    @id("coders")
+    permit (principal == Workload::"https:%2F%2Fissuer.example.com/coder", action in Action::"read", resource);
   transform: `
 
 	DescribeTable("can change requests and responses", func(transform, expected string) {
@@ -112,4 +115,24 @@ spec:
 		Entry("but not tools", "{tools: tools}", "spec.transform.tools is for an MCP server"),
 		Entry("but not nothing", "{}", "spec.transform has neither request nor response"),
 	)
+
+	DescribeTable("needs", func(from, to, expected string) {
+		p, err := policy.Decode([]byte(strings.Replace(rules, from, to, 1) + "{request: request}"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(p.Validate()).To(MatchError(ContainSubstring(expected)))
+	},
+		Entry("endpoints", "  endpoints: [github]\n", "", "spec.endpoints is required"),
+		Entry("each endpoint once", "[github]", "[github, github]", "named twice"),
+		Entry("rules", `permit (principal == Workload::"https:%2F%2Fissuer.example.com/coder", action in Action::"read", resource);`, "", "spec.policy"),
+		Entry("a name for each rule", `@id("coders")`, "", "has no @id"),
+	)
+
+	It("fits a definition that has its endpoints and the issuers of its callers", func() {
+		p, err := policy.Decode([]byte(rules + "{request: request}"))
+		Expect(err).NotTo(HaveOccurred())
+		issuer, github := map[string]struct{}{"https://issuer.example.com": {}}, map[string]struct{}{"github": {}}
+		Expect(p.ValidateAgainst(issuer, github)).To(Succeed())
+		Expect(p.ValidateAgainst(issuer, nil)).To(MatchError(ContainSubstring(`declares endpoint "github"`)))
+		Expect(p.ValidateAgainst(nil, github)).To(MatchError(ContainSubstring(`provider "https://issuer.example.com" is not in any`)))
+	})
 })

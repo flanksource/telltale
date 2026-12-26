@@ -60,6 +60,10 @@ type Options struct {
 	// whether a person may use it at all.
 	Server  func(ctx context.Context, name string) (bool, error)
 	Permits func(ctx context.Context, caller *identity.Caller, server string) (bool, error)
+	// Groups are the groups that a person is in now, for the claim "groups". They
+	// are asked for at sign-in and each time that a token is used, and never kept.
+	// Without it, a person has those that the provider's token names.
+	Groups func(ctx context.Context, caller *identity.Caller) ([]string, error)
 	// Proof checks the DPoP header of a request to /token, but for the access
 	// token that there is none of yet, and gives the thumbprint of the key that
 	// signed it (RFC 9449). With it, a client must name its key as it starts, and
@@ -271,6 +275,9 @@ func (s *Server) Caller(ctx context.Context, token, server string) (*identity.Ca
 		return nil, err
 	}
 	caller.ExpiresAt = time.Unix(t.expires, 0)
+	if err := s.group(ctx, caller); err != nil {
+		return nil, err
+	}
 	return caller, nil
 }
 

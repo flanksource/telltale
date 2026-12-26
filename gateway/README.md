@@ -37,6 +37,8 @@ About 3,400 requests of Cloudflare's API, each with a name for policies, and Clo
 - **A permission to write is broad.** `d1:write` also covers exporting and deleting a database, and `workers:scripts:write` deleting a Worker. Pin the resource, and name single requests where that is too much.
 - **A permission to read holds only `GET` requests.** Cloudflare puts database queries in D1 Read, because it stops a token that can only read from writing. The gateway's token can write, so here they need `d1:write` or `d1:query`.
 - **A `permit` must say which actions it is for.** The gateway does not start with one that leaves them open.
+- **Every action is also in `read`, `write` or `delete`**, by the request's method. Use them to forbid: `forbid (principal, action in Action::"delete", resource);`. They hold too much for a `permit`, which the gateway refuses.
+- `principal` is `Workload::"github/<sub>"`, with the job's claims as tags. They are in `context` too.
 - `resource` is a `Worker`, `Bucket`, `D1Database` or `Zone`, or the `Account` for everything else. `context.path` is the address after the account or zone, such as `access/ai-controls/mcp/portals/p1`.
 - `context.body` and `context.query` hold what the request says, and `context.fields` the names at the top of its body:
 
