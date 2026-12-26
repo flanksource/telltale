@@ -43,7 +43,7 @@ func defaultAccessSignIn() accessSignIn {
 
 // commands are those that need the person's sign-in.
 func (a accessSignIn) commands() []*cobra.Command {
-	commands := []*cobra.Command{a.login(), a.list(), a.request(), a.status(), a.revoke()}
+	commands := []*cobra.Command{a.login(), a.list(), a.request(), a.exec(), a.env(), a.status(), a.revoke()}
 	for _, command := range commands {
 		run := command.RunE
 		command.RunE = func(cmd *cobra.Command, args []string) error {

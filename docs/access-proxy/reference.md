@@ -8,7 +8,7 @@
 | `telltale access list` | Lists the roles you can have, with how each is approved and delivered. |
 | `telltale access request <role>` | Asks for a role, and waits for approval if it needs one. |
 | `telltale access exec <role> -- <command>` | Runs one command with the credential of a role that allows `install`. |
-| `telltale access env <role>` | Prints that credential as environment variables, for a shell. |
+| `telltale access env <role>` | Prints that credential as environment variables, for a shell. For AWS only. |
 | `telltale access status` | Shows your grants and requests, and when each ends. |
 | `telltale access revoke <role>` | Ends your grants and requests of a role early. Give the ID of one, from `status`, to end only that. |
 
@@ -21,6 +21,12 @@
 | `--duration` | Required. How long you need it in whole minutes, such as `20m`, up to the role's `maxDuration`. |
 | `--reason` | Why you need it. Required unless approval is `auto`. |
 | `--access` | One of the role's [delivery modes](/access-proxy/modes). The first in the policy is the default. |
+
+`exec` and `env` use the grant that you have now, and the one that lasts longest if there are more. Their credential lasts up to 15 minutes, and never longer than the grant.
+
+- For AWS, the command gets the credential in `AWS_ACCESS_KEY_ID` and the variables beside it. Others that lead to a different sign-in, such as `AWS_PROFILE`, are removed.
+- For Kubernetes, `exec` sets `KUBECONFIG` to a file that only you can read, and deletes it when the command ends.
+- `exec` exits with the code of the command. Ctrl+C goes to the command.
 
 ## Policy commands
 
