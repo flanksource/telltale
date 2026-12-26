@@ -1,0 +1,77 @@
+# Google Cloud access
+
+## Separate a report export from administrative work
+
+An engineer in the Google group `engineering@example.com` needs to export a weekly report. Start with a 40-minute request for `reporting` and the reason “Prepare the weekly usage report”. Compare the other three roles before deciding whether a human account needs additional permissions.
+
+### Prepare the policy
+
+Save the following as `gcp.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/gcp.yaml`. You can [check it](/access-proxy/setup#write-a-policy) without a sign-in or a credential.
+
+```yaml file="../../examples/access-proxy/gcp.yaml"
+```
+
+### Check the result
+
+```sh
+telltale access policies validate gcp.yaml --yaml
+telltale access policies explain gcp.yaml --json
+```
+
+Validation prints the policy. Compare these fields from the role summary.
+
+| Role | Target | Callers | Approval | Access | Longest |
+| --- | --- | --- | --- | --- | --- |
+| `reporting` | `gcp` | `people` | `self` | `install-auto` | `1h` |
+| `project-admin` | `gcp` | `people` | `two-man` | `the person's own account` | `30m` |
+| `folder-logs` | `gcp` | `people` | `self` | `the person's own account` | `1h` |
+| `org-audit` | `gcp` | `people` | `self-2fa` | `the person's own account` | `1h` |
+
+### Use the role
+
+```sh
+telltale access request reporting --duration 40m --reason "Prepare the weekly usage report"
+```
+
+1. **Export a report.** The tool's helper gets short-lived tokens of `reporting@example-prod.iam.gserviceaccount.com` with the BigQuery read-only scope, and renews them until the grant ends. The 40-minute request fits the one-hour limit. The service account still needs the relevant dataset permissions.
+2. **Repair a project.** For a 20-minute cluster repair in `example-prod`, ask for `project-admin`. A different person in `platform@example.com` must approve. The engineer's own account then has `roles/container.admin`, and `gcloud` works as usual. A 40-minute request would exceed the 30-minute maximum.
+3. **Read folder logs.** For a one-hour investigation, `folder-logs` names folder `123456789012` and `roles/logging.viewer`. Supply a reason. The engineer's own account gets the role.
+4. **Audit the organization.** For a 15-minute audit, `org-audit` uses the custom `Auditor` role in the specified organization. The requester confirms with a passkey.
+
+The final three rows all show the person's own account. Inspect the YAML to distinguish their scopes. Only the reporting row installs a credential in a helper.
+
+Each role on a person's own account is an IAM binding with a condition that ends it, so Google removes the access on time even if the broker is down.
+
+### Reproduce a validation failure
+
+Replace the role list on `project-admin`. Replace `roles: [roles/container.admin]` with `roles: [roles/owner]` in your copy.
+
+```sh
+telltale access policies validate gcp.yaml
+```
+
+```text
+Error: access policy gcp-access: role "project-admin": gcp: roles: Google cannot limit roles/owner in time; name predefined or custom roles
+```
+
+Restore `roles/container.admin` for the cluster repair. Keep the privileged flag and the independent approver requirement. Rerun validation to confirm the correction.
+
+## Trust the broker
+
+For service accounts, add the broker as a provider in workload identity federation and let it impersonate each account in your policies.
+
+For roles on a person's own account, the broker needs permission to change IAM policies. Limit it to the roles in your policies with a condition on `modifiedGrantsByRole`. Give that conditional role to a group that contains the broker, since a principal that holds it directly could remove the condition. Never list a role that can change IAM.
+
+## Google Cloud fields
+
+### Service account
+
+Set `gcp.serviceAccount.email` to a service account address ending in `.gserviceaccount.com` and `scopes` to a nonempty list of HTTPS OAuth scope URLs. Omit `project`, `folder`, `organization` and `roles`. The service account has its own IAM permissions. All four [delivery modes](/access-proxy/modes) are available.
+
+### Personal IAM roles
+
+Omit `access` and choose exactly one scope. Supply a project ID in `gcp.project` (6–30 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit), or a quoted numeric ID in `gcp.folder` or `gcp.organization`.
+
+List at least one role in `gcp.roles`. Use `roles/NAME`, `projects/PROJECT/roles/NAME` or `organizations/NUMBER/roles/NAME`. A role containing `admin` in any case requires `privileged: true`.
+
+The validator rejects `roles/owner`, `roles/editor` and `roles/viewer` because the grant needs an expiry condition. It also rejects roles that could let a holder retain access by changing permissions. These are `roles/admin`, `roles/iam.securityAdmin` and the four `roles/resourcemanager.` roles ending in `projectIamAdmin`, `folderAdmin`, `folderIamAdmin` or `organizationAdmin`.

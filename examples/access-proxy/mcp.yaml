@@ -1,0 +1,20 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: mcp-access}
+spec:
+  callers: people
+  principals:
+    - provider: google
+      claims: {groups: engineering@example.com}
+  roles:
+    - name: search-docs
+      mcp:
+        url: https://docs.example.com/mcp
+        credential: docs
+        tools: [search]
+      approval: auto
+      access: [remote-proxy]
+      transform:
+        tools: 'tools.filter(tool, tool.name == "search")'
+        request: params
+        response: result

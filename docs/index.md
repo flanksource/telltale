@@ -15,6 +15,7 @@ Telltale records traces and process activity for commands, running processes, an
 - [Top views of captures](/top): follow what is active now, sample by sample.
 - [SQL Server captures](/sqlserver): record statements and deadlocks.
 - [JVM diagnostics](/jvm-diagnostics-port): inspect, trace and patch a running JVM. Start by [installing the Java agent](/java-agent), then use [JVM Top](/jvm-top) or collect a [support snapshot](/jvm-snapshot).
+- [Access Proxy](/access-proxy/): give people, agents and CI jobs access for a limited time, without handing over credentials.
 - [Cloudflare gateway](/cloudflare-gateway): let GitHub Actions deploy to Cloudflare without a stored token.
 - [Trace kinds](/traces/): choose a capture and see its target, options, and examples.
 

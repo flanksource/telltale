@@ -67,6 +67,32 @@ export default defineConfig({
           ],
         },
         {
+          text: 'Access Proxy',
+          items: [
+            { text: 'Overview', link: '/access-proxy/' },
+            { text: 'Concepts', link: '/access-proxy/concepts' },
+            { text: 'Setup', link: '/access-proxy/setup' },
+            { text: 'Review a policy', link: '/access-policies' },
+            { text: 'Approval and delivery modes', link: '/access-proxy/modes' },
+            { text: 'AccessPolicy and CLI reference', link: '/access-proxy/reference' },
+            { text: 'Cedar and CEL reference', link: '/access-proxy/rules' },
+            {
+              text: 'Upstreams',
+              items: [
+                { text: 'GitHub', link: '/access-proxy/github' },
+                { text: 'AWS', link: '/access-proxy/aws' },
+                { text: 'Google Cloud', link: '/access-proxy/gcp' },
+                { text: 'Kubernetes', link: '/access-proxy/kubernetes' },
+                { text: 'Anthropic', link: '/access-proxy/anthropic' },
+                { text: 'OpenAI', link: '/access-proxy/openai' },
+                { text: 'Cloudflare', link: '/access-proxy/cloudflare' },
+                { text: 'MCP', link: '/access-proxy/mcp' },
+                { text: 'HTTP', link: '/access-proxy/http' },
+              ],
+            },
+          ],
+        },
+        {
           text: 'Guides',
           items: [
             { text: 'Web workspace', link: '/web-ui' },

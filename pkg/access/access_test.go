@@ -3,6 +3,7 @@ package access_test
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -87,6 +88,19 @@ var _ = Describe("an access policy", func() {
 		written, err := yaml.Marshal(policy)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(decode(string(written))).To(Equal(policy))
+	})
+
+	It("is read from each visible .yaml file of a directory", func() {
+		dir := GinkgoT().TempDir()
+		for name, document := range map[string]string{
+			"github.yaml": strings.Replace(one("", ""), "name: test", "name: github", 1), "aws.yaml": strings.Replace(one("", ""), "name: test", "name: aws", 1),
+			".draft.yaml": "not a policy", "notes.md": "not a policy",
+		} {
+			Expect(os.WriteFile(filepath.Join(dir, name), []byte(document), 0o600)).To(Succeed())
+		}
+		loaded, err := access.LoadPath(dir)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(loaded).To(HaveExactElements(HaveField("Name", "aws"), HaveField("Name", "github")))
 	})
 
 	It("combines each target with each approval and access that it can have, and no other", func() {
