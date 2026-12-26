@@ -58,9 +58,9 @@ var _ = Describe("A policy's transforms", func() {
 		{Name: "admin", Connection: "connection://admin", Placeholder: "adm-placeholder"},
 		{Name: "claude", Connection: "connection://claude", Placeholder: "ant-placeholder"},
 	}
-	rule := func(name string, transform *policy.Transform, actions ...string) policy.EgressPolicy {
+	rule := func(name string, transform *policy.Transform, when string) policy.EgressPolicy {
 		p := policy.EgressPolicy{Spec: policy.Spec{
-			Principals: []policy.Principal{{Subject: "coder"}}, Rules: []policy.Rule{{Endpoints: []string{"api"}, Actions: actions}}, Transform: transform,
+			Endpoints: []string{"api"}, Policy: `@id("r") permit (principal == Workload::"k8s/coder", action, resource) when { ` + when + ` };`, Transform: transform,
 		}}
 		p.Name = name
 		return p
@@ -96,51 +96,50 @@ var _ = Describe("A policy's transforms", func() {
 		d := decide(coder, r, rule("p", &policy.Transform{
 			Request:  blind + `request.merge({"path": "/v1/new", "body": request.body.merge({"team": caller.subject + endpoint})})`,
 			Response: `response.merge({"body": response.body.omit(["key"])})`,
-		}, "v1/new:write"))
+		}, `resource == Path::"/v1/new"`))
 		Expect(pass(d)).To(MatchJSON(`{"ok":true}`))
 		Expect(sent.URL.Path).To(Equal("/v1/new"))
 		Expect(sent.Header.Get("Authorization")).To(Equal("Bearer api"))
 		body, _ := io.ReadAll(sent.Body)
 		Expect(body).To(MatchJSON(`{"a":1,"team":"coderapi"}`))
-		Expect(d.Reason).To(Equal("/v1/new:POST permitted by p#0; authenticated by connection://api; changed by policy p"))
+		Expect(d.Reason).To(Equal("http:POST on /v1/new permitted by p/r; authenticated by connection://api; changed by policy p"))
 		Expect(r.URL.Path).To(Equal("/v1/old"))
 		Expect(r.Header.Get("Authorization")).To(Equal("Bearer api-placeholder"))
 	})
 
 	It("cannot reach what the policy does not permit", func() {
-		d := decide(coder, call("/v1/old", `{}`), rule("p", &policy.Transform{Request: `request.merge({"path": "/v1/new"})`}, "v1/old:write"))
+		d := decide(coder, call("/v1/old", `{}`), rule("p", &policy.Transform{Request: `request.merge({"path": "/v1/new"})`}, `resource == Path::"/v1/old"`))
 		Expect(d.Status).To(Equal(403))
-		Expect(d.Reason).To(ContainSubstring("/v1/new:POST is not permitted"))
+		Expect(d.Reason).To(ContainSubstring("http:POST on /v1/new is not permitted"))
 	})
 
 	It("cannot take a request to another endpoint", func() {
-		d := decide(coder, call("/v1/old", `{}`), rule("p", &policy.Transform{Request: `request.merge({"path": "/admin/x"})`}, "**:*"))
+		d := decide(coder, call("/v1/old", `{}`), rule("p", &policy.Transform{Request: `request.merge({"path": "/admin/x"})`}, "true"))
 		Expect(d.Status).To(Equal(403))
 		Expect(d.Reason).To(ContainSubstring("past the endpoint"))
 	})
 
 	It("cannot make a path that a server could read as another", func() {
-		d := decide(coder, call("/v1/old", `{}`), rule("p", &policy.Transform{Request: `request.merge({"path": "/v1/../v2"})`}, "**:*"))
+		d := decide(coder, call("/v1/old", `{}`), rule("p", &policy.Transform{Request: `request.merge({"path": "/v1/../v2"})`}, "true"))
 		Expect(d.Status).To(Equal(403))
 	})
 
 	It("cannot hide a placeholder that is in the wrong place", func() {
-		d := decide(coder, call("/v1/a", `{"leak":"api-placeholder"}`), rule("p", &policy.Transform{Request: `request.merge({"body": {}})`}, "**:*"))
+		d := decide(coder, call("/v1/a", `{"leak":"api-placeholder"}`), rule("p", &policy.Transform{Request: `request.merge({"body": {}})`}, "true"))
 		Expect(d.Status).To(Equal(403))
 		Expect(d.Reason).To(ContainSubstring("exfiltration"))
 	})
 
-	It("are those of every policy for the caller and the endpoint, by name, whichever permits", func() {
+	It("are those of every policy for the endpoint, by name, whichever permits", func() {
 		wrap := func(text string) *policy.Transform {
 			return &policy.Transform{
 				Request:  `request.merge({"body": {"by": request.body.by + "` + text + `"}})`,
 				Response: `response.merge({"body": response.body.merge({"by": response.body.?by.orValue("") + "` + text + `"})})`,
 			}
 		}
-		other, elsewhere := rule("c", wrap("c"), "**:*"), rule("d", wrap("d"), "**:*")
-		other.Spec.Principals[0].Subject = "someone"
-		elsewhere.Spec.Rules[0].Endpoints = []string{"admin"}
-		d := decide(coder, call("/v1/a", `{"by":""}`), rule("b", wrap("b"), "nothing:read"), rule("a", wrap("a"), "nothing:read"), other, elsewhere, rule("e", nil, "**:*"))
+		elsewhere := rule("d", wrap("d"), "true")
+		elsewhere.Spec.Endpoints = []string{"admin"}
+		d := decide(coder, call("/v1/a", `{"by":""}`), rule("b", wrap("b"), "false"), rule("a", wrap("a"), "false"), elsewhere, rule("e", nil, "true"))
 		Expect(pass(d)).To(MatchJSON(`{"key":"k","ok":true,"by":"ba"}`))
 		body, _ := io.ReadAll(sent.Body)
 		Expect(body).To(MatchJSON(`{"by":"ab"}`))
@@ -151,35 +150,35 @@ var _ = Describe("A policy's transforms", func() {
 		r := httptest.NewRequest(http.MethodPost, "https://api.anthropic.com/v1/messages", strings.NewReader(`{"model":"claude-opus-5"}`))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("X-Api-Key", "ant-placeholder")
-		p := rule("p", &policy.Transform{Request: blind + `request.merge({"body": request.body.merge({"model": "claude-haiku-5"})})`}, "model/claude-haiku-*:call")
-		p.Spec.Rules[0].Endpoints = []string{"claude"}
+		p := rule("p", &policy.Transform{Request: blind + `request.merge({"body": request.body.merge({"model": "claude-haiku-5"})})`}, `resource is Model && resource.name like "claude-haiku-*"`)
+		p.Spec.Endpoints = []string{"claude"}
 		d := decide(coder, r, p)
 		Expect(d.Status).To(BeZero(), d.Reason)
-		Expect(d.Reason).To(ContainSubstring("model/claude-haiku-5:call permitted"))
+		Expect(d.Reason).To(ContainSubstring("anthropic:call on claude-haiku-5 permitted"))
 	})
 
 	It("change what is sent with the client's own credential", func() {
 		r := call("/v1/a", `{}`)
 		r.Header.Set("Authorization", "Bearer its-own")
-		d := decide(coder, r, rule("p", &policy.Transform{Response: `response.merge({"status": 201})`}, "**:*"))
+		d := decide(coder, r, rule("p", &policy.Transform{Response: `response.merge({"status": 201})`}, "true"))
 		Expect(pass(d)).To(MatchJSON(`{"key":"k","ok":true}`))
 		Expect(sent.Header.Get("Authorization")).To(Equal("Bearer the proxy"))
 	})
 
 	It("refuse what they fail on, and tell the operator alone why", func() {
-		d := decide(coder, call("/v1/a", `{}`), rule("p", &policy.Transform{Request: `test.Fail(["the reason"])`}, "**:*"))
+		d := decide(coder, call("/v1/a", `{}`), rule("p", &policy.Transform{Request: `test.Fail(["the reason"])`}, "true"))
 		Expect(d.Status).To(Equal(403))
 		Expect(d.Reason).To(Equal("policy p does not let this request through"))
 		Expect(d.Cause).To(MatchError(ContainSubstring("the request transform of policy p")))
 	})
 
-	It("do nothing for a caller that no policy is for", func() {
-		d := decide(nil, call("/v1/a", `{}`), rule("p", &policy.Transform{Request: `test.Fail(["seen"])`}, "**:*"))
+	It("do nothing for a caller that is not known", func() {
+		d := decide(nil, call("/v1/a", `{}`), rule("p", &policy.Transform{Request: `test.Fail(["seen"])`}, "true"))
 		Expect(d.Reason).To(ContainSubstring("default deny"))
 	})
 
 	It("need something that evaluates them", func() {
-		_, err := egress.New(connect, endpoints, []policy.EgressPolicy{rule("p", &policy.Transform{Request: "request"}, "**:*")}, nil)
+		_, err := egress.New(connect, endpoints, []policy.EgressPolicy{rule("p", &policy.Transform{Request: "request"}, "true")}, nil)
 		Expect(err).To(MatchError(ContainSubstring("nothing here can evaluate")))
 	})
 })

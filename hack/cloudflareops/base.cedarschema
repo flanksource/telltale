@@ -42,7 +42,6 @@ type Request = {
 };
 
 entity Values tags String;
-entity Job;
 entity Account, Bucket, Worker, Zone;
 entity D1DatabaseName;
 entity D1Database in [D1DatabaseName];

@@ -65,20 +65,3 @@ func ValidatePlaceholders(policies []Policy) error {
 	}
 	return errors.Join(errs...)
 }
-
-// Effect is whether an EgressPolicy rule permits or forbids its actions.
-type Effect string
-
-const (
-	Permit Effect = "permit"
-	Forbid Effect = "forbid"
-)
-
-// SplitAction is an action's target and verb, split at its last colon.
-func SplitAction(action string) (target, verb string, ok bool) {
-	i := strings.LastIndex(action, ":")
-	if i <= 0 || i == len(action)-1 {
-		return "", "", false
-	}
-	return action[:i], action[i+1:], true
-}

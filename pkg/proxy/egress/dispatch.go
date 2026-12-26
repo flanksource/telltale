@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/cloudflare"
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
@@ -41,13 +42,12 @@ type Connect func(endpoint.Policy) (Upstream, error)
 // address, placeholder and authenticating transport, and the EgressPolicies
 // that say which callers may do what through them, and what changes on the way.
 type Dispatcher struct {
-	routes   []*route
-	policies []egresspolicy.EgressPolicy
-	evaluate intercept.Evaluate
+	routes []*route
 }
 
 type route struct {
 	policy      endpoint.Policy
+	kind        string
 	family      *family
 	scheme      string
 	hostport    string
@@ -55,20 +55,21 @@ type route struct {
 	placeholder string
 	transport   http.RoundTripper
 	cloudflare  *Cloudflare
+	// policies are the rules of every EgressPolicy for the endpoint, and
+	// changes their transforms.
+	policies *cedar.Policies
+	changes  []intercept.Interceptor
 }
 
 // New arms policies and the EgressPolicies that authorize them, connecting
-// each now so a missing one, or an action its type has no verb
-// for, fails the start rather than a request. evaluate is for their transforms,
+// each now so a missing one, or a rule that its type of connection never meets,
+// fails the start rather than a request. evaluate is for their transforms,
 // and may be nil when none has one.
 func New(connect Connect, policies []endpoint.Policy, egressPolicies []egresspolicy.EgressPolicy, evaluate intercept.Evaluate) (*Dispatcher, error) {
 	if err := endpoint.ValidatePlaceholders(policies); err != nil {
 		return nil, err
 	}
-	// By name, so that the transforms of several policies have an order.
-	d := &Dispatcher{evaluate: evaluate, policies: slices.SortedStableFunc(slices.Values(egressPolicies), func(a, b egresspolicy.EgressPolicy) int {
-		return strings.Compare(a.Name, b.Name)
-	})}
+	d := &Dispatcher{}
 	for _, policy := range policies {
 		r, err := newRoute(connect, policy)
 		if err != nil {
@@ -81,32 +82,56 @@ func New(connect Connect, policies []endpoint.Policy, egressPolicies []egresspol
 		}
 		d.routes = append(d.routes, r)
 	}
-	for _, pol := range egressPolicies {
-		if err := d.validActions(pol); err != nil {
+	// By name, so that the transforms of several policies have an order.
+	for _, pol := range slices.SortedStableFunc(slices.Values(egressPolicies), func(a, b egresspolicy.EgressPolicy) int { return strings.Compare(a.Name, b.Name) }) {
+		if err := d.apply(&pol, evaluate); err != nil {
 			return nil, fmt.Errorf("egress policy %s: %w", pol.Name, err)
-		}
-		if pol.Spec.Transform != nil && evaluate == nil {
-			return nil, fmt.Errorf("egress policy %s: nothing here can evaluate its transform", pol.Name)
 		}
 	}
 	return d, nil
 }
 
-// validActions refuses an action an endpoint's connection type cannot
-// decode. Endpoints the proxy does not have are left to the definition's
-// static check: a policy may name another proxy's endpoints.
-func (d *Dispatcher) validActions(pol egresspolicy.EgressPolicy) error {
-	for _, rule := range pol.Spec.Rules {
-		for _, r := range d.routes {
-			if !rule.MatchesEndpoint(r.policy.Name) {
-				continue
-			}
-			for _, action := range rule.Actions {
-				_, verb, _ := endpoint.SplitAction(action)
-				if err := validAction(r.family, verb); err != nil {
-					return fmt.Errorf("endpoint %s action %s: %w", r.policy.Name, action, err)
-				}
-			}
+// apply adds a policy to the endpoints it is for. Those the proxy does not
+// have are left to the definition's static check: a policy may name another
+// proxy's endpoints, and is then checked against every type of connection.
+func (d *Dispatcher) apply(pol *egresspolicy.EgressPolicy, evaluate intercept.Evaluate) error {
+	var on []*route
+	var types []string
+	for _, r := range d.routes {
+		if !slices.Contains(pol.Spec.Endpoints, r.policy.Name) {
+			continue
+		}
+		if r.family.judged {
+			return fmt.Errorf("endpoint %s is decided by its connection's own policies", r.policy.Name)
+		}
+		on, types = append(on, r), append(types, r.kind)
+	}
+	if len(on) < len(pol.Spec.Endpoints) {
+		types = ruled()
+	}
+	against, err := schema(types)
+	if err != nil {
+		return err
+	}
+	if err := checkPolicy(pol, against, types); err != nil {
+		return err
+	}
+	if pol.Spec.Transform != nil && evaluate == nil {
+		return errors.New("nothing here can evaluate its transform")
+	}
+	own, err := pol.CedarPolicies()
+	if err != nil {
+		return err
+	}
+	for _, r := range on {
+		if r.policies, err = r.policies.With(pol.Name+"/", own); err != nil {
+			return err
+		}
+		if pol.Spec.Transform != nil {
+			r.changes = append(r.changes, intercept.Interceptor{
+				Name: "policy " + pol.Name, Request: pol.Spec.Transform.Request, Response: pol.Spec.Transform.Response,
+				Evaluate: evaluate, Credentials: []string{r.family.header},
+			})
 		}
 	}
 	return nil
@@ -141,8 +166,8 @@ func newRoute(connect Connect, policy endpoint.Policy) (*route, error) {
 		}
 	}
 	r := &route{
-		cloudflare: upstream.Cloudflare,
-		policy:     policy, family: f, scheme: u.Scheme, hostport: withPort(u.Host, u.Scheme),
+		cloudflare: upstream.Cloudflare, policies: cedar.New(),
+		policy: policy, kind: upstream.Type, family: f, scheme: u.Scheme, hostport: withPort(u.Host, u.Scheme),
 		prefix: strings.TrimSuffix(u.EscapedPath(), "/"), placeholder: policy.Placeholder,
 	}
 	if r.transport, err = upstream.Transport(); err != nil {
@@ -168,7 +193,7 @@ func ValidateEndpoint(policy endpoint.Policy) error {
 
 // RoutesRequest reports whether an endpoint routes r.
 func (d *Dispatcher) RoutesRequest(r *http.Request) bool {
-	found, _, _, _ := d.matchRoute(r, scanBody(r))
+	found, _ := d.matchRoute(r, scanBody(r))
 	return found != nil
 }
 
@@ -229,7 +254,7 @@ func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
 	if d.containsPlaceholder(string(body)) {
 		return refuse("", "credential placeholder in the request body is an exfiltration attempt")
 	}
-	route, target, verb, operation := d.matchRoute(r, body)
+	route, asked := d.matchRoute(r, body)
 	for name, values := range r.Header {
 		for _, value := range values {
 			if !d.containsPlaceholder(value) {
@@ -247,7 +272,10 @@ func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
 	if !canonical(r) {
 		return refuse(name, "request path is not canonical")
 	}
-	about, changes := intercept.About{Caller: caller, Endpoint: name}, d.interceptors(caller, route)
+	if caller == nil && !route.family.judged {
+		return refuse(name, "the proxy does not verify who is calling, and policies permit only callers (default deny)")
+	}
+	about, changes := intercept.About{Caller: caller, Endpoint: name}, route.interceptors()
 	sent := r
 	for _, change := range changes {
 		changed, err := change.ChangeRequest(sent, about)
@@ -264,15 +292,15 @@ func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
 		if d.scans() {
 			body = scanBody(sent)
 		}
-		to, newTarget, newVerb, newOperation := d.matchRoute(sent, body)
-		if target, verb, operation = newTarget, newVerb, newOperation; to != route {
+		to, changed := d.matchRoute(sent, body)
+		if asked = changed; to != route {
 			return refuse(name, "a transform sends it past the endpoint")
 		}
 		if !canonical(sent) || d.containsPlaceholder(sent.URL.String()) || d.containsPlaceholder(string(body)) {
 			return refuse(name, "a transform made a request that the endpoint refuses")
 		}
 	}
-	decision := route.decide(d, caller, sent, target, verb, operation)
+	decision := route.decide(caller, sent, asked)
 	if decision.Status != 0 {
 		return decision
 	}
@@ -295,36 +323,30 @@ func canonical(r *http.Request) bool {
 	return requestPath == "" || cleanPath(requestPath) == requestPath
 }
 
-// interceptors change what passes between caller and an endpoint: the
-// transforms of every policy for the caller whose rules name the endpoint,
-// whether or not one of its rules permits the request.
-func (d *Dispatcher) interceptors(caller *identity.Caller, r *route) []intercept.Interceptor {
+// interceptors change what passes through an endpoint: the transforms of every
+// policy for it, whether or not one of its rules permits the request.
+func (r *route) interceptors() []intercept.Interceptor {
 	if r.family.judged {
 		return r.cloudflare.interceptors()
 	}
-	var found []intercept.Interceptor
-	for _, pol := range d.policies {
-		if pol.Spec.Transform == nil || !pol.MatchesCaller(caller) ||
-			!slices.ContainsFunc(pol.Spec.Rules, func(rule egresspolicy.Rule) bool { return rule.MatchesEndpoint(r.policy.Name) }) {
-			continue
-		}
-		found = append(found, intercept.Interceptor{
-			Name: "policy " + pol.Name, Request: pol.Spec.Transform.Request, Response: pol.Spec.Transform.Response,
-			Evaluate: d.evaluate, Credentials: []string{r.family.header},
-		})
-	}
-	return found
+	return r.changes
 }
 
 // decide authorizes and authenticates a request that r routes.
-func (r *route) decide(d *Dispatcher, caller *identity.Caller, request *http.Request, target, verb, operation string) Decision {
+func (r *route) decide(caller *identity.Caller, request *http.Request, asked access) Decision {
 	name := r.policy.Name
 	if r.family.judged {
 		return r.judge(caller, request)
 	}
-	permittedBy, reason := d.authorize(caller, r, target, verb, operation)
-	if permittedBy == "" {
-		return refuse(name, "%s:%s %s", target, verbOf(verb, operation), reason)
+	judged := r.policies.Decide(asked.request(name, caller, request))
+	rules := strings.Join(judged.Rules, ", ")
+	if !judged.Allow {
+		decision := refuse(name, "%s is not permitted to this caller by any EgressPolicy for %s (default deny)", asked, name)
+		if rules != "" {
+			decision.Reason = fmt.Sprintf("%s is forbidden by %s", asked, rules)
+		}
+		decision.Rules = judged.Rules
+		return decision
 	}
 	header := request.Header.Get(r.family.header)
 	authenticate := false
@@ -337,18 +359,18 @@ func (r *route) decide(d *Dispatcher, caller *identity.Caller, request *http.Req
 		authenticate = true
 	}
 	if !authenticate {
-		return Decision{Endpoint: name, Reason: fmt.Sprintf("%s:%s permitted by %s; forwarded with the client's own credentials", target, verbOf(verb, operation), permittedBy)}
+		return Decision{Endpoint: name, Rules: judged.Rules, Reason: fmt.Sprintf("%s permitted by %s; forwarded with the client's own credentials", asked, rules)}
 	}
 	upstream := request.Clone(request.Context())
 	upstream.Header.Del(r.family.header)
-	return Decision{Endpoint: name, Upstream: upstream, transport: r.transport,
-		Reason: fmt.Sprintf("%s:%s permitted by %s; authenticated by %s", target, verbOf(verb, operation), permittedBy, r.policy.Connection)}
+	return Decision{Endpoint: name, Upstream: upstream, transport: r.transport, Rules: judged.Rules,
+		Reason: fmt.Sprintf("%s permitted by %s; authenticated by %s", asked, rules, r.policy.Connection)}
 }
 
 // matchRoute finds the endpoint that routes r, and the access r decodes to
 // there: the most specific one, by path prefix and then by match. New refuses
 // endpoints that could tie.
-func (d *Dispatcher) matchRoute(r *http.Request, body []byte) (found *route, target, verb, operation string) {
+func (d *Dispatcher) matchRoute(r *http.Request, body []byte) (found *route, asked access) {
 	hostport := withPort(r.URL.Host, r.URL.Scheme)
 	requestPath := r.URL.EscapedPath()
 	if requestPath == "" {
@@ -366,47 +388,13 @@ func (d *Dispatcher) matchRoute(r *http.Request, body []byte) (found *route, tar
 		if rel == "" {
 			rel = "/"
 		}
-		t, v, op := candidate.family.access(r, rel, body)
-		if rank := candidate.specificity(t); rank > best {
-			best, found, target, verb, operation = rank, candidate, t, v, op
+		decoded := candidate.family.access(r, rel, body)
+		if rank := candidate.specificity(decoded.target); rank > best {
+			best, found, asked = rank, candidate, decoded
+			asked.path = rel
 		}
 	}
-	return found, target, verb, operation
-}
-
-// authorize is Cedar's decision over one access by caller, across the rules
-// of every EgressPolicy whose principals match it: forbidden when any rule
-// forbids it, else permitted by the first rule that permits it, else denied.
-// permittedBy names that rule; it is empty when reason says why not.
-func (d *Dispatcher) authorize(caller *identity.Caller, r *route, target, verb, operation string) (permittedBy, reason string) {
-	for _, pol := range d.policies {
-		if !pol.MatchesCaller(caller) {
-			continue
-		}
-		for i, rule := range pol.Spec.Rules {
-			if !rule.MatchesEndpoint(r.policy.Name) || !slices.ContainsFunc(rule.Actions, func(action string) bool { return r.matchesAction(action, target, verb, operation) }) {
-				continue
-			}
-			if rule.Effect == endpoint.Forbid {
-				return "", "is forbidden by " + pol.RuleName(i)
-			}
-			if permittedBy == "" {
-				permittedBy = pol.RuleName(i)
-			}
-		}
-	}
-	if permittedBy == "" {
-		return "", "is not permitted to this caller by any EgressPolicy rule for " + r.policy.Name + " (default deny)"
-	}
-	return permittedBy, ""
-}
-
-func (r *route) matchesAction(action, target, verb, operation string) bool {
-	ruleTarget, ruleVerb, _ := endpoint.SplitAction(action)
-	if ruleVerb != "*" && ruleVerb != verb && (operation == "" || !operationMatch(ruleVerb, operation)) {
-		return false
-	}
-	return ruleTarget == r.family.target || r.family.targetMatch(ruleTarget, target)
+	return found, asked
 }
 
 // matchesCredentialHeader reports whether value is this endpoint's placeholder
@@ -425,14 +413,6 @@ func (r *route) matchesCredentialHeader(name, value string) bool {
 // containsPlaceholder reports whether text holds any endpoint's placeholder.
 func (d *Dispatcher) containsPlaceholder(text string) bool {
 	return text != "" && slices.ContainsFunc(d.routes, func(r *route) bool { return r.placeholder != "" && strings.Contains(text, r.placeholder) })
-}
-
-// verbOf is how a decision names an access: by its operation when known.
-func verbOf(verb, operation string) string {
-	if operation != "" {
-		return operation
-	}
-	return verb
 }
 
 func endpointName(r *route) string {

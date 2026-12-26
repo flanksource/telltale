@@ -32,20 +32,28 @@ metadata:
   name: claude-pr-agent
 spec:
   definitionRef: agent-egress
-  principals:
-    - provider: k8s
-      subject: system:serviceaccount:agents:claude-coder
-  rules:
-    - name: github-reads
-      endpoints: [github]
-      actions: [user:read, "flanksource/*:read", graphql:read]
-    # An operation, named as GitHub's OpenAPI description names it, applies to
-    # the repositories its target names; github: names every target. Writes no
-    # rule names get 403.
-    - name: github-pr-writes
-      endpoints: [github]
-      actions: ["flanksource/*:pulls/create", "flanksource/*:pulls/update", "flanksource/*:issues/create-comment"]
-    - name: block-destructive
-      endpoints: [github]
-      effect: forbid
-      actions: ["github:repos/delete", "github:repos/update", "github:gists/*", "github:orgs/*"]
+  endpoints: [github]
+  policy: |
+    @id("github-reads")
+    permit (principal == Workload::"k8s/system:serviceaccount:agents:claude-coder", action in Action::"read", resource)
+    when {
+      resource == GitHub::"user" || resource == GitHub::"graphql" ||
+      resource is Repository in Organization::"flanksource"
+    };
+
+    // An operation, named as GitHub's OpenAPI description names it. Writes that
+    // no rule names get 403.
+    @id("github-pr-writes")
+    permit (
+      principal == Workload::"k8s/system:serviceaccount:agents:claude-coder",
+      action in [Action::"github:pulls/create", Action::"github:pulls/update", Action::"github:issues/create-comment"],
+      resource is Repository in Organization::"flanksource"
+    );
+
+    // Each operation is in a group with its category, such as github:gists.
+    @id("block-destructive")
+    forbid (
+      principal == Workload::"k8s/system:serviceaccount:agents:claude-coder",
+      action in [Action::"github:repos/delete", Action::"github:repos/update", Action::"github:gists", Action::"github:orgs"],
+      resource
+    );

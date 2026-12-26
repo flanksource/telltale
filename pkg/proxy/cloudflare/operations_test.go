@@ -11,6 +11,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/flanksource/telltale/pkg/proxy/cloudflare"
+	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 )
 
 var _ = Describe("Operations", func() {
@@ -39,7 +40,7 @@ var _ = Describe("Operations", func() {
 			access, err := cloudflare.Decode(account, request(operation.Method, "/client/v4/"+strings.Join(parts, "/"), body))
 			Expect(err).NotTo(HaveOccurred(), "%s %s", operation.Method, operation.Path)
 			Expect(access.Operation).To(Equal(operation.Name))
-			Expect(strings.Join(access.Details.Groups, " ")).To(Equal(operation.Groups))
+			Expect(access.Details.Groups).To(Equal(append(strings.Fields(operation.Groups), endpoint.MethodGroup(operation.Method))))
 		}
 		Expect(len(names)).To(BeNumerically(">", 3000))
 	})

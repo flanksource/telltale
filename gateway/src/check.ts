@@ -59,10 +59,11 @@ function official(policy: string, claims: Record<string, string>, access: Access
   const { groups, path = "", query = {}, fields, body = {} } = details ?? {};
   const uid = (type: string, id: string) => ({ type, id });
   const values = (id: string, tags: Record<string, string>) => ({ uid: uid("Values", id), attrs: {}, parents: [], tags });
+  const caller = uid("Workload", `github/${claims.sub}`);
   const action = uid("Action", access.operation);
   const name = access.resource.type === "D1Database" ? databases[access.resource.id] : undefined;
   const result = cedar.isAuthorized({
-    principal: uid("Job", claims.sub),
+    principal: caller,
     action,
     resource: access.resource,
     context: {
@@ -81,6 +82,7 @@ function official(policy: string, claims: Record<string, string>, access: Access
     },
     policies: { staticPolicies: policy },
     entities: [
+      { uid: caller, attrs: { issuer: "github", subject: claims.sub }, parents: [], tags: claims },
       { uid: action, attrs: {}, parents: (groups ?? []).map((group) => uid("Action", group)) },
       { uid: access.resource, attrs: {}, parents: name ? [uid("D1DatabaseName", name)] : [] },
       values("query", query),

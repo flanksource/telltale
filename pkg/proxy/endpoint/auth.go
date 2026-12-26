@@ -8,7 +8,7 @@ import (
 
 // Policy is a named route to one connection, which authenticates what it
 // forwards: Match narrows the targets it routes, and Inject when the
-// connection's credential is used. EgressPolicy rules say who may do what
+// connection's credential is used. An EgressPolicy says who may do what
 // through it.
 type Policy struct {
 	Name       string `json:"name"`
@@ -52,7 +52,7 @@ func (p Policy) Validate() error {
 }
 
 // validate refuses what no upstream could mint a credential for: a
-// repository named with its owner, as EgressPolicy actions name it, or an
+// repository named with its owner, as an EgressPolicy names it, or an
 // empty repository, permission or access level.
 func (s *Scope) validate() error {
 	if s == nil {

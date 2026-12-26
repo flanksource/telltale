@@ -139,8 +139,8 @@ var _ = Describe("running a command under trace", func() {
 				"kind":       "EgressPolicy",
 				"metadata":   map[string]any{"name": "agent-api"},
 				"spec": map[string]any{
-					"principals": []map[string]any{{"provider": "test", "subject": "agent"}},
-					"rules":      []map[string]any{{"endpoints": []string{"api"}, "actions": []string{"/hello:read"}}},
+					"endpoints": []string{"api"},
+					"policy":    `@id("hello") permit (principal == Workload::"test/agent", action in Action::"read", resource == Path::"/hello");`,
 				},
 			}},
 		})

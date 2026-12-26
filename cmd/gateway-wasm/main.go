@@ -13,6 +13,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/cloudflare"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
 )
 
 func main() {}
@@ -83,7 +84,11 @@ func decide(address, size uint32) uint64 {
 			access.Databases[id] = name
 		}
 	}
-	decision, err := policies.Authorize(asked.Claims, access)
+	caller := &identity.Caller{Provider: "github", Subject: asked.Claims["sub"], Claims: map[string]any{}}
+	for name, value := range asked.Claims {
+		caller.Claims[name] = value
+	}
+	decision, err := policies.Authorize(caller, access)
 	if err != nil {
 		return reply(answer{Error: err.Error()})
 	}

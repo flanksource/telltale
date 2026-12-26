@@ -267,11 +267,18 @@ func (p Params) validatePolicies() error {
 		errs = append(errs, fmt.Errorf("policies apply only to mode %q with auth.mode %q: they authorize the callers it verifies", ModeMITM, AuthOIDC))
 	}
 	for _, pol := range p.Policies {
-		if err := errors.Join(pol.Validate(), pol.CheckTransform(transform.Check)); err != nil {
+		if err := check(&pol); err != nil {
 			errs = append(errs, fmt.Errorf("egress policy %s: %w", pol.Name, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func check(pol *egresspolicy.EgressPolicy) error {
+	if err := pol.Validate(); err != nil {
+		return err
+	}
+	return errors.Join(egress.CheckPolicy(pol), pol.CheckTransform(transform.Check))
 }
 
 // bodyLimit is how many bytes of each body the capture keeps.

@@ -53,7 +53,7 @@ func build() (http.Handler, error) {
 		Transform: transform, Evaluate: cfworker.Transform,
 		Verify: func(raw string) (*identity.Caller, error) {
 			issuer, err := identity.New(identity.Config{
-				Issuer: github, Audience: settings["AUDIENCE"], JWKS: github + "/.well-known/jwks",
+				Name: "github", Issuer: github, Audience: settings["AUDIENCE"], JWKS: github + "/.well-known/jwks",
 				Require: map[string]string{"repository_owner_id": settings["OWNER_ID"]},
 			}, cfworker.Keys{})
 			if err != nil {

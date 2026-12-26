@@ -163,7 +163,7 @@ var _ = Describe("a mitm proxy's transforms", func() {
 		var (
 			token      string
 			auth       Auth
-			dispatcher func(egresspolicy.Spec) *egress.Dispatcher
+			dispatcher func(when string, transform *egresspolicy.Transform) *egress.Dispatcher
 		)
 		BeforeEach(func() {
 			key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -181,10 +181,12 @@ var _ = Describe("a mitm proxy's transforms", func() {
 			token, err = unsigned.SignedString(key)
 			Expect(err).NotTo(HaveOccurred())
 
-			dispatcher = func(spec egresspolicy.Spec) *egress.Dispatcher {
-				p := egresspolicy.EgressPolicy{Spec: spec}
+			dispatcher = func(when string, transform *egresspolicy.Transform) *egress.Dispatcher {
+				p := egresspolicy.EgressPolicy{Spec: egresspolicy.Spec{
+					Endpoints: []string{"api"}, Transform: transform,
+					Policy: `@id("write") permit (principal == Workload::"k8s/coder", action in Action::"write", resource) when { ` + when + ` };`,
+				}}
 				p.Name = "coders"
-				p.Spec.Principals = []egresspolicy.Principal{{Provider: "k8s", Subject: "coder"}}
 				connect := func(endpoint.Policy) (egress.Upstream, error) {
 					return egress.Upstream{Type: "http", URL: upstream.URL + "/api", Transport: func() (http.RoundTripper, error) {
 						return authenticated{upstream.Client().Transport}, nil
@@ -195,26 +197,23 @@ var _ = Describe("a mitm proxy's transforms", func() {
 				return d
 			}
 		})
-		rules := func(actions ...string) []egresspolicy.Rule {
-			return []egresspolicy.Rule{{Endpoints: []string{"api"}, Actions: actions}}
-		}
 
 		It("change what its endpoint routes, for its callers", func() {
-			client := start(Options{Auth: auth}, dispatcher(egresspolicy.Spec{Rules: rules("new:write"), Transform: &egresspolicy.Transform{
+			client := start(Options{Auth: auth}, dispatcher(`resource == Path::"/new"`, &egresspolicy.Transform{
 				Request:  `request.merge({"path": "/api/new", "body": {"by": caller.subject}})`,
 				Response: redact,
-			}}), token)
+			}), token)
 			status, text := post(client, "/api/old", "Bearer stand-in")
 			Expect(status).To(Equal(200), text)
 			Expect(text).To(MatchJSON(`{"id":1}`))
 			Expect(reached).To(Equal([]got{{"POST /api/new", "Bearer real", `{"by":"coder"}`}}))
 			Expect(recorded[0].URL).To(HaveSuffix("/api/old"))
-			Expect(recorded[0].Comment).To(ContainSubstring("permitted by coders#0; authenticated by connection://api; changed by policy coders"))
+			Expect(recorded[0].Comment).To(ContainSubstring("permitted by coders/write; authenticated by connection://api; changed by policy coders"))
 		})
 
 		It("leave the rest to the proxy's own, which cannot lead back to the endpoint", func() {
 			own := Options{Auth: auth, Transform: &egresspolicy.HTTPTransform{Request: `request.merge({"path": request.path == "/in" ? "/api/x" : "/changed"})`}}
-			client := start(own, dispatcher(egresspolicy.Spec{Rules: rules("**:*")}), token)
+			client := start(own, dispatcher("true", nil), token)
 			post(client, "/api/old", "Bearer stand-in")
 			post(client, "/other", "")
 			status, _ := post(client, "/in", "")

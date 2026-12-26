@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/flanksource/telltale/pkg/definition"
+	"github.com/flanksource/telltale/pkg/proxy/egress"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
 	policystore "github.com/flanksource/telltale/pkg/proxy/policy/store"
 	"github.com/flanksource/telltale/pkg/proxy/transform"
@@ -55,7 +56,11 @@ func newPoliciesCommand() *cobra.Command {
 				return err
 			}
 			for i := range loaded {
-				if err := errors.Join(loaded[i].Validate(), loaded[i].CheckTransform(transform.Check)); err != nil {
+				err := loaded[i].Validate()
+				if err == nil {
+					err = errors.Join(egress.CheckPolicy(&loaded[i]), loaded[i].CheckTransform(transform.Check))
+				}
+				if err != nil {
 					return fmt.Errorf("egress policy %s: %w", loaded[i].Name, err)
 				}
 			}
