@@ -24,22 +24,50 @@ var Schema string
 
 // signIn is a sign-in under way.
 type signIn struct {
-	client, redirect, state, challenge, server string
-	refreshes                                  bool
+	client, redirect, state, challenge, server, key string
+	refreshes                                       bool
 }
 
 func (s *Server) begin(ctx context.Context, id string, in signIn) error {
 	if err := s.sweep(ctx); err != nil {
 		return err
 	}
+	expires := s.Now().Add(signInLifetime).Unix()
+	if err := s.bind(ctx, hash(id), in.key, expires); err != nil {
+		return err
+	}
 	_, err := s.Database.ExecContext(ctx, `INSERT INTO sign_ins (id, client, redirect_uri, state, challenge, server, refreshes, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		hash(id), in.client, in.redirect, in.state, in.challenge, in.server, number(in.refreshes), s.Now().Add(signInLifetime).Unix())
+		hash(id), in.client, in.redirect, in.state, in.challenge, in.server, number(in.refreshes), expires)
 	return err
+}
+
+// bind keeps the key that a sign-in or a grant is for, before either is there:
+// one without its key is worth nothing. These have a table of their own, which
+// a server that binds nothing does not need.
+func (s *Server) bind(ctx context.Context, id, key string, expires int64) error {
+	if s.Proof == nil {
+		return nil
+	}
+	_, err := s.Database.ExecContext(ctx, `INSERT INTO device_keys (id, key, expires) VALUES (?, ?, ?)`, id, key, expires)
+	return err
+}
+
+// keyOf is the key of a sign-in or a grant, or "" when it has none.
+func (s *Server) keyOf(ctx context.Context, id string) (key string, err error) {
+	err = s.Database.QueryRowContext(ctx, `SELECT key FROM device_keys WHERE id = ?`, id).Scan(&key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return key, err
 }
 
 // sweep deletes what has expired.
 func (s *Server) sweep(ctx context.Context) error {
-	for _, table := range []string{"sign_ins", "tokens", "grants"} {
+	tables := []string{"sign_ins", "tokens", "grants"}
+	if s.Proof != nil {
+		tables = append(tables, "device_keys")
+	}
+	for _, table := range tables {
 		if _, err := s.Database.ExecContext(ctx, `DELETE FROM `+table+` WHERE expires <= ?`, s.Now().Unix()); err != nil {
 			return err
 		}
@@ -54,6 +82,12 @@ func (s *Server) under(ctx context.Context, id string, approved bool) (*signIn, 
 	err := s.Database.QueryRowContext(ctx, `SELECT client, redirect_uri, state, challenge, server, refreshes FROM sign_ins WHERE id = ? AND approved = ? AND expires > ?`,
 		hash(id), number(approved), s.Now().Unix()).Scan(&in.client, &in.redirect, &in.state, &in.challenge, &in.server, &in.refreshes)
 	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil || s.Proof == nil {
+		return &in, err
+	}
+	if in.key, err = s.keyOf(ctx, hash(id)); err == nil && in.key == "" {
 		return nil, nil
 	}
 	return &in, err
@@ -79,13 +113,13 @@ func (s *Server) once(ctx context.Context, statement string, values ...any) (boo
 
 // grant is what a person allowed a client.
 type grant struct {
-	id, issuer, subject, claims, client, server string
-	refreshes                                   bool
-	expires                                     int64
+	id, issuer, subject, claims, client, server, key string
+	refreshes                                        bool
+	expires                                          int64
 }
 
 func (g grant) caller() (*identity.Caller, error) {
-	caller := &identity.Caller{Provider: g.issuer, Subject: g.subject, Client: g.client, Claims: jwt.MapClaims{}}
+	caller := &identity.Caller{Provider: g.issuer, Subject: g.subject, Client: g.client, Key: g.key, Claims: jwt.MapClaims{}}
 	if err := json.Unmarshal([]byte(g.claims), &caller.Claims); err != nil {
 		return nil, errors.New("the claims of the grant cannot be read")
 	}
@@ -115,9 +149,12 @@ func (s *Server) allow(ctx context.Context, caller *identity.Caller, in signIn) 
 		return "", fmt.Errorf("the token of %s has more than %d bytes of claims", caller.Provider, maxClaims)
 	}
 	now := s.Now()
-	id := hash(secret(""))
+	id, ends := hash(secret("")), now.Add(s.Lifetime).Unix()
+	if err := s.bind(ctx, id, in.key, ends); err != nil {
+		return "", err
+	}
 	if _, err := s.Database.ExecContext(ctx, `INSERT INTO grants (id, issuer, subject, claims, client, server, refreshes, created, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, caller.Provider, caller.Subject, string(claims), in.client, in.server, number(in.refreshes), now.Unix(), now.Add(grantLifetime).Unix()); err != nil {
+		id, caller.Provider, caller.Subject, string(claims), in.client, in.server, number(in.refreshes), now.Unix(), ends); err != nil {
 		return "", err
 	}
 	code := secret("")
@@ -151,6 +188,12 @@ FROM tokens t JOIN grants g ON g.id = t.grant_id WHERE t.hash = ? AND t.kind = ?
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+	if err != nil || s.Proof == nil {
+		return &t, err
+	}
+	if g.key, err = s.keyOf(ctx, g.id); err == nil && g.key == "" {
+		return nil, nil
+	}
 	return &t, err
 }
 
@@ -163,6 +206,10 @@ func (s *Server) use(ctx context.Context, t *token) (bool, error) {
 func (s *Server) end(ctx context.Context, g grant) error {
 	_, err := s.Database.ExecContext(ctx, `DELETE FROM grants WHERE id = ?`, g.id)
 	_, err2 := s.Database.ExecContext(ctx, `DELETE FROM tokens WHERE grant_id = ?`, g.id)
+	if s.Proof != nil {
+		_, err3 := s.Database.ExecContext(ctx, `DELETE FROM device_keys WHERE id = ?`, g.id)
+		err2 = errors.Join(err2, err3)
+	}
 	return errors.Join(err, err2)
 }
 

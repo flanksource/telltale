@@ -1,7 +1,6 @@
 package signin
 
 import (
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -54,13 +53,19 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		refuse("response_type must be code")
 		return
 	}
-	if sum, err := base64.RawURLEncoding.DecodeString(in.challenge); err != nil || len(sum) != 32 || query.Get("code_challenge_method") != "S256" {
+	if !isHash(in.challenge) || query.Get("code_challenge_method") != "S256" {
 		refuse("PKCE with S256 is required")
 		return
 	}
+	if s.Proof != nil {
+		if in.key = query.Get("dpop_jkt"); !isHash(in.key) {
+			refuse("dpop_jkt must be the thumbprint of the device's key")
+			return
+		}
+	}
 	if in.server, err = s.serverAt(r.Context(), query.Get("resource")); err != nil {
 		if !errors.Is(err, errNoServer) {
-			s.fail(w, "find the MCP server", err)
+			s.fail(w, "find the server", err)
 			return
 		}
 		refuse(err.Error())
@@ -268,9 +273,20 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		invalid("code_verifier does not fit")
 		return
 	}
-	if err := oauth.SameResource(form, s.Address+"/"+t.grant.server+"/mcp"); err != nil {
+	if err := oauth.SameResource(form, s.Address+s.path(t.grant.server)); err != nil {
 		oauth.WriteError(w, http.StatusBadRequest, "invalid_target", err.Error())
 		return
+	}
+	kindOf := oauth.Bearer
+	if s.Proof != nil {
+		// Before anything is used up, so that who lacks the key can end nothing.
+		key, err := s.Proof(r)
+		if err != nil || !same(key, t.grant.key) {
+			s.Log(Entry{Event: "token", Client: t.grant.client, Server: t.grant.server, Caller: map[string]string{"issuer": t.grant.issuer, "sub": t.grant.subject}, Reason: refusedProof(err)})
+			oauth.WriteError(w, http.StatusBadRequest, "invalid_dpop_proof", "send a proof from the key that the sign-in started with")
+			return
+		}
+		kindOf = oauth.DPoP
 	}
 	first := !t.used
 	if first {
@@ -293,5 +309,12 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		failed(err)
 		return
 	}
-	oauth.WriteTokens(w, access, refresh, seconds)
+	oauth.WriteTokens(w, kindOf, access, refresh, seconds)
+}
+
+func refusedProof(err error) string {
+	if err != nil {
+		return "the proof of the device's key: " + err.Error()
+	}
+	return "the proof is from another key than the sign-in's"
 }

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/syumai/workers-go/cloudflare"
 	"github.com/syumai/workers-go/cloudflare/d1"
@@ -79,7 +80,8 @@ func people(gateway *mcp.Gateway) (*signin.Server, error) {
 	// A Worker's fetch reaches the public internet alone.
 	documents := oauth.NewDocuments(transport)
 	server, err := signin.New(signin.Options{
-		Address: set.Address, Database: sql.OpenDB(connector), Client: documents.Resolve, Log: cfworker.Log[signin.Entry],
+		Address: set.Address, Suffix: "/mcp", Purpose: "use its tools that the policies here allow you", Lifetime: 30 * 24 * time.Hour,
+		Database: sql.OpenDB(connector), Client: documents.Resolve, Log: cfworker.Log[signin.Entry],
 		Server: gateway.Has, Permits: gateway.Permits,
 		Provider: signin.Provider{
 			Name: set.Provider.Name, Issuer: set.Provider.Issuer, Require: set.Provider.Require,

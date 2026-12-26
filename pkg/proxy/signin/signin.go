@@ -1,6 +1,6 @@
-// Package signin is the OAuth authorization server of an MCP gateway, for
-// people. It has them sign in with a provider, such as Google, and gives their
-// client tokens of its own, each for one MCP server. The provider's tokens go
+// Package signin is an OAuth authorization server for people. It has them sign
+// in with a provider, such as Google, and gives their client tokens of its own,
+// each for one server beside it, such as an MCP server. The provider's tokens go
 // no further than here.
 package signin
 
@@ -34,30 +34,39 @@ const (
 	accessLifetime = 15 * time.Minute
 	codeLifetime   = time.Minute
 	signInLifetime = 10 * time.Minute
-	// grantLifetime is when a person must sign in again, however often their
-	// client refreshes: the provider is asked only then whether they are still
-	// there.
-	grantLifetime = 30 * 24 * time.Hour
-
-	maxForm  = 16 << 10
-	maxState = 2 << 10
+	maxForm        = 16 << 10
+	maxState       = 2 << 10
 )
 
 // Options are what a server is made of.
 type Options struct {
-	// Address is the gateway's own, such as https://mcp.example.com. Each MCP
-	// server is at /<name>/mcp under it.
-	Address  string
+	// Address is its own, such as https://mcp.example.com. Each server that it
+	// gives tokens for is at /<name><Suffix> under it.
+	Address string
+	Suffix  string
+	// Purpose is what a person allows their client, for the page that asks them:
+	// "It will be able to <Purpose>, for up to 30 days."
+	Purpose string
+	// Lifetime is when a person must sign in again, in whole hours, however often
+	// their client refreshes: the provider is asked only then whether they are
+	// still there.
+	Lifetime time.Duration
 	Provider Provider
 	// Database holds the tables of Schema: SQLite, or D1.
 	Database *sql.DB
 	// Client is the client that a client_id names.
 	Client func(ctx context.Context, id string) (*oauth.Client, error)
-	// Server reports whether there is an MCP server of a name, and Permits
+	// Server reports whether there is a server of a name, and Permits
 	// whether a person may use it at all.
 	Server  func(ctx context.Context, name string) (bool, error)
 	Permits func(ctx context.Context, caller *identity.Caller, server string) (bool, error)
-	Log     func(Entry)
+	// Proof checks the DPoP header of a request to /token, but for the access
+	// token that there is none of yet, and gives the thumbprint of the key that
+	// signed it (RFC 9449). With it, a client must name its key as it starts, and
+	// prove that it has it for each token. Without it, whoever has a token can
+	// use it.
+	Proof func(r *http.Request) (key string, err error)
+	Log   func(Entry)
 	// Now is time.Now, but for tests.
 	Now func() time.Time
 }
@@ -88,6 +97,12 @@ func New(options Options) (*Server, error) {
 	address, err := url.Parse(options.Address)
 	if err != nil || address.Scheme != "https" || address.Host == "" || address.Path != "" || address.RawQuery != "" || address.Fragment != "" || address.User != nil {
 		return nil, fmt.Errorf("the address of sign-in must be https and a host alone, such as https://mcp.example.com, not %q", options.Address)
+	}
+	if options.Purpose == "" || options.Lifetime < time.Hour || options.Lifetime%time.Hour != 0 {
+		return nil, errors.New("sign-in needs its purpose, and a lifetime in whole hours")
+	}
+	if options.Suffix != "" && !strings.HasPrefix(options.Suffix, "/") {
+		return nil, fmt.Errorf("the suffix of a server's address must start with /, not %q", options.Suffix)
 	}
 	if err := options.Provider.validate(); err != nil {
 		return nil, err
@@ -143,6 +158,11 @@ func (s *Server) Ready(ctx context.Context) error {
 	if _, err := s.find(ctx, kindAccess, ""); err != nil {
 		return fmt.Errorf("the tables of sign-in: %w", err)
 	}
+	if s.Proof != nil {
+		if _, err := s.keyOf(ctx, ""); err != nil {
+			return fmt.Errorf("the tables of sign-in: %w", err)
+		}
+	}
 	if _, err := s.Provider.known(ctx); err != nil {
 		return err
 	}
@@ -172,7 +192,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case oauth.TokenPath:
 		oauth.CORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { method(w, r, http.MethodPost, s.token) })).ServeHTTP(w, r)
 	case oauth.ServerMetadataPath:
-		oauth.CORS(oauth.NewServerMetadata(s.Address, false)).ServeHTTP(w, r)
+		metadata := oauth.NewServerMetadata(s.Address, false)
+		if s.Proof != nil {
+			metadata.ProofAlgorithms = []string{"ES256"}
+		}
+		oauth.CORS(metadata).ServeHTTP(w, r)
 	default:
 		oauth.CORS(http.HandlerFunc(s.resource)).ServeHTTP(w, r)
 	}
@@ -187,23 +211,23 @@ func method(w http.ResponseWriter, r *http.Request, allowed string, handle http.
 	handle(w, r)
 }
 
-// resource describes the MCP server whose address follows the well-known path.
+// resource describes the server whose address follows the well-known path.
 func (s *Server) resource(w http.ResponseWriter, r *http.Request) {
 	resource := s.Address + strings.TrimPrefix(r.URL.Path, oauth.ResourceMetadataPath)
 	if _, err := s.serverAt(r.Context(), resource); err != nil {
-		oauth.WriteError(w, http.StatusNotFound, "not_found", "there is no MCP server at this address")
+		oauth.WriteError(w, http.StatusNotFound, "not_found", "there is no server at this address")
 		return
 	}
 	oauth.NewResourceMetadata(s.Address, resource).ServeHTTP(w, r)
 }
 
-var errNoServer = errors.New("resource must be the address of one MCP server here")
+var errNoServer = errors.New("resource must be the address of one server here")
 
-// serverAt is the name of the MCP server at an address.
+// serverAt is the name of the server at an address.
 func (s *Server) serverAt(ctx context.Context, resource string) (string, error) {
 	name, under := strings.CutPrefix(resource, s.Address+"/")
-	name, mcp := strings.CutSuffix(name, "/mcp")
-	if !under || !mcp || name == "" || strings.ContainsAny(name, "/%?#") {
+	name, whole := strings.CutSuffix(name, s.Suffix)
+	if !under || !whole || name == "" || strings.ContainsAny(name, "/%?#") {
 		return "", errNoServer
 	}
 	there, err := s.Server(ctx, name)
@@ -216,10 +240,12 @@ func (s *Server) serverAt(ctx context.Context, resource string) (string, error) 
 	return name, nil
 }
 
+func (s *Server) path(server string) string { return "/" + server + s.Suffix }
+
 // Challenge is the WWW-Authenticate header that leads a client to sign in for a
 // server.
 func (s *Server) Challenge(server string) string {
-	return oauth.Challenge(s.Address, "/"+server+"/mcp")
+	return oauth.Challenge(s.Address, s.path(server))
 }
 
 // tokenPrefix tells the server's tokens from those that workloads bring, and
@@ -229,7 +255,7 @@ const tokenPrefix = "telltale_"
 // Issued reports whether a token looks like one of the server's.
 func Issued(token string) bool { return strings.HasPrefix(token, tokenPrefix) }
 
-// Caller is the person that an access token for one MCP server speaks for.
+// Caller is the person that an access token for one server speaks for.
 func (s *Server) Caller(ctx context.Context, token, server string) (*identity.Caller, error) {
 	t, err := s.find(ctx, kindAccess, token)
 	switch {
@@ -275,6 +301,12 @@ func (s *Server) bound(purpose, id string) string {
 func challengeOf(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// isHash is whether text is a SHA-256 hash as OAuth writes one.
+func isHash(text string) bool {
+	sum, err := base64.RawURLEncoding.Strict().DecodeString(text)
+	return err == nil && len(sum) == sha256.Size
 }
 
 func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }

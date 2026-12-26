@@ -132,7 +132,8 @@ var _ = Describe("Signing in", func() {
 		client = &oauth.Client{ID: claude, Name: "Claude", RedirectURIs: []string{back}, GrantTypes: []string{"authorization_code", "refresh_token"}}
 		var logging sync.Mutex
 		options = signin.Options{
-			Address: address, Database: database, Now: func() time.Time { return now },
+			Address: address, Suffix: "/mcp", Purpose: "use its tools that the policies here allow you", Lifetime: 30 * 24 * time.Hour,
+			Database: database, Now: func() time.Time { return now },
 			Provider: signin.Provider{Name: "google", Issuer: signin.Google, ClientID: "the-client", Secret: "the-secret", Require: map[string]string{"hd": "acme.com"}, Documents: provider, Transport: provider},
 			Client: func(_ context.Context, id string) (*oauth.Client, error) {
 				if id != client.ID {
@@ -242,7 +243,8 @@ var _ = Describe("Signing in", func() {
 
 	It("gives a person's app a token for one server", func() {
 		page, id := ask(request())
-		Expect(page).To(And(ContainSubstring("Let Claude use docs as you?"), ContainSubstring(claude), ContainSubstring("<dd>claude.ai</dd>"), ContainSubstring("Continue with Google")))
+		Expect(page).To(And(ContainSubstring("Let Claude use docs as you?"), ContainSubstring(claude), ContainSubstring("<dd>claude.ai</dd>"), ContainSubstring("Continue with Google"),
+			ContainSubstring("It will be able to use its tools that the policies here allow you, for up to 30 days.")))
 
 		callback := agree(id)
 		Expect(provider.asked).To(MatchKeys(IgnoreExtras, Keys{
@@ -270,6 +272,30 @@ var _ = Describe("Signing in", func() {
 		_, err = server.Caller(context.Background(), access, "wiki")
 		Expect(err).To(MatchError(ContainSubstring("another server")))
 		Expect(log).To(ConsistOf(signin.Entry{Event: "sign-in", Caller: map[string]string{"issuer": "google", "sub": "1234", "email": "ada@acme.com"}, Client: claude, Server: "docs", Allow: true}))
+	})
+
+	It("serves something other than MCP servers, for as long as it says", func() {
+		options.Suffix, options.Purpose, options.Lifetime = "", "ask for access as you", 12*time.Hour
+		options.Server = func(_ context.Context, name string) (bool, error) { return name == "access", nil }
+		var err error
+		server, err = signin.New(options)
+		Expect(err).NotTo(HaveOccurred())
+		at := address + "/access"
+		page, id := ask(request("resource", at))
+		Expect(page).To(ContainSubstring("It will be able to ask for access as you, for up to 12 hours."))
+		got := location(do(http.MethodGet, agree(id), nil)).Query().Get("code")
+		status, answer := exchange(forCode(got, "resource", at))
+		Expect(status).To(Equal(http.StatusOK), "%v", answer)
+		caller, err := server.Caller(context.Background(), answer["access_token"].(string), "access")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(caller.Subject).To(Equal("1234"))
+		Expect(server.Challenge("access")).To(ContainSubstring(`/.well-known/oauth-protected-resource/access"`))
+		Expect(do(http.MethodGet, "/.well-known/oauth-protected-resource/access", nil).StatusCode).To(Equal(http.StatusOK))
+		Expect(do(http.MethodGet, "/.well-known/oauth-protected-resource/access/mcp", nil).StatusCode).To(Equal(http.StatusNotFound))
+
+		now = now.Add(12*time.Hour + time.Second)
+		status, _ = exchange(forRefresh(answer["refresh_token"].(string)))
+		Expect(status).To(Equal(http.StatusBadRequest))
 	})
 
 	It("keeps no secret", func() {
@@ -499,6 +525,105 @@ var _ = Describe("Signing in", func() {
 		})
 	})
 
+	Describe("with tokens bound to a device's key", func() {
+		device, other := challenge("the device's key"), challenge("another key")
+		// proof is the key that a request to /token has a proof from.
+		var proof string
+		bound := func(changes ...string) url.Values {
+			return request(append([]string{"dpop_jkt", device}, changes...)...)
+		}
+
+		BeforeEach(func() {
+			proof = device
+			options.Proof = func(*http.Request) (string, error) {
+				if proof == "" {
+					return "", errors.New("there is no proof")
+				}
+				return proof, nil
+			}
+			var err error
+			server, err = signin.New(options)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("gives tokens for that key, and says which it is", func() {
+			status, answer := exchange(forCode(code(bound())))
+			Expect(status).To(Equal(http.StatusOK), "%v", answer)
+			Expect(answer).To(HaveKeyWithValue("token_type", "DPoP"))
+			status, answer = exchange(forRefresh(answer["refresh_token"].(string)))
+			Expect(status).To(Equal(http.StatusOK), "%v", answer)
+			caller, err := server.Caller(context.Background(), answer["access_token"].(string), "docs")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(caller.Key).To(Equal(device))
+			Expect(text(do(http.MethodGet, "/.well-known/oauth-authorization-server", nil))).To(ContainSubstring(`"dpop_signing_alg_values_supported":["ES256"]`))
+		})
+
+		DescribeTable("does not start for a key that is not named", func(key string) {
+			r := do(http.MethodGet, "/authorize?"+bound("dpop_jkt", key).Encode(), nil)
+			Expect(r.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(text(r)).To(ContainSubstring("dpop_jkt must be"))
+			Expect(rows("sign_ins")).To(BeZero())
+		}, Entry("at all", ""), Entry("as a thumbprint", "abc"))
+
+		It("gives whoever has a code or a refresh token nothing without the key, and ends nothing", func() {
+			got := code(bound())
+			for _, wrong := range []string{"", other} {
+				proof = wrong
+				status, answer := exchange(forCode(got))
+				Expect(status).To(Equal(http.StatusBadRequest))
+				Expect(answer).To(HaveKeyWithValue("error", "invalid_dpop_proof"))
+			}
+			proof = device
+			_, answer := exchange(forCode(got))
+			refresh := answer["refresh_token"].(string)
+			_, next := exchange(forRefresh(refresh))
+			proof = other
+			status, answer := exchange(forRefresh(refresh)) // used, which would end the grant
+			Expect(status).To(Equal(http.StatusBadRequest))
+			Expect(answer).To(HaveKeyWithValue("error", "invalid_dpop_proof"))
+			proof = device
+			status, _ = exchange(forRefresh(next["refresh_token"].(string)))
+			Expect(status).To(Equal(http.StatusOK))
+		})
+
+		It("knows no token whose key is gone", func() {
+			_, answer := exchange(forCode(code(bound())))
+			_, err := database.Exec("DELETE FROM device_keys")
+			Expect(err).NotTo(HaveOccurred())
+			_, err = server.Caller(context.Background(), answer["access_token"].(string), "docs")
+			Expect(err).To(HaveOccurred())
+			status, _ := exchange(forRefresh(answer["refresh_token"].(string)))
+			Expect(status).To(Equal(http.StatusBadRequest))
+		})
+
+		It("sweeps the keys too, and needs their table", func() {
+			_, answer := exchange(forCode(code(bound())))
+			Expect(answer).To(HaveKey("access_token"))
+			now = now.Add(31 * 24 * time.Hour)
+			ask(bound())
+			Expect(rows("device_keys")).To(Equal(1))
+			Expect(server.Ready(context.Background())).To(Succeed())
+			_, err := database.Exec("DROP TABLE device_keys")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(server.Ready(context.Background())).To(MatchError(ContainSubstring("tables")))
+		})
+	})
+
+	It("needs no table for keys when it binds nothing", func() {
+		_, err := database.Exec("DROP TABLE device_keys")
+		Expect(err).NotTo(HaveOccurred())
+		access, refresh := tokens()
+		caller, err := server.Caller(context.Background(), access, "docs")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(caller.Key).To(BeEmpty())
+		status, answer := exchange(forRefresh(refresh))
+		Expect(status).To(Equal(http.StatusOK))
+		Expect(answer).To(HaveKeyWithValue("token_type", "Bearer"))
+		now = now.Add(31 * 24 * time.Hour)
+		ask(request())
+		Expect(server.Ready(context.Background())).To(Succeed())
+	})
+
 	It("knows no token but an access token that is still good", func() {
 		access, refresh := tokens()
 		for _, token := range []string{"", refresh, access + "x", "telltale_access_x"} {
@@ -577,5 +702,9 @@ var _ = Describe("Signing in", func() {
 		Entry("no secret", func(o *signin.Options) { o.Provider.Secret = "" }),
 		Entry("no provider", func(o *signin.Options) { o.Provider.Issuer = "" }),
 		Entry("no database", func(o *signin.Options) { o.Database = nil }),
+		Entry("no purpose", func(o *signin.Options) { o.Purpose = "" }),
+		Entry("no lifetime", func(o *signin.Options) { o.Lifetime = 0 }),
+		Entry("a lifetime of part of an hour", func(o *signin.Options) { o.Lifetime = 90 * time.Minute }),
+		Entry("a suffix that is no path", func(o *signin.Options) { o.Suffix = "mcp" }),
 	)
 })
