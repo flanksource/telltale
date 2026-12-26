@@ -118,7 +118,7 @@ It is `pkg/proxy/mcp`, compiled from Go. `src/mcp.mjs` starts it for each reques
 | | |
 | --- | --- |
 | Principal | `Workload::"<issuer>/<subject>"`, where the issuer is its name in `ISSUERS`, or `User::"<provider>/<subject>"` for a person, with the provider's name in `SIGN_IN`. It has the attributes `issuer` and `subject`, and a tag for each claim of its token that is text. A `User` with an email also has `email` and `email_verified` |
-| Action | `mcp:connect` to use a server and list its tools, which every request needs. Then one for each tool, `<server>/<tool>` |
+| Action | `mcp:connect` to use a server and list its tools, which every request needs. Then one for each tool, `<server>/<tool>`, in the groups `<server>` and `call` |
 | Resource | `Server::"<server>"` |
 | Context | `client`, the ID of the app that a person signed in to. A workload has none |
 

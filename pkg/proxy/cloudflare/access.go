@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 )
 
 const apiPrefix = "/client/v4/"
@@ -203,6 +205,7 @@ func Decode(account string, r Request) (Access, error) {
 		if listed {
 			access.Details.Groups = strings.Fields(operation.Groups)
 		}
+		access.Details.Groups = append(access.Details.Groups, endpoint.MethodGroup(r.Method))
 		return access, nil
 	}
 	if !listed {
@@ -212,7 +215,7 @@ func Decode(account string, r Request) (Access, error) {
 	if err != nil {
 		return Access{}, err
 	}
-	access.Details.Groups = strings.Fields(operation.Groups)
+	access.Details.Groups = append(strings.Fields(operation.Groups), endpoint.MethodGroup(r.Method))
 	return access, nil
 }
 

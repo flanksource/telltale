@@ -48,15 +48,14 @@ kind: EgressPolicy
 metadata: {name: pr-agent}
 spec:
   definitionRef: agent-egress
-  principals:
-    - {provider: k8s, subject: "system:serviceaccount:agents:coder"}
-  rules:
-    - name: read
-      endpoints: [github]
-      actions: ["example-org/*:read"]
-    - name: open-pull-requests
-      endpoints: [github]
-      actions: ["example-org/*:pulls/create"]
+  endpoints: [github]
+  policy: |
+    @id("read-and-open-pull-requests")
+    permit (
+      principal == Workload::"k8s/system:serviceaccount:agents:coder",
+      action in [Action::"read", Action::"github:pulls/create"],
+      resource is Repository in Organization::"example-org"
+    );
 ```
 
 Check it, then start it. Without a command, it runs until you stop it.
@@ -78,14 +77,16 @@ The name before the token can be anything. With `tls: true` the token is encrypt
 
 ## Endpoints
 
-An endpoint connects a server to a connection. The connection's type decides the server, unless it has its own URL, and how a request is described in a rule.
+An endpoint connects a server to a connection. The connection's type decides the server, unless it has its own URL, and what a policy calls its requests.
 
-| Connection type | Placeholder goes in | Describes a request as |
-| --- | --- | --- |
-| `github` | `Authorization` | A repository, `user`, `gist`, `org:<name>` or `graphql`, with `read`, `write` or a GitHub operation such as `pulls/create` |
-| `anthropic` | `X-Api-Key` | `model/<name>`, with `call`, or `ai`, with `read` |
-| `openai` | `Authorization` | The same as `anthropic` |
-| `http` | `Authorization` | The path, with `read`, `write` or a method such as `POST` |
+| Connection type | Placeholder goes in | Resources | Actions |
+| --- | --- | --- | --- |
+| `github` | `Authorization` | `Repository::"owner/name"`, in `Organization::"owner"`. `Organization` itself. `GitHub::"user"`, `"gists"`, `"graphql"` and `"other"` | `github:` and GitHub's name for the operation, such as `github:pulls/create`, in the group `github:pulls`. `github:graphql/query` and `github:graphql/mutation`. `github:POST` and the like for an operation that Telltale doesn't know |
+| `anthropic` | `X-Api-Key` | `Model::"claude-haiku-5"`, in `AI::"anthropic"`, which is everything else | `anthropic:call`, `read`, `write` and `delete` |
+| `openai` | `Authorization` | The same, in `AI::"openai"` | `openai:call` and so on |
+| `http` | `Authorization` | `Path::"/v1/orders"`, below the connection's address | `http:GET` and the other methods |
+
+Names on GitHub are in lowercase, however a program spells them.
 
 For examples, see [AI services](/proxies/ai#give-an-agent-access-without-the-api-key) and [Kubernetes](/proxies/kubernetes#give-a-program-access-without-its-credentials), which uses an `http` connection. AWS [isn't supported](/proxies/aws#credentials).
 
@@ -119,7 +120,7 @@ endpoints:
 
 `auth.mode: oidc` requires every caller to present a token that its platform issued, such as a Kubernetes service account token. Telltale checks its signature, issuer, audience and expiry. List several issuers to accept tokens from each.
 
-Endpoints need this. **Without it, no policy matches and every request to an endpoint gets a `403`**, even on your own machine. An endpoint that other machines can reach is refused at the start.
+Endpoints need this. **Without it, every request to an endpoint gets a `403`**, even on your own machine. An endpoint that other machines can reach is refused at the start.
 
 For an issuer that anyone can get a token from, such as GitHub Actions, add `require` to accept only your organization's:
 
@@ -135,21 +136,39 @@ oidc:
 
 An `EgressPolicy` says which callers can do what. Put it in the same file as the definition, in `.telltale/policies/<name>.yaml`, in `~/.config/telltale/policies/<name>.yaml`, or pass it with `--policy`.
 
-- **Callers:** all fields of one principal must match. A policy applies if any of its principals does.
-- **Rules:** nothing is allowed until a rule permits it. A rule with `effect: forbid` always wins.
-- **Actions** are `<what>:<how>`. `*` matches within one part of a path, and `**` matches across parts. The type's own name covers everything, such as `github:read`, `ai:call` or `http:*`.
+`endpoints` names the endpoints it is for, and `policy` has its rules in [Cedar](https://docs.cedarpolicy.com/). This one lets agents use small models, and stops everybody from deleting:
 
-| Action | Allows |
+```yaml
+endpoints: [claude, github]
+policy: |
+  @id("small-models")
+  permit (principal, action == Action::"anthropic:call", resource is Model)
+  when { principal.issuer == "k8s" && resource.name like "claude-haiku-*" };
+
+  @id("no-deleting")
+  forbid (principal, action in Action::"delete", resource);
+```
+
+- **Nothing is allowed until a rule permits it**, and a `forbid` of any policy for the endpoint always wins.
+- **Every rule needs an `@id`.** Recordings name the rules that decided, as `<policy>/<id>`.
+- **Every action is also in `read`, `write`, `delete` or `call`**, whatever the endpoint. A permit for `write` doesn't include `delete`.
+
+| In a rule | Means |
 | --- | --- |
-| `example-org/*:read` | Reading any repository of `example-org` |
-| `example-org/storefront:pulls/create` | Opening pull requests in one repository |
-| `graphql:read` | GraphQL queries, but not changes. It isn't limited to a repository |
-| `model/claude-*:call` | Calling models whose name starts with `claude-` |
-| `v1/orders/**:GET` | `GET` on anything under `/v1/orders` of an `http` connection |
+| `principal` | `Workload::"<issuer>/<subject>"`, with the issuer's name in `auth.oidc`. An issuer without a name is its address, escaped: `https:%2F%2Fissuer.example.com` |
+| `principal.issuer`, `principal.subject` | The two on their own, for `like "system:serviceaccount:agents:*"` |
+| `principal.groups` | The token's groups. Ask first: `principal has groups && principal.groups.contains("eng")` |
+| `principal.getTag("repository")` | A claim that is text. Ask first: `principal.hasTag("repository")` |
+| `resource.name` | A model's name, when the rule says `resource is Model` |
+| `context.endpoint`, `context.method`, `context.path` | The endpoint's name, and the request's method and path below the connection's address |
+
+In `like`, `*` matches any characters, also `/`.
+
+Telltale checks the rules when it starts, and with `telltale policies validate`. It refuses one that could never apply: an action that doesn't exist, a field that isn't there, a claim read without asking for it, or a repository in capitals.
 
 ## Change requests and responses
 
-`spec.transform` changes what passes between a policy's callers and the endpoints that its rules name. Each expression is [CEL](https://cel.dev) with [gomplate](https://github.com/flanksource/gomplate)'s functions, and its value takes the place of the request or response.
+`spec.transform` changes what passes through a policy's endpoints, for every caller. To change it for some, test `caller` in the expression. Each expression is [CEL](https://cel.dev) with [gomplate](https://github.com/flanksource/gomplate)'s functions, and its value takes the place of the request or response.
 
 ```yaml
 apiVersion: telltale.flanksource.com/v1alpha1
@@ -157,11 +176,11 @@ kind: EgressPolicy
 metadata: {name: assistants}
 spec:
   definitionRef: agent-egress
-  principals:
-    - {provider: k8s, subject: "system:serviceaccount:agents:*"}
-  rules:
-    - endpoints: [claude]
-      actions: ["model/claude-haiku-*:call"]
+  endpoints: [claude]
+  policy: |
+    @id("small-models")
+    permit (principal, action == Action::"anthropic:call", resource is Model)
+    when { principal.subject like "system:serviceaccount:agents:*" && resource.name like "claude-haiku-*" };
   transform:
     # Use the small model, whatever the caller asks for.
     request: |
@@ -183,7 +202,7 @@ spec:
 - **Give a whole request or response.** Start from the one that you were given, with `merge` or `omit`. A header or query parameter that is missing, or `null`, is removed.
 - **Names of headers are in lowercase.** A header or query parameter that is there more than once is a list.
 - **Credentials stay out of sight.** The headers that recordings blank, such as `Authorization`, cookies and `X-Api-Key`, are neither given nor accepted. They pass unchanged, and Telltale adds the real credential last.
-- **Several policies can apply.** Every policy for the caller that names the endpoint takes part, whichever one permits the request. They change requests in the order of their names, and responses in reverse.
+- **Several policies can apply.** Every policy for the endpoint takes part, whichever one permits the request. They change requests in the order of their names, and responses in reverse.
 
 ### Bodies
 
@@ -226,7 +245,7 @@ The recording has what the client sent and what it got.
 Each request is recorded with the caller, the decision and the rule that made it, and with the placeholder instead of the credential. The caller gets the reason too:
 
 ```text
-403  telltale-proxy: example-org/storefront:repos/delete is not permitted to this caller by any EgressPolicy rule for github (default deny)
+403  telltale-proxy: github:repos/delete on example-org/storefront is not permitted to this caller by any EgressPolicy for github (default deny)
 ```
 
 | Status | Meaning |
