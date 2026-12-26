@@ -13,6 +13,7 @@ import (
 
 	"github.com/flanksource/telltale"
 	"github.com/flanksource/telltale/pkg/traces"
+	"github.com/flanksource/telltale/pkg/tracing/logs"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 )
 
@@ -30,7 +31,7 @@ type inlined interface {
 // compile as a stored definition's entries do: each in the one typed list of
 // its kind and seam whose entry carries every param it sets. Captures maps
 // each entry's pointer to its capture's request pointer.
-func Inline(captures []telltale.RequestedCapture) (*TraceDefinition, map[string]string, []telltale.FieldError) {
+func Inline(captures []telltale.RequestedCapture, options Options) (*TraceDefinition, map[string]string, []telltale.FieldError) {
 	def := &TraceDefinition{
 		TypeMeta:   metav1.TypeMeta{APIVersion: APIVersion, Kind: Kind},
 		ObjectMeta: metav1.ObjectMeta{Name: InlineName},
@@ -39,7 +40,7 @@ func Inline(captures []telltale.RequestedCapture) (*TraceDefinition, map[string]
 	pointers := map[string]string{}
 	var fields []telltale.FieldError
 	for _, capture := range captures {
-		at, err := placeCapture(&def.Spec, capture)
+		at, err := placeCapture(&def.Spec, capture, options)
 		if err != nil {
 			fields = append(fields, telltale.FieldError{InstancePath: capture.Pointer, Message: err.Error()})
 			continue
@@ -50,9 +51,32 @@ func Inline(captures []telltale.RequestedCapture) (*TraceDefinition, map[string]
 }
 
 // placeCapture appends capture's entry to the list of spec that carries it.
-func placeCapture(spec *Spec, capture telltale.RequestedCapture) (Located, error) {
+func placeCapture(spec *Spec, capture telltale.RequestedCapture, options Options) (Located, error) {
 	if capture.Target.PID != 0 {
 		return Located{}, errors.New("target.pid: a capture is aimed at the run's own pid; set the start request's pid")
+	}
+	hasAgent := capture.Target.Agent != ""
+	hasSelector := len(capture.Target.Selector) > 0
+	if capture.Seam != target.Agent && (hasAgent || hasSelector) {
+		return Located{}, errors.New("target: agent and selector are only supported for an agent target")
+	}
+	if capture.Target.Wait && (capture.Seam != target.Agent || !hasSelector) {
+		return Located{}, errors.New("target.wait requires an agent selector")
+	}
+	if capture.Kind == logs.Kind && capture.Seam == target.Agent && !capture.Target.AllowMutation {
+		if levels, ok := capture.Params["levels"].(map[string]any); ok && len(levels) > 0 {
+			return Located{}, errors.New("levels requires target.allowMutation to change the agent's log levels")
+		}
+	}
+	registration, err := traces.Registered(capture.Kind)
+	if err != nil {
+		return Located{}, err
+	}
+	if !slices.Contains(registration.Seams, capture.Seam) {
+		return Located{}, fmt.Errorf("%w %q for %s; supported seams: %v", target.ErrUnsupportedSeam, capture.Seam, capture.Kind, registration.Seams)
+	}
+	if registration.Base != "" {
+		capture.Kind = registration.Base
 	}
 	var matches []Located
 	var tried []string
@@ -80,9 +104,15 @@ func placeCapture(spec *Spec, capture telltale.RequestedCapture) (Located, error
 			matches = preferred
 		}
 	}
+	if reference, _ := capture.Params["connection"].(string); len(matches) > 1 && capture.Seam == target.Connection && reference != "" {
+		matches, err = matchConnection(matches, reference, options)
+		if err != nil {
+			return Located{}, err
+		}
+	}
 	switch {
 	case len(tried) == 0:
-		return Located{}, unarmable(capture)
+		return Located{}, fmt.Errorf("no trace definition list arms %s at the %s seam", capture.Kind, capture.Seam)
 	case len(matches) == 0 && len(tried) == 1:
 		return Located{}, lastErr
 	case len(matches) == 0:
@@ -98,17 +128,25 @@ func placeCapture(spec *Spec, capture telltale.RequestedCapture) (Located, error
 	return matches[0], nil
 }
 
-// unarmable is why no list takes capture: a seam its kind does not support,
-// or one no definition list arms it at.
-func unarmable(capture telltale.RequestedCapture) error {
-	registration, err := traces.Registered(capture.Kind)
+func matchConnection(matches []Located, reference string, options Options) ([]Located, error) {
+	if options.Connections == nil {
+		return nil, fmt.Errorf("cannot determine the type of %s without a connection store", reference)
+	}
+	stored, err := options.Connections.Find(reference)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !slices.Contains(registration.Seams, capture.Seam) {
-		return fmt.Errorf("%w %q for %s; supported seams: %v", target.ErrUnsupportedSeam, capture.Seam, capture.Kind, registration.Seams)
+	if stored == nil {
+		return nil, fmt.Errorf("no saved connection %s", reference)
 	}
-	return fmt.Errorf("no trace definition list arms %s at the %s seam", capture.Kind, capture.Seam)
+	matchingType := slices.DeleteFunc(slices.Clone(matches), func(at Located) bool {
+		entry, ok := at.Entry.(connectionEntry)
+		return ok && entry.connection(at).connType != stored.Connection.Type
+	})
+	if len(matchingType) == 0 {
+		return nil, fmt.Errorf("connection %s has unsupported type %s", reference, stored.Connection.Type)
+	}
+	return matchingType, nil
 }
 
 // aimable reports whether list's entries can be aimed at seam: its own, or an

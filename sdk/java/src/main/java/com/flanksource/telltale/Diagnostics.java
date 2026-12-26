@@ -16,6 +16,7 @@ public final class Diagnostics {
   private final boolean allowMutation;
   private final JmxService jmx = new JmxService();
   private final Extensions extensions;
+  boolean allowsMutation() { return allowMutation; }
   private final ClassOperations classes = new ClassOperations();
 
   void close() throws Exception { extensions.close(); }

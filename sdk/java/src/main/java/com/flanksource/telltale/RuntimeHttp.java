@@ -131,6 +131,7 @@ final class RuntimeHttp {
     Map<String, Object> hello = new LinkedHashMap<>();
     hello.put("apiVersion", RuntimeService.API_VERSION);
     hello.put("protocol", 1);
+    hello.put("allowMutation", runtime.diagnostics.allowsMutation());
     hello.put("sdkVersion", RuntimeService.class.getPackage().getImplementationVersion());
     hello.put("started", runtime.started);
     Map<String, Object> platform = new LinkedHashMap<>();

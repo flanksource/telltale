@@ -49,6 +49,12 @@ var _ = Describe("trace source dispatch", func() {
 			case strings.HasSuffix(r.URL.Path, "/_search/point_in_time"):
 				_, _ = fmt.Fprint(w, `{"pit_id":"pit-1"}`)
 			case strings.HasSuffix(r.URL.Path, "/_search"):
+				var body map[string]any
+				Expect(json.NewDecoder(r.Body).Decode(&body)).To(Succeed())
+				if body["aggregations"] != nil {
+					_, _ = fmt.Fprint(w, `{"aggregations":{"__clicky_values":{"buckets":[{"key":"trace","doc_count":1}]},"__clicky_total":{"value":1}}}`)
+					return
+				}
 				_, _ = fmt.Fprintf(w, `{"hits":{"total":{"value":1,"relation":"eq"},"hits":[{"_index":"spans","_id":"span","_source":{"@timestamp":%q,"trace_id":"trace","span_id":"span","service":"checkout","operation":"order","duration_ms":0.25},"sort":[%d,"span"]}]}}`, at.Format(time.RFC3339Nano), at.UnixMilli())
 			default:
 				http.NotFound(w, r)

@@ -138,7 +138,7 @@ It speaks the MCP versions with sessions, up to 2025-11-25, and 2026-07-28, whic
 
 ## Deploying
 
-A release holds `mcp.js`, `mcp.wasm` and `mcp.sql`, and for transforms `transform.js` and `transform.wasm`. Deploy `mcp.js` without bundling, with `mcp.wasm` and your `policy.cedar` beside it as modules, as its own Worker: it should share nothing with the [Cloudflare gateway](README.md), which holds a token that can deploy. Run `mcp.sql` in the database first. It adds the tables that are not there yet.
+A release holds `mcp.js`, `mcp.wasm` and `mcp.sql`, for transforms `transform.js` and `transform.wasm`, and for 1Password `onepassword.js` and `onepassword.wasm`. Deploy `mcp.js` without bundling, with `mcp.wasm` and your `policy.cedar` beside it as modules, as its own Worker: it should share nothing with the [Cloudflare gateway](README.md), which holds a token that can deploy. Run `mcp.sql` in the database first. It adds the tables that are not there yet.
 
 | Binding | Contents |
 | --- | --- |
@@ -147,9 +147,10 @@ A release holds `mcp.js`, `mcp.wasm` and `mcp.sql`, and for transforms `transfor
 | `ISSUERS` | A JSON list of who signs the tokens it accepts, each with `name`, `issuer`, `audience` and optionally `jwks` and `require` |
 | `CREDENTIALS` | Optional. A JSON object with the credentials that policies can name. Each has the `origin` it may go to, the binding that holds its `secret`, and a `header` when it is not sent as a bearer token |
 | `TRANSFORMS` | Needed by policies with transforms. A service binding to the Worker below, with the entrypoint `Transforms` |
+| `ONEPASSWORD` | Needed by references to 1Password. A service binding to [the Worker that reads it](#secrets-from-1password), with the entrypoint `OnePassword` |
 | `RATE_LIMIT` | Optional. A [rate limit](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) for each address. Without one, anybody can keep starting the program |
 
-The binding of a secret is a Secrets Store secret or one of the Worker's own.
+A `secret` is a reference to 1Password, such as `op://gateway/browser-use/api-key`, or the name of a binding, which is a Secrets Store secret or one of the Worker's own. It is never the secret.
 
 ```json
 {
@@ -168,7 +169,7 @@ The binding of a secret is a Secrets Store secret or one of the Worker's own.
 
 Anybody can get a GitHub token for any audience, so always `require` your organization. For an issuer the Worker cannot reach, such as a private cluster, put the output of `kubectl get --raw /openid/v1/jwks` into `jwks` as text. It changes only with the cluster's signing key.
 
-**For people**, make an OAuth client of the type "Web application" in the [Google Cloud console](https://console.cloud.google.com/auth/clients), with `https://mcp.example.com/callback` as its only redirect URI. Put its secret into the Secrets Store and the rest into `SIGN_IN`:
+**For people**, make an OAuth client of the type "Web application" in the [Google Cloud console](https://console.cloud.google.com/auth/clients), with `https://mcp.example.com/callback` as its only redirect URI. Put its secret into 1Password or the Secrets Store and the rest into `SIGN_IN`:
 
 ```json
 {
@@ -177,15 +178,59 @@ Anybody can get a GitHub token for any audience, so always `require` your organi
     "name": "google",
     "issuer": "https://accounts.google.com",
     "client_id": "1234.apps.googleusercontent.com",
-    "secret": "GOOGLE_CLIENT_SECRET",
+    "secret": "op://gateway/google/client-secret",
     "require": {"hd": "example.com"}
   }
 }
 ```
 
-`secret` is the name of a binding, never the secret. `require` holds people to your Google Workspace. Without it, everybody with a Google account gets as far as the policies. Any provider that speaks OpenID Connect works in Google's place. A new secret ends only the sign-ins that are under way.
+`client_id` may be a reference too. `require` holds people to your Google Workspace. Without it, everybody with a Google account gets as far as the policies. Any provider that speaks OpenID Connect works in Google's place. A new secret ends only the sign-ins that are under way.
 
 **For transforms**, deploy `transform.js` with `transform.wasm` as another Worker, with no variables, secrets or route. The [Cloudflare gateway](README.md#transforms) can share it. It is apart because gomplate makes a program three times as large, and this way only requests that need it pay for that. It adds about 0.1 seconds to each transform, and never sees a credential.
+
+### Secrets from 1Password
+
+`onepassword.js` with `onepassword.wasm` is a Worker that reads [secret references](https://developer.1password.com/docs/cli/secret-reference-syntax/) with a [service account](https://developer.1password.com/docs/service-accounts/get-started/). It runs 1Password's own library, and it is apart so that the gateways, which are on the internet, never hold the service account's token. Give the service account read access to one vault, with only what the gateways need in it: whatever binds this Worker can read all that the account can.
+
+```toml
+name = "telltale-1password"
+main = "onepassword.js"
+compatibility_date = "2026-07-01"
+no_bundle = true
+workers_dev = false
+preview_urls = false
+
+[[rules]]
+type = "CompiledWasm"
+globs = ["*.wasm"]
+
+[[durable_objects.bindings]]
+name = "VAULT"
+class_name = "Vault"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Vault"]
+
+[observability]
+enabled = true
+```
+
+Its one secret is `OP_SERVICE_ACCOUNT_TOKEN`, a Secrets Store secret or its own. In the gateway:
+
+```toml
+[[services]]
+binding = "ONEPASSWORD"
+service = "telltale-1password"
+entrypoint = "OnePassword"
+```
+
+- **Values are kept for five minutes**, in the memory of one Durable Object and never in its storage. So a new value takes up to five minutes to be used, and all requests share one sign-in to 1Password, whose [limits](https://developer.1password.com/docs/service-accounts/rate-limits/) are for the whole account.
+- **While 1Password is down or takes more than ten seconds**, the last value is used until it is an hour old. After a failure nothing is asked for 15 seconds.
+- **With no value to use**, calls that need that credential fail, and nobody new can sign in. Those who are signed in stay so, and servers without credentials go on. The same holds after Cloudflare restarts the Durable Object during an outage.
+- **A reference to nothing** fails at once, and an old value isn't used in its place.
+
+The library is made for Node, so a new version of it can need changes here. The Worker's log says why a value could not be read, never the value.
 
 `GET /health` answers 200 once the policy loads, the database answers, every credential can be read and the sign-in provider can be reached. It does not try the credentials.
 

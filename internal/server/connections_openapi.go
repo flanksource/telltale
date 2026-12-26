@@ -13,7 +13,7 @@ import (
 	"github.com/flanksource/telltale/pkg/agentclient"
 )
 
-func addConnectionPaths(spec *rpc.OpenAPISpec) {
+func addConnectionPaths(spec *rpc.OpenAPISpec, startSchema *rpc.OpenAPISchema) {
 	if spec.Paths == nil {
 		spec.Paths = map[string]rpc.OpenAPIPath{}
 	}
@@ -89,7 +89,7 @@ func addConnectionPaths(spec *rpc.OpenAPISpec) {
 					body.Required = []string{"operation"}
 				}
 				if path == "/api/traces" {
-					body = rpc.SchemaForStruct(telltale.StartRequest{})
+					body = startSchema
 				}
 				op.RequestBody = &rpc.OpenAPIRequestBody{Required: true, Content: map[string]rpc.OpenAPIMediaType{"application/json": {Schema: body}}}
 			}

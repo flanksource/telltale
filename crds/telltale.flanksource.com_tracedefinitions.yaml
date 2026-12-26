@@ -219,9 +219,9 @@ spec:
                             levels:
                               additionalProperties:
                                 type: string
-                              description: 'Refused: setting log levels changes the
-                                agent'
-                              title: Levels
+                              description: Logger names and the levels to apply in
+                                instrument.go.logs
+                              title: Temporary log levels
                               type: object
                             match:
                               title: Match
@@ -547,9 +547,9 @@ spec:
                             levels:
                               additionalProperties:
                                 type: string
-                              description: 'Refused: setting log levels changes the
-                                agent'
-                              title: Levels
+                              description: Logger names and the levels to apply in
+                                instrument.go.logs
+                              title: Temporary log levels
                               type: object
                             match:
                               title: Match
@@ -687,6 +687,7 @@ spec:
                             minDuration:
                               description: Record only statements that ran at least
                                 this long such as 100ms
+                              format: duration
                               title: Minimum duration
                               type: string
                             name:
@@ -694,6 +695,31 @@ spec:
                                 <definition>-<section>-<group>-<type>-<n>
                               title: Name
                               type: string
+                            tables:
+                              description: Keep statements that name any of these
+                                tables. Use unqualified names such as orders. Matching
+                                is case insensitive.
+                              items:
+                                type: string
+                              title: Tables
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            types:
+                              description: Keep statements of any selected type
+                              items:
+                                enum:
+                                - SELECT
+                                - INSERT
+                                - UPDATE
+                                - DELETE
+                                - MERGE
+                                - EXEC
+                                - DDL
+                                - OTHER
+                                type: string
+                              title: Statement types
+                              type: array
+                              x-kubernetes-list-type: atomic
                           required:
                           - connections
                           type: object
@@ -879,6 +905,11 @@ spec:
                       kubernetes:
                         items:
                           properties:
+                            connection:
+                              description: Saved Kubernetes connection; empty uses
+                                the server kubeconfig
+                              title: Kubeconfig connection
+                              type: string
                             container:
                               title: Container
                               type: string
@@ -2998,9 +3029,9 @@ spec:
                             levels:
                               additionalProperties:
                                 type: string
-                              description: 'Refused: setting log levels changes the
-                                agent'
-                              title: Levels
+                              description: Logger names and the levels to apply in
+                                instrument.go.logs
+                              title: Temporary log levels
                               type: object
                             match:
                               title: Match
@@ -3083,6 +3114,7 @@ spec:
                             minDuration:
                               description: Record only statements that ran at least
                                 this long such as 100ms
+                              format: duration
                               title: Minimum duration
                               type: string
                             name:
@@ -3090,6 +3122,31 @@ spec:
                                 <definition>-<section>-<group>-<type>-<n>
                               title: Name
                               type: string
+                            tables:
+                              description: Keep statements that name any of these
+                                tables. Use unqualified names such as orders. Matching
+                                is case insensitive.
+                              items:
+                                type: string
+                              title: Tables
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            types:
+                              description: Keep statements of any selected type
+                              items:
+                                enum:
+                                - SELECT
+                                - INSERT
+                                - UPDATE
+                                - DELETE
+                                - MERGE
+                                - EXEC
+                                - DDL
+                                - OTHER
+                                type: string
+                              title: Statement types
+                              type: array
+                              x-kubernetes-list-type: atomic
                           required:
                           - connections
                           type: object
@@ -3161,6 +3218,52 @@ spec:
                 properties:
                   go:
                     properties:
+                      logs:
+                        description: Record logs with temporary logger levels
+                        items:
+                          properties:
+                            agent:
+                              description: Read through a connected agent instead
+                                of the execution's process
+                              nullable: true
+                              properties:
+                                id:
+                                  title: Agent ID
+                                  type: string
+                                selector:
+                                  additionalProperties:
+                                    type: string
+                                  description: Agent resource attributes to match
+                                  title: Selector
+                                  type: object
+                                wait:
+                                  description: Wait for a matching agent to connect
+                                  title: Wait
+                                  type: boolean
+                              title: Agent
+                              type: object
+                            levels:
+                              additionalProperties:
+                                type: string
+                              description: Logger names and the levels to apply in
+                                instrument.go.logs
+                              title: Temporary log levels
+                              type: object
+                            match:
+                              title: Match
+                              type: string
+                            minLevel:
+                              title: Minimum level
+                              type: string
+                            name:
+                              description: Names the capture's session; empty takes
+                                <definition>-<section>-<group>-<type>-<n>
+                              title: Name
+                              type: string
+                          type: object
+                        title: Logs
+                        type: array
+                        x-kubernetes-list-type: atomic
                       pprof:
                         description: 'Mutex and block profiles: sets the Go runtime''s
                           profile rate'
@@ -3914,6 +4017,7 @@ spec:
                             minDuration:
                               description: Record only statements that ran at least
                                 this long such as 100ms
+                              format: duration
                               title: Minimum duration
                               type: string
                             name:
@@ -3921,6 +4025,31 @@ spec:
                                 <definition>-<section>-<group>-<type>-<n>
                               title: Name
                               type: string
+                            tables:
+                              description: Keep statements that name any of these
+                                tables. Use unqualified names such as orders. Matching
+                                is case insensitive.
+                              items:
+                                type: string
+                              title: Tables
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            types:
+                              description: Keep statements of any selected type
+                              items:
+                                enum:
+                                - SELECT
+                                - INSERT
+                                - UPDATE
+                                - DELETE
+                                - MERGE
+                                - EXEC
+                                - DDL
+                                - OTHER
+                                type: string
+                              title: Statement types
+                              type: array
+                              x-kubernetes-list-type: atomic
                           type: object
                         title: SQL executions
                         type: array
@@ -4141,6 +4270,12 @@ spec:
                               type: string
                           title: CA
                           type: object
+                        dedupWindow:
+                          description: Store identical exchanges only once within
+                            this duration
+                          format: duration
+                          title: Dedup window
+                          type: string
                         endpoints:
                           description: Routes to connections that authenticate the
                             requests they forward
@@ -4291,7 +4426,8 @@ spec:
                           type: string
                         dsn:
                           description: The postgres:// URL to proxy with $VAR references
-                            expanded; empty reads GAVEL_DB_DSN then DATABASE_URL
+                            expanded; empty reads the named DSN variable or GAVEL_DB_DSN
+                            then DATABASE_URL
                           title: Upstream DSN
                           type: string
                         env:
@@ -4322,6 +4458,7 @@ spec:
                           type: integer
                         minDuration:
                           description: Record statements that ran at least this long
+                          format: duration
                           title: Minimum duration
                           type: string
                         name:

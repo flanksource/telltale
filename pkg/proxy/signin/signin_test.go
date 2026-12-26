@@ -709,6 +709,27 @@ var _ = Describe("Signing in", func() {
 		Expect(server.Ready(context.Background())).To(MatchError(ContainSubstring("tables")))
 	})
 
+	It("asks for the provider's client only to sign somebody in", func() {
+		id, secret, unreachable := "the-client", "the-secret", error(nil)
+		asked := 0
+		options.Provider.ClientID, options.Provider.Secret = "", ""
+		options.Provider.Client = func(context.Context) (string, string, error) { asked++; return id, secret, unreachable }
+		var err error
+		server, err = signin.New(options)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(do(http.MethodGet, "/.well-known/oauth-authorization-server", nil).StatusCode).To(Equal(http.StatusOK))
+		Expect(asked).To(BeZero())
+		Expect(do(http.MethodGet, "/authorize?"+request().Encode(), nil).StatusCode).To(Equal(http.StatusOK))
+		Expect(server.Ready(context.Background())).To(Succeed())
+
+		unreachable = errors.New("the vault is closed")
+		Expect(do(http.MethodGet, "/authorize?"+request().Encode(), nil).StatusCode).To(BeNumerically(">=", 500))
+		Expect(server.Ready(context.Background())).To(MatchError(ContainSubstring("the vault is closed")))
+		Expect(do(http.MethodPost, "/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"x"}, "client_id": {claude}}).StatusCode).To(Equal(http.StatusBadRequest))
+		unreachable, secret = nil, ""
+		Expect(server.Ready(context.Background())).To(MatchError(ContainSubstring("no ID or secret")))
+	})
+
 	DescribeTable("does not start with options that are wrong", func(change func(*signin.Options)) {
 		change(&options)
 		_, err := signin.New(options)

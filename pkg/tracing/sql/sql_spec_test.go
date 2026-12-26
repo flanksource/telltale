@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/gomega/gstruct"
 	"gorm.io/gorm"
 
+	"github.com/flanksource/commons-db/connection/sqlobserve"
 	"github.com/flanksource/commons-db/db"
 	"github.com/flanksource/commons-db/models"
 	"github.com/flanksource/commons-db/query"
@@ -128,6 +129,26 @@ var _ = Describe("sql trace kind", func() {
 	It("stores only the statements that ran at least as long as its minimum duration", func() {
 		Expect(capture(`{"connections": ["events-db"], "minDuration": "1h"}`, func() { read("events-db", "SELECT id FROM events") })).To(BeEmpty())
 	})
+
+	It("stores and summarizes only statements matching both the table and type filters", func() {
+		const selectEvents = "SELECT id FROM events"
+		const deleteJobs = "DELETE FROM jobs WHERE id = 1"
+		info := captureSession(`{"connections":["events-db"],"tables":["EVENTS","jobs"],"types":["SELECT","DELETE"]}`, func() {
+			for _, statement := range []string{selectEvents, "SELECT id FROM notes", "UPDATE events SET message = 'two'", deleteJobs} {
+				sqlobserve.PublishSQL(sqlobserve.Statement{Connection: "events-db", SQL: statement})
+			}
+		})
+		Expect(env.Rows(info)).To(ConsistOf(HaveKeyWithValue("sql", selectEvents), HaveKeyWithValue("sql", deleteJobs)))
+		Expect(tracingtest.Summary(info).Report).To(HaveKeyWithValue("byOp", map[string]any{"SELECT": float64(1), "DELETE": float64(1)}))
+	})
+
+	DescribeTable("rejects invalid or inapplicable SQL capture filters", func(params, field string) {
+		Expect(pgproxy.UnifiedKind(nil).ValidateParams(json.RawMessage(params))).To(MatchError(ContainSubstring(field)))
+	},
+		Entry("a blank table name", `{"tables":[" "]}`, "tables must not include a blank name"),
+		Entry("an unknown statement type", `{"types":["WHATEVER"]}`, "types contains unknown statement type"),
+		Entry("a proxy table filter", `{"target":{"seam":"proxy"},"tables":["events"]}`, "tables and types apply to the self and agent seams"),
+	)
 
 	It("masks secrets written into a statement", func() {
 		rows := capture(`{"connections": ["*"]}`, func() { read("events-db", "SELECT id FROM events WHERE message <> 'password=hunter2'") })

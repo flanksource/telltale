@@ -99,26 +99,25 @@ function addKind(catalog: ArmCatalog, draft: ArmDraft, kind: Kind, patch: Captur
   return addCapture(draft, kind, withOnlyAgent(kind, patch, offering, deployed));
 }
 
-function CatalogCard({ title, summary, detail, icon, armed, cost, action }: {
-  title: string; summary: string; detail: string; icon: ReactNode; armed: number; cost?: string; action: ReactNode;
+function CatalogCard({ title, summary, icon, armed, cost, action }: {
+  title: string; summary: string; icon: ReactNode; armed: number; cost?: string; action: ReactNode;
 }) {
   return (
-    <div className={cn("relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg border p-3", armed ? "border-primary/40 bg-primary/5" : "border-border bg-card")}>
+    <div className={cn("relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 rounded-md border px-2.5 py-2", armed ? "border-primary/40 bg-primary/5" : "border-border bg-card")}>
       {armed > 0 && (
         <span aria-label={`${armed} armed`} className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground shadow-sm">{armed}</span>
       )}
-      <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-md", armed ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
+      <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-md", armed ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
         {icon}
       </span>
-      <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
-        {title}
-        {cost && <Badge tone="warning" variant="soft" size="xs">{cost}</Badge>}
-      </p>
-      {action}
-      <div className="col-span-2 col-start-2 space-y-0.5">
-        <p className="text-xs text-muted-foreground">{summary}</p>
-        <p className="text-[11px] text-muted-foreground">{detail}</p>
+      <div className="min-w-0">
+        <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium leading-5">
+          {title}
+          {cost && <Badge tone="warning" variant="soft" size="xs">{cost}</Badge>}
+        </p>
+        <p className="truncate text-xs text-muted-foreground" title={summary}>{summary}</p>
       </div>
+      {action}
     </div>
   );
 }
@@ -138,7 +137,6 @@ function KindCard({ catalog, kind, draft, onChange }: { kind: Kind } & Omit<Step
   return (
     <>
       <CatalogCard title={kind.title} summary={kind.summary} armed={armed} cost={kind.cost}
-        detail={kind.seams.map(seam => SEAMS[seam].label).join(" · ")}
         icon={<CaptureIcon kind={kind.name} className="size-5" />}
         action={catalog.scope
           ? <Button size="sm" variant="outline" aria-label={`Add ${kind.title}`} onClick={() => add({})}><UiAdd className="mr-1" /> {armed ? "Add another" : "Add"}</Button>
@@ -169,7 +167,6 @@ function BackendCard({ catalog, backend, draft, onChange }: { backend: CaptureBa
   items.push({ label: backend.provider === "k8s" ? SERVER_KUBECONFIG : "Choose later", title: "", onSelect: () => add() });
   return (
     <CatalogCard title={backend.title} summary={backend.summary} armed={armed}
-      detail={kind ? SEAMS.host.label : unavailable}
       icon={<CaptureIcon kind={backend.kind} provider={backend.provider} className="size-5" />}
       action={kind
         ? <DropdownMenu trigger={addButton({ title: backend.title, armed })} align="right" menuLabel={`Where ${backend.title} reads from`} items={items} />

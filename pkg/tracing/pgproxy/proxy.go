@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -90,10 +89,8 @@ func (p *proxy) childEnv() (map[string]string, error) {
 
 	if len(p.params.Export) > 0 {
 		env := map[string]string{}
-		for _, name := range append(slices.Clone(p.params.Export), p.params.Env) {
-			if name != "" {
-				env[name] = rewritten.String()
-			}
+		for _, name := range p.params.ExportNames() {
+			env[name] = rewritten.String()
 		}
 		return env, nil
 	}
