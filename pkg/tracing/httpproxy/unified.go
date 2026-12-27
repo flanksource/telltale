@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"maps"
 	"time"
 
+	"github.com/flanksource/clicky/rpc"
 	dbcontext "github.com/flanksource/commons-db/context"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
 	"github.com/flanksource/telltale/pkg/agentclient"
@@ -19,9 +21,8 @@ import (
 
 type UnifiedParams struct {
 	Params
-	Direction     tracehttp.Direction `json:"direction,omitempty" clicky:"title=Direction,desc=Incoming requests outgoing clients or both"`
+	Direction     tracehttp.Direction `json:"direction,omitempty" clicky:"title=Direction,desc=Incoming requests outgoing clients or both" seams:"self,agent"`
 	Features      []string            `json:"features,omitempty" clicky:"title=Features,desc=HTTP features to observe" seams:"self,agent"`
-	DedupWindow   string              `json:"dedupWindow,omitempty" clicky:"title=Dedup window,desc=Store identical exchanges only once within this duration"`
 	dedupDuration time.Duration
 }
 
@@ -58,6 +59,9 @@ func (p *UnifiedParams) Validate() error {
 		p.dedupDuration = value
 	}
 	if p.Target.Seam == target.Proxy {
+		if p.Direction != "" {
+			return errors.New("direction applies to HTTP on an agent or in telltale")
+		}
 		return errors.Join(p.Options.Validate(), p.validatePolicies())
 	}
 	if p.configured() || len(p.Policies) > 0 {
@@ -78,6 +82,25 @@ func (u unified) AgentAvailable(probe string, t target.Target) (bool, error) {
 	return u.self.AgentAvailable(probe, t)
 }
 func (unified) Params() UnifiedParams { return DefaultParams() }
+
+func (unified) DescribeSchema(schema *rpc.OpenAPISchema) {
+	inactive := func(field *rpc.OpenAPISchema) *rpc.OpenAPISchema {
+		copy := *field
+		copy.Extensions = map[string]any{"const": "", "x-hidden": true}
+		return &copy
+	}
+	exports := *schema.Properties["export"]
+	exports.Properties = maps.Clone(exports.Properties)
+	exports.Properties["ca"] = inactive(exports.Properties["ca"])
+	schema.Extensions["allOf"] = []any{map[string]any{
+		"if": map[string]any{
+			"required": []string{"mode"}, "properties": map[string]any{"mode": map[string]any{"const": ModeMITM}},
+		},
+		"else": map[string]any{"properties": map[string]any{
+			"upstreamCA": inactive(schema.Properties["upstreamCA"]), "export": &exports,
+		}},
+	}}
+}
 
 // ProxyKind is the `http` kind armed on its proxy seam (ProxyPreset).
 const ProxyKind = "http_proxy"

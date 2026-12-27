@@ -52,7 +52,7 @@ describe("workspace routes", () => {
     expect(matchRoute("/records/run-1/http/%E0%A4%A")).toEqual({ page: "notFound", pathname: "/records/run-1/http/%E0%A4%A" });
   });
 
-  it("lists advertised agent probes and seeds a capture for the selected agent", async () => {
+  it("arms a capture on the agent whose card opens the wizard", async () => {
     const fetchMock = vi.fn((url: string, init?: RequestInit) => {
       if (url === "/api/agents") return Promise.resolve(json([{
         agentId: "worker-1", service: "worker", connected: true, group: "other", runtime: { lang: "go", version: "1.26" },
@@ -69,14 +69,13 @@ describe("workspace routes", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderAt("/agents");
     expect(await screen.findByText("worker-1")).toBeInTheDocument();
-    const probe = screen.getByRole("link", { name: /HTTP traffic/ });
-    expect(probe).toHaveAttribute("href", "/arm/worker-1/http");
-    fireEvent.click(probe);
-    // The probe's link opens on Captures with that probe armed on that agent; the rest needs nothing.
-    for (let step = 0; step < 3; step++) fireEvent.click(await screen.findByRole("button", { name: /Next/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Arm capture" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add HTTP" }));
+    // An agent-scoped wizard has no Process step: Captures, Window, Review.
+    for (let step = 0; step < 2; step++) fireEvent.click(await screen.findByRole("button", { name: /Next/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Start run/ }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/traces", expect.objectContaining({
-      method: "POST", body: JSON.stringify({ traces: { http: { enabled: true, mode: "connect", target: { seam: "agent", agent: "worker-1" } } } }),
+      method: "POST", body: JSON.stringify({ traces: { http: { enabled: true, target: { seam: "agent", agent: "worker-1" } } } }),
     })));
   });
 

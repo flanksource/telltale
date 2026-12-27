@@ -6,6 +6,7 @@ import (
 	"github.com/flanksource/clicky"
 	"github.com/flanksource/clicky/rpc"
 	"github.com/flanksource/telltale/internal/otelreceiver"
+	"github.com/flanksource/telltale/internal/recording"
 	"github.com/flanksource/telltale/internal/server"
 	"github.com/flanksource/telltale/internal/storage"
 	"github.com/flanksource/telltale/pkg/datadir"
@@ -28,9 +29,14 @@ func NewRoot(version string) *cobra.Command {
 	clicky.BindAllFlags(root.PersistentFlags(), "format")
 	root.PersistentFlags().String(sessionStoreFlag, "", "Redis or Valkey connection:// reference for trace session state")
 	options := server.Options{Root: root, Version: version, Host: "localhost", Port: 8080, WebDirectory: "webapp", OTLP: otelreceiver.DefaultOptions()}
+	recorder := recording.Options{Version: version}
 	serve := &cobra.Command{
 		Use: "serve", Short: "Start the HTTP API and web UI", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if recorder.Socket != "" {
+				recorder.DataDir = options.DataDir
+				return recording.Serve(cmd.Context(), recorder)
+			}
 			var err error
 			if options.ConfigDirs, err = datadir.ConfigDirs(); err != nil {
 				return err
@@ -41,6 +47,8 @@ func NewRoot(version string) *cobra.Command {
 			return server.Run(cmd.Context(), options)
 		},
 	}
+	serve.Flags().StringVar(&recorder.Socket, "socket", "", "Serve only the recording API on a private Unix socket")
+	recorder.BindLimits(serve.Flags())
 	serve.Flags().StringVar(&options.Host, "host", options.Host, "API bind address")
 	serve.Flags().IntVar(&options.Port, "port", options.Port, "API port (0 selects a free port)")
 	serve.Flags().BoolVar(&options.Dev, "dev", false, "Start Vite with local Clicky UI source and HMR")

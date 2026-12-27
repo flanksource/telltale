@@ -17,6 +17,7 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("base6
 let miniflare: Miniflare;
 let asked: URLSearchParams;
 let email = "ada@acme.com";
+let open = true;
 const sent: { url: string; authorization: string | null }[] = [];
 
 const policy = {
@@ -49,6 +50,8 @@ async function outside(request: Request): Promise<Response> {
     }
     case client:
       return Response.json({ client_id: client, client_name: "Claude", redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], token_endpoint_auth_method: "none" });
+    case "https://1password.example.com/":
+      return Response.json({ open });
     case "https://docs.example.com/mcp":
       sent.push({ url: request.url, authorization: request.headers.get("authorization") });
       return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
@@ -57,7 +60,8 @@ async function outside(request: Request): Promise<Response> {
 }
 
 beforeAll(async () => {
-  miniflare = new Miniflare({
+  const gateway: WorkerOptions = {
+    name: "gateway",
     modules: [
       { type: "ESModule", path: "mcp.js", contents: readFileSync(at("../dist/mcp.js"), "utf8") },
       { type: "CompiledWasm", path: "mcp.wasm", contents: readFileSync(at("../dist/mcp.wasm")) },
@@ -65,12 +69,26 @@ beforeAll(async () => {
     ],
     compatibilityDate: "2026-07-01",
     bindings: {
-      SIGN_IN: JSON.stringify({ address, provider: { name: "google", issuer: google, client_id: "the-client", secret: "GOOGLE", require: { hd: "acme.com" } } }),
-      GOOGLE: "the-secret",
+      SIGN_IN: JSON.stringify({ address, provider: { name: "google", issuer: google, client_id: "op://gateway/google/id", secret: "op://gateway/google/secret", require: { hd: "acme.com" } } }),
     },
     d1Databases: { DB: "sign-in" },
+    serviceBindings: { ONEPASSWORD: { name: "onepassword", entrypoint: "OnePassword" } },
     outboundService: outside,
-  } satisfies WorkerOptions);
+  };
+  // test/onepassword.test.ts has the real one.
+  const onepassword: WorkerOptions = {
+    name: "onepassword", modules: true, compatibilityDate: "2026-07-01", outboundService: outside,
+    script: `import { WorkerEntrypoint } from "cloudflare:workers";
+      const vault = { "op://gateway/google/id": "the-client", "op://gateway/google/secret": "the-secret" };
+      export class OnePassword extends WorkerEntrypoint {
+        async read(reference) {
+          if (!(await (await fetch("https://1password.example.com/")).json()).open) throw new Error("the vault is closed");
+          return vault[reference];
+        }
+      }
+      export default { fetch: () => new Response(null, { status: 404 }) };`,
+  };
+  miniflare = new Miniflare({ workers: [gateway, onepassword] });
   const database = await miniflare.getD1Database("DB");
   for (const statement of readFileSync(at("../dist/mcp.sql"), "utf8").replace(/^--.*$/gm, "").split(";")) {
     if (statement.trim()) await database.prepare(statement).run();
@@ -89,11 +107,15 @@ const call = (name: string, token?: string) =>
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(token && { authorization: `Bearer ${token}` }) },
   });
 
-async function signIn() {
+function authorize() {
   const query = new URLSearchParams({
     client_id: client, redirect_uri: redirect, response_type: "code", state: "s", code_challenge: sha256("a-verifier"), code_challenge_method: "S256", resource: `${address}/docs/mcp`,
   });
-  const page = await ask(`/authorize?${query}`);
+  return ask(`/authorize?${query}`);
+}
+
+async function signIn() {
+  const page = await authorize();
   const text = await page.text();
   expect([page.status, text]).toEqual([200, expect.stringContaining("Let Claude use docs as you?")]);
   const cookie = page.headers.get("set-cookie")!.split(";")[0];
@@ -134,6 +156,21 @@ it("takes an app from a 401 to a tool, by way of Google", async () => {
   expect((await refresh(first.refresh_token)).status).toBe(400);
   const ended = await call("search", second.access_token);
   expect([ended.status, ended.headers.get("www-authenticate")]).toEqual([401, expect.stringContaining("resource_metadata")]);
+});
+
+it("goes on for those who are signed in while 1Password is out of reach", async () => {
+  const back = new URL((await signIn()).headers.get("location")!);
+  const code = { grant_type: "authorization_code", client_id: client, redirect_uri: redirect, code: back.searchParams.get("code")!, code_verifier: "a-verifier" };
+  const { access_token, refresh_token } = await (await ask("/token", form(code))).json();
+  open = false;
+  try {
+    expect(await (await call("search", access_token)).json()).toHaveProperty("result");
+    expect((await ask("/token", form({ grant_type: "refresh_token", client_id: client, refresh_token }))).status).toBe(200);
+    expect((await authorize()).status).toBe(502);
+    expect((await ask("/health")).status).toBe(500);
+  } finally {
+    open = true;
+  }
 });
 
 it("lets nobody in whom no policy names", async () => {

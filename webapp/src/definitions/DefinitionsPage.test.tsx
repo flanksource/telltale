@@ -23,7 +23,7 @@ beforeAll(async () => { await import("./DefinitionsPage"); }, 30000);
 function renderAt(path: string) {
   function Harness() {
     const router = useMemoryRouter(path);
-    return <RouterProvider adapter={router}><output data-testid="path">{router.pathname}</output><SlotHost><AppRoutes /></SlotHost></RouterProvider>;
+    return <RouterProvider adapter={router}><output data-testid="path">{router.pathname}{router.search}</output><SlotHost><AppRoutes /></SlotHost></RouterProvider>;
   }
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Harness /></QueryClientProvider>);
 }

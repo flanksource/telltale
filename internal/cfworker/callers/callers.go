@@ -43,10 +43,6 @@ func People() (*signin.Options, error) {
 	if err := json.Unmarshal([]byte(raw), &set, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("SIGN_IN: %w", err)
 	}
-	secret, err := cfworker.Secret(set.Provider.Secret)
-	if err != nil {
-		return nil, fmt.Errorf("SIGN_IN: %w", err)
-	}
 	connector, err := d1.OpenConnector("DB")
 	if err != nil {
 		return nil, fmt.Errorf("DB: %w", err)
@@ -54,8 +50,16 @@ func People() (*signin.Options, error) {
 	return &signin.Options{
 		Address: set.Address, Database: sql.OpenDB(connector), Log: cfworker.Log[signin.Entry],
 		Provider: signin.Provider{
-			Name: set.Provider.Name, Issuer: set.Provider.Issuer, ClientID: set.Provider.ClientID, Secret: strings.TrimSpace(secret),
-			Require: set.Provider.Require, Documents: cfworker.Keys{}, Transport: cfworker.Outside{},
+			Name: set.Provider.Name, Issuer: set.Provider.Issuer, Require: set.Provider.Require,
+			Client: func(context.Context) (string, string, error) {
+				id, err := cfworker.Value(set.Provider.ClientID)
+				if err != nil {
+					return "", "", err
+				}
+				secret, err := cfworker.Secret(set.Provider.Secret)
+				return id, strings.TrimSpace(secret), err
+			},
+			Documents: cfworker.Keys{}, Transport: cfworker.Outside{},
 		},
 	}, nil
 }

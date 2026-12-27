@@ -4,6 +4,7 @@ import { Button, JsonSchemaForm, Loading, Select, type JsonSchemaFormError, type
 import { UiLoader } from "@flanksource/clicky-ui/icons";
 import { createOperationsApiClient, InlineError, useOperationLookupFetcher } from "@flanksource/clicky-ui/rpc";
 import { useDefinitions } from "../definitions/api";
+import { applicableStartValues } from "../arm/model";
 import { StartDefinitionForm } from "../definitions/StartDefinitionForm";
 import { fetchStartForm, startRun, StartRunError, type RunTraces, type StartForm, type StartRequest } from "./api";
 
@@ -42,13 +43,13 @@ function StartRunFields({ form, onStarted, agent, probe, initialParams }: StartR
       className="space-y-3"
       onSubmit={event => {
         event.preventDefault();
-        start.mutate(value);
+        start.mutate(applicableStartValues(form, value));
       }}
     >
       <JsonSchemaForm
         schema={form.schema as JsonSchemaObject}
         value={value}
-        onChange={setValue}
+        onChange={next => setValue(applicableStartValues(form, next))}
         {...(lookupFetcher ? { lookupFetcher } : {})}
         errors={fieldErrors}
         hiddenKeys={["definition"]}

@@ -11,6 +11,7 @@ interface AgentIdentity {
 export interface Agent extends AgentIdentity {
   connected: true;
   service: string;
+  allowMutation?: boolean;
   runtime: { lang: string; version: string };
   labels: Record<string, string>;
   probes: { name: string; title: string; mutates?: boolean; checkpoints?: boolean }[];

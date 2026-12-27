@@ -24,4 +24,6 @@ For the Go SDK with its commons-db adapter, `self` selects the application's own
 telltale run sql --agent AGENT_ID --connections self --duration 30s
 ```
 
+For agent and self captures, use **Tables** in the Arm form or `--tables orders` to match any referenced table by its unqualified name. Names are case insensitive. Use **Statement types** or `--types SELECT,UPDATE` to keep any selected type. A statement must match both filters when both are set. Telltale applies these filters before storing and summarizing the statements received from the probe.
+
 <KindReference kind="sql" />

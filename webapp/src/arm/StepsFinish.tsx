@@ -14,9 +14,10 @@ const STOPS: { id: StopMode; label: string }[] = [
   { id: "manual", label: "When I stop it" },
 ];
 
-/** Step 4: how long the run records and how often it checkpoints. */
-export function WindowStep({ draft, onChange, errors }: StepProps) {
+/** How long the run records and how often it checkpoints. */
+export function WindowStep({ catalog, draft, onChange, errors }: StepProps) {
   const setWindow = (patch: Partial<ArmDraft["window"]>) => onChange({ ...draft, window: { ...draft.window, ...patch } });
+  const stops = catalog.scope ? STOPS.filter(stop => stop.id !== "exit") : STOPS;
   return (
     <div className="space-y-4">
       <Field label="Stop">
@@ -25,7 +26,7 @@ export function WindowStep({ draft, onChange, errors }: StepProps) {
           size="sm"
           value={draft.window.stop}
           onChange={stop => setWindow({ stop })}
-          options={STOPS.map(stop => (stop.id === "exit" && draft.run.mode === "none" ? { ...stop, disabled: true, title: "The run has no process of its own" } : stop))}
+          options={stops.map(stop => (stop.id === "exit" && draft.run.mode === "none" ? { ...stop, disabled: true, title: "The run has no process of its own" } : stop))}
         />
       </Field>
       <div className="grid gap-3 @xl:grid-cols-2">
@@ -38,7 +39,7 @@ export function WindowStep({ draft, onChange, errors }: StepProps) {
           <InputField id="arm-every" value={draft.window.every} onChange={every => setWindow({ every })} placeholder="10s" invalid={!!errorAt(errors, "/every")} />
         </Field>
       </div>
-      {draft.source?.kind === "captures" && (
+      {!catalog.scope && draft.source?.kind === "captures" && (
         <Checkbox checked={draft.window.facets} onChange={facets => setWindow({ facets })} label="Read each process's open files, sockets and environment into the process tree" />
       )}
     </div>
@@ -65,14 +66,20 @@ function ReviewRows({ catalog, draft }: { catalog: ArmCatalog; draft: ArmDraft }
 
 const STEP_LABEL: Record<StepId, string> = { source: "Start from", captures: "Captures", process: "Process", window: "Window", review: "Review" };
 
-/** Step 5: the request, the CLI line, and Start; a refusal names the step that owns each field. */
-export function ReviewStep({ catalog, draft, onFix, onStarted }: { catalog: ArmCatalog; draft: ArmDraft; onFix: (step: StepId, errors: DraftError[]) => void; onStarted: (run: RunTraces) => void }) {
+/** The request, CLI line, and Start. A refusal links to the step that can fix it. */
+export function ReviewStep({ catalog, draft, steps, onFix, onStarted }: {
+  catalog: ArmCatalog;
+  draft: ArmDraft;
+  steps: StepId[];
+  onFix: (step: StepId, errors: DraftError[]) => void;
+  onStarted: (run: RunTraces) => void;
+}) {
   const queryClient = useQueryClient();
   const request = buildStartRequest(draft, catalog.kinds);
   const cli = cliEquivalent(draft, catalog.kinds);
   const start = useMutation({
     mutationFn: async () => {
-      const local = validate(draft, catalog.kinds);
+      const local = validate(draft, catalog.kinds, catalog.agents);
       if (local.length) throw new StartRunError(local);
       return startRun(request);
     },
@@ -108,7 +115,7 @@ export function ReviewStep({ catalog, draft, onFix, onStarted }: { catalog: ArmC
               return (
                 <li key={error.instancePath + error.message} className="flex flex-wrap items-center gap-2">
                   {error.instancePath && <code className="text-xs">{error.instancePath}</code>} {error.message}
-                  {step && <Button size="sm" variant="outline" onClick={() => onFix(step, refused)}>Fix in {STEP_LABEL[step]}</Button>}
+                  {step && steps.includes(step) && <Button size="sm" variant="outline" onClick={() => onFix(step, refused)}>Fix in {STEP_LABEL[step]}</Button>}
                 </li>
               );
             })}
