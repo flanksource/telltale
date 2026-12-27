@@ -114,7 +114,7 @@ func (v *Vault) holds(c *holder.Case) bool {
 
 // refuse records a refusal once, unless it can still change.
 func (v *Vault) refuse(ctx context.Context, c *holder.Case, reason error) error {
-	if errors.Is(reason, holder.ErrWait) || !(v.holds(c) || c.Request.Body.Executor == v.Node.Signer.Name) || slices.ContainsFunc(c.State.Refusals, func(r *vault.Record[vault.Refusal]) bool {
+	if errors.Is(reason, holder.ErrWait) || (!v.holds(c) && c.Request.Body.Executor != v.Node.Signer.Name) || slices.ContainsFunc(c.State.Refusals, func(r *vault.Record[vault.Refusal]) bool {
 		return r.By == v.Node.Signer.Name && r.Body.Request == c.Request.ID
 	}) {
 		return nil
