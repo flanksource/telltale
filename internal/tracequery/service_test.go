@@ -55,7 +55,17 @@ var _ = Describe("trace source dispatch", func() {
 					_, _ = fmt.Fprint(w, `{"aggregations":{"__clicky_values":{"buckets":[{"key":"trace","doc_count":1}]},"__clicky_total":{"value":1}}}`)
 					return
 				}
-				_, _ = fmt.Fprintf(w, `{"hits":{"total":{"value":1,"relation":"eq"},"hits":[{"_index":"spans","_id":"span","_source":{"@timestamp":%q,"trace_id":"trace","span_id":"span","service":"checkout","operation":"order","duration_ms":0.25},"sort":[%d,"span"]}]}}`, at.Format(time.RFC3339Nano), at.UnixMilli())
+				keys := map[string]any{"@timestamp": at.UnixMilli(), "trace_id": "trace", "span_id": "span"}
+				var sorted []any
+				for _, key := range body["sort"].([]any) {
+					for field := range key.(map[string]any) {
+						sorted = append(sorted, keys[field])
+					}
+				}
+				Expect(json.NewEncoder(w).Encode(map[string]any{"hits": map[string]any{"total": map[string]any{"value": 1, "relation": "eq"}, "hits": []any{map[string]any{
+					"_index": "spans", "_id": "span", "sort": sorted, "matched_queries": []string{"0"},
+					"_source": map[string]any{"@timestamp": at.Format(time.RFC3339Nano), "trace_id": "trace", "span_id": "span", "service": "checkout", "operation": "order", "duration_ms": 0.25},
+				}}}})).To(Succeed())
 			default:
 				http.NotFound(w, r)
 			}

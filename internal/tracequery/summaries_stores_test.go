@@ -84,8 +84,7 @@ var _ = Describe("reading trace summaries from stores", func() {
 		Expect(ids).To(Equal([]string{"trace-t"}))
 		Expect(reader.total).To(Equal(5), "the 3 spans of the trace in the receiver and the 2 in the run, not the window's thousands")
 
-		got, err := service.Search(ctx, request)
-		Expect(err).NotTo(HaveOccurred())
+		got := search(service, request)
 		Expect(got).To(Equal(searchedSpans(service, request)))
 		Expect(got.Traces).To(HaveExactElements(And(HaveField("TraceID", "trace-t"), HaveField("SpanCount", 5), HaveField("Errors", 1))))
 		outside, err := service.Search(ctx, windowed(at, Request{TraceID: "trace-out"}))
@@ -105,8 +104,7 @@ var _ = Describe("reading trace summaries from stores", func() {
 			writeRun(ctx, dir, "run-b", "b-spans", at, []sdk.Span{span("trace-d", "s1", 5), span("trace-d", "s3", 5)})
 			service := Service{DataDir: dir}
 			request := windowed(at, Request{})
-			got, err := service.Search(ctx, request)
-			Expect(err).NotTo(HaveOccurred())
+			got := search(service, request)
 			Expect(got).To(Equal(searchedSpans(service, request)))
 			Expect(got.Traces).To(HaveExactElements(And(HaveField("TraceID", "trace-d"), HaveField("SpanCount", 3))))
 		})
