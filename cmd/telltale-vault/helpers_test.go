@@ -62,7 +62,7 @@ func (w *world) again(ctx context.Context, name string) {
 // brings it back.
 func (w *world) hideDigest(ctx context.Context, c *cloud) (back func()) {
 	GinkgoHelper()
-	trail := awsfront.Trail{Account: c.Account, Name: c.Bucket[:len(c.Bucket)-len("-logs")], Bucket: c.Bucket}
+	trail := awsfront.Trail{Account: c.Account, Name: c.trail(), Bucket: c.Bucket}
 	var object string
 	Eventually(func() (err error) { object, err = w.front.Digest(ctx, trail, time.Now()); return err }, "5s", "200ms").Should(Succeed())
 	restore := must(w.front.Withhold(ctx, trail, object))

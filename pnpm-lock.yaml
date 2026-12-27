@@ -75,8 +75,8 @@ importers:
         specifier: ^3.0.318
         version: 3.0.318(react@19.3.1)(zod@4.6.7)
       '@flanksource/clicky-ui':
-        specifier: 0.3.106
-        version: 0.3.106(@ai-sdk/react@3.0.318(react@19.3.1)(zod@4.6.7))(@tanstack/react-query@5.104.5(@types/react@19.3.0)(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ai@6.0.315(zod@4.6.7))(monaco-editor@0.48.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.10.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@17.0.2)(react@19.3.1)(redux@5.0.1))(tailwindcss@4.3.3)(yjs@13.6.33)
+        specifier: 0.3.124
+        version: 0.3.124(@ai-sdk/react@3.0.318(react@19.3.1)(zod@4.6.7))(@tanstack/react-query@5.104.5(@types/react@19.3.0)(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ai@6.0.315(zod@4.6.7))(monaco-editor@0.48.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.10.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@17.0.2)(react@19.3.1)(redux@5.0.1))(tailwindcss@4.3.3)(yjs@13.6.33)
       '@monaco-editor/react':
         specifier: ^4.7.0
         version: 4.7.0(monaco-editor@0.48.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -248,8 +248,8 @@ packages:
   '@emnapi/wasi-threads@2.2.0':
     resolution: {integrity: sha512-JP7OYH38Q7+pyTAe14raZHLQIK7BDKbdwji+Xi3pcd/6QkJYQH3SX4wu6EplGrGJWRepoNzedfm0G3B9Z4e9Rw==}
 
-  '@flanksource/clicky-ui@0.3.106':
-    resolution: {integrity: sha512-YERpZgs5Xv5iQaEEA85VBNeC+IApMtSwkwKMFnROJ3Yx+W8NOYRDRtO8+r7JehwauaZMgMNEZT8IoWaeR951fQ==}
+  '@flanksource/clicky-ui@0.3.124':
+    resolution: {integrity: sha512-8NECLDFv3eswzpw5YFAOt5X4jWccRNOUdGXBPC8h5vcMsu1zH23lLI5o5MyIWYzPtUOKXxjiM5S3pWEUXEldJw==}
     peerDependencies:
       '@ai-sdk/react': ^3.0.0
       '@mdxeditor/editor': ^4.0.4
@@ -2304,7 +2304,7 @@ snapshots:
       tslib: 2.9.1
     optional: true
 
-  '@flanksource/clicky-ui@0.3.106(@ai-sdk/react@3.0.318(react@19.3.1)(zod@4.6.7))(@tanstack/react-query@5.104.5(@types/react@19.3.0)(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ai@6.0.315(zod@4.6.7))(monaco-editor@0.48.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.10.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@17.0.2)(react@19.3.1)(redux@5.0.1))(tailwindcss@4.3.3)(yjs@13.6.33)':
+  '@flanksource/clicky-ui@0.3.124(@ai-sdk/react@3.0.318(react@19.3.1)(zod@4.6.7))(@tanstack/react-query@5.104.5(@types/react@19.3.0)(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(ai@6.0.315(zod@4.6.7))(monaco-editor@0.48.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.10.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@17.0.2)(react@19.3.1)(redux@5.0.1))(tailwindcss@4.3.3)(yjs@13.6.33)':
     dependencies:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/commands': 6.11.1

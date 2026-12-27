@@ -49,6 +49,13 @@ func (f *Front) serveKeys(w http.ResponseWriter, r *http.Request) {
 
 // identityToken is GetWebIdentityToken with the claims that AWS documents.
 func (f *Front) identityToken(w http.ResponseWriter, c *call) {
+	f.mu.Lock()
+	federated := f.federated[c.session.account]
+	f.mu.Unlock()
+	if !federated {
+		f.refuse(w, c, "OutboundWebIdentityFederationDisabledException", "outbound federation is off")
+		return
+	}
 	now := time.Now()
 	about := map[string]any{"aws_account": c.session.account, "source_region": Region, "principal_id": c.session.role}
 	if m := c.session.machine; m != nil {

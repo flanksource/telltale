@@ -74,6 +74,7 @@ var _ = Describe("the emulated AWS", Ordered, func() {
 		DeferCleanup(emulator.Stop)
 		front, err = awsfront.New(emulator.URL)
 		Expect(err).NotTo(HaveOccurred())
+		front.Federate(account)
 		DeferCleanup(front.Close)
 		front.Launch(awsfront.Machine{ID: machine, Account: account, Role: role, PCRs: pcrs}, access)
 		vault = front.Config(access)

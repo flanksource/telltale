@@ -32,20 +32,21 @@ import (
 	trailtypes "github.com/aws/aws-sdk-go-v2/service/cloudtrail/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	"github.com/aws/aws-sdk-go-v2/service/kms"
-	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"sigs.k8s.io/yaml"
+
+	cloudaws "github.com/flanksource/commons-db/cloud/aws"
+	"github.com/flanksource/commons/http/middlewares/awssigv4"
 
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/attest"
 	"github.com/flanksource/telltale/pkg/vault/client"
 	"github.com/flanksource/telltale/pkg/vault/ledger"
 	"github.com/flanksource/telltale/pkg/vault/policy"
+	"github.com/flanksource/telltale/pkg/vault/provision"
 	"github.com/flanksource/telltale/pkg/vault/service"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/authority"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/awsfront"
@@ -137,6 +138,8 @@ type cloud struct {
 	name     string
 	instance string
 	access   string
+	share    []byte
+	made     provision.AWS
 }
 
 // world is two organizations with everything that they run.
@@ -294,43 +297,45 @@ func (w *world) stop(name string) string {
 	return p.output.String()
 }
 
-// launch makes everything in AWS that a vault needs, as its operator would.
+// launch has the template make everything in AWS that a vault needs, and starts its
+// machine. MiniStack can't make a trail from a template, and leaves out what a
+// bucket locks, so that is made here.
 func (w *world) launch(ctx context.Context, name, account string) {
 	GinkgoHelper()
 	short := name[strings.Index(name, "/")+1:]
 	config := w.front.Config(account)
-	arn := func(service, region, rest string) string {
-		return fmt.Sprintf("arn:aws:%s:%s:%s:%s", service, region, account, rest)
-	}
-	c := &cloud{name: name, access: "ASIA" + strings.ToUpper(strings.ReplaceAll(short, "-", "")), AWS: vault.AWS{Account: account, Region: awsfront.Region, Issuer: w.front.Issuer, Role: arn("iam", "", "role/"+short), ObserverRole: arn("iam", "", "role/observer"), Bucket: short + "-logs"}}
+	credentials := awssigv4.NewStaticCredentialsProvider(awssigv4.Credentials{AccessKeyID: account, SecretAccessKey: "test"})
+	session := must(cloudaws.NewSession(cloudaws.SessionOptions{Region: awsfront.Region, Credentials: credentials, ServiceEndpoints: map[string]string{
+		cloudaws.ServiceSTS: w.front.URL, cloudaws.ServiceIAM: w.front.URL, cloudaws.ServiceKMS: w.front.URL, cloudaws.ServiceCloudFormation: w.front.URL}}))
+	example := must(policy.Decode(must(os.ReadFile("../../examples/vault/partner-deploy.yaml"))))
+	a := provision.AWS{Session: session, Stack: "telltale-vault-" + short, Need: must(provision.Needs(short, example))}
+	plan := must(a.Plan(ctx))
+	Expect(plan.Issuer).To(BeEmpty())
+	made := must(a.Apply(ctx, plan))
+	again := must(a.Plan(ctx))
+	Expect(again.Issuer).To(Equal(w.front.Issuer))
+	Expect(again.Stack.Changes).To(BeEmpty())
+	c := &cloud{name: name, access: "ASIA" + strings.ToUpper(strings.ReplaceAll(short, "-", "")), AWS: made.AWS, share: made.ShareKey, made: a}
 	w.clouds[name] = c
 
 	started := must(ec2.NewFromConfig(config).RunInstances(ctx, &ec2.RunInstancesInput{ImageId: aws.String("ami-12345678"), InstanceType: ec2types.InstanceTypeM5Large, MinCount: aws.Int32(1), MaxCount: aws.Int32(1), MetadataOptions: &ec2types.InstanceMetadataOptionsRequest{HttpTokens: ec2types.HttpTokensStateRequired}}))
 	c.instance = *started.Instances[0].InstanceId
 	w.front.Launch(awsfront.Machine{ID: c.instance, Account: account, Role: c.Role, PCRs: release}, c.access)
 
-	created := must(kms.NewFromConfig(config).CreateKey(ctx, &kms.CreateKeyInput{KeySpec: kmstypes.KeySpecEccNistP256, KeyUsage: kmstypes.KeyUsageTypeKeyAgreement, Policy: aws.String(c.keyPolicy(true)), BypassPolicyLockoutSafetyCheck: true}))
-	c.Key = *created.KeyMetadata.Arn
-
-	store := w.front.S3(account)
-	must(store.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: &c.Bucket, ObjectLockEnabledForBucket: aws.Bool(true)}))
 	w.lock(ctx, c, s3types.ObjectLockRetentionModeCompliance)
-
 	trails := cloudtrail.NewFromConfig(config)
-	trail := must(trails.CreateTrail(ctx, &cloudtrail.CreateTrailInput{Name: &short, S3BucketName: &c.Bucket, IsMultiRegionTrail: aws.Bool(true), EnableLogFileValidation: aws.Bool(true), IncludeGlobalServiceEvents: aws.Bool(true)}))
-	c.Trail = *trail.TrailARN
-	must(trails.StartLogging(ctx, &cloudtrail.StartLoggingInput{Name: &short}))
+	trail := c.trail()
+	must(trails.CreateTrail(ctx, &cloudtrail.CreateTrailInput{Name: &trail, S3BucketName: &c.Bucket, IsMultiRegionTrail: aws.Bool(true), EnableLogFileValidation: aws.Bool(true), IncludeGlobalServiceEvents: aws.Bool(true)}))
+	must(trails.StartLogging(ctx, &cloudtrail.StartLoggingInput{Name: &trail}))
 	w.selectEvents(ctx, c)
-
-	secrets := secretsmanager.NewFromConfig(config)
-	c.Canaries = []string{*must(secrets.CreateSecret(ctx, &secretsmanager.CreateSecretInput{Name: aws.String("backup-root-key"), SecretString: aws.String("a trap")})).ARN}
-	c.Probe = *must(secrets.CreateSecret(ctx, &secretsmanager.CreateSecretInput{Name: aws.String("probe"), SecretString: aws.String("nothing")})).ARN
-	digests := awsfront.Trail{Account: account, Name: short, Bucket: c.Bucket}
+	digests := awsfront.Trail{Account: account, Name: trail, Bucket: c.Bucket}
 	for hours := 2; hours >= 0; hours-- {
 		must(w.front.Digest(ctx, digests, time.Now().Add(-time.Duration(hours)*time.Hour)))
 	}
 	DeferCleanup(w.front.Deliver(digests, 2*time.Second))
 }
+
+func (c *cloud) trail() string { return c.Trail[strings.LastIndex(c.Trail, "/")+1:] }
 
 func (c *cloud) keyPolicy(strict bool) string {
 	statement := map[string]any{"Sid": "Vault", "Effect": "Allow", "Principal": map[string]string{"AWS": c.Role}, "Action": "kms:DeriveSharedSecret", "Resource": "*"}
@@ -348,7 +353,7 @@ func (w *world) lock(ctx context.Context, c *cloud, mode s3types.ObjectLockReten
 
 func (w *world) selectEvents(ctx context.Context, c *cloud, excluded ...string) {
 	GinkgoHelper()
-	name := c.Trail[strings.LastIndex(c.Trail, "/")+1:]
+	name := c.trail()
 	must(cloudtrail.NewFromConfig(w.front.Config(c.Account)).PutEventSelectors(ctx, &cloudtrail.PutEventSelectorsInput{TrailName: &name, EventSelectors: []trailtypes.EventSelector{{IncludeManagementEvents: aws.Bool(true), ReadWriteType: trailtypes.ReadWriteTypeAll, ExcludeManagementEventSources: excluded}}}))
 }
 
@@ -420,8 +425,7 @@ func (w *world) enrolClouds(ctx context.Context) {
 	for name, c := range w.clouds {
 		organization, short, _ := strings.Cut(name, "/")
 		p, listen := &person{sign: must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))}, address()
-		public := must(attest.ReadKMSKey(ctx, kms.NewFromConfig(w.front.Config(c.Account)), c.Key))
-		p.member = vault.Member{Organization: organization, Name: short, Role: vault.RoleVault, SignKey: must(vault.Point(p.sign.Public())), ShareKey: public.Bytes(), URL: "http://" + listen, AWS: &c.AWS}
+		p.member = vault.Member{Organization: organization, Name: short, Role: vault.RoleVault, SignKey: must(vault.Point(p.sign.Public())), ShareKey: c.share, URL: "http://" + listen, AWS: &c.AWS}
 		signed := w.enrol(ctx, p.member)
 		p.node = w.node(name, p.sign, signed)
 		w.people[name] = p

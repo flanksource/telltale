@@ -26,7 +26,7 @@ function serve({ traceError = false, empty = false, runsError = false, runs, sta
     if (url === "/api/otel/sources") return Response.json([{ id: "records", name: "Recorded traces", type: "records" }, { id: "remote", name: "Remote telemetry", type: "tempo" }]);
     if (url.startsWith("/api/otel?")) return traceError
       ? new Response("Trace source unavailable", { status: 503 })
-      : Response.json({ traces: empty ? [] : [trace], total: empty ? 0 : 1, services: [], rootOperations: [], attributes: [] });
+      : Response.json({ traces: empty ? [] : [trace], total: empty ? 0 : 1 });
     if (url === "/api/traces" && runsError) return new Response("run store unreadable", { status: 500 });
     if (url === "/api/traces") return Response.json({ runs: runs ?? (empty ? [] : [run, { ...run, runId: "receiver", standing: true, status: "running" }]) });
     if (url.endsWith("/processes")) return Response.json({ armed: false, rows: [] });

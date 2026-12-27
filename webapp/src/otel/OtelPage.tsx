@@ -12,8 +12,9 @@ import {
   readLocation,
   type SearchValues,
   type Source,
+  TRACES_URL,
 } from "./api";
-import { OtelTraceSearch, OtelTraceDetail as TraceDetail } from "@flanksource/clicky-ui/data";
+import { OtelTraceSearch, OtelTraceDetail as TraceDetail, useTraceLookup } from "@flanksource/clicky-ui/data";
 import { otelDurationOf as durationOf } from "@flanksource/clicky-ui/data";
 import { PageSlot } from "../layout/PageSlot";
 
@@ -45,6 +46,7 @@ function TraceSearch({ sources, traceId, defaults, initial }: { sources: Source[
     retry: false,
     placeholderData: keepPreviousData,
   });
+  const lookup = useTraceLookup(TRACES_URL, value);
   const detail = useQuery({
     queryKey: ["otel-trace", value.source, value.run, value.index, value.format, traceId],
     queryFn: () => fetchTrace(value, traceId!),
@@ -72,7 +74,7 @@ function TraceSearch({ sources, traceId, defaults, initial }: { sources: Source[
     <>
       <Title />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-        <OtelTraceSearch value={value} sources={sources} runs={runs.data ?? []} {...(search.data ? { result: search.data } : {})} loading={search.isFetching} {...(search.error ? { error: search.error.message } : {})} onChange={update} onOpen={id => navigate(href(id))} href={href} onCancel={() => void client.cancelQueries({ queryKey: ["otel-search", value] })} onRetry={() => void search.refetch()} />
+        <OtelTraceSearch value={value} sources={sources} runs={runs.data ?? []} lookup={lookup} {...(search.data ? { result: search.data } : {})} loading={search.isFetching} {...(search.error ? { error: search.error.message } : {})} onChange={update} onOpen={id => navigate(href(id))} href={href} onCancel={() => void client.cancelQueries({ queryKey: ["otel-search", value] })} onRetry={() => void search.refetch()} />
       </div>
     </>
   );

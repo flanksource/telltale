@@ -26,13 +26,9 @@ const summary = {
 const searched: SearchResult = {
   traces: [summary],
   total: 1,
-  services: ["checkout", "payments"],
-  rootOperations: [
-    { operation: "POST /orders", count: 1, p50Ms: 100, p95Ms: 100 },
-    { operation: "gorm.Query", count: 98, singleSpan: true, p50Ms: 0.4, p95Ms: 2 },
-  ],
-  attributes: [{ value: "http.method=POST", count: 1 }],
 };
+
+const offered = { filters: { operations: { options: { "POST /orders": {}, charge: {} }, counts: { "POST /orders": 1, charge: 98 } } }, refreshAfterMs: 60_000 };
 
 const detail = {
   summary,
@@ -52,6 +48,7 @@ function respond(url: string): unknown {
   if (url.endsWith("/api/traces?kind=spans")) return { runs: [{ runId: "run-2026-10-29T10-00-00Z" }, { runId: "receiver" }] };
   if (url.endsWith("/form")) return { schema: { type: "object", properties: {} }, defaults: { source: "records", lookback: "1h", limit: 100, minSpans: 2 } };
   if (url.includes("/trace/")) return detail;
+  if (url.includes("__lookup=")) return offered;
   return searched;
 }
 
@@ -63,7 +60,7 @@ function serve(answer: (url: string) => Response = url => new Response(JSON.stri
 
 /** The query of the latest search request. */
 function lastSearch(fetchMock: ReturnType<typeof serve>): URLSearchParams {
-  const url = fetchMock.mock.calls.map(call => call[0]).filter(url => url.startsWith("/api/otel?")).at(-1);
+  const url = fetchMock.mock.calls.map(call => call[0]).filter(url => url.startsWith("/api/otel?") && !url.includes("__lookup=")).at(-1);
   if (!url) throw new Error("no search request");
   return new URLSearchParams(url.slice("/api/otel?".length));
 }
@@ -94,7 +91,7 @@ function openFilter(filter: string) {
 }
 
 /** Chooses an option of a multi-select filter, then closes its menu, which applies the filter. */
-async function choose(filter: string, option: string) {
+async function choose(filter: string, option: string | RegExp) {
   const { input, options } = openFilter(filter);
   fireEvent.click(await options().findByRole("option", { name: option }));
   fireEvent.keyDown(input, { key: "Escape" });
@@ -125,25 +122,40 @@ describe("trace search", () => {
     expect(screen.getByRole("figure", { name: "Duration over time" })).toBeInTheDocument();
   });
 
-  it("offers the window's root operations as options of the Root operation filter", async () => {
-    serve();
-    renderPage();
-    await screen.findByRole("link", { name: /POST \/orders/ });
-    expect(openFilter("Root operation").options().getAllByRole("option").map(option => option.textContent)).toEqual(["POST /orders", "gorm.Query"]);
-  });
-
-  it("filters to a root operation chosen from the filter, and back to all", async () => {
+  it("asks for the operations of the window when the Operation filter opens", async () => {
     const fetchMock = serve();
     renderPage();
     await screen.findByRole("link", { name: /POST \/orders/ });
-    await choose("Root operation", "POST /orders");
+    expect(fetchMock.mock.calls.some(([url]) => url.includes("__lookup="))).toBe(false);
+    const { options } = openFilter("Operation");
+    expect(await options().findByRole("option", { name: /charge/ })).toBeInTheDocument();
+    expect(options().getByRole("option", { name: /POST \/orders/ })).toBeInTheDocument();
+    const lookup = new URLSearchParams(fetchMock.mock.calls.map(([url]) => url).find(url => url.includes("__lookup="))!.split("?")[1]);
+    expect(Object.fromEntries(lookup)).toMatchObject({ source: "records", lookback: "1h", __lookup: "filters", __lookup_filter: "operations" });
+  });
+
+  it("filters to an operation chosen from the filter, and back to all", async () => {
+    const fetchMock = serve();
+    renderPage();
+    await screen.findByRole("link", { name: /POST \/orders/ });
+    await choose("Operation", /POST \/orders/);
     await waitFor(() => expect(lastSearch(fetchMock).get("operations")).toBe(JSON.stringify({ "POST /orders": "include" })));
 
-    // The one control that clears a filter, and it belongs to the Root operation control, the only one with a value.
+    // The one control that clears a filter, and it belongs to the Operation control, the only one with a value.
     const clear = screen.getByRole("button", { name: "Clear" });
-    expect(screen.getByRole("combobox", { name: "Root operation" }).parentElement!.parentElement).toContainElement(clear);
+    expect(screen.getByRole("combobox", { name: "Operation" }).parentElement!.parentElement).toContainElement(clear);
     fireEvent.click(clear);
     await waitFor(() => expect(lastSearch(fetchMock).has("operations")).toBe(false));
+  });
+
+  it("keeps the filters of another span through the URL", async () => {
+    const fetchMock = serve();
+    const and = JSON.stringify([{ statuses: { error: "include" } }]);
+    window.history.replaceState(null, "", `/otel?and=${encodeURIComponent(and)}`);
+    renderPage();
+    expect(await screen.findByRole("link", { name: /POST \/orders/ })).toHaveAttribute("href", expect.stringContaining(new URLSearchParams({ and }).toString()));
+    expect(lastSearch(fetchMock).get("and")).toBe(and);
+    expect(screen.getByRole("group", { name: "And span 2" })).toBeInTheDocument();
   });
 
   it("includes single-span traces once Hide single-span traces is turned off", async () => {
