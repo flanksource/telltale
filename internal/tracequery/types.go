@@ -14,12 +14,19 @@ type SearchResult = shared.SearchResult
 type Detail = shared.Detail
 type Modes = shared.Modes
 type Mode = shared.Mode
+type SpanFilter = shared.SpanFilter
+type Lookup = shared.Lookup
+type LookupResult = shared.LookupResult
 
 const Include = shared.Include
 const Exclude = shared.Exclude
 const maxSpans = 100000
 
-var ErrTraceNotFound = shared.ErrTraceNotFound
+var (
+	ErrTraceNotFound = shared.ErrTraceNotFound
+	ParseRequest     = shared.ParseRequest
+	QueryParameters  = shared.QueryParameters
+)
 
 type Service struct {
 	DataDir     string

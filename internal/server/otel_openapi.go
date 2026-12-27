@@ -9,15 +9,12 @@ func addOtelPaths(spec *rpc.OpenAPISpec) {
 	if spec.Paths == nil {
 		spec.Paths = map[string]rpc.OpenAPIPath{}
 	}
-	request := rpc.SchemaForStruct(tracequery.Request{})
 	for suffix, response := range map[string]*rpc.OpenAPISchema{"": rpc.SchemaForStruct(tracequery.SearchResult{}), "/trace/{id}": rpc.SchemaForStruct(tracequery.Detail{}), "/sources": {Type: "array", Items: rpc.SchemaForStruct(tracequery.Source{})}, "/form": {Type: "object"}} {
 		op := rpc.OpenAPIOperation{Summary: "OpenTelemetry trace search " + suffix, Tags: []string{"OpenTelemetry"}, Responses: map[string]rpc.OpenAPIResponse{"200": {Description: "Trace result", Content: map[string]rpc.OpenAPIMediaType{"application/json": {Schema: response}}}, "400": {Description: "Invalid search or unavailable source"}, "404": {Description: "Trace not found"}}}
 		if suffix == "" || suffix == "/trace/{id}" {
-			for name, schema := range request.Properties {
-				if schema.Type == "object" {
-					schema = &rpc.OpenAPISchema{Type: "string", Description: schema.Description + ", as a JSON object of value to include or exclude"}
-				}
-				op.Parameters = append(op.Parameters, rpc.OpenAPIParameter{Name: name, In: "query", Required: name == "source", Schema: schema})
+			op.Parameters = tracequery.QueryParameters(suffix == "")
+			for i := range op.Parameters {
+				op.Parameters[i].Required = op.Parameters[i].Name == "source"
 			}
 		}
 		if suffix == "/trace/{id}" {
