@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for telltale: it says what it was given, one argument a line, and fails.
+printf '%s\n' "$@" >&2
+exit 3

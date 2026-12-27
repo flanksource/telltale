@@ -8,11 +8,13 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/flanksource/clicky"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"sigs.k8s.io/yaml"
@@ -128,6 +130,25 @@ var _ = Describe("telltale vault", func() {
 		Expect(err).To(MatchError(client.ErrNoResult), "it kept the key")
 		_, err = try("admin.yaml", "", "result", "../admin")
 		Expect(err).To(MatchError(ContainSubstring("is not a request")))
+		asJSON := func(value any, args ...string) {
+			GinkgoHelper()
+			saved := *clicky.Flags
+			defer func() { *clicky.Flags = saved; clicky.UseFormatter(saved.FormatOptions) }()
+			var output bytes.Buffer
+			root := NewRoot("test")
+			root.SetOut(&output)
+			root.SetArgs(append([]string{"vault", "--identity", filepath.Join(directory, "admin.yaml"), "--json"}, args...))
+			Expect(root.ExecuteContext(ctx)).To(Succeed())
+			Expect(json.Unmarshal(output.Bytes(), value)).To(Succeed(), output.String())
+		}
+		var overall client.Overall
+		asJSON(&overall, "log")
+		Expect(overall.Secrets).To(Equal(map[string]int{"github-app-key": 1}))
+		Expect(overall.Open).To(HaveLen(1))
+		var shown client.Shown
+		asJSON(&shown, "show", state.Open[0].ID)
+		Expect(shown.Problem).To(Equal("the executor has not offered to do it"))
+		Expect([]any{shown.ID, shown.Operation, shown.Input, shown.Reason, shown.Expires}).To(Equal([]any{state.Open[0].ID, "github-token", map[string]any{"repository": "deploy"}, "deploy v1.4.0", overall.Open[0].Expires}))
 		_, err = try("admin.yaml", "", "approve", state.Open[0].ID)
 		Expect(err).To(MatchError("acme/admin has no key for shares"))
 		run("admin.yaml", "", "refuse", state.Open[0].ID, "--reason", "not today")

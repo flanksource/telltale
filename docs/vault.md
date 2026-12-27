@@ -192,6 +192,29 @@ telltale vault refuse <request> --reason "not during the freeze"
 
 `show` says what will be done, under which policy, where the secret goes, who gets new shares and why it can't be approved yet, if so. A device can't approve a request that it made. That person's other device can, and counts as the same person.
 
+## Approve in the Mac app
+
+The app shows open requests, says why one can't be approved, and approves, refuses and suspends. It runs `telltale vault` for all of it, so the checks and the keys are the same. `show` and `log` print JSON with `--json`.
+
+```sh
+task vault-app
+open ".bin/Telltale vault.app"
+```
+
+It uses `~/.config/telltale/vault-identity.yaml`. For another one, or to look around with sample data:
+
+```sh
+open ".bin/Telltale vault.app" --args --identity ~/acme/vault-identity.yaml
+open ".bin/Telltale vault.app" --args --demo
+```
+
+- **It reads only when you ask**, with **Read again** or ⌘R. With keys in the Secure Enclave, each read of a ledger needs Touch ID.
+- **Approve works only after a check without a problem**, and until the request closes. If telltale stops with an error, check again first.
+- **Text size** changes with ⌘+ and ⌘-.
+- **Some screens say "not available yet"**, since telltale has no source for them: your own sign-ins, earlier requests, your devices, who holds the shares, each separate check, notifications and the comparison of words when you enrol. Only the demo fills them in.
+
+`task vault-app:test` tests it without Xcode. With `TELLTALE_VAULT_APP=1`, the tests of `cmd/telltale-vault` also run it against [a whole network](#run-the-whole-network).
+
 ## When something goes wrong
 
 | Problem | Do |
@@ -214,7 +237,7 @@ telltale vault refuse <request> --reason "not during the freeze"
 | --- | --- |
 | Nitro attestation and KMS enforcement | The tests imitate both, from AWS's documentation |
 | How late CloudTrail is | The imitation has the delay that a test chooses |
-| iPhones | There is no app yet. Tests simulate one with the same protocol |
+| iPhones | There is only a Mac app yet. Tests simulate an iPhone with the same protocol |
 | Macs in production | Their keys are real, but App Attest needs macOS 27. A production ledger accepts only iPhones for now, so it refuses every Mac |
 | The CloudFormation stack | MiniStack makes all of it but the trail and the bucket's lock, and observers accept the result. It has not run on AWS |
 | GCP and Azure | Not built. `telltale vault azure init` only prepares a subscription, and was tested against an imitation of its API |
