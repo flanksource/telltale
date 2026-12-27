@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flanksource/clicky"
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/yaml"
 
@@ -71,6 +72,14 @@ func printYAML(cmd *cobra.Command, value any) error {
 	}
 	_, err = cmd.OutOrStdout().Write(data)
 	return err
+}
+
+// printState is YAML for a person, and JSON for an app that asks for it.
+func printState(cmd *cobra.Command, value any) error {
+	if clicky.Flags.ResolveFormat() != "json" {
+		return printYAML(cmd, value)
+	}
+	return json.NewEncoder(cmd.OutOrStdout()).Encode(value)
 }
 
 func (v *vaultCommands) init() *cobra.Command {
@@ -313,7 +322,7 @@ func (v *vaultCommands) show() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printYAML(cmd, shown)
+			return printState(cmd, shown)
 		}}
 }
 
@@ -389,6 +398,6 @@ func (v *vaultCommands) log() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printYAML(cmd, overview)
+			return printState(cmd, overview)
 		}}
 }

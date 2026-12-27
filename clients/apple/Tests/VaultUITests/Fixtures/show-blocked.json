@@ -1,0 +1,1 @@
+{"id":"1c726a6e4138cff89f576f6a03b69e2bda5043984ac5bacefcee81dcf73e18c4","secret":"github-app-key","operation":"github-token","input":{"repository":"deploy"},"reason":"deploy v1.4.0","by":"acme/admin","executor":"acme/acme-aws-1","expires":"2026-12-27T05:59:59Z","refused":{"acme/admin":"not today"},"done":false,"problem":"the executor has not offered to do it"}

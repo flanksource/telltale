@@ -1,0 +1,1 @@
+{"id":"56caf0156876b7a91f505f96d4b879b12b10ea58f7397e65fa46b4a79d1933d6","secret":"github-app-key","operation":"sign-release","input":{"repository":"deploy"},"reason":"release","by":"acme/deploy-job","executor":"acme/acme-aws-1","expires":"2026-12-27T06:32:44Z","done":false,"problem":"not yet: the request settles at 2026-12-27T05:32:44Z"}
