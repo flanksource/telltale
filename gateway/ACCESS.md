@@ -68,7 +68,7 @@ The broker does not start while a policy has a role with `install` that these bi
 
 ## Run it on Kubernetes
 
-`telltale access serve` is the same broker as a server of its own, in the image `ghcr.io/flanksource/telltale`. Run one replica, behind something that ends TLS for the address in `SIGN_IN`.
+`telltale access serve` is the same broker as a server of its own, in the image `ghcr.io/flanksource/telltale`. An [operator](#use-the-operator) can run it for you. To do so yourself, run one replica, behind something that ends TLS for the address in `SIGN_IN`.
 
 | Worker | Kubernetes |
 | --- | --- |
@@ -107,6 +107,31 @@ telltale access github-app create --organization acme --name acme-runners --home
 `GET /health` needs the sign-in provider too. Use it to see whether a new broker can start, and not to restart one that runs: workloads do not need the provider.
 
 :warning: Whoever can change these resources, or run a pod with the broker's service account, can give themselves any role. Let only your deployment tool change them.
+
+### Use the operator
+
+`telltale access operator` runs a broker for each `AccessBroker` resource. It makes the Deployment, volume, service account, role and Service, and also a Gateway and an HTTPRoute if the resource has a `route`.
+
+1. Apply `accessbrokers`, `accesspolicies` and `vaultpolicies` from [`crds/`](../crds) of the release.
+2. Put the release into [`operator.yaml`](../examples/access-operator/operator.yaml), in both places, and apply it. The brokers run the image in `--image`, so upgrading the operator upgrades them too.
+3. Create the Secret that `spec.secretName` names, with `SIGNING_KEY` and the client secret.
+4. Change [`broker.yaml`](../examples/access-operator/broker.yaml) and apply it. `kubectl get accessbrokers` says whether the broker runs, and why not.
+
+| Field | Contents |
+| --- | --- |
+| `address`, `signIn` | `SIGN_IN`. `signIn.clientSecret` is the name of a key in the Secret, and not the secret |
+| `administrators`, `issuers`, `clusters`, `googleGroups` | The variables with those names |
+| `gcpProvider`, `accessGateway` | `GCP_PROVIDER`, `GATEWAY` |
+| `secretName` | The Secret with a key for each secret |
+| `storage` | `size` (1Gi by default) and `className` of the volume |
+| `serviceAccount.annotations` | What makes the service account one of a cloud. It has the name of the resource |
+| `route` | `gatewayClassName`, and `annotations` for the Gateway. Its certificate is in the Secret `<name>-tls`, which cert-manager can make |
+
+- **A resource that does not hold changes nothing.** The broker goes on with the settings that it had.
+- **The volume stays when the resource is removed**, with the record of the grants. A broker that is made again by the same name uses it. Delete it yourself if you are sure.
+- **Restart the broker after you change `SIGNING_KEY`**: `kubectl rollout restart deployment/<name>`.
+- **The operator cannot read Secrets.** But whoever can change an `AccessBroker` decides who its administrators are, and which Secret of the namespace it has. Protect it as you do the policies, and keep other Secrets out of the namespace.
+- Without `--namespace` it looks after every namespace, and needs the rules of `operator.yaml` in a ClusterRole.
 
 ## The access gateway
 

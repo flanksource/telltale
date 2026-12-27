@@ -1,0 +1,120 @@
+# The operator for the access brokers of one namespace. Apply the CRDs of a release
+# first, and set its image in both places below.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: telltale-access
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: telltale-access-operator
+  namespace: telltale-access
+---
+# It cannot read Secrets itself. But it can run a pod that mounts any of this namespace,
+# so keep other things out of here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: telltale-access-operator
+  namespace: telltale-access
+rules:
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accessbrokers]
+    verbs: [get, list, watch]
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accessbrokers/status, accessbrokers/finalizers]
+    verbs: [update]
+  # What a broker may do, which the operator can only give if it may do so too.
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accesspolicies, vaultpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accesspolicies/status, vaultpolicies/status]
+    verbs: [update]
+  - apiGroups: [""]
+    resources: [serviceaccounts, services]
+    verbs: [get, list, watch, create, patch]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, create, patch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, patch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [get, list, watch, create, patch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gateways, httproutes]
+    verbs: [get, create, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: telltale-access-operator
+  namespace: telltale-access
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: telltale-access-operator
+subjects:
+  - kind: ServiceAccount
+    name: telltale-access-operator
+    namespace: telltale-access
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telltale-access-operator
+  namespace: telltale-access
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: telltale-access-operator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: telltale-access-operator
+    spec:
+      serviceAccountName: telltale-access-operator
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: operator
+          image: ghcr.io/flanksource/telltale:REPLACE
+          args:
+            - access
+            - operator
+            - --namespace=telltale-access
+            - --image=ghcr.io/flanksource/telltale:REPLACE
+          ports:
+            - name: health
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]

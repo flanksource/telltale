@@ -61,7 +61,10 @@ func newAccessCommand(signIn accessSignIn) *cobra.Command {
 		Use: "types", Short: "Show what a role can open, and what a command gets for it", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return printRecords(cmd, access.Types()) },
 	})
-	root.AddCommand(inTerminal(newAccessServeCommand(), "is a server of its own on this device"))
+	root.AddCommand(
+		inTerminal(newAccessServeCommand(), "is a server of its own on this device"),
+		inTerminal(newAccessOperatorCommand(), "changes a cluster as whoever is at this device"),
+	)
 	root.AddCommand(signIn.commands()...)
 	root.AddCommand(defaultAccessSetup(signIn.browse).commands()...)
 	return root

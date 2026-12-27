@@ -1,7 +1,7 @@
 // Command crd writes the CustomResourceDefinitions reflected from
 // pkg/definition (TraceDefinition), pkg/proxy/policy (EgressPolicy), pkg/access
-// (AccessPolicy), pkg/vault/policy (VaultPolicy) and pkg/deploy (Deployer) to crds/, run from the repository
-// root by `task generate`.
+// (AccessPolicy), pkg/vault/policy (VaultPolicy), internal/accessoperator (AccessBroker)
+// and pkg/deploy (Deployer) to crds/, run from the repository root by `task generate`.
 package main
 
 import (
@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/flanksource/telltale/internal/accessoperator"
 	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/definition"
 	"github.com/flanksource/telltale/pkg/deploy"
@@ -25,11 +26,12 @@ func main() {
 
 func write() error {
 	for file, generate := range map[string]func() ([]byte, error){
-		definition.CRDFile:  definition.CRD,
-		policy.CRDFile:      definition.PolicyCRD,
-		access.CRDFile:      definition.AccessPolicyCRD,
-		vaultpolicy.CRDFile: definition.VaultPolicyCRD,
-		deploy.CRDFile:      deploy.CRD,
+		definition.CRDFile:     definition.CRD,
+		policy.CRDFile:         definition.PolicyCRD,
+		access.CRDFile:         definition.AccessPolicyCRD,
+		vaultpolicy.CRDFile:    definition.VaultPolicyCRD,
+		deploy.CRDFile:         deploy.CRD,
+		accessoperator.CRDFile: accessoperator.CRD,
 	} {
 		data, err := generate()
 		if err != nil {
