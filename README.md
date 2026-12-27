@@ -456,7 +456,7 @@ make test
 make clean
 ```
 
-`task e2e` runs the proxies of the built program from Gavel fixtures: [`e2e/proxies`](e2e/proxies) has one for credentials, recorded HTTP, PostgreSQL and Kubernetes. They need curl and `psql`, and download PostgreSQL and a Kubernetes API server the first time.
+`task e2e` runs the proxies of the built program from Gavel fixtures: [`e2e/proxies`](e2e/proxies) has one for credentials, recorded HTTP, PostgreSQL and Kubernetes. They need curl, `psql` and `kubectl`, and download PostgreSQL and a Kubernetes API server the first time.
 
 `make test` builds first, runs Ginkgo through Gavel, and runs Vitest unit and live API tests. The Go binary is written to `.bin/telltale`; frontend bundles go to `webapp/dist`. Both are ignored. `make binary` compiles existing assets without Node or pnpm. `VERSION=v0.0.1 make build` sets the binary version explicitly.
 

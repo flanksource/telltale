@@ -72,14 +72,13 @@ type world struct {
 	Listen     string            `json:"listen"`
 	Callers    map[string]string `json:"callers"`
 	URLs       map[string]string `json:"urls"`
-	Kubectl    string            `json:"kubectl,omitempty"`
 	Kubeconfig string            `json:"kubeconfig,omitempty"`
 }
 
 func main() {
 	listen := flag.String("listen", "", "address to say where everything is")
 	definition := flag.String("definition", "", "definition to give a free port")
-	cluster := flag.Bool("cluster", false, "also start a Kubernetes API server")
+	cluster := flag.String("cluster", "", "address of a Kubernetes API server, whose token is in CLUSTER_TOKEN")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -89,7 +88,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, listen, definition string, cluster bool) (err error) {
+func run(ctx context.Context, listen, definition, cluster string) (err error) {
 	made := world{URLs: map[string]string{}}
 	if made.Telltale, err = filepath.Abs(".bin/telltale"); err != nil {
 		return err
@@ -134,12 +133,10 @@ func run(ctx context.Context, listen, definition string, cluster bool) (err erro
 		files.connection(name, fmt.Sprintf(service.connection, made.URLs[name], credential))
 		go func() { _ = http.Serve(listener, served.as(name, service.header, credential)) }()
 	}
-	if cluster {
-		stop, err := startCluster(&files, &made)
-		if err != nil {
+	if cluster != "" {
+		if made.Kubeconfig, err = files.cluster(cluster, os.Getenv("CLUSTER_TOKEN"), made.Callers["coder"]); err != nil {
 			return err
 		}
-		defer func() { _ = stop() }()
 	}
 	if files.err != nil {
 		return files.err

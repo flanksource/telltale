@@ -139,7 +139,7 @@ jobs:
       - name: Install gavel
         uses: flanksource/gavel@8dc4ca1683f51291054191af96d87aae4bdf565f # v0.0.121
         with:
-          version: v0.0.263 # the first with CEL Script
+          version: v0.0.268 # the first whose kube-apiserver brings its own etcd
           args: version
           comment: "false"
           artifact-name: telltale-gavel-e2e
