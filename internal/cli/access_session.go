@@ -46,17 +46,22 @@ func defaultAccessSignIn() accessSignIn {
 func (a accessSignIn) commands() []*cobra.Command {
 	commands := []*cobra.Command{a.login(), a.list(), a.request(), a.exec(), a.env(), a.status(), a.revoke()}
 	for _, command := range commands {
-		run := command.RunE
-		command.RunE = func(cmd *cobra.Command, args []string) error {
-			// `serve` can run any command that it has a route for, and whoever
-			// reaches it need not be the person who signed in here.
-			if _, remote := rpc.RequestFromContext(cmd.Context()); remote {
-				return fmt.Errorf("%s acts as the person signed in on this device: run it in a terminal there", cmd.CommandPath())
-			}
-			return run(cmd, args)
-		}
+		inTerminal(command, "acts as the person signed in on this device")
 	}
 	return commands
+}
+
+// inTerminal refuses to run a command for `serve`, which can run any that it has a
+// route for: whoever reaches it need not be the person at this device.
+func inTerminal(command *cobra.Command, why string) *cobra.Command {
+	run := command.RunE
+	command.RunE = func(cmd *cobra.Command, args []string) error {
+		if _, remote := rpc.RequestFromContext(cmd.Context()); remote {
+			return fmt.Errorf("%s %s: run it in a terminal there", cmd.CommandPath(), why)
+		}
+		return run(cmd, args)
+	}
+	return command
 }
 
 func (a accessSignIn) client(ctx context.Context) (*api.Client, error) {

@@ -15,7 +15,6 @@ import (
 	"github.com/syumai/workers-go/cloudflare"
 
 	"github.com/flanksource/telltale/internal/cfworker"
-	"github.com/flanksource/telltale/internal/cfworker/callers"
 	"github.com/flanksource/telltale/internal/cfworker/held"
 	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/ai"
@@ -54,7 +53,7 @@ func build() (http.Handler, error) {
 	options := gateway.Options{
 		Policies: policies, Origins: origins, Transport: cfworker.Outside{}, Log: cfworker.Log[any],
 		Verify: func(_ context.Context, raw string) (*identity.Caller, error) {
-			return callers.Workload(broker, raw)
+			return cfworker.Environment().Workload(broker, raw)
 		},
 		Credential: func(_ context.Context, name, kind string) (mcp.Header, error) {
 			one, known := listed[name]

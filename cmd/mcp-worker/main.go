@@ -15,7 +15,6 @@ import (
 	"github.com/syumai/workers-go/cloudflare/fetch"
 
 	"github.com/flanksource/telltale/internal/cfworker"
-	"github.com/flanksource/telltale/internal/cfworker/callers"
 	"github.com/flanksource/telltale/internal/cfworker/held"
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
@@ -29,7 +28,7 @@ func main() { cfworker.Serve(build, ready) }
 
 // people is the sign-in server, or nil without SIGN_IN.
 func people(gateway *mcp.Gateway) (*signin.Server, error) {
-	options, err := callers.People()
+	options, err := cfworker.Environment().People()
 	if options == nil {
 		return nil, err
 	}
@@ -49,7 +48,7 @@ func build() (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	trusted, err := callers.Issuers()
+	trusted, err := cfworker.Environment().Issuers()
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +81,7 @@ func build() (http.Handler, error) {
 			if server != nil && signin.Issued(raw) {
 				return server.Caller(ctx, raw, name)
 			}
-			return callers.Workload(trusted, raw)
+			return cfworker.Environment().Workload(trusted, raw)
 		},
 	})
 	if err != nil {

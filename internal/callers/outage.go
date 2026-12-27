@@ -1,5 +1,3 @@
-//go:build js && wasm
-
 package callers
 
 import (
@@ -25,8 +23,8 @@ func away(err error) error {
 	return outage{err}
 }
 
-// storage is D1, each of whose errors is an ErrOutage: the sign-in passes them on
-// as they are.
+// storage is a database, each of whose errors is an ErrOutage: the sign-in passes
+// them on as they are.
 type storage struct{ driver.Connector }
 
 func (s storage) Connect(ctx context.Context) (driver.Conn, error) {
