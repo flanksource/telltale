@@ -66,12 +66,12 @@ var _ = Describe("a token of a GitHub App", func() {
 		asked = nil
 		issues = &github.Issuer{
 			Apps: map[string]github.Installed{"deploy-app": {ClientID: "Iv1.example", InstallationID: 5678, Key: "DEPLOY_APP_KEY"}}, Now: func() time.Time { return now },
-			Secret: func(name string) (string, error) {
+			Sign: github.Secrets(func(name string) (string, error) {
 				if secret[name] == "" {
 					return "", errors.New(name + " is not bound")
 				}
 				return secret[name], nil
-			},
+			}),
 			Transport: transport(func(r *http.Request) (int, string) {
 				body, err := io.ReadAll(r.Body)
 				Expect(err).NotTo(HaveOccurred())

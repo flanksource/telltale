@@ -12,7 +12,14 @@ spec:
     singular: vaultpolicy
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].message
+      name: Reason
+      type: string
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         properties:
@@ -33,7 +40,8 @@ spec:
                 title: Description
                 type: string
               executors:
-                description: Cloud vaults that may use the secret
+                description: Cloud vaults that may use the secret. Needed without
+                  keys
                 properties:
                   members:
                     description: Names of enrolled cloud vaults
@@ -51,7 +59,8 @@ spec:
                 title: Executors
                 type: object
               groups:
-                description: Holders of shares; every group is required
+                description: Holders of shares; every group is required. Needed without
+                  keys
                 items:
                   properties:
                     members:
@@ -75,6 +84,26 @@ spec:
                   - members
                   type: object
                 title: Groups
+                type: array
+                x-kubernetes-list-type: atomic
+              keys:
+                description: Where each secret is that a cloud key service has; in
+                  place of groups and trust and executors
+                items:
+                  properties:
+                    kms:
+                      description: Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1
+                      title: KMS
+                      type: string
+                    secret:
+                      description: Name of the secret as in spec.secrets
+                      title: Secret
+                      type: string
+                  required:
+                  - secret
+                  - kms
+                  type: object
+                title: Keys
                 type: array
                 x-kubernetes-list-type: atomic
               operations:
@@ -175,7 +204,8 @@ spec:
                 type: array
                 x-kubernetes-list-type: atomic
               trust:
-                description: What cloud vaults must have been seen to be
+                description: What cloud vaults must have been seen to be. Needed without
+                  keys
                 items:
                   properties:
                     checks:
@@ -277,10 +307,38 @@ spec:
             - revision
             - organizations
             - secrets
-            - groups
-            - trust
-            - executors
             - operations
+            type: object
+          status:
+            properties:
+              conditions:
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      type: integer
+                    reason:
+                      type: string
+                    status:
+                      type: string
+                    type:
+                      type: string
+                  required:
+                  - type
+                  - status
+                  - reason
+                  - message
+                  - lastTransitionTime
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
             type: object
         required:
         - apiVersion
@@ -289,3 +347,5 @@ spec:
         type: object
     served: true
     storage: true
+    subresources:
+      status: {}

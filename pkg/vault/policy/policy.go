@@ -41,19 +41,28 @@ type Spec struct {
 	// Organizations share the secrets. Administrators of each sign the policy.
 	Organizations []string `json:"organizations" clicky:"required,title=Organizations,desc=Those who share the secrets and have to sign this policy"`
 	Secrets       []string `json:"secrets" clicky:"required,title=Secrets,desc=Names of the secrets that this policy is for"`
+	// Keys are where secrets are that a key service has, in place of shares that
+	// several hold. An access broker uses them, and no vault does.
+	Keys []Key `json:"keys,omitempty" clicky:"title=Keys,desc=Where each secret is that a cloud key service has; in place of groups and trust and executors"`
 	// Groups are all required. In each, Need of its Members have to agree.
-	Groups []Group `json:"groups" clicky:"required,title=Groups,desc=Holders of shares; every group is required"`
+	Groups []Group `json:"groups" clicky:"title=Groups,desc=Holders of shares; every group is required. Needed without keys"`
 	// AcceptSingleProvider accepts that one cloud provider could satisfy every
 	// group of vaults.
 	AcceptSingleProvider bool    `json:"acceptSingleProvider,omitempty" clicky:"title=Accept a single provider,desc=Accept that one cloud provider could satisfy every group of cloud vaults"`
-	Trust                []Trust `json:"trust" clicky:"required,title=Trust,desc=What cloud vaults must have been seen to be"`
+	Trust                []Trust `json:"trust" clicky:"title=Trust,desc=What cloud vaults must have been seen to be. Needed without keys"`
 	// Witnesses are vaults that have to have seen what the ledgers say. Without
 	// them, everybody relies on whoever runs a ledger.
 	Witnesses *Witnesses `json:"witnesses,omitempty" clicky:"title=Witnesses,desc=Cloud vaults that have to have cosigned the ledgers; without them whoever runs a ledger could show two versions of it"`
 	// Vaults names the Trust that holders in the cloud need.
 	Vaults     string      `json:"vaults,omitempty" clicky:"title=Vaults,desc=The trust that cloud holders need"`
-	Executors  Executors   `json:"executors" clicky:"required,title=Executors,desc=Cloud vaults that may use the secret"`
+	Executors  Executors   `json:"executors" clicky:"title=Executors,desc=Cloud vaults that may use the secret. Needed without keys"`
 	Operations []Operation `json:"operations" clicky:"required,title=Operations,desc=What the secret can be used for"`
+}
+
+// Key is where a key service has a secret, which never leaves it.
+type Key struct {
+	Secret string `json:"secret" clicky:"required,title=Secret,desc=Name of the secret as in spec.secrets"`
+	KMS    string `json:"kms" clicky:"required,title=KMS,desc=Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1"`
 }
 
 // Group is holders, of whom Need have to agree.

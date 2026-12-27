@@ -35,7 +35,11 @@ func (p *VaultPolicy) Validate() error {
 	if p.Spec.Revision < 1 {
 		fail("spec.revision starts at 1")
 	}
-	for field, names := range map[string][]string{"organizations": p.Spec.Organizations, "secrets": p.Spec.Secrets, "executors.members": p.Spec.Executors.Members} {
+	lists := map[string][]string{"organizations": p.Spec.Organizations, "secrets": p.Spec.Secrets}
+	if len(p.Spec.Keys) == 0 {
+		lists["executors.members"] = p.Spec.Executors.Members
+	}
+	for field, names := range lists {
 		if len(names) == 0 {
 			fail("spec.%s is empty", field)
 		}
@@ -43,7 +47,11 @@ func (p *VaultPolicy) Validate() error {
 			fail("spec.%s has %q twice", field, name)
 		}
 	}
-	errs = append(errs, p.validateGroups(), p.validateTrust(), p.validateWitnesses())
+	if len(p.Spec.Keys) > 0 {
+		errs = append(errs, p.validateKeys())
+	} else {
+		errs = append(errs, p.validateGroups(), p.validateTrust(), p.validateWitnesses())
+	}
 	if len(p.Spec.Operations) == 0 {
 		fail("spec.operations is empty")
 	}
@@ -344,6 +352,9 @@ func (o *Operation) Authorize(caller *identity.Caller, secret string, input map[
 // ValidateParties checks who the members are: that no one organization, cloud
 // provider or person could use the secret without another.
 func (p *VaultPolicy) ValidateParties(find func(name string) (Party, bool)) error {
+	if len(p.Spec.Keys) > 0 {
+		return errors.New("spec.keys is for an access broker: vaults use secrets that several hold shares of")
+	}
 	parties := map[string]Party{}
 	for _, name := range p.Members() {
 		party, found := find(name)

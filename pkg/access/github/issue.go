@@ -2,7 +2,9 @@ package github
 
 import (
 	"context"
+	"crypto"
 	"crypto/rsa"
+	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -33,7 +35,7 @@ type Installed struct {
 	// ClientID is that of the App, or its App ID.
 	ClientID       string `json:"client_id"`
 	InstallationID int64  `json:"installation_id"`
-	// Key is the name of the secret with its private key.
+	// Key names its private key, for the Sign of an Issuer.
 	Key string `json:"key"`
 }
 
@@ -61,11 +63,44 @@ func ParseApps(text string) (map[string]Installed, error) {
 // Issuer makes tokens of Apps, by the names that roles have for them.
 type Issuer struct {
 	Apps map[string]Installed
-	// Secret reads one by its name.
-	Secret func(name string) (string, error)
+	// Sign has the key of an App sign.
+	Sign Sign
 	// Transport must keep nothing.
 	Transport http.RoundTripper
 	Now       func() time.Time
+}
+
+// Sign signs a SHA-256 digest with the key that a name stands for, as RS256 does.
+type Sign func(ctx context.Context, key string, digest []byte) ([]byte, error)
+
+// Secrets signs with keys that secret reads by their names, in PEM.
+func Secrets(secret func(name string) (string, error)) Sign {
+	return func(_ context.Context, name string, digest []byte) ([]byte, error) {
+		text, err := secret(name)
+		if err != nil {
+			return nil, err
+		}
+		key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(text))
+		if err != nil {
+			return nil, errors.New("it is not an RSA key in PEM")
+		}
+		return rsa.SignPKCS1v15(nil, key, crypto.SHA256, digest)
+	}
+}
+
+// Assertion is what an App proves with that it is this App, for a few minutes.
+func Assertion(ctx context.Context, app Installed, sign Sign, now time.Time) (string, error) {
+	made := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"iss": app.ClientID, "iat": now.Add(-skew).Unix(), "exp": now.Add(assertion).Unix()})
+	text, err := made.SigningString()
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256([]byte(text))
+	signature, err := sign(ctx, app.Key, digest[:])
+	if err != nil {
+		return "", err
+	}
+	return text + "." + made.EncodeSegment(signature), nil
 }
 
 type token struct {
@@ -93,18 +128,6 @@ func (i *Issuer) app(role credential.Role) (Installed, error) {
 	return installed, nil
 }
 
-func (i *Issuer) key(name string, installed Installed) (*rsa.PrivateKey, error) {
-	text, err := i.Secret(installed.Key)
-	if err != nil {
-		return nil, fmt.Errorf("the key of GitHub App %q: %w", name, err)
-	}
-	key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(text))
-	if err != nil {
-		return nil, fmt.Errorf("the key of GitHub App %q is not an RSA key in PEM", name)
-	}
-	return key, nil
-}
-
 // Issue asks GitHub for a token of the role's repositories and permissions alone.
 func (i *Issuer) Issue(ctx context.Context, lease credential.Lease) (*credential.Issued, error) {
 	installed, err := i.app(lease.Role)
@@ -116,16 +139,10 @@ func (i *Issuer) Issue(ctx context.Context, lease credential.Lease) (*credential
 	if err := lease.Role.Validate(); err != nil {
 		return nil, fmt.Errorf("github: %w", err)
 	}
-	key, err := i.key(app.Credential, installed)
-	if err != nil {
-		return nil, err
-	}
 	now := i.Now()
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
-		"iss": installed.ClientID, "iat": now.Add(-skew).Unix(), "exp": now.Add(assertion).Unix(),
-	}).SignedString(key)
+	signed, err := Assertion(ctx, installed, i.Sign, now)
 	if err != nil {
-		return nil, fmt.Errorf("sign as the GitHub App: %w", err)
+		return nil, fmt.Errorf("the key of GitHub App %q: %w", app.Credential, err)
 	}
 	var given struct {
 		Token   string    `json:"token"`

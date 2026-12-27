@@ -1,0 +1,24 @@
+# A GitHub App whose key only Google Cloud KMS has. The access broker on Kubernetes
+# uses it for roles whose github.app.credential is build-runners.
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: VaultPolicy
+metadata:
+  name: build-runners
+spec:
+  description: Registers self-hosted runners on two repositories
+  revision: 1
+  organizations: [acme]
+  secrets: [build-runners]
+  keys:
+    - secret: build-runners
+      kms: gcpkms://projects/acme-prod/locations/europe-west1/keyRings/telltale-access/cryptoKeys/build-runners/cryptoKeyVersions/1
+  operations:
+    - name: github-token
+      kind: issue
+      github:
+        appId: "123456"
+        installationId: "7891011"
+        permissions: {administration: write, metadata: read}
+      policy: |
+        @id("runner-repositories")
+        permit (principal, action, resource) when { ["storefront", "billing"].contains(context.repository) };

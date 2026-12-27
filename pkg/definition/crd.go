@@ -149,7 +149,7 @@ func AccessPolicyCRD() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return CRDOf(access.Kind, access.Plural, "pkg/access", schema)
+	return crdOf(access.Kind, access.Plural, "pkg/access", withStatus(schema), true)
 }
 
 // VaultPolicyCRD is the VaultPolicy CustomResourceDefinition.
@@ -158,24 +158,53 @@ func VaultPolicyCRD() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return CRDOf(vaultpolicy.Kind, vaultpolicy.Plural, "pkg/vault/policy", schema)
+	return crdOf(vaultpolicy.Kind, vaultpolicy.Plural, "pkg/vault/policy", withStatus(schema), true)
+}
+
+// withStatus adds what an access broker says about a resource: whether it is in use,
+// and otherwise why not.
+func withStatus(schema map[string]any) map[string]any {
+	text := func() map[string]any { return map[string]any{"type": "string"} }
+	schema["properties"].(map[string]any)["status"] = map[string]any{"type": "object", "properties": map[string]any{
+		"conditions": map[string]any{"type": "array", "x-kubernetes-list-type": "map", "x-kubernetes-list-map-keys": []any{"type"}, "items": map[string]any{
+			"type": "object", "required": []any{"type", "status", "reason", "message", "lastTransitionTime"},
+			"properties": map[string]any{
+				"type": text(), "status": text(), "reason": text(), "message": text(),
+				"lastTransitionTime": map[string]any{"type": "string", "format": "date-time"},
+				"observedGeneration": map[string]any{"type": "integer", "format": "int64"},
+			},
+		}},
+	}}
+	return schema
 }
 
 // CRDOf is the CustomResourceDefinition of kind in this group with schema,
 // marked as generated from source.
 func CRDOf(kind, plural, source string, schema map[string]any) ([]byte, error) {
+	return crdOf(kind, plural, source, schema, false)
+}
+
+func crdOf(kind, plural, source string, schema map[string]any, statuses bool) ([]byte, error) {
+	version := map[string]any{
+		"name": Version, "served": true, "storage": true,
+		"schema": map[string]any{"openAPIV3Schema": schema},
+	}
+	if statuses {
+		version["subresources"] = map[string]any{"status": map[string]any{}}
+		version["additionalPrinterColumns"] = []any{
+			map[string]any{"name": "Ready", "type": "string", "jsonPath": `.status.conditions[?(@.type=="Ready")].status`},
+			map[string]any{"name": "Reason", "type": "string", "jsonPath": `.status.conditions[?(@.type=="Ready")].message`},
+		}
+	}
 	resource := map[string]any{
 		"apiVersion": "apiextensions.k8s.io/v1",
 		"kind":       "CustomResourceDefinition",
 		"metadata":   map[string]any{"name": plural + "." + Group},
 		"spec": map[string]any{
-			"group": Group,
-			"names": map[string]any{"kind": kind, "listKind": kind + "List", "plural": plural, "singular": strings.ToLower(kind)},
-			"scope": "Namespaced",
-			"versions": []any{map[string]any{
-				"name": Version, "served": true, "storage": true,
-				"schema": map[string]any{"openAPIV3Schema": schema},
-			}},
+			"group":    Group,
+			"names":    map[string]any{"kind": kind, "listKind": kind + "List", "plural": plural, "singular": strings.ToLower(kind)},
+			"scope":    "Namespaced",
+			"versions": []any{version},
 		},
 	}
 	data, err := yaml.Marshal(resource)

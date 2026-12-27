@@ -62,6 +62,14 @@ Witnesses don't prevent everything yet:
 
 Vaults need to be reachable at their `url` from every organization's ledger. Keep a vault's `directory`: `witnessed.jsonl` in it is what stops it from signing a second version.
 
+### Keep a key in a cloud key service
+
+A key that one organization uses alone needs no shares. With `spec.keys`, a policy says which Google Cloud KMS key a secret is, and the [access broker on Kubernetes](https://github.com/flanksource/telltale/blob/main/gateway/ACCESS.md#run-it-on-kubernetes) uses it. No vault does. [This example](https://github.com/flanksource/telltale/blob/main/examples/vault/github-app-in-kms.yaml) is the key of a GitHub App.
+
+- `keys` is in place of `groups`, `trust`, `witnesses`, `vaults` and `executors`. Nobody has to agree to a use, and there is no ledger. Turn on the Data Access logs of Cloud KMS for a record of each signature.
+- There is one operation, of the kind `issue`. Its `policy` decides on each `context.repository`, and `permissions` is the most that any role can have.
+- Whoever may use the key in Google Cloud can sign with it without this policy.
+
 ## What an observer checks
 
 | Check | Passes when |

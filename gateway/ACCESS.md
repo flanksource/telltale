@@ -66,6 +66,28 @@ Run `access.sql` again when you deploy a new release: the broker needs every tab
 
 The broker does not start while a policy has a role with `install` that these bindings cannot open.
 
+## Run it on Kubernetes
+
+`telltale access serve` is the same broker as a server of its own, in the image `ghcr.io/flanksource/telltale`. Run one replica, behind something that ends TLS for the address in `SIGN_IN`.
+
+| Worker | Kubernetes |
+| --- | --- |
+| `policies.yaml` | The `AccessPolicy` resources of its namespace, taken up as they change |
+| `DB` | A SQLite file on a volume, `--database` |
+| Variables | Environment variables with the same names |
+| Secrets | A file for each in `--secrets`, such as a mounted Secret. There is no 1Password |
+| `GITHUB_APPS` | `VaultPolicy` resources with [`spec.keys`](../docs/vault.md#keep-a-key-in-a-cloud-key-service) |
+| `TRANSFORMS` | Not needed |
+| `RATE_LIMIT` | Up to what is in front of it |
+
+Apply the CRDs from `telltale access policies crd` and `telltale vault policy crd` first. The broker needs to `get`, `list` and `watch` `accesspolicies` and `vaultpolicies` in its namespace, and to `update` their `status`. To use a key, its Google service account needs `cloudkms.cryptoKeyVersions.useToSign` on that key.
+
+A policy that does not hold grants nothing until it is fixed, and `kubectl get accesspolicies` says why. Where two have a role or a secret of the same name, the older one keeps it.
+
+`GET /health` needs the sign-in provider too. Use it to see whether a new broker can start, and not to restart one that runs: workloads do not need the provider.
+
+:warning: Whoever can change these resources, or run a pod with the broker's service account, can give themselves any role. Let only your deployment tool change them.
+
 ## The access gateway
 
 A second Worker, which holds the secrets that the broker must not have. It trusts the broker's tokens alone. For each request at `/<role>/…` it checks that the token is for this role, that the role covers the request, and that the [rules](../docs/access-proxy/rules.md#proxy-request-actions) of the policy and the role allow it. Then it adds the secret.
