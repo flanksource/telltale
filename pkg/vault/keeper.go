@@ -142,7 +142,8 @@ func (k *Keeper) of(ctx context.Context, organization string, again bool) (*Stat
 	now := k.options.Now()
 	other.mu.Lock()
 	defer other.mu.Unlock()
-	if again || now.Sub(other.tried) >= remembered {
+	// Nobody waits for one that was away when this one looked for the first time.
+	if again || other.state == nil || now.Sub(other.tried) >= remembered {
 		other.err, other.tried = other.follow(ctx, k.options.Network), now
 	}
 	if other.state == nil {
