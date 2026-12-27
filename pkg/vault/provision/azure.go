@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"reflect"
 	"strings"
 	"time"
 
@@ -89,13 +90,28 @@ func (a Azure) Plan(ctx context.Context) ([]cloudazure.TemplateChange, error) {
 	return a.Client.WhatIf(ctx, a.deployment())
 }
 
-// Apply makes it, and gives the outputs of azure.bicep.
+// Apply makes it, and gives the outputs of azure.bicep. Azure never changes a key that
+// is there, so it is an error when that has another release policy.
 func (a Azure) Apply(ctx context.Context) (map[string]any, error) {
 	result, err := a.Client.Deploy(ctx, a.deployment())
 	if err != nil {
 		return nil, err
 	}
+	given, _ := result.Outputs["releasePolicy"].(string)
+	if !a.Release.is(given) {
+		return nil, fmt.Errorf("the key %v is released by another policy than the one given, and Azure does not change that: use another resource group for a new key", result.Outputs["key"])
+	}
 	return result.Outputs, nil
+}
+
+// is reports whether Azure's copy of a policy, in base64url, says the same.
+func (r ReleasePolicy) is(encoded string) bool {
+	data, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(encoded, "="))
+	if err != nil {
+		return false
+	}
+	var ours, theirs any
+	return json.Unmarshal(r, &ours) == nil && json.Unmarshal(data, &theirs) == nil && reflect.DeepEqual(ours, theirs)
 }
 
 // AzureCredential is that of the environment, of the workload, or else of whoever

@@ -82,21 +82,34 @@ Sign in to the account as you would for the `aws` command, and see what a vault 
 telltale vault aws init partner-deploy.yaml --vault acme-aws-1 --organization acme --region eu-west-1
 ```
 
-Nothing changes until you add `--apply`. Then it makes one CloudFormation stack:
+Nothing changes until you add `--apply` and the `--account` that you mean. Give it every policy that names the vault, or the others stop accepting it. It makes one CloudFormation stack:
 
 | Makes | So that |
 | --- | --- |
 | A P-256 key in KMS | Only the releases in the policy can use it. Nobody else in the account can, unless they change the key's policy, which observers see |
 | A bucket with Object Lock in compliance mode | **Nobody can delete a log for as long as the policy says, not even the account's owner.** You pay for that storage until then |
 | A trail for every region | Every use and change is in the log |
-| Two roles | The vault can prove who it is, and observers can read only what they check |
+| Two roles | The vault can prove who it is, and observers can read what they check. They also see the list of the account's instances and its log of events |
 | A canary and a probe | A break-in shows, and so does a log that stopped |
 
 It also lets the account's roles get identity tokens, if that is off. This is a setting of the whole account, so it is not in the stack.
 
 `--apply` ends with the vault's `member.yaml`. Add its `signKey` and `url`, and [enrol it](#set-up-an-organization). Start its machine with the instance profile that the command prints, IMDSv2, no SSH key and no user data. There is no image for that machine yet.
 
-Run it again when the policy accepts a new release, before you apply that policy. The vault then has to be enrolled again. Deleting the stack leaves the key and the bucket.
+Run without `--apply` later, it compares the template and not what is really there. Observers find what somebody changed.
+
+Deleting the stack leaves the key and the bucket.
+
+### Move to a new release
+
+The order matters. The key may only be open to releases that every policy in use accepts, and a secret stays under its older policy until it is shared again.
+
+1. Add the release to the policy, and apply it.
+2. Ask for the `reshare` operation, for every secret of the policy.
+3. Run `telltale vault aws init` with the new policy, for each vault, and enrol the vault again.
+4. Start the machines with the new release.
+
+To take the old release away, begin with the accounts: run `init` with a policy that lacks it and enrol the vaults again. Then apply that policy, and reshare.
 
 ## Prepare an Azure subscription
 
@@ -107,6 +120,8 @@ telltale vault azure init partner-deploy.yaml --vault partner-azure --subscripti
 ```
 
 It signs in with `az login`, or with the variables of a service principal. `release.json` is a [Secure Key Release policy](https://learn.microsoft.com/en-us/azure/confidential-computing/skr-policy-examples): what a machine has to prove before it gets the key.
+
+Azure never changes a key that is there. To use another release policy, use another resource group, which the command says too.
 
 With `--apply` it makes a resource group with a Key Vault, two identities, a canary, a probe and storage for the logs. Azure can't lock how long logs are kept until that is set up, so run it a second time with `--lock`. **Nobody can undo the lock.** From then on, always use `--lock`.
 

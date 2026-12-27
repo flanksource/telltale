@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -37,12 +38,13 @@ var _ = Describe("telltale vault aws init", func() {
 	var (
 		asked  []string
 		exists bool
+		broken bool
 		token  string
 	)
 	args := []string{"aws", "init", examplePolicy, "--vault", "acme-aws-1", "--organization", "acme", "--region", "eu-west-1"}
 
 	BeforeEach(func() {
-		asked, exists = nil, false
+		asked, exists, broken = nil, false, false
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer GinkgoRecover()
 			Expect(r.ParseForm()).To(Succeed())
@@ -79,6 +81,10 @@ var _ = Describe("telltale vault aws init", func() {
 			case "DescribeChangeSet":
 				answer = `<DescribeChangeSetResult><Status>CREATE_COMPLETE</Status><Changes><member><ResourceChange><Action>Add</Action><LogicalResourceId>Key</LogicalResourceId><ResourceType>AWS::KMS::Key</ResourceType></ResourceChange></member></Changes></DescribeChangeSetResult>`
 			case "ExecuteChangeSet":
+				if broken {
+					refuse("InvalidChangeSetStatus", "it cannot be executed")
+					return
+				}
 				token, exists = r.Form.Get("ClientRequestToken"), true
 			case "DescribeStackEvents":
 				answer = `<DescribeStackEventsResult><StackEvents><member><ClientRequestToken>` + token + `</ClientRequestToken><PhysicalResourceId>` + stack + `</PhysicalResourceId><ResourceStatus>CREATE_COMPLETE</ResourceStatus></member></StackEvents></DescribeStackEventsResult>`
@@ -100,12 +106,12 @@ var _ = Describe("telltale vault aws init", func() {
 		Expect(stdout).To(ContainSubstring("AWS::KMS::Key"))
 		Expect(stderr).To(And(ContainSubstring("account 123456789012, region eu-west-1"), ContainSubstring("365 days"), ContainSubstring("identity tokens"), ContainSubstring("Nothing was changed")))
 		Expect(asked).To(ContainElement("DeleteChangeSet"))
-		Expect(asked).NotTo(ContainElements("ExecuteChangeSet"))
-		Expect(asked).NotTo(ContainElements("EnableOutboundWebIdentityFederation"))
+		Expect(asked).NotTo(ContainElement("ExecuteChangeSet"))
+		Expect(asked).NotTo(ContainElement("EnableOutboundWebIdentityFederation"))
 	})
 
 	It("makes it, and prints what the vault is enrolled with", func(ctx SpecContext) {
-		stdout, stderr, err := runVault(ctx, append(args, "--apply")...)
+		stdout, stderr, err := runVault(ctx, append(args, "--apply", "--account", "123456789012")...)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(stderr).To(ContainSubstring("the-InstanceProfile"))
 		var member vault.Member
@@ -117,6 +123,24 @@ var _ = Describe("telltale vault aws init", func() {
 			Trail: "the-Trail", Bucket: "the-Bucket", Canaries: []string{"the-Canary"}, Probe: "the-Probe"}}))
 	})
 
+	It("makes nothing in an account that was not named, or is another", func(ctx SpecContext) {
+		_, _, err := runVault(ctx, append(args, "--apply")...)
+		Expect(err).To(MatchError(ContainSubstring("--account")))
+		Expect(asked).To(BeEmpty())
+		_, _, err = runVault(ctx, append(args, "--apply", "--account", "999999999999")...)
+		Expect(err).To(MatchError(ContainSubstring("signed in to account 123456789012, not to 999999999999")))
+		Expect(asked).To(ContainElement("DeleteChangeSet"))
+		Expect(asked).NotTo(ContainElement("ExecuteChangeSet"))
+	})
+
+	It("leaves the account's identity tokens off when the stack fails", func(ctx SpecContext) {
+		broken = true
+		_, _, err := runVault(ctx, append(args, "--apply", "--account", "123456789012")...)
+		Expect(err).To(HaveOccurred())
+		Expect(asked).To(ContainElement("DeleteChangeSet"))
+		Expect(asked).NotTo(ContainElement("EnableOutboundWebIdentityFederation"))
+	})
+
 	It("asks AWS nothing for a vault that the policy does not have", func(ctx SpecContext) {
 		_, _, err := runVault(ctx, "aws", "init", examplePolicy, "--vault", "nobody", "--organization", "acme", "--region", "eu-west-1")
 		Expect(err).To(MatchError(ContainSubstring("no cloud vault nobody")))
@@ -126,8 +150,9 @@ var _ = Describe("telltale vault aws init", func() {
 
 var _ = Describe("telltale vault azure init", func() {
 	It("shows what it would do, and makes it when told to", func(ctx SpecContext) {
+		const rules = `{"version":"1.0.0","anyOf":[{"authority":"https://a.attest.azure.net","allOf":[{"claim":"secureboot","equals":true}]}]}`
 		release := filepath.Join(GinkgoT().TempDir(), "release.json")
-		Expect(os.WriteFile(release, []byte(`{"version":"1.0.0","anyOf":[{"authority":"https://a.attest.azure.net","allOf":[{"claim":"secureboot","equals":true}]}]}`), 0o600)).To(Succeed())
+		Expect(os.WriteFile(release, []byte(rules), 0o600)).To(Succeed())
 		// It stands in for az, so that the command signs in.
 		bin := GinkgoT().TempDir()
 		Expect(os.WriteFile(filepath.Join(bin, "az"), []byte("#!/bin/sh\necho '{\"accessToken\":\"t\",\"expires_on\":4102444800}'\n"), 0o700)).To(Succeed()) //nolint:gosec // it has to run
@@ -144,7 +169,7 @@ var _ = Describe("telltale vault azure init", func() {
 				_, _ = w.Write([]byte(`{"status":"Succeeded","properties":{"changes":[{"resourceId":"/new","changeType":"Create"},{"resourceId":"/other","changeType":"Ignore"}]}}`))
 				return
 			}
-			_, _ = w.Write([]byte(`{"properties":{"provisioningState":"Succeeded","outputs":{"key":{"value":"https://k"}}}}`))
+			_, _ = w.Write([]byte(`{"properties":{"provisioningState":"Succeeded","outputs":{"key":{"value":"https://k"},"releasePolicy":{"value":"` + base64.RawURLEncoding.EncodeToString([]byte(rules)) + `"}}}}`))
 		}))
 		DeferCleanup(server.Close)
 		args := []string{"azure", "init", examplePolicy, "--vault", "acme-aws-1", "--subscription", "s", "--location", "westeurope", "--release-policy", release, "--endpoint", server.URL}

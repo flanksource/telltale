@@ -33,6 +33,7 @@ tasks:
     desc: Compile the Azure template of the vault, which needs the bicep CLI
     cmds:
       - bicep build pkg/vault/provision/azure.bicep --outfile pkg/vault/provision/azure.json
+      - cd pkg/vault/provision && shasum -a 256 azure.bicep azure-vault.bicep azure.json > azure.sha256
 
   recorder:
     desc: Compile the standalone Unix socket recording daemon

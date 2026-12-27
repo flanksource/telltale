@@ -138,6 +138,7 @@ type cloud struct {
 	instance string
 	access   string
 	share    []byte
+	made     provision.AWS
 }
 
 // world is two organizations with everything that they run.
@@ -304,14 +305,14 @@ func (w *world) launch(ctx context.Context, name, account string) {
 	session := must(cloudaws.NewSession(cloudaws.SessionOptions{Region: awsfront.Region, Credentials: credentials, ServiceEndpoints: map[string]string{
 		cloudaws.ServiceSTS: w.front.URL, cloudaws.ServiceIAM: w.front.URL, cloudaws.ServiceKMS: w.front.URL, cloudaws.ServiceCloudFormation: w.front.URL}}))
 	example := must(policy.Decode(must(os.ReadFile("../../examples/vault/partner-deploy.yaml"))))
-	a := provision.AWS{Session: session, Stack: "telltale-vault-" + short, Need: must(provision.Needs(example, short))}
+	a := provision.AWS{Session: session, Stack: "telltale-vault-" + short, Need: must(provision.Needs(short, example))}
 	plan := must(a.Plan(ctx))
 	Expect(plan.Issuer).To(BeEmpty())
 	made := must(a.Apply(ctx, plan))
 	again := must(a.Plan(ctx))
 	Expect(again.Issuer).To(Equal(w.front.Issuer))
 	Expect(again.Stack.Changes).To(BeEmpty())
-	c := &cloud{name: name, access: "ASIA" + strings.ToUpper(strings.ReplaceAll(short, "-", "")), AWS: made.AWS, share: made.ShareKey}
+	c := &cloud{name: name, access: "ASIA" + strings.ToUpper(strings.ReplaceAll(short, "-", "")), AWS: made.AWS, share: made.ShareKey, made: a}
 	w.clouds[name] = c
 
 	started := must(ec2.NewFromConfig(config).RunInstances(ctx, &ec2.RunInstancesInput{ImageId: aws.String("ami-12345678"), InstanceType: ec2types.InstanceTypeM5Large, MinCount: aws.Int32(1), MaxCount: aws.Int32(1), MetadataOptions: &ec2types.InstanceMetadataOptionsRequest{HttpTokens: ec2types.HttpTokensStateRequired}}))

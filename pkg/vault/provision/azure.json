@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.50.24.23643",
-      "templateHash": "92811613444249446"
+      "templateHash": "17643137608856250950"
     },
     "description": "What a Telltale vault needs in this subscription. Made by \"telltale vault azure init\"."
   },
@@ -105,7 +105,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.50.24.23643",
-              "templateHash": "10374421346185733703"
+              "templateHash": "15649384144147554558"
             }
           },
           "functions": [
@@ -355,6 +355,10 @@
               "type": "string",
               "value": "[reference('vault::key').keyUri]"
             },
+            "releasePolicy": {
+              "type": "string",
+              "value": "[reference('vault::key').release_policy.data]"
+            },
             "storageAccount": {
               "type": "string",
               "value": "[resourceId('Microsoft.Storage/storageAccounts', format('vault{0}', variables('unique')))]"
@@ -399,6 +403,10 @@
     "key": {
       "type": "string",
       "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'telltale-vault'), '2025-04-01').outputs.key.value]"
+    },
+    "releasePolicy": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'telltale-vault'), '2025-04-01').outputs.releasePolicy.value]"
     },
     "storageAccount": {
       "type": "string",

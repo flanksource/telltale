@@ -127,6 +127,7 @@ resource observerReadsLogs 'Microsoft.Authorization/roleAssignments@2022-04-01' 
 output identity string = identity.id
 output observerIdentity string = observer.id
 output key string = vault::key.properties.keyUri
+output releasePolicy string = vault::key.properties.release_policy.data
 output storageAccount string = logs.id
 output canary string = vault::canary.id
 output probe string = vault::probe.id

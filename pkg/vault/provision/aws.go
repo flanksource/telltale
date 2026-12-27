@@ -99,21 +99,12 @@ type AWSResult struct {
 	InstanceProfile string
 }
 
-// Apply carries out a plan.
+// Apply carries out a plan. It changes the setting of the whole account last, so that
+// this stays off when something else fails.
 func (a AWS) Apply(ctx context.Context, plan *AWSPlan) (*AWSResult, error) {
-	issuer := plan.Issuer
-	if issuer == "" {
-		var err error
-		if issuer, err = a.Session.IAM().EnableOutboundIssuer(ctx); err != nil {
-			return nil, err
-		}
-		if issuer == "" {
-			return nil, errors.New("AWS did not say who issues the account's identity tokens")
-		}
-	}
 	stack, err := a.Session.CloudFormation().Apply(ctx, plan.Stack)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, a.Discard(context.WithoutCancel(ctx), plan))
 	}
 	for _, name := range []string{"Role", "InstanceProfile", "ObserverRole", "Key", "Trail", "Bucket", "Canary", "Probe"} {
 		if stack.Outputs[name] == "" {
@@ -127,6 +118,15 @@ func (a AWS) Apply(ctx context.Context, plan *AWSPlan) (*AWSResult, error) {
 	public, err := attest.ParseP256(der)
 	if err != nil {
 		return nil, err
+	}
+	issuer := plan.Issuer
+	if issuer == "" {
+		if issuer, err = a.Session.IAM().EnableOutboundIssuer(ctx); err != nil {
+			return nil, fmt.Errorf("the stack is made, and turning on the account's identity tokens failed: %w", err)
+		}
+		if issuer == "" {
+			return nil, errors.New("AWS did not say who issues the account's identity tokens")
+		}
 	}
 	return &AWSResult{ShareKey: public.Bytes(), InstanceProfile: stack.Outputs["InstanceProfile"], AWS: vault.AWS{
 		Account: plan.Account, Region: plan.Region, Issuer: issuer,

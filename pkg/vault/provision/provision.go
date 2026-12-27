@@ -13,7 +13,7 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/policy"
 )
 
-// Need is what a policy asks of one of its cloud vaults.
+// Need is what policies ask of one of its cloud vaults.
 type Need struct {
 	// Releases may use the vault's key.
 	Releases []policy.Measurement
@@ -21,9 +21,29 @@ type Need struct {
 	Days int
 }
 
-// Needs are those of a vault that a policy names. One that holds a share and also
-// executes has to satisfy both trusts.
-func Needs(p *policy.VaultPolicy, vault string) (*Need, error) {
+// Needs are those of a vault. It has to satisfy every trust that a policy applies to
+// it, and every policy that names it, since observers check it for each.
+func Needs(vault string, policies ...*policy.VaultPolicy) (*Need, error) {
+	var need *Need
+	for _, p := range policies {
+		trusts, err := trustsOf(p, vault)
+		if err != nil {
+			return nil, err
+		}
+		for _, trust := range trusts {
+			need = need.and(trust)
+		}
+	}
+	if need == nil {
+		return nil, errors.New("there is no policy")
+	}
+	if len(need.Releases) == 0 {
+		return nil, fmt.Errorf("the trusts of %s have no release in common", vault)
+	}
+	return need, nil
+}
+
+func trustsOf(p *policy.VaultPolicy, vault string) (found []*policy.Trust, err error) {
 	trusts := map[string]bool{}
 	if slices.Contains(p.Spec.Executors.Members, vault) {
 		trusts[p.Spec.Executors.Trust] = true
@@ -36,7 +56,6 @@ func Needs(p *policy.VaultPolicy, vault string) (*Need, error) {
 	if len(trusts) == 0 {
 		return nil, fmt.Errorf("policy %s has no cloud vault %s", p.Name, vault)
 	}
-	var need *Need
 	for _, name := range slices.Sorted(maps.Keys(trusts)) {
 		trust := p.FindTrust(name)
 		if trust == nil {
@@ -45,19 +64,19 @@ func Needs(p *policy.VaultPolicy, vault string) (*Need, error) {
 		if !slices.Contains(trust.Checks, policy.CheckWORM) {
 			return nil, fmt.Errorf("trust %s does not check %s, so the policy does not say how long to keep the logs", name, policy.CheckWORM)
 		}
-		const day = 24 * time.Hour
-		days := int((trust.Retention() + day - 1) / day)
-		if need == nil {
-			need = &Need{Releases: slices.Clone(trust.Measurements), Days: days}
-			continue
-		}
-		need.Days = max(need.Days, days)
-		need.Releases = slices.DeleteFunc(need.Releases, func(m policy.Measurement) bool {
-			return !slices.ContainsFunc(trust.Measurements, func(other policy.Measurement) bool { return maps.Equal(m.PCRs, other.PCRs) })
-		})
+		found = append(found, trust)
 	}
-	if len(need.Releases) == 0 {
-		return nil, errors.New("the trusts of the vault have no release in common")
+	return found, nil
+}
+
+// and is a need that satisfies a trust as well.
+func (n *Need) and(trust *policy.Trust) *Need {
+	const day = 24 * time.Hour
+	days := int((trust.Retention() + day - 1) / day)
+	if n == nil {
+		return &Need{Releases: slices.Clone(trust.Measurements), Days: days}
 	}
-	return need, nil
+	return &Need{Days: max(n.Days, days), Releases: slices.DeleteFunc(slices.Clone(n.Releases), func(m policy.Measurement) bool {
+		return !slices.ContainsFunc(trust.Measurements, func(other policy.Measurement) bool { return maps.Equal(m.PCRs, other.PCRs) })
+	})}
 }

@@ -55,6 +55,8 @@ output resourceGroup string = group.name
 output identity string = vault.outputs.identity
 output observerIdentity string = vault.outputs.observerIdentity
 output key string = vault.outputs.key
+// Azure leaves a key that is there as it is, also when it was asked for another policy.
+output releasePolicy string = vault.outputs.releasePolicy
 output storageAccount string = vault.outputs.storageAccount
 output canary string = vault.outputs.canary
 output probe string = vault.outputs.probe

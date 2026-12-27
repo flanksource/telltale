@@ -31,19 +31,23 @@ func (f *cloudFlags) add(cmd *cobra.Command) {
 	_ = cmd.MarkFlagRequired("vault")
 }
 
-func (f *cloudFlags) needs(path string) (*provision.Need, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
+func (f *cloudFlags) needs(paths []string) (*provision.Need, error) {
+	var policies []*policy.VaultPolicy
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		decoded, err := policy.Decode(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if err := decoded.Validate(); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		policies = append(policies, decoded)
 	}
-	decoded, err := policy.Decode(data)
-	if err != nil {
-		return nil, err
-	}
-	if err := decoded.Validate(); err != nil {
-		return nil, err
-	}
-	return provision.Needs(decoded, f.vault)
+	return provision.Needs(f.vault, policies...)
 }
 
 func notes(cmd *cobra.Command, lines ...string) {
@@ -57,15 +61,18 @@ func notes(cmd *cobra.Command, lines ...string) {
 func newVaultAWSCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "aws", Short: "Run a vault in an AWS account"}
 	var flags cloudFlags
-	var region, stack, organization string
-	start := &cobra.Command{Use: "init <policy.yaml>", Short: "Make what a vault needs in this AWS account, with CloudFormation", Args: cobra.ExactArgs(1),
-		Long: `Shows what a vault needs in the AWS account that you are signed in to, and makes it with --apply: its key, its roles, a trail in a bucket that nobody can empty, a canary and a probe.
+	var region, stack, organization, account string
+	start := &cobra.Command{Use: "init <policy.yaml>...", Short: "Make what a vault needs in this AWS account, with CloudFormation", Args: cobra.MinimumNArgs(1),
+		Long: `Shows what a vault needs in the AWS account that you are signed in to, and makes it with --apply: its key, its roles, a trail in a bucket that nobody can empty, a canary and a probe. Give it every policy that names the vault.
 
 It ends with the vault's member.yaml. Add the vault's signKey and url to it, and then use "telltale vault enrol".`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			need, err := flags.needs(args[0])
+			need, err := flags.needs(args)
 			if err != nil {
 				return err
+			}
+			if flags.apply && account == "" {
+				return errors.New("--apply needs --account, since nobody can undo what it does to the logs")
 			}
 			session, err := awsSession(cmd.Context(), region)
 			if err != nil {
@@ -79,7 +86,11 @@ It ends with the vault's member.yaml. Add the vault's signKey and url to it, and
 			if err != nil {
 				return err
 			}
-			if err := describeAWS(cmd, a, plan); err != nil {
+			err = describeAWS(cmd, a, plan)
+			if account != "" && account != plan.Account {
+				err = errors.Join(err, fmt.Errorf("you are signed in to account %s, not to %s", plan.Account, account))
+			}
+			if err != nil {
 				return errors.Join(err, a.Discard(context.WithoutCancel(cmd.Context()), plan))
 			}
 			if !flags.apply {
@@ -96,6 +107,7 @@ It ends with the vault's member.yaml. Add the vault's signKey and url to it, and
 		}}
 	flags.add(start)
 	start.Flags().StringVar(&region, "region", "", "AWS region, or else that of your AWS settings")
+	start.Flags().StringVar(&account, "account", "", "The AWS account that you mean, which --apply needs")
 	start.Flags().StringVar(&stack, "stack", "", "Name of the CloudFormation stack (default telltale-vault-<vault>)")
 	start.Flags().StringVar(&organization, "organization", "", "Organization of the vault")
 	_ = start.MarkFlagRequired("organization")
@@ -114,7 +126,7 @@ func describeAWS(cmd *cobra.Command, a provision.AWS, plan *provision.AWSPlan) e
 	}
 	notes(cmd, fmt.Sprintf("Stack %s in account %s, region %s:", a.Stack, plan.Account, plan.Region))
 	if len(plan.Stack.Changes) == 0 {
-		notes(cmd, "It is as it should be.", issuer)
+		notes(cmd, "It has this template already. That does not say whether somebody changed what it made: observers check that.", issuer)
 		return nil
 	}
 	notes(cmd, fmt.Sprintf("Nobody will be able to delete a log for %d days, not even the account's owner.", a.Need.Days), issuer, again)
@@ -149,14 +161,14 @@ func newVaultAzureCommand() *cobra.Command {
 	var a provision.Azure
 	var options cloudazure.ResourceManagerOptions
 	var release string
-	start := &cobra.Command{Use: "init <policy.yaml>", Short: "Make what a vault will need in an Azure subscription, with Bicep", Args: cobra.ExactArgs(1),
+	start := &cobra.Command{Use: "init <policy.yaml>...", Short: "Make what a vault will need in an Azure subscription, with Bicep", Args: cobra.MinimumNArgs(1),
 		Long: `Shows what a vault will need in an Azure subscription, and makes it with --apply: a key that only a machine with the right measurements gets, identities, logs that nobody can delete, a canary and a probe.
 
 A vault can't run in Azure yet, and nothing here can be enrolled. This only prepares the subscription.
 
 --release-policy is a Secure Key Release policy: what the machine has to prove before it gets the key. The measurements in the vault policy are of AWS, so they can't be used for it.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			need, err := flags.needs(args[0])
+			need, err := flags.needs(args)
 			if err != nil {
 				return err
 			}
@@ -177,12 +189,13 @@ A vault can't run in Azure yet, and nothing here can be enrolled. This only prep
 			return initAzure(cmd, a, flags.apply)
 		}}
 	flags.add(start)
-	start.Flags().StringVar(&options.SubscriptionID, "subscription", os.Getenv("AZURE_SUBSCRIPTION_ID"), "ID of the subscription, or else AZURE_SUBSCRIPTION_ID")
+	start.Flags().StringVar(&options.SubscriptionID, "subscription", "", "ID of the subscription")
 	start.Flags().StringVar(&options.Endpoint, "endpoint", "", "Azure Resource Manager of another Azure cloud")
 	start.Flags().StringVar(&a.Location, "location", "", "Azure region")
 	start.Flags().StringVar(&a.ResourceGroup, "resource-group", "", "Resource group to make (default telltale-vault-<vault>)")
 	start.Flags().StringVar(&release, "release-policy", "", "File with the Secure Key Release policy")
 	start.Flags().BoolVar(&a.Lock, "lock", false, "Lock the retention of the logs for good, once it was made without this")
+	_ = start.MarkFlagRequired("subscription")
 	_ = start.MarkFlagRequired("location")
 	_ = start.MarkFlagRequired("release-policy")
 	cmd.AddCommand(start)
@@ -207,7 +220,7 @@ func initAzure(cmd *cobra.Command, a provision.Azure, apply bool) error {
 		}
 	}
 	if len(shown) == 0 {
-		notes(cmd, "It is as it should be.")
+		notes(cmd, "Azure sees nothing to change.")
 	} else if err := printRecords(cmd, shown); err != nil {
 		return err
 	}
