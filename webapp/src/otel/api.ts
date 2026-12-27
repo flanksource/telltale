@@ -4,15 +4,17 @@ import type { OtelSearchValues as SearchValues, OtelSearchResult as SearchResult
 export { searchParams };
 export type { OtelSearchValues as SearchValues, OtelSearchResult as SearchResult, OtelTrace as Trace, OtelSource as Source, OtelSearchForm as SearchForm } from "@flanksource/clicky-ui/data";
 
+/** Searches traces, and says what each filter offers. */
+export const TRACES_URL = "/api/otel";
 export const fetchSources = () => fetchJSON<Source[]>("/api/otel/sources");
 export const fetchForm = () => fetchJSON<SearchForm>("/api/otel/form");
 export const fetchSpanRuns = () => fetchJSON<{ runs: { runId: string }[] }>("/api/traces?kind=spans").then(({ runs }) => runs.map(run => run.runId));
-export const fetchTraces = (value: SearchValues, signal?: AbortSignal) => fetchJSON<SearchResult>(`/api/otel?${searchParams(value)}`, signal ? { signal } : undefined);
+export const fetchTraces = (value: SearchValues, signal?: AbortSignal) => fetchJSON<SearchResult>(`${TRACES_URL}?${searchParams(value)}`, signal ? { signal } : undefined);
 export const fetchTrace = (value: SearchValues, id: string) => fetchJSON<Trace>(`/api/otel/trace/${encodeURIComponent(id)}?${searchParams({source:value.source,run:value.run,index:value.index,format:value.format})}`);
 
 const modeFilters = new Set(["services", "operations", "statuses", "attributes"]);
 const searchKeys = new Set([
-  ...modeFilters, "source", "run", "index", "format", "minSpans", "traceId",
+  ...modeFilters, "and", "source", "run", "index", "format", "minSpans", "traceId",
   "lookback", "from", "until", "minDuration", "maxDuration", "limit", "offset",
 ]);
 

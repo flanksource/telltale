@@ -54,10 +54,13 @@ afterAll(async () => {
 });
 
 describe("OpenTelemetry search API", () => {
-  it("searches recorded SDK and imported spans as whole traces, counting root operations", async () => {
+  it("finds whole traces by a span, and by another span beside it", async () => {
     const filter = (value: Record<string, string>) => encodeURIComponent(JSON.stringify(value));
+    const failedPayment = encodeURIComponent(JSON.stringify([
+      { services: { payments: "include" }, statuses: { error: "include" }, attributes: { "http.status_code=5*": "include" } },
+    ]));
     const response = await fetch(
-      `${apiURL}/api/otel?source=records&services=${filter({ payments: "include" })}&operations=${filter({ "POST /orders": "include" })}&statuses=${filter({ error: "include" })}&minDuration=100ms&minSpans=2&attributes=${filter({ "http.status_code=5*": "include" })}`,
+      `${apiURL}/api/otel?source=records&operations=${filter({ "POST /orders": "include" })}&minDuration=100ms&minSpans=2&and=${failedPayment}`,
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
@@ -71,12 +74,22 @@ describe("OpenTelemetry search API", () => {
           errors: 1,
         },
       ],
-      rootOperations: [{ operation: "POST /orders", count: 1, p50Ms: 120, p95Ms: 120 }],
     });
     const all = (await (
       await fetch(`${apiURL}/api/otel?source=records`)
     ).json()) as { total: number };
     expect(all.total).toBe(3);
+  });
+  it("holds the filters of a search to one span", async () => {
+    const include = (value: string) => encodeURIComponent(JSON.stringify({ [value]: "include" }));
+    const response = await fetch(`${apiURL}/api/otel?source=records&operations=${include("POST /orders")}&statuses=${include("error")}`);
+    expect(await response.json()).toMatchObject({ total: 0, traces: [] });
+  });
+  it("offers what the spans of the window have", async () => {
+    const response = await fetch(`${apiURL}/api/otel?source=records&__lookup=filters&__lookup_filter=services`);
+    expect(response.status).toBe(200);
+    const { filters } = (await response.json()) as { filters: { services: { options: Record<string, unknown> } } };
+    expect(Object.keys(filters.services.options).sort()).toEqual(["checkout", "database", "payments", "search"]);
   });
   it("retrieves a complete trace with parents and attributes", async () => {
     const response = await fetch(
@@ -103,6 +116,7 @@ describe("OpenTelemetry search API", () => {
         schema: {
           properties: {
             attributes: { type: "object" },
+            and: { type: "array" },
             source: { type: "string" },
             minSpans: { type: "integer" },
             format: { enum: ["flat", "jaeger"] },
@@ -128,6 +142,8 @@ describe("OpenTelemetry search API", () => {
     `services=${encodeURIComponent(JSON.stringify({ checkout: "only" }))}`,
     "from=not-a-date",
     "attributes=oops",
+    "and=oops",
+    "__lookup=filters&__lookup_filter=unknown",
     "unknown=1",
     "source=records&source=records",
   ])("refuses invalid search %s", async (query) => {
