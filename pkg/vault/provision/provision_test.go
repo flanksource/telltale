@@ -235,6 +235,30 @@ var _ = Describe("Azure", func() {
 		Expect(err).NotTo(HaveOccurred())
 		embedded, err := os.ReadFile("azure.json")
 		Expect(err).NotTo(HaveOccurred())
-		Expect(embedded).To(MatchJSON(compiled), `run "task vault:azure"`)
+		Expect(withoutGenerator(embedded)).To(Equal(withoutGenerator(compiled)), `run "task vault:azure"`)
 	})
 })
+
+// withoutGenerator is a compiled template less the versions of Bicep that its
+// modules were compiled with, as another version makes the same template.
+func withoutGenerator(template []byte) any {
+	GinkgoHelper()
+	var root any
+	Expect(json.Unmarshal(template, &root)).To(Succeed())
+	var strip func(any)
+	strip = func(node any) {
+		switch node := node.(type) {
+		case map[string]any:
+			delete(node, "_generator")
+			for _, child := range node {
+				strip(child)
+			}
+		case []any:
+			for _, child := range node {
+				strip(child)
+			}
+		}
+	}
+	strip(root)
+	return root
+}
