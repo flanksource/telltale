@@ -1,0 +1,426 @@
+// Package ledger is an append-only Merkle log of what an organization's vaults,
+// observers and devices state. Other organizations' witnesses cosign it, so it
+// cannot show two versions. Whoever relies on it keeps a Replica, which refuses
+// to go back.
+package ledger
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/mod/sumdb/note"
+	"golang.org/x/mod/sumdb/tlog"
+)
+
+// Environment is what a ledger is for. It is part of the ledger's origin, which
+// every signature covers, so a ledger never changes it.
+type Environment string
+
+const (
+	// Test accepts emulated clouds and devices.
+	Test Environment = "test"
+	// Production accepts only real ones.
+	Production Environment = "production"
+)
+
+// Origin names a ledger in its checkpoints.
+func Origin(environment Environment, organization string) string {
+	return "telltale-vault/" + string(environment) + "/" + organization
+}
+
+// ParseOrigin is the reverse of Origin.
+func ParseOrigin(origin string) (environment Environment, organization string, err error) {
+	parts := strings.Split(origin, "/")
+	if len(parts) != 3 || parts[0] != "telltale-vault" || parts[2] == "" || strings.ContainsAny(origin, "+ \n") {
+		return "", "", fmt.Errorf("%q is not the origin of a ledger", origin)
+	}
+	if environment = Environment(parts[1]); environment != Test && environment != Production {
+		return "", "", fmt.Errorf("%q is neither a test ledger nor a production one", origin)
+	}
+	return environment, parts[2], nil
+}
+
+// ErrUnwitnessed is when too few witnesses cosign. Nothing may rely on an entry
+// until they do.
+var ErrUnwitnessed = errors.New("too few witnesses cosigned the ledger")
+
+// Entry is a line of the ledger. What the log commits to is its Audience and
+// Digest. The rest goes only to organizations of the audience.
+type Entry struct {
+	Audience []string `json:"audience"`
+	Digest   string   `json:"digest"`
+	Salt     []byte   `json:"salt,omitempty"`
+	Content  []byte   `json:"content,omitempty"`
+}
+
+// NewEntry salts content, so that nobody can guess it from its digest.
+func NewEntry(audience []string, content []byte) Entry {
+	audience = slices.Clone(audience)
+	slices.Sort(audience)
+	e := Entry{Audience: slices.Compact(audience), Salt: make([]byte, 32), Content: content}
+	_, _ = rand.Read(e.Salt)
+	e.Digest = e.digest()
+	return e
+}
+
+func (e Entry) digest() string {
+	sum := sha256.Sum256(slices.Concat([]byte("telltale vault entry v1\n"), e.Salt, e.Content))
+	return hex.EncodeToString(sum[:])
+}
+
+// record is the data of the entry's leaf.
+func (e Entry) record() ([]byte, error) {
+	return json.Marshal(Entry{Audience: e.Audience, Digest: e.Digest})
+}
+
+// Hidden reports whether the entry came without its content.
+func (e Entry) Hidden() bool { return len(e.Salt) == 0 && len(e.Content) == 0 }
+
+// Check verifies the content of an entry by its digest.
+func (e Entry) Check() error {
+	switch {
+	case len(e.Audience) == 0:
+		return errors.New("an entry needs an audience")
+	case !e.Hidden() && (len(e.Salt) != 32 || e.digest() != e.Digest):
+		return errors.New("the content of an entry is not what its digest says")
+	}
+	return nil
+}
+
+func (e Entry) hide(reader string) Entry {
+	if slices.Contains(e.Audience, reader) {
+		return e
+	}
+	return Entry{Audience: e.Audience, Digest: e.Digest}
+}
+
+// tree keeps the hashes of a log in memory.
+type tree struct {
+	size   int64
+	hashes []tlog.Hash
+}
+
+func (t *tree) ReadHashes(indexes []int64) ([]tlog.Hash, error) {
+	hashes := make([]tlog.Hash, len(indexes))
+	for i, index := range indexes {
+		if index < 0 || index >= int64(len(t.hashes)) {
+			return nil, fmt.Errorf("the ledger has no hash %d", index)
+		}
+		hashes[i] = t.hashes[index]
+	}
+	return hashes, nil
+}
+
+func (t *tree) add(e Entry) error {
+	data, err := e.record()
+	if err != nil {
+		return err
+	}
+	hashes, err := tlog.StoredHashes(t.size, data, t)
+	if err != nil {
+		return err
+	}
+	t.hashes, t.size = append(t.hashes, hashes...), t.size+1
+	return nil
+}
+
+func (t *tree) cut(size int64) {
+	t.size, t.hashes = size, t.hashes[:tlog.StoredHashCount(size)]
+}
+
+// Submit asks a witness to cosign a checkpoint that extends one of size old,
+// and gives its signature lines.
+type Submit func(ctx context.Context, old int64, proof tlog.TreeProof, signed []byte) ([]byte, error)
+
+// Options are what a log is made of.
+type Options struct {
+	Environment  Environment
+	Organization string
+	// Directory keeps the entries and checkpoints.
+	Directory string
+	// Seed is of the log's Ed25519 key.
+	Seed []byte
+	// Witnesses cosign, of which Need must for an entry to count.
+	Witnesses map[string]Submit
+	Keys      []string
+	Need      int
+	// Refresh is how old a checkpoint may be before it is cosigned again.
+	Refresh time.Duration
+	Now     func() time.Time
+}
+
+// Log is a ledger's one writer.
+type Log struct {
+	options Options
+	origin  string
+	signer  note.Signer
+	key     string
+	trust   *verifiers
+
+	mu      sync.Mutex
+	tree    tree
+	entries []Entry
+	signed  []signedCheckpoint
+	// cosigned is the size that each witness signed last.
+	cosigned map[string]int64
+}
+
+type signedCheckpoint struct {
+	Size int64  `json:"size"`
+	At   int64  `json:"at"`
+	Note string `json:"note"`
+}
+
+// OpenLog reads a log, or starts it.
+func OpenLog(options Options) (*Log, error) {
+	if options.Now == nil {
+		options.Now = time.Now
+	}
+	if options.Refresh == 0 {
+		options.Refresh = 30 * time.Second
+	}
+	l := &Log{options: options, origin: Origin(options.Environment, options.Organization), cosigned: map[string]int64{}}
+	if _, _, err := ParseOrigin(l.origin); err != nil {
+		return nil, err
+	}
+	private, public, err := logKey(l.origin, options.Seed)
+	if err != nil {
+		return nil, err
+	}
+	if l.signer, err = note.NewSigner(private); err != nil {
+		return nil, err
+	}
+	l.key = public
+	if l.trust, err = newVerifiers(Trust{Origin: l.origin, Key: public, Witnesses: options.Keys, Need: options.Need}); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(options.Directory, 0o700); err != nil {
+		return nil, err
+	}
+	if err := readLines(l.path("entries"), func(e Entry) error {
+		l.entries = append(l.entries, e)
+		return errors.Join(e.Check(), l.tree.add(e))
+	}); err != nil {
+		return nil, err
+	}
+	if err := readLines(l.path("checkpoints"), func(c signedCheckpoint) error {
+		l.signed = append(l.signed, c)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if len(l.signed) > 0 {
+		last := l.signed[len(l.signed)-1]
+		seen, err := l.trust.open([]byte(last.Note))
+		if err != nil {
+			return nil, fmt.Errorf("the last checkpoint: %w", err)
+		}
+		if err := l.tree.has(seen.Tree); err != nil {
+			return nil, fmt.Errorf("the entries on disk are not those that were signed: %w", err)
+		}
+	}
+	return l, nil
+}
+
+func logKey(origin string, seed []byte) (private, public string, err error) {
+	return note.GenerateKey(bytes.NewReader(seed), origin)
+}
+
+// Key is the verifier key that a log with a seed has.
+func Key(origin string, seed []byte) (string, error) {
+	_, public, err := logKey(origin, seed)
+	return public, err
+}
+
+// Key is the verifier key of the log.
+func (l *Log) Key() string { return l.key }
+
+func (l *Log) path(name string) string {
+	return filepath.Join(l.options.Directory, name+".jsonl")
+}
+
+// Append adds an entry, and has the log cosigned with it. After ErrUnwitnessed
+// the entry stays, and counts once a later checkpoint is cosigned.
+func (l *Log) Append(ctx context.Context, e Entry) (index int64, err error) {
+	if e.Hidden() {
+		return 0, errors.New("an entry needs its content")
+	}
+	if err := e.Check(); err != nil {
+		return 0, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := range l.entries {
+		if l.entries[i].Digest == e.Digest {
+			index = int64(i)
+			return index, l.publish(ctx)
+		}
+	}
+	if err := appendLine(l.path("entries"), e); err != nil {
+		return 0, err
+	}
+	if err := l.tree.add(e); err != nil {
+		return 0, err
+	}
+	l.entries = append(l.entries, e)
+	return l.tree.size - 1, l.publish(ctx)
+}
+
+// publish has the current tree cosigned.
+func (l *Log) publish(ctx context.Context) error {
+	root, err := tlog.TreeHash(l.tree.size, &l.tree)
+	if err != nil {
+		return err
+	}
+	signed, err := note.Sign(&note.Note{Text: checkpoint{Origin: l.origin, Tree: tlog.Tree{N: l.tree.size, Hash: root}}.text()}, l.signer)
+	if err != nil {
+		return err
+	}
+	var problems []error
+	collected := signed
+	for name, submit := range l.options.Witnesses {
+		lines, err := l.submit(ctx, name, submit, signed)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("witness %s: %w", name, err))
+			continue
+		}
+		collected = append(collected, lines...)
+	}
+	if _, err := l.trust.open(collected); err != nil {
+		return errors.Join(append([]error{ErrUnwitnessed, err}, problems...)...)
+	}
+	c := signedCheckpoint{Size: l.tree.size, At: l.options.Now().Unix(), Note: string(collected)}
+	if err := appendLine(l.path("checkpoints"), c); err != nil {
+		return err
+	}
+	l.signed = append(l.signed, c)
+	return nil
+}
+
+func (l *Log) submit(ctx context.Context, name string, submit Submit, signed []byte) ([]byte, error) {
+	// The witness says if it is at another size, as after a restart.
+	for range 2 {
+		old := l.cosigned[name]
+		var proof tlog.TreeProof
+		if old > 0 && old < l.tree.size {
+			var err error
+			if proof, err = tlog.ProveTree(l.tree.size, old, &l.tree); err != nil {
+				return nil, err
+			}
+		}
+		lines, err := submit(ctx, old, proof, signed)
+		var conflict *ConflictError
+		if errors.As(err, &conflict) && conflict.Size != old && conflict.Size <= l.tree.size {
+			l.cosigned[name] = conflict.Size
+			continue
+		}
+		if err == nil {
+			l.cosigned[name] = l.tree.size
+		}
+		return lines, err
+	}
+	return nil, errors.New("it keeps changing its size")
+}
+
+// Checkpoint is the latest cosigned checkpoint, or for an index the first that
+// has that entry, whose cosignatures say when it was there.
+func (l *Log) Checkpoint(ctx context.Context, covering *int64) ([]byte, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if covering != nil {
+		for _, c := range l.signed {
+			if c.Size > *covering {
+				return []byte(c.Note), nil
+			}
+		}
+		return nil, fmt.Errorf("no cosigned checkpoint has entry %d", *covering)
+	}
+	if n := len(l.signed); n == 0 || l.signed[n-1].Size < l.tree.size || l.options.Now().Sub(time.Unix(l.signed[n-1].At, 0)) >= l.options.Refresh {
+		if err := l.publish(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return []byte(l.signed[len(l.signed)-1].Note), nil
+}
+
+// Entries are those from an index on, as reader may see them.
+func (l *Log) Entries(_ context.Context, reader string, from int64) ([]Entry, error) {
+	const most = 1000
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if from < 0 || from > int64(len(l.entries)) {
+		return nil, fmt.Errorf("the ledger has no entry %d", from)
+	}
+	entries := make([]Entry, 0, min(most, int64(len(l.entries))-from))
+	for _, e := range l.entries[from:min(from+most, int64(len(l.entries)))] {
+		entries = append(entries, e.hide(reader))
+	}
+	return entries, nil
+}
+
+// All is every entry, as reader may see them.
+func (l *Log) All(reader string) ([]Entry, error) {
+	var all []Entry
+	for {
+		more, err := l.Entries(context.Background(), reader, int64(len(all)))
+		if err != nil || len(more) == 0 {
+			return all, err
+		}
+		all = append(all, more...)
+	}
+}
+
+func readLines[T any](path string, each func(T) error) error {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for i, line := range bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n")) {
+		if len(line) == 0 {
+			continue
+		}
+		var value T
+		if err := json.Unmarshal(line, &value); err != nil {
+			return fmt.Errorf("%s line %d: %w", path, i+1, err)
+		}
+		if err := each(value); err != nil {
+			return fmt.Errorf("%s line %d: %w", path, i+1, err)
+		}
+	}
+	return nil
+}
+
+func appendLine(path string, value any) error {
+	line, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return appendBytes(path, append(line, '\n'))
+}
+
+func appendBytes(path string, data []byte) (err error) {
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if _, err := file.Write(data); err != nil {
+		return err
+	}
+	return file.Sync()
+}

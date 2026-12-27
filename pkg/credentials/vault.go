@@ -23,7 +23,8 @@ type Resolved struct {
 	Detail string
 }
 
-type Vault struct {
+// File keeps tokens in the clear, for this user alone.
+type File struct {
 	path string
 }
 
@@ -44,39 +45,39 @@ func Path() (string, error) {
 	return filepath.Join(home, ".config", "telltale", "vault"), nil
 }
 
-func DefaultVault() (Vault, error) {
+func DefaultFile() (File, error) {
 	path, err := Path()
 	if err != nil {
-		return Vault{}, err
+		return File{}, err
 	}
-	return NewVault(path), nil
+	return NewFile(path), nil
 }
 
-func NewVault(path string) Vault {
-	return Vault{path: path}
+func NewFile(path string) File {
+	return File{path: path}
 }
 
-func (v Vault) Path() string {
-	return v.path
+func (f File) Path() string {
+	return f.path
 }
 
-func (v Vault) Load() (map[string]string, error) {
-	data, err := os.ReadFile(v.path)
+func (f File) Load() (map[string]string, error) {
+	data, err := os.ReadFile(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return map[string]string{}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read credential vault %s: %w", v.path, err)
+		return nil, fmt.Errorf("read credentials file %s: %w", f.path, err)
 	}
 	values := map[string]string{}
 	if err := json.Unmarshal(data, &values); err != nil {
-		return nil, fmt.Errorf("parse credential vault %s: %w", v.path, err)
+		return nil, fmt.Errorf("parse credentials file %s: %w", f.path, err)
 	}
 	return values, nil
 }
 
-func (v Vault) Resolve(provider string, envVars []string, getenv func(string) string) (Resolved, error) {
-	values, err := v.Load()
+func (f File) Resolve(provider string, envVars []string, getenv func(string) string) (Resolved, error) {
+	values, err := f.Load()
 	if err != nil {
 		return Resolved{}, err
 	}
@@ -91,7 +92,7 @@ func (v Vault) Resolve(provider string, envVars []string, getenv func(string) st
 	return Resolved{}, nil
 }
 
-func (v Vault) Set(provider, token string) error {
+func (f File) Set(provider, token string) error {
 	provider = strings.TrimSpace(provider)
 	token = strings.TrimSpace(token)
 	if provider == "" {
@@ -100,60 +101,60 @@ func (v Vault) Set(provider, token string) error {
 	if token == "" {
 		return fmt.Errorf("credential token cannot be empty")
 	}
-	if err := os.MkdirAll(filepath.Dir(v.path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
 		return fmt.Errorf("create credential directory: %w", err)
 	}
-	if err := os.Chmod(filepath.Dir(v.path), 0o700); err != nil {
+	if err := os.Chmod(filepath.Dir(f.path), 0o700); err != nil {
 		return fmt.Errorf("secure credential directory: %w", err)
 	}
 
-	lock, err := os.OpenFile(v.path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := os.OpenFile(f.path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return fmt.Errorf("open credential vault lock: %w", err)
+		return fmt.Errorf("open credentials file lock: %w", err)
 	}
 	defer func() { _ = lock.Close() }()
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
-		return fmt.Errorf("lock credential vault: %w", err)
+		return fmt.Errorf("lock credentials file: %w", err)
 	}
 	defer func() { _ = unix.Flock(int(lock.Fd()), unix.LOCK_UN) }()
 
-	values, err := v.Load()
+	values, err := f.Load()
 	if err != nil {
 		return err
 	}
 	values[provider] = token
-	return v.write(values)
+	return f.write(values)
 }
 
-func (v Vault) write(values map[string]string) error {
+func (f File) write(values map[string]string) error {
 	data, err := json.MarshalIndent(values, "", "  ")
 	if err != nil {
-		return fmt.Errorf("marshal credential vault: %w", err)
+		return fmt.Errorf("marshal credentials file: %w", err)
 	}
 	data = append(data, '\n')
-	tmp, err := os.CreateTemp(filepath.Dir(v.path), ".vault-*")
+	tmp, err := os.CreateTemp(filepath.Dir(f.path), ".vault-*")
 	if err != nil {
-		return fmt.Errorf("create credential vault temp file: %w", err)
+		return fmt.Errorf("create credentials file temp file: %w", err)
 	}
 	tmpPath := tmp.Name()
 	defer func() { _ = os.Remove(tmpPath) }()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("secure credential vault temp file: %w", err)
+		return fmt.Errorf("secure credentials file temp file: %w", err)
 	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("write credential vault: %w", err)
+		return fmt.Errorf("write credentials file: %w", err)
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("sync credential vault: %w", err)
+		return fmt.Errorf("sync credentials file: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close credential vault: %w", err)
+		return fmt.Errorf("close credentials file: %w", err)
 	}
-	if err := os.Rename(tmpPath, v.path); err != nil {
-		return fmt.Errorf("replace credential vault: %w", err)
+	if err := os.Rename(tmpPath, f.path); err != nil {
+		return fmt.Errorf("replace credentials file: %w", err)
 	}
 	return nil
 }

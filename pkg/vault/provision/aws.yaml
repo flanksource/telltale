@@ -1,0 +1,147 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: What a Telltale vault needs in this account. Made by "telltale vault aws init".
+Resources:
+  VaultRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: The Telltale vault
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref VaultRole]}
+
+  ObserverRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: What those who check the Telltale vault can read
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {AWS: !GetAtt VaultRole.Arn}, Action: sts:AssumeRole}
+
+  VaultPermissions:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: vault
+      Roles: [!Ref VaultRole]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Action: ["sts:GetWebIdentityToken", "sts:TagGetWebIdentityToken"], Resource: "*"}
+          - {Effect: Allow, Action: sts:AssumeRole, Resource: !GetAtt ObserverRole.Arn}
+
+  ObserverPermissions:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: observer
+      Roles: [!Ref ObserverRole]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Action: ["ec2:DescribeInstances", "cloudtrail:LookupEvents", "cloudtrail:ListPublicKeys"], Resource: "*"}
+          # It also gives user data, which can have secrets of other instances.
+          - {Effect: Allow, Action: ec2:DescribeInstanceAttribute, Resource: "*", Condition: {ArnEquals: {"ec2:InstanceProfile": !GetAtt InstanceProfile.Arn}}}
+          - {Effect: Allow, Action: ["cloudtrail:GetTrail", "cloudtrail:GetTrailStatus", "cloudtrail:GetEventSelectors"], Resource: !Sub "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/${AWS::StackName}"}
+          - {Effect: Allow, Action: ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetPublicKey", "kms:ListGrants"], Resource: !GetAtt Key.Arn}
+          - {Effect: Allow, Action: ["s3:GetBucketObjectLockConfiguration", "s3:ListBucket"], Resource: !GetAtt Logs.Arn}
+          - {Effect: Allow, Action: s3:GetObject, Resource: [!Sub "${Logs.Arn}/AWSLogs/${AWS::AccountId}/CloudTrail/*", !Sub "${Logs.Arn}/AWSLogs/${AWS::AccountId}/CloudTrail-Digest/*"]}
+          - {Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref Probe}
+
+  Key:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Opens the shares of the Telltale vault, only for its accepted releases
+      KeySpec: ECC_NIST_P256
+      KeyUsage: KEY_AGREEMENT
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          # It leaves out kms:DeriveSharedSecret and kms:CreateGrant, with which the
+          # account could use the key without a measured machine.
+          - Sid: Administer
+            Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: ["kms:Describe*", "kms:Get*", "kms:List*", "kms:PutKeyPolicy", "kms:EnableKey", "kms:DisableKey", "kms:UpdateKeyDescription", "kms:TagResource", "kms:UntagResource", "kms:ScheduleKeyDeletion", "kms:CancelKeyDeletion"]
+            Resource: "*"
+{{- range $i, $condition := .Conditions }}
+          - Sid: Release{{ $i }}
+            Effect: Allow
+            Principal: {AWS: !GetAtt VaultRole.Arn}
+            Action: kms:DeriveSharedSecret
+            Resource: "*"
+            Condition: {{ $condition }}
+{{- end }}
+
+  Logs:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule: {DefaultRetention: {Mode: COMPLIANCE, Days: {{ .Days }}}}
+      VersioningConfiguration: {Status: Enabled}
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+
+  LogsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Logs
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudtrail.amazonaws.com}
+            Action: s3:GetBucketAcl
+            Resource: !GetAtt Logs.Arn
+            Condition: {StringEquals: {"aws:SourceArn": !Sub "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/${AWS::StackName}"}}
+          - Effect: Allow
+            Principal: {Service: cloudtrail.amazonaws.com}
+            Action: s3:PutObject
+            Resource: !Sub "${Logs.Arn}/AWSLogs/${AWS::AccountId}/*"
+            Condition: {StringEquals: {"s3:x-amz-acl": bucket-owner-full-control, "aws:SourceArn": !Sub "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/${AWS::StackName}"}}
+          - Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt Logs.Arn, !Sub "${Logs.Arn}/*"]
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  Trail:
+    Type: AWS::CloudTrail::Trail
+    DependsOn: LogsPolicy
+    Properties:
+      TrailName: !Ref AWS::StackName
+      S3BucketName: !Ref Logs
+      IsLogging: true
+      IsMultiRegionTrail: true
+      IncludeGlobalServiceEvents: true
+      EnableLogFileValidation: true
+      EventSelectors:
+        - {ReadWriteType: All, IncludeManagementEvents: true}
+
+  # Nobody has a reason to read this one, so a read is a break-in.
+  BackupRootKey:
+    Type: AWS::SecretsManager::Secret
+    Properties: {GenerateSecretString: {PasswordLength: 64, ExcludePunctuation: true}}
+
+  # Observers read this one, to see that the log shows it.
+  Probe:
+    Type: AWS::SecretsManager::Secret
+    Properties: {GenerateSecretString: {PasswordLength: 64, ExcludePunctuation: true}}
+
+Outputs:
+  Role: {Value: !GetAtt VaultRole.Arn}
+  InstanceProfile: {Value: !Ref InstanceProfile}
+  ObserverRole: {Value: !GetAtt ObserverRole.Arn}
+  Key: {Value: !GetAtt Key.Arn}
+  Trail: {Value: !Sub "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/${AWS::StackName}"}
+  Bucket: {Value: !Ref Logs}
+  Canary: {Value: !Ref BackupRootKey}
+  Probe: {Value: !Ref Probe}
