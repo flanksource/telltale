@@ -38,7 +38,7 @@ telltale vault policy validate examples/vault/partner-deploy.yaml
 
 ### Have vaults witness the ledgers
 
-Whoever runs a ledger could show somebody a version without, say, the suspension of a lost phone. A witness prevents that: it signs each new state of a ledger, and only if it continues the last state that it signed. It learns nothing of what the entries say.
+Whoever runs a ledger could show one version of it to some and another to the rest. A witness prevents that: it signs each new state of a ledger, and only if it continues the last state that it signed. It learns nothing of what the entries say.
 
 Every vault can be a witness, with no key or service of its own. A policy says which are, and how many it needs:
 
@@ -53,6 +53,12 @@ witnesses: {need: 1, members: [acme-aws-1, partner-aws]}
 - **If they are gone for good**, the organizations that share the secret sign a revision with other witnesses, or with none.
 
 **Without `witnesses`, everybody relies on whoever runs each ledger** to show all of them the same. `validate` says so. That is also so for everything that no such policy covers, such as who is enrolled before the first policy, and who may read a ledger.
+
+Witnesses don't prevent everything yet:
+
+- **One organization acting alone can't show two versions, but two together can**, unless `need` is all of those that count.
+- **Whoever runs a ledger can still record an entry as closed to an organization that it was meant for.** That organization sees that there is an entry, and not what it says, even if it is the suspension of a lost phone.
+- **It can also give two holders different times for one entry**, by which they may put entries of different ledgers in another order.
 
 Vaults need to be reachable at their `url` from every organization's ledger. Keep a vault's `directory`: `witnessed.jsonl` in it is what stops it from signing a second version.
 
