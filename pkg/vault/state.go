@@ -22,7 +22,7 @@ type Record[T any] struct {
 	At    time.Time
 	Where Where
 	Body  T
-	// recorded is by when it was there, where the order between ledgers matters.
+	// recorded is when its ledger added it, which orders what is in different ones.
 	recorded time.Time
 }
 
@@ -49,9 +49,6 @@ type Books struct {
 	Fresh time.Time
 	// Signed is the checkpoint that they are of, with what witnesses added.
 	Signed []byte
-	// Recorded is when the ledger says that an entry was there. It orders what is
-	// in different ledgers, so that no later entry comes before an earlier one.
-	Recorded func(index int64) (time.Time, error)
 	// Witnessed is a time by which enough witnesses had seen it.
 	Witnessed func(index int64, quorum ledger.Quorum) (time.Time, error)
 }
@@ -68,8 +65,8 @@ type State struct {
 	// Policies are by digest, and InForce by secret.
 	Policies map[string]*Record[Policy]
 	InForce  map[string]*Record[Policy]
-	// Waiting are policies that everybody signed and that would be in force, by
-	// secret, had their witnesses seen them.
+	// Waiting are policies and envelopes that everybody signed and that would be in
+	// force, by secret, had their witnesses seen them in time.
 	Waiting map[string]*Waiting
 	// Envelopes are the latest of each secret.
 	Envelopes    map[string]*Record[envelope.Envelope]
@@ -104,10 +101,19 @@ type State struct {
 	books  map[string]Books
 }
 
-// Waiting is a revision of a policy that its witnesses have not seen.
+// Waiting is a revision of a policy that its witnesses have not seen, or a version
+// of an envelope.
 type Waiting struct {
 	Revision int
+	Version  int
 	Reason   error
+}
+
+func (w Waiting) String() string {
+	if w.Version > 0 {
+		return fmt.Sprintf("version %d of its envelope", w.Version)
+	}
+	return fmt.Sprintf("revision %d of its policy", w.Revision)
 }
 
 type pending struct {
@@ -125,9 +131,6 @@ type pending struct {
 func NewState(network *Network, books map[string]Books) (*State, error) {
 	s, err := newMembership(network, books)
 	if err != nil {
-		return nil, err
-	}
-	if err := s.sequence(books); err != nil {
 		return nil, err
 	}
 	s.replay()
@@ -162,28 +165,6 @@ func newMembership(network *Network, books map[string]Books) (*State, error) {
 	return s, nil
 }
 
-// sequence finds when what has to be in order between the ledgers was recorded. A ledger that gives an entry a time before that of an earlier one
-// gains nothing by it.
-func (s *State) sequence(books map[string]Books) error {
-	latest := map[string]time.Time{}
-	for i := range s.pending {
-		p := &s.pending[i]
-		if !slices.Contains(sequenced, p.statement.Kind) {
-			continue
-		}
-		organization := p.where.Organization
-		at, err := books[organization].Recorded(p.where.Index)
-		if err != nil {
-			return fmt.Errorf("when entry %d of %s was recorded: %w", p.where.Index, organization, err)
-		}
-		if at.Before(latest[organization]) {
-			at = latest[organization]
-		}
-		p.recorded, latest[organization] = at, at
-	}
-	return nil
-}
-
 func (s *State) ignore(where Where, id string, err error) {
 	s.Ignored = append(s.Ignored, fmt.Sprintf("%s entry %d: %v", where.Organization, where.Index, err))
 	if id != "" {
@@ -214,7 +195,11 @@ func (s *State) read(organization string, entries []ledger.Entry) {
 			s.ignore(where, "", err)
 			continue
 		}
-		if err := s.take(pending{signed: &signed, statement: statement, where: where, by: by}); err != nil {
+		if err := statement.recordedIn(entry); err != nil {
+			s.ignore(where, signed.ID(), err)
+			continue
+		}
+		if err := s.take(pending{signed: &signed, statement: statement, where: where, by: by, recorded: entry.Time()}); err != nil {
 			s.ignore(where, signed.ID(), err)
 		}
 	}
@@ -593,9 +578,6 @@ func (s *State) addEnvelope(p pending) error {
 			return fmt.Errorf("the envelope of %s: %w", body.Secret, err)
 		}
 	}
-	if p.unwitnessed != nil {
-		return fmt.Errorf("the envelope of %s: %w", body.Secret, p.unwitnessed)
-	}
 	if s.superseded(body.Secret, pol, p.recorded) {
 		return fmt.Errorf("the envelope of %s is of a policy that was not in force any more", body.Secret)
 	}
@@ -608,6 +590,17 @@ func (s *State) addEnvelope(p pending) error {
 	}
 	if body.Version != want {
 		return fmt.Errorf("the envelope of %s is version %d, and the next is %d", body.Secret, body.Version, want)
+	}
+	waiting := s.Waiting[body.Secret]
+	if p.unwitnessed != nil {
+		// Others may see it with its witnesses, so nobody goes on with the one before.
+		if waiting == nil {
+			s.Waiting[body.Secret] = &Waiting{Version: body.Version, Reason: p.unwitnessed}
+		}
+		return fmt.Errorf("the envelope of %s: %w", body.Secret, p.unwitnessed)
+	}
+	if waiting != nil && waiting.Version == body.Version {
+		delete(s.Waiting, body.Secret)
 	}
 	s.Envelopes[body.Secret] = record(p, body)
 	return nil
@@ -764,16 +757,14 @@ func (s *State) addClear(p pending) error {
 	if trip == nil {
 		return errors.New("there is no such trip")
 	}
-	// A ledger could give it a time before a policy whose organizations have to sign
-	// too, so their witnesses have to have seen it.
+	// A ledger could date it before a policy whose organizations have to sign too, so
+	// their witnesses have to have seen it then.
 	for _, pol := range s.Policies {
 		if member := s.pinned(&pol.Body, name(trip.Body.Vault)); member == nil || member.ID() != trip.Body.Vault {
 			continue
 		}
-		if at, err := s.witnessed(p.where, &pol.Body); err != nil {
+		if err := s.witnessed(p.where, &pol.Body); err != nil {
 			return err
-		} else if at.After(p.recorded) {
-			p.recorded = at
 		}
 	}
 	if err := s.agreed(p.signed, s.affected(trip.Body.Vault, func(pol *Record[Policy]) bool { return !pol.recorded.After(p.recorded) })); err != nil {

@@ -264,6 +264,17 @@ func (k *Keeper) Admit(_ context.Context, e ledger.Entry) error {
 	if slices.Contains([]Kind{KindGenesis, KindChallenge}, statement.Kind) {
 		return fmt.Errorf("a %s is not for a ledger that has begun", statement.Kind)
 	}
+	if err := statement.recordedIn(e); err != nil {
+		return err
+	}
+	// Whoever is left out would not know that they miss something.
+	if slices.Contains([]Kind{KindMember, KindSuspend}, statement.Kind) {
+		for _, organization := range k.options.Network.Everybody() {
+			if !slices.Contains(statement.Audience, organization) {
+				return fmt.Errorf("a %s is for every organization to read, and this is not for %s", statement.Kind, organization)
+			}
+		}
+	}
 	if state.knows(&signed) {
 		return nil
 	}

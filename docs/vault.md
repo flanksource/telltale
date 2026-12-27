@@ -49,7 +49,7 @@ witnesses: {need: 1, members: [acme-aws-1, partner-aws]}
 - **A vault doesn't count for its own organization's ledger**, since whoever runs that ledger may have the vault's key too. Here Acme's ledger needs `partner-aws`, and the partner's needs `acme-aws-1`. It counts where one organization uses a policy alone, and then protects only from a ledger that somebody else got into.
 - **`need` is more than half of those that count, for every ledger.** Otherwise a ledger could show one version to some of them and another to the rest. A policy where that can't be is refused.
 - **The count is per policy, and for the ledger of each of its organizations.** Every holder checks it before it gives its share, so whoever runs a ledger can't lower it.
-- **If too few answer, requests of that policy wait.** Nothing is lost, and other policies go on. A new revision also waits, and until its witnesses see it the older one can't be used either. In the example every witness has to be there. For one of them to be away, each organization needs three, and `need: 2`.
+- **If too few answer, requests of that policy wait.** Nothing is lost, and other policies go on. A new revision, or a new version of the secret, also waits, and until its witnesses see it the older one can't be used either. If they saw it more than five minutes from the time that the ledger gives it, it doesn't count: record it again. In the example every witness has to be there. For one of them to be away, each organization needs three, and `need: 2`.
 - **If they are gone for good**, the organizations that share the secret sign a revision with other witnesses, or with none.
 
 **Without `witnesses`, everybody relies on whoever runs each ledger** to show all of them the same. `validate` says so. That is also so for everything that no such policy covers, such as who is enrolled before the first policy, and who may read a ledger.
@@ -57,8 +57,8 @@ witnesses: {need: 1, members: [acme-aws-1, partner-aws]}
 Witnesses don't prevent everything yet:
 
 - **One organization acting alone can't show two versions, but two together can**, unless `need` is all of those that count.
-- **Whoever runs a ledger can still record an entry as closed to an organization that it was meant for.** That organization sees that there is an entry, and not what it says, even if it is the suspension of a lost phone.
-- **It can also give two holders different times for one entry**, by which they may put entries of different ledgers in another order.
+- **Whoever runs a ledger can still refuse to record something, or close it to an organization that it was meant for.** A statement says who it is for, and whoever records it checks that the ledger shows it to all of them. The organization that was left out can't see that. So if a command says that something was not recorded as it should be, tell the others yourself, above all when it is the suspension of a lost phone.
+- **It can date an entry up to five minutes wrong**, since clocks differ. Everybody gets the same time for it, and a copy that saw the ledger without the entry refuses one that is dated before that.
 
 Vaults need to be reachable at their `url` from every organization's ledger. Keep a vault's `directory`: `witnessed.jsonl` in it is what stops it from signing a second version.
 

@@ -49,8 +49,8 @@ func Window(o *policy.Operation) time.Duration {
 // Evidence is what a holder looks at besides the state: its own copies of the
 // ledgers.
 type Evidence interface {
-	// Recorded is a time by which an entry was there.
-	Recorded(ctx context.Context, where vault.Where) (time.Time, error)
+	// Recorded is when the ledger says that it added an entry.
+	Recorded(where vault.Where) (time.Time, error)
 	// Witnessed is a time by which enough witnesses had seen it.
 	Witnessed(ctx context.Context, where vault.Where, quorum ledger.Quorum) (time.Time, error)
 	// Agrees checks heads that somebody else saw.
@@ -98,7 +98,7 @@ func Open(ctx context.Context, state *vault.State, evidence Evidence, network *v
 	inForce := state.InForce[r.Secret]
 	c.Envelope = state.Envelopes[r.Secret]
 	if waiting := state.Waiting[r.Secret]; waiting != nil {
-		return nil, wait("revision %d of the policy of %s has to be seen by its witnesses: %w", waiting.Revision, r.Secret, waiting.Reason)
+		return nil, wait("%s: %s has to be seen by its witnesses: %w", r.Secret, waiting, waiting.Reason)
 	}
 	if inForce == nil || c.Envelope == nil {
 		return nil, fmt.Errorf("there is no secret %s", r.Secret)
@@ -156,7 +156,7 @@ func (c *Case) time(ctx context.Context) error {
 		return errors.New("the request was used already")
 	}
 	var err error
-	if c.Recorded, err = c.Evidence.Recorded(ctx, r.Where); err != nil {
+	if c.Recorded, err = c.Evidence.Recorded(r.Where); err != nil {
 		return err
 	}
 	if !c.Now.Before(r.Body.Expires) {
@@ -274,7 +274,7 @@ func (c *Case) observation(ctx context.Context, o *vault.Record[vault.Observatio
 	if age := c.Now.Sub(o.At); age > trust.Age() || age < -clocks {
 		return fmt.Errorf("it is of %s, and may be %s old", o.At.Format(time.RFC3339), trust.MaxAge)
 	}
-	recorded, err := c.Evidence.Recorded(ctx, o.Where)
+	recorded, err := c.Evidence.Recorded(o.Where)
 	if err != nil {
 		return err
 	}

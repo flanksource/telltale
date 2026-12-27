@@ -148,8 +148,46 @@ var _ = Describe("who may read a ledger", func() {
 		time.Sleep(2 * time.Millisecond)
 		s.join(ctx, s.member("acme/alice-iphone", "alice"))
 		admin := s.node("acme/admin-1", nil)
-		Expect(admin.Record(ctx, first, nil)).To(Succeed(), "it changes nothing")
-		Expect(admin.Record(ctx, never, nil)).To(MatchError(ContainSubstring("was enrolled or suspended after this was signed")))
+		Expect(admin.Record(ctx, first)).To(Succeed(), "it changes nothing")
+		Expect(admin.Record(ctx, never)).To(MatchError(ContainSubstring("was enrolled or suspended after this was signed")))
+	})
+
+	It("takes nothing for other readers than it was signed for, and has every organization read who is suspended", func() {
+		s.join(ctx, s.member("acme/bob-iphone", "bob"))
+		suspend := func(readers ...string) *vault.Signed {
+			signed := must(vault.NewSigned(vault.KindSuspend, ledger.Origin(ledger.Test, "acme"), s.clock(), readers, vault.Suspend{Member: "acme/bob-iphone", Reason: "lost"}))
+			Expect(signed.Sign(s.signers["acme/admin-1"])).To(Succeed())
+			return signed
+		}
+		entry := ledger.NewEntry([]string{"acme"}, must(json.Marshal(suspend("partner"))))
+		Expect(s.keepers["acme"].Admit(ctx, entry)).To(MatchError(ContainSubstring("recorded for acme to read, and was signed for acme, partner")))
+		Expect(s.node("acme/admin-1", nil).Record(ctx, suspend())).To(MatchError(ContainSubstring("this is not for partner")))
+	})
+
+	It("tells who recorded something when the ledger keeps it from others", func() {
+		admin := s.node("acme/admin-1", nil)
+		s.join(ctx, s.member("acme/bob-iphone", "bob"))
+		// Whoever runs the ledger narrows what they were given.
+		honest := s.servers["acme"].Config.Handler
+		s.servers["acme"].Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost {
+				honest.ServeHTTP(w, r)
+				return
+			}
+			var e ledger.Entry
+			if err := json.NewDecoder(r.Body).Decode(&e); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			e.Audience = []string{"acme"}
+			index, err := s.logs["acme"].Append(r.Context(), e)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]int64{"index": index})
+		})
+		Expect(client.Suspend(ctx, admin, "acme/bob-iphone", "lost")).To(MatchError(ContainSubstring("has the entry for acme, and not for acme, partner")))
 	})
 
 	It("does not take the word of a ledger for another's", func() {

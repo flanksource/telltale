@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -170,7 +171,7 @@ func (r *Replica) catchUp() error {
 		if err := json.Unmarshal(line, &e); err != nil {
 			return fmt.Errorf("%s: entry %d: %w", r.path, len(r.entries), err)
 		}
-		if err := errors.Join(r.admit(r.tree.size, e), r.tree.add(e)); err != nil {
+		if err := errors.Join(r.admit(r.tree.size, e, r.last()), r.tree.add(e)); err != nil {
 			return fmt.Errorf("%s: %w", r.path, err)
 		}
 		r.entries = append(r.entries, e)
@@ -207,9 +208,17 @@ func (r *Replica) keep(added []Entry) error {
 	return nil
 }
 
-// admit checks an entry on its own.
-func (r *Replica) admit(index int64, e Entry) error {
-	if err := e.Check(); err != nil {
+// last is the time of the last entry.
+func (r *Replica) last() int64 {
+	if len(r.entries) == 0 {
+		return 0
+	}
+	return r.entries[len(r.entries)-1].At
+}
+
+// admit checks an entry that was added after another time.
+func (r *Replica) admit(index int64, e Entry, before int64) error {
+	if err := errors.Join(e.Check(), e.follows(before)); err != nil {
 		return fmt.Errorf("entry %d of %s: %w", index, r.trust.trust.Origin, err)
 	}
 	if e.Hidden() && slices.Contains(e.Audience, r.reader) {
@@ -246,6 +255,11 @@ func (r *Replica) sync(ctx context.Context) error {
 	if latest.N < before {
 		return fmt.Errorf("%s went back from %d entries to %d", latest.Origin, before, latest.N)
 	}
+	// What was not there at the last checkpoint cannot be from before it.
+	last := r.last()
+	if !r.latest.At.IsZero() {
+		last = max(last, r.latest.At.Unix())
+	}
 	var added []Entry
 	undo := func(err error) error {
 		r.tree.cut(before)
@@ -260,9 +274,10 @@ func (r *Replica) sync(ctx context.Context) error {
 			return undo(fmt.Errorf("%s gives %d of its %d entries", latest.Origin, r.tree.size, latest.N))
 		}
 		for _, e := range more[:min(int64(len(more)), latest.N-r.tree.size)] {
-			if err := r.admit(r.tree.size, e); err != nil {
+			if err := r.admit(r.tree.size, e, last); err != nil {
 				return undo(err)
 			}
+			last = e.At
 			if err := r.tree.add(e); err != nil {
 				return undo(err)
 			}
@@ -272,12 +287,19 @@ func (r *Replica) sync(ctx context.Context) error {
 	if err := r.tree.has(latest.Tree); err != nil {
 		return undo(fmt.Errorf("%s shows another version: %w", latest.Origin, err))
 	}
+	if n := len(added); n > 0 && added[n-1].Time().Sub(latest.At) > ahead {
+		return undo(fmt.Errorf("%s dates an entry to %s, after its checkpoint", latest.Origin, added[n-1].Time().UTC().Format(time.RFC3339)))
+	}
 	if err := r.keep(added); err != nil {
 		return undo(err)
 	}
 	r.latest = Latest{At: latest.At, Signed: signed}
 	return nil
 }
+
+// ahead is how far an entry can be dated after the checkpoint that has it, as when
+// the clock of the ledger was set back.
+const ahead = 5 * time.Minute
 
 // Latest is the checkpoint that a copy is of.
 type Latest struct {
@@ -323,19 +345,37 @@ func (r *Replica) Has(h Head) error {
 	return r.tree.has(tlog.Tree{N: h.Size, Hash: root})
 }
 
-// Recorded is when the ledger says that an entry was there. The real time may be
-// earlier.
-func (r *Replica) Recorded(ctx context.Context, index int64) (time.Time, error) {
-	_, first, err := r.covering(ctx, Covering{Index: index})
-	if err != nil {
-		return time.Time{}, err
+// Recorded is when the ledger added an entry. Everybody has the same time for it,
+// though only what the ledger says: witnesses tell whether it is right.
+func (r *Replica) Recorded(index int64) (time.Time, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if index < 0 || index >= int64(len(r.entries)) {
+		return time.Time{}, fmt.Errorf("the copy of %s has no entry %d", r.trust.trust.Origin, index)
 	}
-	return first.At, nil
+	return r.entries[index].Time(), nil
+}
+
+// Holds checks that the ledger has an entry where it says, and for the same
+// readers. Those who were left out could not see that.
+func (r *Replica) Holds(ctx context.Context, index int64, e Entry) error {
+	if err := r.Sync(ctx); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if index < 0 || index >= int64(len(r.entries)) || r.entries[index].Digest != e.Digest {
+		return fmt.Errorf("%s does not have the entry as number %d", r.trust.trust.Origin, index)
+	}
+	if there := r.entries[index].Audience; !slices.Equal(there, e.Audience) {
+		return fmt.Errorf("%s has the entry for %s, and not for %s", r.trust.trust.Origin, strings.Join(there, ", "), strings.Join(e.Audience, ", "))
+	}
+	return nil
 }
 
 // Witnessed is a time by which enough witnesses had seen an entry.
 func (r *Replica) Witnessed(ctx context.Context, index int64, quorum Quorum) (time.Time, error) {
-	signed, _, err := r.covering(ctx, quorum.covering(index))
+	signed, err := r.covering(ctx, quorum.covering(index))
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -343,22 +383,22 @@ func (r *Replica) Witnessed(ctx context.Context, index int64, quorum Quorum) (ti
 }
 
 // covering is a checkpoint that has an entry, and is of this copy.
-func (r *Replica) covering(ctx context.Context, c Covering) ([]byte, *seen, error) {
+func (r *Replica) covering(ctx context.Context, c Covering) ([]byte, error) {
 	signed, err := r.source.Checkpoint(ctx, &c)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	first, err := r.trust.open(signed)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if first.N <= c.Index {
-		return nil, nil, fmt.Errorf("the checkpoint does not have entry %d", c.Index)
+		return nil, fmt.Errorf("the checkpoint does not have entry %d", c.Index)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.tree.has(first.Tree); err != nil {
-		return nil, nil, fmt.Errorf("the checkpoint of entry %d: %w", c.Index, err)
+		return nil, fmt.Errorf("the checkpoint of entry %d: %w", c.Index, err)
 	}
-	return signed, first, nil
+	return signed, nil
 }

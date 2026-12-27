@@ -225,10 +225,10 @@ func attackSpecs(ctx context.Context, world func() *world) {
 			_, err := c.Envelope.Body.Release("alice-iphone", alice.share, other.State.Offers[share.Offer].Body.Key, []byte(share.Offer))
 			Expect(err).NotTo(HaveOccurred())
 
-			forged := *must(vault.NewSigned(vault.KindRequest, alice.node.Origin(), time.Now(), c.Request.Body))
+			forged := *must(vault.NewSigned(vault.KindRequest, alice.node.Origin(), time.Now(), nil, c.Request.Body))
 			Expect(forged.Sign(w.people["acme/deploy-job"].node.Signer)).To(Succeed())
 			forged.Payload = []byte(strings.Replace(string(forged.Payload), "deploy v1.4.0", "deploy v1.4.1", 1))
-			Expect(alice.node.Record(ctx, &forged, nil)).To(MatchError(ContainSubstring("the signature of acme/deploy-job is wrong")))
+			Expect(alice.node.Record(ctx, &forged)).To(MatchError(ContainSubstring("the signature of acme/deploy-job is wrong")))
 		})
 
 		It("is refused by KMS and by holders, each on its own, when the executor runs something else", func() {
@@ -266,15 +266,15 @@ func attackSpecs(ctx context.Context, world func() *world) {
 			mallory := w.people["acme/deploy-job"].node.Signer
 			mallory.Name = "acme/mallory"
 			job := w.people["acme/deploy-job"].node
-			unknown := must(vault.NewSigned(vault.KindRefusal, job.Origin(), time.Now(), vault.Refusal{}))
+			unknown := must(vault.NewSigned(vault.KindRefusal, job.Origin(), time.Now(), nil, vault.Refusal{}))
 			Expect(unknown.Sign(mallory)).To(Succeed())
-			Expect(job.Record(ctx, unknown, nil)).To(MatchError(ContainSubstring("nobody knows acme/mallory")))
-			production := must(vault.NewSigned(vault.KindRefusal, "telltale-vault/production/acme", time.Now(), vault.Refusal{}))
+			Expect(job.Record(ctx, unknown)).To(MatchError(ContainSubstring("nobody knows acme/mallory")))
+			production := must(vault.NewSigned(vault.KindRefusal, "telltale-vault/production/acme", time.Now(), nil, vault.Refusal{}))
 			Expect(production.Sign(job.Signer)).To(Succeed())
-			Expect(job.Record(ctx, production, nil)).To(MatchError(ContainSubstring("the statement is for ledger telltale-vault/production/acme")))
-			observer := must(vault.NewSigned(vault.KindMember, job.Origin(), time.Now(), vault.Member{}))
+			Expect(job.Record(ctx, production)).To(MatchError(ContainSubstring("the statement is for ledger telltale-vault/production/acme")))
+			observer := must(vault.NewSigned(vault.KindMember, job.Origin(), time.Now(), nil, vault.Member{}))
 			Expect(observer.Sign(job.Signer)).To(Succeed())
-			Expect(job.Record(ctx, observer, nil)).To(MatchError(ContainSubstring("is for administrators")))
+			Expect(job.Record(ctx, observer)).To(MatchError(ContainSubstring("is for administrators")))
 		})
 	})
 

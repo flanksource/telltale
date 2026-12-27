@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -200,7 +201,7 @@ var _ = Describe("a ledger", func() {
 		now = now.Add(time.Minute)
 		Expect(current(mine)).To(Succeed())
 		Expect(mine.Witnessed(ctx, index, quorum)).To(BeTemporally("==", now))
-		Expect(mine.Recorded(ctx, index)).To(BeTemporally("==", now.Add(-time.Minute)), "that is only what the ledger says")
+		Expect(mine.Recorded(index)).To(BeTemporally("==", now.Add(-time.Minute)), "that is only what the ledger says")
 	})
 
 	It("goes on when a witness answers nonsense", func() {
@@ -269,9 +270,76 @@ var _ = Describe("a ledger", func() {
 		now = now.Add(time.Minute)
 		mine := replica(GinkgoT().TempDir())
 		Expect(mine.Sync(ctx)).To(Succeed())
-		Expect(mine.Recorded(ctx, index)).To(BeTemporally("==", asked))
+		Expect(mine.Recorded(index)).To(BeTemporally("==", asked))
 		_, latest := mine.Entries()
 		Expect(latest.At).To(BeTemporally("==", now))
+		reader = "partner"
+		theirs := replica(GinkgoT().TempDir())
+		Expect(theirs.Sync(ctx)).To(Succeed())
+		Expect(theirs.Recorded(index)).To(BeTemporally("==", asked), "it is the same for everybody, also who cannot read it")
+	})
+
+	It("cannot tell somebody another time for an entry", func() {
+		add(log, "a policy", "acme")
+		shown := 0 * time.Second
+		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1/ledger/entries" {
+				serve(log).Config.Handler.ServeHTTP(w, r)
+				return
+			}
+			entries, err := log.Entries(ctx, "acme", 0)
+			Expect(err).NotTo(HaveOccurred())
+			entries[1].At += int64(shown.Seconds())
+			_ = json.NewEncoder(w).Encode(entries)
+		}))
+		DeferCleanup(server.Close)
+		Expect(replica(GinkgoT().TempDir()).Sync(ctx)).To(Succeed())
+		shown = time.Second
+		Expect(replica(GinkgoT().TempDir()).Sync(ctx)).To(MatchError(ContainSubstring("shows another version")))
+	})
+
+	It("cannot date an entry before what somebody saw without it", func() {
+		mine := replica(GinkgoT().TempDir())
+		now = now.Add(time.Hour)
+		Expect(mine.Sync(ctx)).To(Succeed())
+		// A ledger that starts again from the same entries forgets that it signed that.
+		again := options
+		again.Directory = GinkgoT().TempDir()
+		back := now.Add(-30 * time.Minute)
+		again.Now = func() time.Time { return back }
+		data, err := os.ReadFile(filepath.Join(options.Directory, "entries.jsonl"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(os.WriteFile(filepath.Join(again.Directory, "entries.jsonl"), data, 0o600)).To(Succeed())
+		liar, err := ledger.OpenLog(again)
+		Expect(err).NotTo(HaveOccurred())
+		add(liar, "it was there all along", "acme")
+		*server.Config = http.Server{Handler: serve(liar).Config.Handler} //nolint:gosec // a test on this computer
+		Expect(mine.Sync(ctx)).To(MatchError(ContainSubstring("the entry is dated back")))
+		Expect(contents(mine)).To(Equal([]string{"genesis"}))
+	})
+
+	It("goes on when its clock is set back", func() {
+		mine := replica(GinkgoT().TempDir())
+		add(log, "one", "acme")
+		Expect(mine.Sync(ctx)).To(Succeed())
+		before := now
+		now = now.Add(-time.Minute)
+		index := add(log, "two", "acme")
+		Expect(mine.Sync(ctx)).To(Succeed())
+		Expect(mine.Recorded(index)).To(BeTemporally("==", before))
+	})
+
+	It("does not say that it has an entry for more readers than it does", func() {
+		entry := ledger.NewEntry([]string{"acme"}, []byte("one"))
+		index, err := log.Append(ctx, entry)
+		Expect(err).NotTo(HaveOccurred())
+		mine := replica(GinkgoT().TempDir())
+		Expect(mine.Holds(ctx, index, entry)).To(Succeed())
+		entry.Audience = []string{"acme", "partner"}
+		_, err = log.Append(ctx, entry)
+		Expect(err).To(MatchError(ContainSubstring("the entry is there already, for acme")))
+		Expect(mine.Holds(ctx, index, entry)).To(MatchError(ContainSubstring("has the entry for acme, and not for acme, partner")))
+		Expect(mine.Holds(ctx, 0, entry)).To(MatchError(ContainSubstring("does not have the entry")))
 	})
 
 	It("can be followed by several processes with one copy", func() {

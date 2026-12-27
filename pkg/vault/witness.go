@@ -61,36 +61,32 @@ func (s *State) Witnessed(body *Policy, now time.Time) error {
 	return nil
 }
 
-// witnessed is a time by which the witnesses of a policy had seen an entry. It is
-// zero where the policy has none.
-func (s *State) witnessed(where Where, body *Policy) (time.Time, error) {
+// witnessed checks that the witnesses of a policy, if it has any, saw an entry when
+// its ledger says that it was added. Their own time orders nothing: the ledger
+// chooses which of their signatures somebody gets, so it could give everybody
+// another one.
+func (s *State) witnessed(where Where, body *Policy) error {
 	quorum, needed := s.Quorum(body, where.Organization, false)
 	if !needed {
-		return time.Time{}, nil
+		return nil
 	}
-	at, err := s.books[where.Organization].Witnessed(where.Index, quorum)
+	books := s.books[where.Organization]
+	at, err := books.Witnessed(where.Index, quorum)
 	if err != nil {
-		return at, fmt.Errorf("%w: entry %d of %s: %w", errUnseen, where.Index, where.Organization, err)
+		return fmt.Errorf("%w: entry %d of %s: %w", errUnseen, where.Index, where.Organization, err)
 	}
-	return at, nil
+	if recorded := books.Entries[where.Index].Time(); at.Sub(recorded).Abs() > Clocks {
+		return fmt.Errorf("entry %d of %s is dated %s, and its witnesses saw it at %s: record it again", where.Index, where.Organization, recorded.UTC().Format(time.RFC3339), at.UTC().Format(time.RFC3339))
+	}
+	return nil
 }
 
-// witness asks the witnesses of each statement's own policy about it. The later
-// of what they and the ledger say is when it was recorded.
+// witness asks the witnesses of each statement's own policy about it.
 func (s *State) witness(those []pending) {
-	latest := map[string]time.Time{}
 	for i := range those {
-		p := &those[i]
-		if body := s.policyOf(p); body != nil {
-			at, err := s.witnessed(p.where, body)
-			if p.unwitnessed = err; err == nil && at.After(p.recorded) {
-				p.recorded = at
-			}
+		if body := s.policyOf(&those[i]); body != nil {
+			those[i].unwitnessed = s.witnessed(those[i].where, body)
 		}
-		if at := latest[p.where.Organization]; p.recorded.Before(at) {
-			p.recorded = at
-		}
-		latest[p.where.Organization] = p.recorded
 	}
 }
 
