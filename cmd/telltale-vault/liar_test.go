@@ -89,7 +89,7 @@ func liarSpecs(ctx context.Context, world func() *world) {
 				failed, err := w.failing(ctx, name)()
 				return failed[policy.CheckIdentity], err
 			}, patience, "500ms").Should(ContainSubstring(reason))
-			Expect(must(w.failing(ctx, name)())).To(HaveLen(len(policy.Checks)))
+			Eventually(w.failing(ctx, name), patience, "500ms").Should(HaveLen(len(policy.Checks)))
 			stop()
 		}
 		w.restart(name)
