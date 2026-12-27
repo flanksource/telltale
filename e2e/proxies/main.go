@@ -78,7 +78,7 @@ type world struct {
 func main() {
 	listen := flag.String("listen", "", "address to say where everything is")
 	definition := flag.String("definition", "", "definition to give a free port")
-	cluster := flag.String("cluster", "", "address of a Kubernetes API server, whose token is in CLUSTER_TOKEN")
+	cluster := flag.String("cluster", "", "address of a Kubernetes API server, with its token in CLUSTER_TOKEN and the path of its log in CLUSTER_LOG")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -134,7 +134,7 @@ func run(ctx context.Context, listen, definition, cluster string) (err error) {
 		go func() { _ = http.Serve(listener, served.as(name, service.header, credential)) }()
 	}
 	if cluster != "" {
-		if made.Kubeconfig, err = files.cluster(cluster, os.Getenv("CLUSTER_TOKEN"), made.Callers["coder"]); err != nil {
+		if made.Kubeconfig, err = files.cluster(cluster, os.Getenv("CLUSTER_LOG"), os.Getenv("CLUSTER_TOKEN"), made.Callers["coder"]); err != nil {
 			return err
 		}
 	}

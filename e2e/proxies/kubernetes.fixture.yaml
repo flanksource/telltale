@@ -15,7 +15,7 @@ steps:
       files:
         cwd: ../..
         exec: exec go run ./e2e/proxies --cluster 127.0.0.1:{{.services.cluster.port}} --listen 127.0.0.1:{{.port}} --definition e2e/proxies/cluster.yaml
-        env: {CLUSTER_TOKEN: '{{.services.cluster.password}}'}
+        env: {CLUSTER_TOKEN: '{{.services.cluster.password}}', CLUSTER_LOG: '{{.services.cluster.log}}'}
         ready: {http: 'http://127.0.0.1:{{.port}}/'}
         wait: {timeout: 5m}
 
