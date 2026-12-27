@@ -261,7 +261,7 @@ func (k *Keeper) Admit(_ context.Context, e ledger.Entry) error {
 	if err != nil {
 		return err
 	}
-	if slices.Contains([]Kind{KindGenesis, KindChallenge}, statement.Kind) {
+	if slices.Contains(Unrecorded, statement.Kind) {
 		return fmt.Errorf("a %s is not for a ledger that has begun", statement.Kind)
 	}
 	if err := statement.recordedIn(e); err != nil {
