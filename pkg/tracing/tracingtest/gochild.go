@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -14,16 +16,34 @@ import (
 	"github.com/onsi/gomega"
 )
 
+// cacheHome is where the user's caches are, before a suite moves telltale's to a
+// directory of its own.
+var cacheHome, cacheHomeSet = os.LookupEnv("XDG_CACHE_HOME")
+
+// buildEnvironment has a build use the user's caches. The tools that Go is set up
+// to start with a build, such as a cache daemon, would otherwise see none running
+// and leave one behind for each suite.
+func buildEnvironment() []string {
+	env := slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "XDG_CACHE_HOME=") })
+	if cacheHomeSet {
+		env = append(env, "XDG_CACHE_HOME="+cacheHome)
+	}
+	return env
+}
+
 // GoChildBinary builds the Go child the process kinds' specs observe
 // (testdata/gochild) into dir, returning its path; a suite builds it once.
 func GoChildBinary(dir string) string {
 	// The package's directory, which runtime.Caller does not give under
 	// -trimpath.
-	source, err := exec.Command("go", "list", "-f", "{{.Dir}}", "github.com/flanksource/telltale/pkg/tracing/tracingtest").Output()
+	list := exec.Command("go", "list", "-f", "{{.Dir}}", "github.com/flanksource/telltale/pkg/tracing/tracingtest")
+	list.Env = buildEnvironment()
+	source, err := list.Output()
 	gomega.Expect(err).ToNot(gomega.HaveOccurred())
 	binary := filepath.Join(dir, "gochild")
 	build := exec.Command("go", "build", "-o", binary, ".")
 	build.Dir = filepath.Join(strings.TrimSpace(string(source)), "testdata", "gochild")
+	build.Env = buildEnvironment()
 	output, err := build.CombinedOutput()
 	gomega.Expect(err).ToNot(gomega.HaveOccurred(), string(output))
 	return binary
