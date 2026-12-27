@@ -1,0 +1,34 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: VaultPolicy
+metadata: {name: partner-release}
+spec:
+  description: Releases that Acme and its partner sign together
+  revision: 1
+  organizations: [acme, partner]
+  secrets: [release-key]
+  groups:
+    - {name: acme-people, need: 1, members: [alice-iphone, alice-mac, bob-iphone]}
+    - {name: partner-people, need: 1, members: [carol-iphone, dan-mac]}
+    - {name: clouds, need: 2, members: [acme-aws-1, acme-aws-2, partner-aws]}
+  acceptSingleProvider: true
+  trust:
+    - name: hardened-cloud
+      checks: [identity, measurements, key-policy, worm, log-integrity, canaries]
+      measurements:
+        - release: v1.0.0
+          pcrs:
+            "4": "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4"
+            "12": "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+      minRetention: 8760h
+      observers: {need: 2, independent: 1}
+      maxAge: 10m
+  vaults: hardened-cloud
+  executors: {trust: hardened-cloud, members: [acme-aws-1, partner-aws]}
+  operations:
+    - name: sign-release
+      kind: sign
+      settle: 20m
+      policy: |
+        @id("releases")
+        permit (principal, action, resource);
+    - {name: reshare, kind: reshare, settle: 20m}
