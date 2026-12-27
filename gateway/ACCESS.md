@@ -2,7 +2,7 @@
 
 A Worker that decides who gets access, and for how long. People sign in with Google from [`telltale access login`](../docs/access-proxy/setup.md), and workloads send the token that their platform signed. The broker checks each request against its [access policies](../docs/access-policies.md) and records every step.
 
-It has no passkeys yet, so a role with the approval `self-2fa` or `two-man` stays requested until it expires after 30 minutes. It makes credentials for `aws` and `kubernetes` roles, for grants with the access `install`. Other targets and ways of access are granted, but nothing can be opened with the grant.
+It has no passkeys yet, so a role with the approval `self-2fa` or `two-man` stays requested until it expires after 30 minutes. It makes credentials for `aws`, `kubernetes` and `github.app` roles, for grants with the access `install`. Other targets and ways of access are granted, but nothing can be opened with the grant.
 
 :warning: Whoever can deploy this Worker, or change its variables and secrets, can give themselves any role. Run it in a Cloudflare account of its own, with few administrators and an alert on every deployment. It should share nothing with the other gateways.
 
@@ -20,6 +20,7 @@ A release holds `access.js`, `access.wasm` and `access.sql`, and for transforms 
 | `SIGNING_KEY` | A secret: the RSA key that signs for clouds and clusters, in PKCS #8 |
 | `OTHER_SIGNING_KEY` | Optional. A second key to publish, while one [replaces the other](#replacing-the-signing-key) |
 | `CLUSTERS` | Needed by `kubernetes` roles with the access `install`. Where each cluster is, by its name in the policies |
+| `GITHUB_APPS` | Needed by `github.app` roles with the access `install`. The [GitHub Apps](../docs/access-proxy/github.md#trust-the-broker) by the name that roles give as `credential`. `key` names the secret with the App's private key: a binding, or an `op://` reference |
 | `GOOGLE_GROUPS` | Needed by policies that name Google groups. The [service account that reads them](../docs/access-proxy/gcp.md#look-up-peoples-groups), and the provider that trusts the broker |
 | `ISSUERS` | Optional. Who signs the tokens of workloads, as for the MCP gateway. The `audience` is the broker's address |
 | `TRANSFORMS` | Needed by policies with transforms. The broker does not start until they compile there. A service binding to the Worker with `transform.js`, with the entrypoint `Transforms` |
@@ -40,6 +41,9 @@ A release holds `access.js`, `access.wasm` and `access.sql`, and for transforms 
   "ADMINISTRATORS": [{"provider": "google", "claims": {"email": "ada@example.com"}}],
   "CLUSTERS": {
     "staging": {"server": "https://staging.example.com:6443", "ca": "-----BEGIN CERTIFICATE-----\n…"}
+  },
+  "GITHUB_APPS": {
+    "runner-app": {"client_id": "Iv1.example", "installation_id": 12345, "key": "RUNNER_APP_KEY"}
   },
   "GOOGLE_GROUPS": {
     "account": "group-reader@example-prod.iam.gserviceaccount.com",
@@ -91,6 +95,6 @@ If a key may have leaked, replace it at once and leave the old one out. Credenti
 - **Only telltale's command line can sign in**, for 12 hours, with an email that the provider has verified.
 - **No step happens without a record of it.** The database refuses to change or delete a row of `access_events`.
 - **Groups are looked up each time** that a person asks, so leaving one counts at once. If Google, the database or the keys of an issuer cannot be read, nobody gets in: the answer is 503, and 401 only where the token itself is not good. Without `GOOGLE_GROUPS`, a group in a policy matches nobody from Google.
-- **The broker asks AWS itself**, so that nobody can leave out the limits of their role. A credential is over within 15 minutes, which is how long one can outlast a revoked grant.
+- **The broker asks AWS itself**, so that nobody can leave out the limits of their role. A credential is over within 15 minutes, which is how long one can outlast a revoked grant. The exception is a GitHub App's token: GitHub ends it after an hour and has none that is shorter.
 
 The log has a line for each sign-in and each request, with the caller and the outcome, and never a token.

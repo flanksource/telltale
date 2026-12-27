@@ -172,6 +172,9 @@ func runWith(cmd *cobra.Command, made *api.Credential, args []string) (err error
 			}
 		}()
 		set = []variable{{"KUBECONFIG", file}}
+	case made.GitHub != nil:
+		// gh prefers the first, and other tools read the second.
+		set = []variable{{"GH_TOKEN", made.GitHub.Token}, {"GITHUB_TOKEN", made.GitHub.Token}}
 	default:
 		return fmt.Errorf("the credential of %s is of a kind that this telltale does not know: update it", made.Role)
 	}

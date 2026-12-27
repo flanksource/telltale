@@ -16,6 +16,7 @@ type Credential struct {
 	Expires    time.Time   `json:"expires"`
 	AWS        *AWS        `json:"aws,omitempty"`
 	Kubernetes *Kubernetes `json:"kubernetes,omitempty"`
+	GitHub     *GitHub     `json:"github,omitempty"`
 }
 
 // AWS is a session of an IAM role.
@@ -32,6 +33,12 @@ type Kubernetes struct {
 	Server  string `json:"server"`
 	// CA is in PEM, or empty when the server's certificate is a public one.
 	CA    string `json:"ca,omitempty"`
+	Token string `json:"token"`
+}
+
+// GitHub is a token of a GitHub App, for the repositories and permissions of the
+// role. GitHub itself ends it after an hour, which can be later than Expires.
+type GitHub struct {
 	Token string `json:"token"`
 }
 
