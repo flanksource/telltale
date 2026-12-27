@@ -24,7 +24,7 @@ require (
 	github.com/ebitengine/purego v0.10.2
 	github.com/elazarl/goproxy v1.7.2
 	github.com/flanksource/captain v0.0.126
-	github.com/flanksource/clicky v1.21.139
+	github.com/flanksource/clicky v1.21.142
 	github.com/flanksource/clicky/valkey v1.21.135
 	github.com/flanksource/commons v1.67.3
 	github.com/flanksource/commons-db v0.1.164
