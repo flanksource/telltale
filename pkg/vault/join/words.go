@@ -1,0 +1,91 @@
+package join
+
+import (
+	"crypto/rand"
+	_ "embed"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+// The list is the EFF's long one for passphrases, under CC BY 3.0:
+// https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases
+//
+//go:embed words.txt
+var embedded string
+
+var list = strings.Fields(embedded)
+
+// Words are an invite. The first finds it, and may be known to anybody. The
+// others are the password.
+type Words [3]string
+
+// NewWords picks an invite's words.
+func NewWords() (w Words, err error) {
+	for i := range w {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(list))))
+		if err != nil {
+			return w, err
+		}
+		w[i] = list[n.Int64()]
+	}
+	return w, nil
+}
+
+// ParseWords reads what somebody typed. It names a word that cannot be right,
+// since a wrong one costs the invite.
+func ParseWords(text string) (w Words, err error) {
+	typed := strings.Fields(strings.ToLower(text))
+	if len(typed) != len(w) {
+		return w, fmt.Errorf("an invite has %d words, not %d", len(w), len(typed))
+	}
+	for _, word := range typed {
+		if _, known := slices.BinarySearch(list, word); !known {
+			return w, fmt.Errorf("%q is not a word of any invite", word)
+		}
+	}
+	return Words(typed), nil
+}
+
+func (w Words) String() string   { return strings.Join(w[:], " ") }
+func (w Words) password() []byte { return []byte(w[1] + " " + w[2]) }
+
+// Place is where an organization's vault is, as /.well-known/telltale-vault on
+// its domain says.
+type Place struct {
+	Hub string `json:"hub"`
+	// Ledger is the origin of the organization's ledger, and Genesis the digest
+	// of its first entry.
+	Ledger  string `json:"ledger"`
+	Genesis string `json:"genesis"`
+}
+
+func (p Place) channel(first string) []byte {
+	return lvCat([]byte("telltale vault join v1"), []byte(p.Ledger), []byte(p.Genesis), []byte(first))
+}
+
+const scheme = "telltale-vault"
+
+// Link is an invite for a QR code. Whoever sees it can join.
+func Link(p Place, w Words) string {
+	query := url.Values{"hub": {p.Hub}, "ledger": {p.Ledger}, "genesis": {p.Genesis}, "words": {w.String()}}
+	return (&url.URL{Scheme: scheme, Opaque: "join", RawQuery: query.Encode()}).String()
+}
+
+// ParseLink reads a Link.
+func ParseLink(link string) (p Place, w Words, err error) {
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != scheme || u.Opaque != "join" {
+		return p, w, errors.New("that is not an invite to a vault")
+	}
+	query := u.Query()
+	p = Place{Hub: query.Get("hub"), Ledger: query.Get("ledger"), Genesis: query.Get("genesis")}
+	if p.Hub == "" || p.Ledger == "" || p.Genesis == "" {
+		return p, w, errors.New("the invite does not say which vault it is to")
+	}
+	w, err = ParseWords(query.Get("words"))
+	return p, w, err
+}

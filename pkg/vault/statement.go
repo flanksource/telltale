@@ -42,7 +42,27 @@ const (
 	KindClear       Kind = "clear"
 	// KindChallenge is an observer's to a vault, and in no ledger.
 	KindChallenge Kind = "challenge"
+
+	// What follows is for a hub, and in no ledger.
+
+	// KindConnect has a hub follow an organization's network.
+	KindConnect Kind = "connect"
+	// KindInvite opens a mailbox for one device to join by.
+	KindInvite Kind = "invite"
+	// KindAddress is where a device gets its notifications.
+	KindAddress Kind = "address"
+	// KindWebhook is where an organization gets them.
+	KindWebhook Kind = "webhook"
+	// KindWatch has a device get those of an administrator.
+	KindWatch Kind = "watch"
+	// KindAlert is an access broker's, for people to look at a grant.
+	KindAlert Kind = "alert"
+	// KindNetwork is a network that administrators changed.
+	KindNetwork Kind = "network"
 )
+
+// Unrecorded are the kinds that no ledger takes once it has begun.
+var Unrecorded = []Kind{KindGenesis, KindChallenge, KindConnect, KindInvite, KindAddress, KindWebhook, KindWatch, KindAlert, KindNetwork}
 
 // Statement is what somebody signs. Ledger is the origin of the one that it is
 // for, so that it counts in no other. Audience are the organizations that get to
