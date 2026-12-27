@@ -39,7 +39,7 @@ func (b Begin) Make() (*vault.Organization, error) {
 	if err != nil {
 		return nil, err
 	}
-	signed, err := vault.NewSigned(vault.KindGenesis, origin, b.Now, b.Genesis)
+	signed, err := vault.NewSigned(vault.KindGenesis, origin, b.Now, nil, b.Genesis)
 	if err != nil {
 		return nil, err
 	}
@@ -52,19 +52,17 @@ func (b Begin) Make() (*vault.Organization, error) {
 	return o, (&vault.Network{Organizations: []vault.Organization{*o}}).Validate()
 }
 
-// Draft is a statement that others may have to sign before it is recorded, and
-// who gets to read it.
+// Draft is a statement that others may have to sign before it is recorded.
 type Draft struct {
-	Audience []string     `json:"audience"`
-	Signed   vault.Signed `json:"signed"`
+	Signed vault.Signed `json:"signed"`
 }
 
 func draft(node *vault.Node, kind vault.Kind, audience []string, body any) (*Draft, error) {
-	signed, err := vault.NewSigned(kind, node.Origin(), node.Now(), body)
+	signed, err := vault.NewSigned(kind, node.Origin(), node.Now(), audience, body)
 	if err != nil {
 		return nil, err
 	}
-	d := &Draft{Audience: audience, Signed: *signed}
+	d := &Draft{Signed: *signed}
 	return d, d.Signed.Sign(node.Signer)
 }
 
@@ -72,7 +70,7 @@ func draft(node *vault.Node, kind vault.Kind, audience []string, body any) (*Dra
 // fails if the statement does not count there, and says why. Witnesses get a
 // while to see it, since a ledger does not hear of a new one at once.
 func (d *Draft) Record(ctx context.Context, node *vault.Node) error {
-	if err := node.Record(ctx, &d.Signed, d.Audience); err != nil {
+	if err := node.Record(ctx, &d.Signed); err != nil {
 		return err
 	}
 	state, err := node.Sync(ctx)

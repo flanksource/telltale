@@ -54,13 +54,17 @@ func ParseOrigin(origin string) (environment Environment, organization string, e
 	return environment, parts[2], nil
 }
 
-// Entry is a line of the ledger. What the log commits to is its Audience and
-// Digest. The rest goes only to organizations of the audience.
+// Entry is a line of the ledger. What the log commits to is its Audience, Digest
+// and At. The rest goes only to organizations of the audience.
 type Entry struct {
 	Audience []string `json:"audience"`
 	Digest   string   `json:"digest"`
-	Salt     []byte   `json:"salt,omitempty"`
-	Content  []byte   `json:"content,omitempty"`
+	// At is when the ledger added it, in seconds, so that everybody has the same
+	// time for it. The digest does not cover it: whoever makes an entry leaves it
+	// out.
+	At      int64  `json:"at,omitempty"`
+	Salt    []byte `json:"salt,omitempty"`
+	Content []byte `json:"content,omitempty"`
 }
 
 // NewEntry salts content, so that nobody can guess it from its digest.
@@ -80,7 +84,21 @@ func (e Entry) digest() string {
 
 // record is the data of the entry's leaf.
 func (e Entry) record() ([]byte, error) {
-	return json.Marshal(Entry{Audience: e.Audience, Digest: e.Digest})
+	return json.Marshal(Entry{Audience: e.Audience, Digest: e.Digest, At: e.At})
+}
+
+// Time is when the ledger says that it added the entry.
+func (e Entry) Time() time.Time { return time.Unix(e.At, 0) }
+
+// follows checks the time of an entry that was added after another time.
+func (e Entry) follows(before int64) error {
+	switch {
+	case e.At <= 0:
+		return errors.New("the entry does not say when it was added")
+	case e.At < before:
+		return fmt.Errorf("the entry is dated back to %s, before %s", e.Time().UTC().Format(time.RFC3339), time.Unix(before, 0).UTC().Format(time.RFC3339))
+	}
+	return nil
 }
 
 // Hidden reports whether the entry came without its content.
@@ -101,7 +119,7 @@ func (e Entry) hide(reader string) Entry {
 	if slices.Contains(e.Audience, reader) {
 		return e
 	}
-	return Entry{Audience: e.Audience, Digest: e.Digest}
+	return Entry{Audience: e.Audience, Digest: e.Digest, At: e.At}
 }
 
 // tree keeps the hashes of a log in memory.
@@ -223,8 +241,9 @@ func OpenLog(options Options) (*Log, error) {
 		return nil, err
 	}
 	if err := readLines(l.path("entries"), func(e Entry) error {
+		err := errors.Join(e.Check(), e.follows(l.last()), l.tree.add(e))
 		l.entries = append(l.entries, e)
-		return errors.Join(e.Check(), l.tree.add(e))
+		return err
 	}); err != nil {
 		return nil, err
 	}
@@ -265,8 +284,16 @@ func (l *Log) path(name string) string {
 	return filepath.Join(l.options.Directory, name+".jsonl")
 }
 
-// Append adds an entry, and has the log cosigned with it by those witnesses that
-// answer.
+// last is the time of the last entry.
+func (l *Log) last() int64 {
+	if len(l.entries) == 0 {
+		return 0
+	}
+	return l.entries[len(l.entries)-1].At
+}
+
+// Append adds an entry as of now, and has the log cosigned with it by those
+// witnesses that answer.
 func (l *Log) Append(ctx context.Context, e Entry) (index int64, err error) {
 	if e.Hidden() {
 		return 0, errors.New("an entry needs its content")
@@ -278,9 +305,18 @@ func (l *Log) Append(ctx context.Context, e Entry) (index int64, err error) {
 	defer l.mu.Unlock()
 	for i := range l.entries {
 		if l.entries[i].Digest == e.Digest {
+			if !slices.Equal(l.entries[i].Audience, e.Audience) {
+				return 0, fmt.Errorf("the entry is there already, for %s", strings.Join(l.entries[i].Audience, ", "))
+			}
 			index = int64(i)
 			return index, l.publish(ctx)
 		}
+	}
+	// A clock that was set back changes nothing: copies refuse an entry that is dated
+	// before what they have seen.
+	e.At = max(l.options.Now().Unix(), l.last())
+	if n := len(l.signed); n > 0 {
+		e.At = max(e.At, l.signed[n-1].At)
 	}
 	if err := appendLine(l.path("entries"), e); err != nil {
 		return 0, err

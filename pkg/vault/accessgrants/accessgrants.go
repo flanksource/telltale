@@ -38,7 +38,7 @@ func of(action string, grant broker.Grant) step {
 
 // Answer signs a step on a person's device, which asks for a finger or a face.
 func Answer(node *vault.Node, action string, grant broker.Grant) ([]byte, error) {
-	signed, err := vault.NewSigned(KindStep, node.Origin(), node.Now(), of(action, grant))
+	signed, err := vault.NewSigned(KindStep, node.Origin(), node.Now(), nil, of(action, grant))
 	if err != nil {
 		return nil, err
 	}

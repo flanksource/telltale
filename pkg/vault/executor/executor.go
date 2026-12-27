@@ -115,7 +115,7 @@ func (v *Vault) forget(state *vault.State, id string) {
 }
 
 func (v *Vault) advance(ctx context.Context, state *vault.State, id string) error {
-	c, err := holder.Open(ctx, state, evidence{v.Node}, v.Node.Network, id, v.Node.Now())
+	c, err := holder.Open(ctx, state, v.Node, v.Node.Network, id, v.Node.Now())
 	if errors.Is(err, holder.ErrWait) {
 		return nil
 	}
@@ -146,28 +146,11 @@ func (v *Vault) holds(c *holder.Case) bool {
 	return slices.ContainsFunc(c.Quorum.Policy.Spec.Groups, func(g group) bool { return slices.Contains(g.Members, name) })
 }
 
-// errPassing is of what is no decision, and can go right the next time.
-var errPassing = errors.New("try again")
-
-// evidence is a node's, and tells its trouble from a decision.
-type evidence struct{ *vault.Node }
-
-func (e evidence) Recorded(ctx context.Context, where vault.Where) (time.Time, error) {
-	at, err := e.Node.Recorded(ctx, where)
-	if err != nil {
-		err = fmt.Errorf("%w: %w", errPassing, err)
-	}
-	return at, err
-}
-
 // refuse records a refusal once, unless it can still change: with time, when
 // something works again, or because a canary is cleared.
 func (v *Vault) refuse(ctx context.Context, c *holder.Case, reason error) error {
 	if errors.Is(reason, holder.ErrWait) {
 		return nil
-	}
-	if errors.Is(reason, errPassing) {
-		return reason
 	}
 	if (!v.holds(c) && c.Request.Body.Executor != v.Node.Signer.Name) || slices.ContainsFunc(c.State.Refusals, func(r *vault.Record[vault.Refusal]) bool {
 		return r.By == v.Node.Signer.Name && r.Body.Request == c.Request.ID

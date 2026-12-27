@@ -40,7 +40,6 @@ type books struct {
 	apple   *authority.Authority
 	signers map[string]vault.Signer
 	entries map[string][]ledger.Entry
-	times   map[string][]time.Time
 	// witnessed is by when witnesses had seen an entry, if they did.
 	witnessed func(where vault.Where, quorum ledger.Quorum) (time.Time, error)
 	now       time.Time
@@ -48,7 +47,7 @@ type books struct {
 
 func newBooks(organizations ...string) *books {
 	GinkgoHelper()
-	b := &books{apple: must(authority.New("apple")), signers: map[string]vault.Signer{}, entries: map[string][]ledger.Entry{}, times: map[string][]time.Time{}, now: time.Now().UTC().Truncate(time.Second)}
+	b := &books{apple: must(authority.New("apple")), signers: map[string]vault.Signer{}, entries: map[string][]ledger.Entry{}, now: time.Now().UTC().Truncate(time.Second)}
 	pem := string(b.apple.PEM())
 	b.network = &vault.Network{Apps: []string{network.AppID}, Emulated: &vault.Emulated{Nitro: pem, Apple: pem, Web: pem}}
 	for _, name := range organizations {
@@ -58,7 +57,7 @@ func newBooks(organizations ...string) *books {
 		}
 		o := must(client.Begin{Environment: ledger.Test, Genesis: genesis, Seed: ledger.NewSeed(), Now: b.now}.Make())
 		b.network.Organizations = append(b.network.Organizations, *o)
-		b.entries[name], b.times[name] = []ledger.Entry{o.First}, []time.Time{b.now}
+		b.entries[name] = []ledger.Entry{o.First}
 	}
 	return b
 }
@@ -74,7 +73,7 @@ func (b *books) pass(d time.Duration) { b.now = b.now.Add(d) }
 
 func (b *books) say(organization string, at time.Time, kind vault.Kind, body any, signers ...string) *vault.Signed {
 	GinkgoHelper()
-	signed := must(vault.NewSigned(kind, ledger.Origin(ledger.Test, organization), at, body))
+	signed := must(vault.NewSigned(kind, ledger.Origin(ledger.Test, organization), at, b.network.Everybody(), body))
 	for _, name := range signers {
 		Expect(signed.Sign(b.signers[name])).To(Succeed())
 	}
@@ -85,8 +84,14 @@ func (b *books) say(organization string, at time.Time, kind vault.Kind, body any
 func (b *books) record(organization string, signed *vault.Signed) {
 	GinkgoHelper()
 	b.pass(time.Second)
-	b.entries[organization] = append(b.entries[organization], ledger.NewEntry(b.network.Everybody(), must(json.Marshal(signed))))
-	b.times[organization] = append(b.times[organization], b.now)
+	b.recordFor(organization, signed, b.network.Everybody()...)
+}
+
+func (b *books) recordFor(organization string, signed *vault.Signed, readers ...string) {
+	GinkgoHelper()
+	entry := ledger.NewEntry(readers, must(json.Marshal(signed)))
+	entry.At = b.now.Unix()
+	b.entries[organization] = append(b.entries[organization], entry)
 }
 
 func admins(organizations ...string) (names []string) {
@@ -100,8 +105,7 @@ func (b *books) state() *vault.State {
 	GinkgoHelper()
 	copies := map[string]vault.Books{}
 	for name, entries := range b.entries {
-		times := b.times[name]
-		copies[name] = vault.Books{Entries: entries, Fresh: b.now, Recorded: func(index int64) (time.Time, error) { return times[index], nil }, Witnessed: func(index int64, quorum ledger.Quorum) (time.Time, error) {
+		copies[name] = vault.Books{Entries: entries, Fresh: b.now, Witnessed: func(index int64, quorum ledger.Quorum) (time.Time, error) {
 			return b.witnessed(vault.Where{Organization: name, Index: index}, quorum)
 		}}
 	}
@@ -201,6 +205,18 @@ func (b *books) shared() policy.VaultPolicy {
 var _ = Describe("the state that follows from the ledgers", func() {
 	var b *books
 	BeforeEach(func() { b = newBooks("acme", "partner") })
+
+	It("does not count a statement that some of its readers were kept from", func() {
+		b.shared()
+		suspension := b.say("acme", b.now, vault.KindSuspend, vault.Suspend{Member: "acme/bob-iphone", Reason: "lost"}, "acme/admin-1")
+		b.recordFor("acme", suspension, "acme")
+		b.refused(suspension, "the suspend is recorded for acme to read, and was signed for acme, partner")
+
+		b.record("acme", suspension)
+		s := b.state()
+		Expect(s.Members["acme/bob-iphone"].Suspended).To(ContainSubstring("lost"))
+		Expect(s.Refused).NotTo(HaveKey(suspension.ID()), "it counts once it is there as it was signed")
+	})
 
 	// alone is a policy that Acme could satisfy without the partner.
 	alone := func(p policy.VaultPolicy) policy.VaultPolicy {

@@ -185,7 +185,7 @@ func (v *vaultCommands) sign() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s for %s as of %s, for %s to read:\n%s", statement.Kind, statement.Ledger, statement.At.Format(time.RFC3339), strings.Join(draft.Audience, ", "), text); err != nil {
+			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s for %s as of %s, for %s to read:\n%s", statement.Kind, statement.Ledger, statement.At.Format(time.RFC3339), strings.Join(statement.Audience, ", "), text); err != nil {
 				return err
 			}
 			node, _, err := v.open("sign a " + string(statement.Kind))

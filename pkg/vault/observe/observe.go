@@ -239,7 +239,7 @@ func (o *Observer) identify(ctx context.Context, t *target) error {
 }
 
 func (o *Observer) challenge(ctx context.Context, url string, challenge vault.Challenge) (*vault.Proof, error) {
-	signed, err := vault.NewSigned(vault.KindChallenge, o.Node.Origin(), o.Node.Now(), challenge)
+	signed, err := vault.NewSigned(vault.KindChallenge, o.Node.Origin(), o.Node.Now(), nil, challenge)
 	if err != nil {
 		return nil, err
 	}

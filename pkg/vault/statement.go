@@ -15,8 +15,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/flanksource/telltale/pkg/vault/ledger"
 )
 
 // Kind is what a statement says.
@@ -42,13 +45,34 @@ const (
 )
 
 // Statement is what somebody signs. Ledger is the origin of the one that it is
-// for, so that it counts in no other.
+// for, so that it counts in no other. Audience are the organizations that get to
+// read it, so that whoever runs the ledger cannot leave one out.
 type Statement struct {
-	Kind   Kind            `json:"kind"`
-	Ledger string          `json:"ledger"`
-	At     time.Time       `json:"at"`
-	Nonce  []byte          `json:"nonce"`
-	Body   json.RawMessage `json:"body"`
+	Kind     Kind            `json:"kind"`
+	Ledger   string          `json:"ledger"`
+	Audience []string        `json:"audience"`
+	At       time.Time       `json:"at"`
+	Nonce    []byte          `json:"nonce"`
+	Body     json.RawMessage `json:"body"`
+}
+
+// entry is what a ledger gets of a signed statement.
+func (s *Signed) entry() (ledger.Entry, error) {
+	statement, err := s.Statement()
+	if err != nil {
+		return ledger.Entry{}, err
+	}
+	content, err := json.Marshal(s)
+	return ledger.NewEntry(statement.Audience, content), err
+}
+
+// recordedIn checks that an entry is for the readers that the statement in it is
+// for.
+func (s *Statement) recordedIn(e ledger.Entry) error {
+	if !slices.Equal(e.Audience, s.Audience) {
+		return fmt.Errorf("the %s is recorded for %s to read, and was signed for %s", s.Kind, strings.Join(e.Audience, ", "), strings.Join(s.Audience, ", "))
+	}
+	return nil
 }
 
 // Signed is a statement and who signed it. Signatures cover Payload as it is, so
@@ -85,15 +109,22 @@ func Point(key crypto.PublicKey) ([]byte, error) {
 	return public.Bytes()
 }
 
-// NewSigned makes a statement that nobody has signed yet.
-func NewSigned(kind Kind, ledger string, at time.Time, body any) (*Signed, error) {
+// NewSigned makes a statement that nobody has signed yet, for its own organization
+// and others to read.
+func NewSigned(kind Kind, origin string, at time.Time, others []string, body any) (*Signed, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
+	_, organization, err := ledger.ParseOrigin(origin)
+	if err != nil {
+		return nil, err
+	}
+	audience := append([]string{organization}, others...)
+	slices.Sort(audience)
 	nonce := make([]byte, 16)
 	_, _ = rand.Read(nonce)
-	payload, err := json.Marshal(Statement{Kind: kind, Ledger: ledger, At: at.UTC().Truncate(time.Millisecond), Nonce: nonce, Body: raw})
+	payload, err := json.Marshal(Statement{Kind: kind, Ledger: origin, Audience: slices.Compact(audience), At: at.UTC().Truncate(time.Millisecond), Nonce: nonce, Body: raw})
 	return &Signed{Payload: payload}, err
 }
 

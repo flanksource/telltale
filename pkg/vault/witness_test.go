@@ -71,27 +71,70 @@ var _ = Describe("the witnesses of a policy", func() {
 			Expect(s.Waiting).To(BeEmpty())
 		})
 
+		It("order nothing themselves, since a ledger chooses which of their signatures somebody gets", func() {
+			var late time.Duration
+			b.witnessed = func(where vault.Where, _ ledger.Quorum) (time.Time, error) {
+				return b.entries[where.Organization][where.Index].Time().Add(late), nil
+			}
+			b.apply("acme", p, admins("acme", "partner")...)
+			second := b.put(2, admins("acme")...)
+			b.pass(time.Minute)
+			p.Spec.Revision = 3
+			b.apply("partner", p, admins("partner", "acme")...)
+			for _, late = range []time.Duration{0, 4 * time.Minute} {
+				s := b.state()
+				Expect(s.InForce[theSecret].Body.Policy.Spec.Revision).To(Equal(3))
+				Expect(s.Envelopes[theSecret].ID).To(Equal(second.ID()), "witnesses %s late", late)
+			}
+		})
+
+		It("stop everybody who is not shown them in time, rather than have them go on with an older secret", func() {
+			b.witnessed = func(vault.Where, ledger.Quorum) (time.Time, error) { return b.now, nil }
+			b.apply("acme", p, admins("acme", "partner")...)
+			second := b.put(2, admins("acme")...)
+			b.witnessed = func(where vault.Where, _ ledger.Quorum) (time.Time, error) {
+				at := b.entries[where.Organization][where.Index].Time()
+				if where.Index == int64(len(b.entries["acme"])-1) {
+					at = at.Add(time.Hour)
+				}
+				return at, nil
+			}
+			b.refused(second, "record it again")
+			s := b.state()
+			Expect(s.Unseen[second.ID()]).To(BeFalse(), "waiting does not help")
+			Expect(s.Envelopes[theSecret].Body.Version).To(Equal(1))
+			Expect(s.Waiting[theSecret]).To(HaveField("Version", 2))
+
+			b.record("acme", second)
+			b.witnessed = func(where vault.Where, _ ledger.Quorum) (time.Time, error) {
+				return b.entries[where.Organization][where.Index].Time(), nil
+			}
+			s = b.state()
+			Expect(s.Envelopes[theSecret].Body.Version).To(Equal(2))
+			Expect(s.Waiting).To(BeEmpty())
+		})
+
 		It("keep a ledger from dating an entry back", func() {
 			seen := map[vault.Where]time.Time{}
 			b.witnessed = func(where vault.Where, _ ledger.Quorum) (time.Time, error) {
 				if at, there := seen[where]; there {
 					return at, nil
 				}
-				return b.times[where.Organization][where.Index], nil
+				return b.entries[where.Organization][where.Index].Time(), nil
 			}
 			b.apply("acme", p, admins("acme", "partner")...)
 			late := b.say("acme", b.now, vault.KindEnvelope, b.seal(2), admins("acme")...)
 			between := b.now
-			b.pass(time.Minute)
+			b.pass(vault.Clocks)
 			p.Spec.Revision = 3
 			b.apply("partner", p, admins("partner", "acme")...)
 			b.pass(time.Minute)
 			b.record("acme", late)
 			// The ledger says that it was there before revision 3, and the witnesses know better.
-			last := len(b.times["acme"]) - 1
-			b.times["acme"][last] = between
+			last := len(b.entries["acme"]) - 1
+			b.entries["acme"][last].At = between.Unix()
 			seen[vault.Where{Organization: "acme", Index: int64(last)}] = b.now
-			b.refused(late, "not in force any more")
+			b.refused(late, "and its witnesses saw it at")
 		})
 
 		It("no longer count for now once they are suspended or have another key", func() {
