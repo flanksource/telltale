@@ -281,14 +281,17 @@ var _ = Describe("a ledger", func() {
 
 	It("cannot tell somebody another time for an entry", func() {
 		add(log, "a policy", "acme")
-		shown := 0 * time.Second
+		shown, honest := 0*time.Second, serve(log).Config.Handler
 		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/v1/ledger/entries" {
-				serve(log).Config.Handler.ServeHTTP(w, r)
+				honest.ServeHTTP(w, r)
 				return
 			}
 			entries, err := log.Entries(ctx, "acme", 0)
-			Expect(err).NotTo(HaveOccurred())
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
 			entries[1].At += int64(shown.Seconds())
 			_ = json.NewEncoder(w).Encode(entries)
 		}))
@@ -299,6 +302,9 @@ var _ = Describe("a ledger", func() {
 	})
 
 	It("cannot date an entry before what somebody saw without it", func() {
+		shown := serve(log).Config.Handler
+		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { shown.ServeHTTP(w, r) }))
+		DeferCleanup(server.Close)
 		mine := replica(GinkgoT().TempDir())
 		now = now.Add(time.Hour)
 		Expect(mine.Sync(ctx)).To(Succeed())
@@ -313,7 +319,7 @@ var _ = Describe("a ledger", func() {
 		liar, err := ledger.OpenLog(again)
 		Expect(err).NotTo(HaveOccurred())
 		add(liar, "it was there all along", "acme")
-		*server.Config = http.Server{Handler: serve(liar).Config.Handler} //nolint:gosec // a test on this computer
+		shown = serve(liar).Config.Handler
 		Expect(mine.Sync(ctx)).To(MatchError(ContainSubstring("the entry is dated back")))
 		Expect(contents(mine)).To(Equal([]string{"genesis"}))
 	})
