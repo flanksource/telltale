@@ -18,6 +18,9 @@ import (
 // part: each organization's ledger, and how it begins.
 type Network struct {
 	Organizations []Organization `json:"organizations"`
+	// Apps are the IDs of the apps that a device's keys may be in, as team and
+	// bundle ID. A device of any other is not enrolled.
+	Apps []string `json:"apps,omitempty"`
 	// Emulated are certificates of roots that stand in for AWS's and Apple's.
 	// Only test ledgers can have them.
 	Emulated *Emulated `json:"emulated,omitempty"`
@@ -81,12 +84,53 @@ func (n *Network) Validate() error {
 			return fmt.Errorf("organization %s is there twice", name)
 		}
 		names[name] = true
+		if err := n.private(o.URL); err != nil {
+			return fmt.Errorf("the ledger of %s: %w", name, err)
+		}
 		if _, err := o.genesis(); err != nil {
 			return err
 		}
 	}
 	_, err := n.Roots()
 	return err
+}
+
+// private checks that nobody between can read what goes to an address. Only a
+// test may do without.
+func (n *Network) private(address string) error {
+	if address == "" || n.Environment() == ledger.Test || strings.HasPrefix(address, "https://") {
+		return nil
+	}
+	return fmt.Errorf("%s is not an https address, which a production network needs", address)
+}
+
+// admin is the key of somebody who administers an organization.
+func (n *Network) admin(name string) []byte {
+	organization, short, _ := strings.Cut(name, "/")
+	o := n.Find(organization)
+	if o == nil {
+		return nil
+	}
+	genesis, err := o.genesis()
+	if err != nil {
+		return nil
+	}
+	for _, admin := range genesis.Admins {
+		if admin.Name == short {
+			return admin.Key
+		}
+	}
+	return nil
+}
+
+// ledger is the organization whose ledger has an origin.
+func (n *Network) ledger(origin string) *Organization {
+	for i := range n.Organizations {
+		if n.Organizations[i].Ledger.Origin == origin {
+			return &n.Organizations[i]
+		}
+	}
+	return nil
 }
 
 func (o *Organization) genesis() (*Genesis, error) {
@@ -161,5 +205,5 @@ func (n *Network) Find(name string) *Organization {
 const readerHeader = "Telltale-Vault-Reader"
 
 func readText(origin string, r *http.Request, at int64) []byte {
-	return fmt.Appendf(nil, "%s\n%s %s\n%d", origin, r.Method, r.URL.RequestURI(), at)
+	return fmt.Appendf(nil, "telltale vault reader v1\n%s\n%s %s\n%d\n", origin, r.Method, r.URL.RequestURI(), at)
 }

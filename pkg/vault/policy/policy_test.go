@@ -23,6 +23,7 @@ var parties = map[string]policy.Party{
 	"carol-iphone": {Organization: "partner", Person: "carol"}, "dan-mac": {Organization: "partner", Person: "dan"},
 	"acme-aws-1": {Organization: "acme", Provider: "aws"}, "acme-aws-2": {Organization: "acme", Provider: "aws"}, "partner-aws": {Organization: "partner", Provider: "aws"},
 	"partner-gcp": {Organization: "partner", Provider: "gcp"},
+	"bob-mac":     {Organization: "acme", Person: "bob"}, "bob-tablet": {Organization: "acme", Person: "bob"}, "bob-watch": {Organization: "acme", Person: "bob"}, "erin-iphone": {Organization: "partner", Person: "erin"},
 }
 
 func find(name string) (policy.Party, bool) {
@@ -53,13 +54,24 @@ var _ = Describe("a VaultPolicy", func() {
 		return decoded.ValidateParties(find)
 	}
 
-	It("accepts the example", func() { Expect(check()).To(Succeed()) })
+	It("accepts the examples", func() {
+		Expect(check()).To(Succeed())
+		data, err := os.ReadFile("../../../examples/vault/partner-release.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		document = string(data)
+		Expect(check()).To(Succeed())
+	})
 
 	DescribeTable("refuses", func(message string, changes ...string) {
 		Expect(check(changes...)).To(MatchError(ContainSubstring(message)))
 	},
 		Entry("an unknown field", "unknown field", "  revision: 1", "  revision: 1\n  reveal: true"),
-		Entry("a kind that would reveal the secret", `there is no kind "reveal"`, "kind: sign", "kind: reveal"),
+		Entry("a kind that would reveal the secret", `there is no kind "reveal"`, "kind: issue", "kind: reveal"),
+		Entry("a key that both signs and makes tokens", "has both sign and issue", "  operations:\n", "  operations:\n    - {name: sign-release, kind: sign, policy: 'permit (principal, action, resource);'}\n"),
+		Entry("one person in every group", "bob could satisfy every group alone", "name: acme-people, need: 1, members: [alice-iphone, alice-mac, bob-iphone]", "name: acme-people, need: 1, members: [bob-iphone]",
+			"name: partner-people, need: 1, members: [carol-iphone, dan-mac]", "name: partner-people, need: 1, members: [bob-mac]", "[acme-aws-1, acme-aws-2, partner-aws]}\n", "[acme-aws-1, bob-tablet, partner-aws, bob-watch]}\n"),
+		Entry("more agreement than there are people", "needs 3, and its devices are of 2 people", "name: acme-people, need: 1", "name: acme-people, need: 3"),
+		Entry("one provider beside devices, unless accepted", "every vault is with one provider", "acceptSingleProvider: true", "acceptSingleProvider: false", "[acme-aws-1, acme-aws-2, partner-aws]", "[acme-aws-1, partner-aws, erin-iphone]"),
 		Entry("too few members", "group clouds needs 4 of 3 members", "name: clouds, need: 2", "name: clouds, need: 4"),
 		Entry("a member in two groups", "one share cannot count twice", "carol-iphone, dan-mac", "carol-iphone, alice-mac"),
 		Entry("a member that is not enrolled", "mallory is not enrolled", "carol-iphone", "mallory"),

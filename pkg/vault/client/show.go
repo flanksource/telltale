@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/ledger"
+	"github.com/flanksource/telltale/pkg/vault/policy"
 )
 
 // Wait reads the result of a request as soon as there is one.
@@ -34,14 +36,23 @@ func Wait(ctx context.Context, node *vault.Node, asked *Asked, longest time.Dura
 // Shown is a request as somebody who has to agree sees it. All of it is from
 // what was signed.
 type Shown struct {
-	ID        string         `json:"id"`
-	Secret    string         `json:"secret"`
-	Operation string         `json:"operation"`
-	Input     map[string]any `json:"input,omitempty"`
-	Reason    string         `json:"reason,omitempty"`
-	By        string         `json:"by"`
-	Executor  string         `json:"executor"`
-	Expires   time.Time      `json:"expires"`
+	ID        string `json:"id"`
+	Secret    string `json:"secret"`
+	Operation string `json:"operation"`
+	// Kind is what the operation does with the secret, and HTTP or GitHub where
+	// it goes and what comes of it.
+	Kind   policy.OperationKind `json:"kind,omitempty"`
+	HTTP   *policy.HTTP         `json:"http,omitempty"`
+	GitHub *policy.GitHub       `json:"github,omitempty"`
+	// Policy is the one in force. A reshare gives its holders new shares.
+	Policy        string         `json:"policy,omitempty"`
+	Organizations []string       `json:"organizations,omitempty"`
+	Holders       []policy.Group `json:"holders,omitempty"`
+	Input         map[string]any `json:"input,omitempty"`
+	Reason        string         `json:"reason,omitempty"`
+	By            string         `json:"by"`
+	Executor      string         `json:"executor"`
+	Expires       time.Time      `json:"expires"`
 	// Agreed are the holders of each group who gave their share.
 	Agreed map[string][]string `json:"agreed,omitempty"`
 	// Refused are those who did not, and why.
@@ -57,6 +68,16 @@ func shown(state *vault.State, r *vault.Record[vault.Request]) Shown {
 	for _, refusal := range state.Refusals {
 		if refusal.Body.Request == r.ID {
 			s.Refused[refusal.By] = refusal.Body.Reason
+		}
+	}
+	if inForce := state.Policies[r.Body.Policy]; inForce != nil {
+		p := &inForce.Body.Policy
+		s.Policy, s.Organizations = fmt.Sprintf("%s, revision %d", p.Name, p.Spec.Revision), p.Spec.Organizations
+		if operation := p.FindOperation(r.Body.Operation); operation != nil {
+			s.Kind, s.HTTP, s.GitHub = operation.Kind, operation.HTTP, operation.GitHub
+			if operation.Kind == policy.Reshare {
+				s.Holders = p.Spec.Groups
+			}
 		}
 	}
 	sealed := state.Envelopes[r.Body.Secret]

@@ -14,8 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -60,20 +58,15 @@ func (w *world) again(ctx context.Context, name string) {
 	w.enrol(ctx, w.people[name].member)
 }
 
-// hideDigest writes two digests, since those from before a vault was enrolled do
-// not count. It deletes the first of them, which leaves a marker over the
-// locked version, and gives what takes the marker away.
+// hideDigest takes a digest away, which others then come after, and gives what
+// brings it back.
 func (w *world) hideDigest(ctx context.Context, c *cloud) (back func()) {
 	GinkgoHelper()
-	store := w.front.S3(c.Account)
 	trail := awsfront.Trail{Account: c.Account, Name: c.trail(), Bucket: c.Bucket}
-	key := aws.String(must(w.front.Digest(ctx, trail, time.Now())))
-	must(w.front.Digest(ctx, trail, time.Now().Add(2*time.Second)))
-	marker := must(store.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &c.Bucket, Key: key}))
-	Expect(marker.VersionId).NotTo(BeNil())
-	return func() {
-		must(store.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &c.Bucket, Key: key, VersionId: marker.VersionId}))
-	}
+	var object string
+	Eventually(func() (err error) { object, err = w.front.Digest(ctx, trail, time.Now()); return err }, "5s", "200ms").Should(Succeed())
+	restore := must(w.front.Withhold(ctx, trail, object))
+	return func() { Expect(restore()).To(Succeed()) }
 }
 
 // keys makes those of a member. The partner's Mac is this one, if this is one,

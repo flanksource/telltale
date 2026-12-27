@@ -1,9 +1,11 @@
 package ledger
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gofrs/flock"
 	"golang.org/x/mod/sumdb/note"
 	"golang.org/x/mod/sumdb/tlog"
 )
@@ -31,8 +34,12 @@ type verifiers struct {
 	trust     Trust
 	list      note.Verifiers
 	log       note.Verifier
-	witnesses []note.Verifier
+	witnesses []*cosignerVerifier
 }
+
+// Majority is how many witnesses have to sign so that any two groups of them
+// have one in common, which signs only one version.
+func Majority(witnesses int) int { return witnesses/2 + 1 }
 
 func newVerifiers(trust Trust) (*verifiers, error) {
 	if _, _, err := ParseOrigin(trust.Origin); err != nil {
@@ -40,6 +47,9 @@ func newVerifiers(trust Trust) (*verifiers, error) {
 	}
 	if trust.Need < 1 || trust.Need > len(trust.Witnesses) {
 		return nil, fmt.Errorf("ledger %s needs %d of %d witnesses", trust.Origin, trust.Need, len(trust.Witnesses))
+	}
+	if trust.Need < Majority(len(trust.Witnesses)) {
+		return nil, fmt.Errorf("ledger %s needs %d of %d witnesses, and it could show two versions to two halves: it needs at least %d", trust.Origin, trust.Need, len(trust.Witnesses), Majority(len(trust.Witnesses)))
 	}
 	v := &verifiers{trust: trust}
 	var err error
@@ -54,12 +64,16 @@ func newVerifiers(trust Trust) (*verifiers, error) {
 		if err != nil {
 			return nil, err
 		}
-		if slices.ContainsFunc(v.witnesses, func(other note.Verifier) bool { return other.KeyHash() == witness.KeyHash() }) {
+		if slices.ContainsFunc(v.witnesses, func(other *cosignerVerifier) bool { return other.key.Equal(witness.key) }) {
 			return nil, fmt.Errorf("witness %s is there twice", witness.Name())
 		}
 		v.witnesses = append(v.witnesses, witness)
 	}
-	v.list = note.VerifierList(append([]note.Verifier{v.log}, v.witnesses...)...)
+	all := []note.Verifier{v.log}
+	for _, witness := range v.witnesses {
+		all = append(all, witness)
+	}
+	v.list = note.VerifierList(all...)
 	return v, nil
 }
 
@@ -144,6 +158,8 @@ type Replica struct {
 	tree    tree
 	entries []Entry
 	fresh   time.Time
+	// kept is how much of the file this has read or written.
+	kept int64
 }
 
 // OpenReplica reads a copy for an organization, or starts it. It keeps it in
@@ -158,10 +174,76 @@ func OpenReplica(trust Trust, source Source, reader, directory string) (*Replica
 		return nil, err
 	}
 	r := &Replica{source: source, trust: v, reader: reader, path: filepath.Join(directory, "ledger-"+organization+".jsonl")}
-	return r, readLines(r.path, func(e Entry) error {
+	return r, r.locked(context.Background(), r.catchUp)
+}
+
+// locked does something while no other process changes the file.
+func (r *Replica) locked(ctx context.Context, do func() error) (err error) {
+	lock := flock.New(r.path + ".lock")
+	if _, err := lock.TryLockContext(ctx, 50*time.Millisecond); err != nil {
+		return fmt.Errorf("another process has the copy %s: %w", r.path, err)
+	}
+	defer func() { err = errors.Join(err, lock.Unlock()) }()
+	return do()
+}
+
+// catchUp reads what another process added to the file. A last line without an
+// end is of one that stopped while it wrote, and goes.
+func (r *Replica) catchUp() error {
+	data, err := os.ReadFile(r.path)
+	if errors.Is(err, os.ErrNotExist) && r.kept == 0 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	whole := int64(bytes.LastIndexByte(data, '\n') + 1)
+	if whole < r.kept {
+		return fmt.Errorf("the copy %s became shorter", r.path)
+	}
+	for _, line := range bytes.Split(data[r.kept:whole], []byte("\n")) {
+		if len(line) == 0 {
+			continue
+		}
+		var e Entry
+		if err := json.Unmarshal(line, &e); err != nil {
+			return fmt.Errorf("%s: entry %d: %w", r.path, len(r.entries), err)
+		}
+		if err := errors.Join(r.admit(r.tree.size, e), r.tree.add(e)); err != nil {
+			return fmt.Errorf("%s: %w", r.path, err)
+		}
 		r.entries = append(r.entries, e)
-		return errors.Join(r.admit(int64(len(r.entries)-1), e), r.tree.add(e))
-	})
+	}
+	if whole < int64(len(data)) {
+		if err := os.Truncate(r.path, whole); err != nil {
+			return err
+		}
+	}
+	r.kept = whole
+	return nil
+}
+
+// keep adds entries to the file, all or none.
+func (r *Replica) keep(added []Entry) error {
+	if len(added) == 0 {
+		return nil
+	}
+	var lines bytes.Buffer
+	encoder := json.NewEncoder(&lines)
+	for _, e := range added {
+		if err := encoder.Encode(e); err != nil {
+			return err
+		}
+	}
+	if err := appendBytes(r.path, lines.Bytes()); err != nil {
+		if cutting := os.Truncate(r.path, r.kept); cutting != nil && !errors.Is(cutting, os.ErrNotExist) {
+			return errors.Join(err, cutting)
+		}
+		return err
+	}
+	r.kept += int64(lines.Len())
+	r.entries = append(r.entries, added...)
+	return nil
 }
 
 // admit checks an entry on its own.
@@ -182,6 +264,15 @@ func (r *Replica) admit(index int64, e Entry) error {
 func (r *Replica) Sync(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.locked(ctx, func() error {
+		if err := r.catchUp(); err != nil {
+			return err
+		}
+		return r.sync(ctx)
+	})
+}
+
+func (r *Replica) sync(ctx context.Context) error {
 	signed, err := r.source.Checkpoint(ctx, nil)
 	if err != nil {
 		return err
@@ -220,11 +311,8 @@ func (r *Replica) Sync(ctx context.Context) error {
 	if err := r.tree.has(latest.Tree); err != nil {
 		return undo(fmt.Errorf("%s shows another version: %w", latest.Origin, err))
 	}
-	for _, e := range added {
-		if err := appendLine(r.path, e); err != nil {
-			return undo(err)
-		}
-		r.entries = append(r.entries, e)
+	if err := r.keep(added); err != nil {
+		return undo(err)
 	}
 	r.fresh = latest.Earliest
 	return nil

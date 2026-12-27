@@ -33,15 +33,25 @@ import (
 
 const credentialsInfo = "telltale vault credentials v1"
 
+// Delivery is the usual Observer.Delivery. AWS says that CloudTrail typically
+// writes a call to a log file within 5 minutes, and promises no time.
+const Delivery = 15 * time.Minute
+
 // Observer checks vaults, and states what it saw.
 type Observer struct {
 	Node *vault.Node
 	HTTP *http.Client
 	// ProbeWait is how long it waits for its own canary read to be logged.
 	ProbeWait time.Duration
+	// Delivery is how late a call may come to the log files. An observation
+	// covers the time until this long before the end of the last digest. It is an
+	// allowance: a call that comes later still is seen, but only after that.
+	Delivery time.Duration
+	// Directory keeps how far each vault's log was read, and what was in it.
+	Directory string
 
 	mu     sync.Mutex
-	probes map[string][]string
+	probes map[string]map[string]time.Time
 	tokens map[string]*attest.Tokens
 }
 
@@ -52,6 +62,13 @@ type target struct {
 	trust    *policy.Trust
 	config   aws.Config
 	document *attest.Document
+	history  *history
+	// first is when the vault was enrolled at first. Canaries count from then.
+	first time.Time
+	// seen is until when the state has everything, and delivery that of the
+	// observer.
+	seen     time.Time
+	delivery time.Duration
 	covers   time.Time
 	trips    []vault.Trip
 }
@@ -104,28 +121,24 @@ func (o *Observer) Observe(ctx context.Context, state *vault.State, task Task) (
 	if t.trust == nil {
 		return nil, fmt.Errorf("the policy has no trust %s", task.Trust)
 	}
+	if err := o.begin(t); err != nil {
+		return nil, err
+	}
 	heads, err := o.Node.Heads()
 	if err != nil {
 		return nil, err
 	}
 	seen := vault.Observation{Vault: task.Vault, Member: member.Digest, Policy: task.Policy, Trust: task.Trust, Checks: map[string]string{}, Heads: heads}
-	checks := map[string]func(context.Context, *target) error{
-		policy.CheckMeasurements: o.measurements, policy.CheckKeyPolicy: o.keyPolicy, policy.CheckWORM: o.worm, policy.CheckLogs: o.logs, policy.CheckCanaries: o.canaries,
+	if identified := o.identify(ctx, t); identified != nil {
+		for _, name := range t.trust.Checks {
+			seen.Checks[name] = "not checked, since the vault did not prove who it is"
+		}
+		seen.Checks[policy.CheckIdentity] = identified.Error()
+	} else {
+		seen.Checks = o.look(ctx, t)
 	}
-	identified := o.identify(ctx, t)
-	for _, name := range t.trust.Checks {
-		problem := identified
-		if name != policy.CheckIdentity {
-			if identified != nil {
-				problem = errors.New("not checked, since the vault did not prove who it is")
-			} else {
-				problem = checks[name](ctx, t)
-			}
-		}
-		seen.Checks[name] = ""
-		if problem != nil {
-			seen.Checks[name] = problem.Error()
-		}
+	if err := t.history.save(); err != nil {
+		return nil, err
 	}
 	if t.document != nil {
 		seen.Instance = t.document.Instance()
@@ -139,6 +152,50 @@ func (o *Observer) Observe(ctx context.Context, state *vault.State, task Task) (
 	}
 	_, err = o.Node.State(ctx, vault.KindObservation, organizations, seen)
 	return &seen, err
+}
+
+// begin takes up what is known of a vault from before.
+func (o *Observer) begin(t *target) (err error) {
+	if o.Directory == "" || o.Delivery <= 0 {
+		return errors.New("an observer needs a directory, and an allowance for the delivery of logs")
+	}
+	t.first, t.delivery, t.seen = t.member.First, o.Delivery, o.Node.Now()
+	for _, fresh := range t.state.Fresh {
+		if fresh.Before(t.seen) {
+			t.seen = fresh
+		}
+	}
+	t.history, err = openHistory(o.Directory, t.member)
+	return err
+}
+
+// look makes the checks of a vault that proved who it is. The probe is first,
+// since what is looked up after it shows has to be at least as recent, and the
+// log files are next, since the other checks need what is in them.
+func (o *Observer) look(ctx context.Context, t *target) map[string]string {
+	var unseen error
+	if slices.Contains(t.trust.Checks, policy.CheckCanaries) {
+		unseen = o.probe(ctx, t)
+	}
+	checks := []struct {
+		name string
+		make func(context.Context, *target) error
+	}{
+		{policy.CheckIdentity, func(context.Context, *target) error { return nil }}, {policy.CheckLogs, o.logs}, {policy.CheckMeasurements, o.measurements},
+		{policy.CheckKeyPolicy, o.keyPolicy}, {policy.CheckWORM, o.worm},
+		{policy.CheckCanaries, func(ctx context.Context, t *target) error { return errors.Join(t.canaries(ctx), unseen) }},
+	}
+	results := map[string]string{}
+	for _, check := range checks {
+		if !slices.Contains(t.trust.Checks, check.name) {
+			continue
+		}
+		results[check.name] = ""
+		if err := check.make(ctx, t); err != nil {
+			results[check.name] = err.Error()
+		}
+	}
+	return results
 }
 
 // identify has the vault prove who it is, and takes the credentials that it

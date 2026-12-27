@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/flanksource/telltale/pkg/vault"
+	"github.com/flanksource/telltale/pkg/vault/client"
 	"github.com/flanksource/telltale/pkg/vault/service"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/network"
 )
@@ -111,21 +112,28 @@ var _ = Describe("telltale vault", func() {
 		path := write("policy.yaml", []byte(document))
 		run("admin.yaml", "", "policy", "validate", path)
 		run("admin.yaml", "", "record", write("policy.json", []byte(run("admin.yaml", "", "policy", "apply", path))))
-		run("admin.yaml", "the key", "put", "github-app-key")
+		run("admin.yaml", "", "record", write("put.json", []byte(run("admin.yaml", "the key", "put", "github-app-key"))))
 		_, err = try("admin.yaml", "", "put", "github-app-key")
 		Expect(err).To(MatchError(ContainSubstring("there is no secret on stdin")))
 
 		_, err = try("admin.yaml", "", "request", "github-app-key", "github-token", "--input", "repository=deploy", "--reason", "deploy v1.4.0", "--wait", "10ms")
-		Expect(err).To(MatchError(ContainSubstring("there is no result yet")))
+		Expect(err).To(MatchError(ContainSubstring("there is no result yet: ask again with telltale vault result")))
 		overview := run("admin.yaml", "", "log")
 		Expect(overview).To(And(ContainSubstring("github-app-key: 1"), ContainSubstring("reason: deploy v1.4.0"), Not(ContainSubstring("ignored"))))
 		var state struct{ Open []struct{ ID string } }
 		Expect(yaml.Unmarshal([]byte(overview), &state)).To(Succeed())
 		Expect(run("admin.yaml", "", "show", state.Open[0].ID)).To(ContainSubstring("problem: the executor has not offered to do it"))
+		Expect(run("admin.yaml", "", "show", state.Open[0].ID)).To(And(ContainSubstring("policy: partner-deploy, revision 1"), ContainSubstring("kind: issue")))
+		_, err = try("admin.yaml", "", "result", state.Open[0].ID)
+		Expect(err).To(MatchError(client.ErrNoResult), "it kept the key")
+		_, err = try("admin.yaml", "", "result", "../admin")
+		Expect(err).To(MatchError(ContainSubstring("is not a request")))
 		_, err = try("admin.yaml", "", "approve", state.Open[0].ID)
 		Expect(err).To(MatchError("acme/admin has no key for shares"))
 		run("admin.yaml", "", "refuse", state.Open[0].ID, "--reason", "not today")
 		Expect(run("admin.yaml", "", "show", state.Open[0].ID)).To(ContainSubstring("acme/admin: not today"))
+		_, err = try("admin.yaml", "", "suspend", "acme/alice-iphnoe", "--reason", "lost")
+		Expect(err).To(MatchError(ContainSubstring("acme/alice-iphnoe is not enrolled")))
 		run("admin.yaml", "", "suspend", "acme/alice-iphone", "--reason", "lost")
 	})
 })

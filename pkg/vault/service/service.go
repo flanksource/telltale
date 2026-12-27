@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -165,10 +166,19 @@ func (i Identity) open(key crypto.Signer) (*vault.Node, error) {
 	return vault.NewNode(options)
 }
 
+// Listener is where a service answers.
+type Listener struct {
+	Listen string `json:"listen"`
+	// Certificate and CertificateKey are PEM files, to answer with HTTPS. Without
+	// them something in front has to, which production needs.
+	Certificate    string `json:"certificate,omitempty"`
+	CertificateKey string `json:"certificateKey,omitempty"`
+}
+
 // Vault are the settings of a cloud vault.
 type Vault struct {
 	Identity `json:",inline"`
-	Listen   string `json:"listen"`
+	Listener `json:",inline"`
 	// Interval is how often it looks for something to do.
 	Interval string `json:"interval,omitempty"`
 	// Attest is the program that gets attestation documents.
@@ -180,6 +190,10 @@ type Observer struct {
 	Identity  `json:",inline"`
 	Interval  string `json:"interval,omitempty"`
 	ProbeWait string `json:"probeWait,omitempty"`
+	// Delivery is how late a call may come to CloudTrail's log files, 15m unless
+	// it is given. It is an allowance, since AWS promises no time: observations
+	// cover the log only until this long before the end of its last digest.
+	Delivery string `json:"delivery,omitempty"`
 }
 
 func duration(value string, usual time.Duration) (time.Duration, error) {
@@ -223,9 +237,11 @@ func (s *Vault) Run(ctx context.Context, log *slog.Logger) error {
 	if v.Outside, err = Outside(node.Network); err != nil {
 		return err
 	}
-	return serve(ctx, s.Listen, v, func(ctx context.Context) {
+	return s.serve(ctx, v, func(ctx context.Context) {
 		every(ctx, interval, func() {
-			if err := v.Step(ctx); err != nil && ctx.Err() == nil {
+			step, stop := finishing(ctx, grace)
+			defer stop()
+			if err := v.Step(step); err != nil {
 				log.Error("step", "error", err)
 			}
 		})
@@ -242,11 +258,15 @@ func (s *Observer) Run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	delivery, err := duration(s.Delivery, observe.Delivery)
+	if err != nil {
+		return err
+	}
 	node, err := s.Open()
 	if err != nil {
 		return err
 	}
-	o := &observe.Observer{Node: node, HTTP: &http.Client{Timeout: 30 * time.Second}, ProbeWait: wait}
+	o := &observe.Observer{Node: node, HTTP: &http.Client{Timeout: 30 * time.Second}, ProbeWait: wait, Delivery: delivery, Directory: s.Directory}
 	every(ctx, interval, func() {
 		state, err := node.Sync(ctx)
 		if err != nil {
@@ -284,23 +304,63 @@ func every(ctx context.Context, interval time.Duration, do func()) {
 	}
 }
 
-func serve(ctx context.Context, address string, handler http.Handler, work func(context.Context)) error {
-	listener, err := net.Listen("tcp", address)
+// grace is how long a step may still take when the service ends. A vault that is
+// using a secret has to be able to finish that, and to record what came of it.
+const grace = time.Minute
+
+// finishing is a context that ends only some time after another one.
+func finishing(ctx context.Context, late time.Duration) (context.Context, func()) {
+	step, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	go func() {
+		select {
+		case <-step.Done():
+			return
+		case <-ctx.Done():
+		}
+		select {
+		case <-step.Done():
+		case <-time.After(late):
+			cancel()
+		}
+	}()
+	return step, cancel
+}
+
+// serve answers requests and does the work until the context ends. Then it lets
+// the work finish what it is at, and after that the requests.
+func (l Listener) serve(ctx context.Context, handler http.Handler, work func(context.Context)) error {
+	if (l.Certificate == "") != (l.CertificateKey == "") {
+		return errors.New("certificate and certificateKey go together")
+	}
+	listener, err := net.Listen("tcp", l.Listen)
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: time.Minute, IdleTimeout: 2 * time.Minute, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
 	failed := make(chan error, 1)
-	go func() { failed <- server.Serve(listener) }()
+	go func() {
+		if l.Certificate != "" {
+			failed <- server.ServeTLS(listener, l.Certificate, l.CertificateKey)
+			return
+		}
+		failed <- server.Serve(listener)
+	}()
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	if work != nil {
-		go work(ctx)
-	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if work != nil {
+			work(ctx)
+		}
+	}()
 	select {
 	case err := <-failed:
+		stop()
+		<-done
 		return err
 	case <-ctx.Done():
+		<-done
 	}
 	ending, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -332,7 +392,7 @@ type Ledger struct {
 	Network      string `json:"network"`
 	Seed         string `json:"seed"`
 	Directory    string `json:"directory"`
-	Listen       string `json:"listen"`
+	Listener     `json:",inline"`
 	// Witnesses are the addresses of those that cosign it, by name.
 	Witnesses map[string]string `json:"witnesses"`
 	Refresh   string            `json:"refresh,omitempty"`
@@ -368,8 +428,11 @@ func (s *Ledger) Run(ctx context.Context, logger *slog.Logger) error {
 	if log.Key() != o.Ledger.Key {
 		return fmt.Errorf("the seed %s is not of the ledger that the network trusts", s.Seed)
 	}
-	handler := ledger.Handler{Log: log, Admit: network.Admit(log, s.Organization), Reader: network.Reader(o.Ledger.Origin, time.Now)}
-	return serve(ctx, s.Listen, handler, func(ctx context.Context) {
+	keeper, err := vault.NewKeeper(vault.KeeperOptions{Network: network, Log: log, Organization: s.Organization, Seed: seed, Directory: filepath.Join(s.Directory, "others")})
+	if err != nil {
+		return err
+	}
+	return s.serve(ctx, ledger.Handler{Log: log, Admit: keeper.Admit, Reader: keeper.Reader}, func(ctx context.Context) {
 		// Its witnesses may start later than it does.
 		begun, stop := context.WithCancel(ctx)
 		defer stop()
@@ -388,9 +451,9 @@ type Witness struct {
 	Name string `json:"name"`
 	Seed string `json:"seed"`
 	// Ledgers are the keys of those that it cosigns.
-	Ledgers []string `json:"ledgers"`
-	File    string   `json:"file"`
-	Listen  string   `json:"listen"`
+	Ledgers  []string `json:"ledgers"`
+	File     string   `json:"file"`
+	Listener `json:",inline"`
 }
 
 // Run serves a witness until the context ends.
@@ -407,5 +470,5 @@ func (s *Witness) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, s.Listen, witness, nil)
+	return s.serve(ctx, witness, nil)
 }

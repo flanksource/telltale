@@ -27,7 +27,7 @@ func TestAccessGrants(t *testing.T) {
 var _ = Describe("a device as the broker's second factor", func() {
 	ctx := context.Background()
 	grant := broker.Grant{ID: "grant-1", Policy: "engineers", Role: "production", Reason: "an outage"}
-	person := func(s broker.Step) string { return s.Caller.Subject }
+	person := func(s broker.Step) (string, string) { return s.Caller.Provider, s.Caller.Subject }
 	alice := &identity.Caller{Provider: "acme", Subject: "alice"}
 
 	It("counts for its own person, action and grant, until it is suspended", func() {
@@ -42,6 +42,9 @@ var _ = Describe("a device as the broker's second factor", func() {
 		bob := step
 		bob.Caller = &identity.Caller{Provider: "acme", Subject: "bob"}
 		Expect(verify(ctx, bob)).To(MatchError(ContainSubstring("not a device of theirs")))
+		namesake := step
+		namesake.Caller = &identity.Caller{Provider: "partner", Subject: "alice"}
+		Expect(verify(ctx, namesake)).To(MatchError(ContainSubstring("not a device of theirs")), "another organization's alice")
 		approve := step
 		approve.Action = "access:approve"
 		Expect(verify(ctx, approve)).To(MatchError(ContainSubstring("to something else")))
@@ -60,6 +63,12 @@ var _ = Describe("a device as the broker's second factor", func() {
 		old.Answer, err = accessgrants.Answer(device, broker.ActionConfirm, grant)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(verify(ctx, old)).To(MatchError(ContainSubstring("the answer is not of now")))
+
+		device.Now = func() time.Time { return time.Now().Add(2 * time.Minute) }
+		early := step
+		early.Answer, err = accessgrants.Answer(device, broker.ActionConfirm, grant)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(verify(ctx, early)).To(MatchError(ContainSubstring("the answer is not of now")), "it would count for longer")
 
 		Expect(client.Suspend(ctx, o.Admin, "acme/alice-iphone", "lost")).To(Succeed())
 		Expect(verify(ctx, step)).To(MatchError(ContainSubstring("is suspended: lost")))

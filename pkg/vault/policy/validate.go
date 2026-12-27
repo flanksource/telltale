@@ -47,6 +47,14 @@ func (p *VaultPolicy) Validate() error {
 	if len(p.Spec.Operations) == 0 {
 		fail("spec.operations is empty")
 	}
+	// A signature can be the very one that a token is issued for, so whoever may
+	// sign could have any token.
+	kinds := func(kind OperationKind) bool {
+		return slices.ContainsFunc(p.Spec.Operations, func(o Operation) bool { return o.Kind == kind })
+	}
+	if kinds(Sign) && kinds(Issue) {
+		fail("spec.operations has both sign and issue: a key that signs anything can also make tokens without their limits, so give each a secret and a policy of its own")
+	}
 	names := map[string]bool{}
 	for i := range p.Spec.Operations {
 		o := &p.Spec.Operations[i]
@@ -310,25 +318,69 @@ func (p *VaultPolicy) ValidateParties(find func(name string) (Party, bool)) erro
 			errs = append(errs, fmt.Errorf("organization %s could satisfy every group alone", name))
 		}
 	}
-	var clouds []Group
-	for _, g := range p.Spec.Groups {
-		if !slices.ContainsFunc(g.Members, func(name string) bool { return parties[name].Provider == "" }) {
-			clouds = append(clouds, g)
-		}
-		if name := p.alone([]Group{g}, parties, func(party Party) string { return party.Person }); name != "" && g.Need > 1 {
-			errs = append(errs, fmt.Errorf("%s could satisfy group %s alone, with several devices", name, g.Name))
-		}
-	}
-	provider := func(party Party) string { return party.Provider }
-	if name := p.alone(p.Spec.Groups, parties, provider); name != "" {
-		errs = append(errs, fmt.Errorf("provider %s could satisfy every group alone: add a group of devices", name))
-	} else if name := p.alone(clouds, parties, provider); name != "" && !p.Spec.AcceptSingleProvider {
-		errs = append(errs, fmt.Errorf("provider %s could satisfy every group of vaults alone: set acceptSingleProvider to accept that", name))
-	}
+	errs = append(errs, p.validatePeople(parties), p.validateProviders(parties))
 	if p.Spec.Vaults == "" && slices.ContainsFunc(p.holders(), func(name string) bool { return parties[name].Provider != "" }) {
 		errs = append(errs, errors.New("spec.vaults is required, since a cloud vault holds a share"))
 	}
 	return errors.Join(errs...)
+}
+
+// validatePeople checks that no one person could agree in place of several. The
+// devices of a person count once.
+func (p *VaultPolicy) validatePeople(parties map[string]Party) error {
+	person := func(party Party) string { return party.Person }
+	var errs []error
+	if name := p.alone(p.Spec.Groups, parties, person); name != "" {
+		errs = append(errs, fmt.Errorf("%s could satisfy every group alone, with several devices", name))
+	}
+	for _, g := range p.Spec.Groups {
+		if name := p.alone([]Group{g}, parties, person); name != "" && g.Need > 1 {
+			errs = append(errs, fmt.Errorf("%s could satisfy group %s alone, with several devices", name, g.Name))
+		}
+		others := map[string]bool{}
+		for _, member := range g.Members {
+			if who := parties[member].Person; who != "" {
+				others["person "+who] = true
+			} else {
+				others["vault "+member] = true
+			}
+		}
+		if len(others) < g.Need {
+			errs = append(errs, fmt.Errorf("group %s needs %d, and its devices are of %d people", g.Name, g.Need, len(others)))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// validateProviders checks that no cloud provider could act alone, and that
+// having all vaults with one is on purpose.
+func (p *VaultPolicy) validateProviders(parties map[string]Party) error {
+	provider := func(party Party) string { return party.Provider }
+	if name := p.alone(p.Spec.Groups, parties, provider); name != "" {
+		return fmt.Errorf("provider %s could satisfy every group alone: add a group of devices", name)
+	}
+	if p.Spec.AcceptSingleProvider {
+		return nil
+	}
+	var clouds []Group
+	providers := map[string]bool{}
+	for _, g := range p.Spec.Groups {
+		if !slices.ContainsFunc(g.Members, func(name string) bool { return parties[name].Provider == "" }) {
+			clouds = append(clouds, g)
+		}
+		for _, name := range g.Members {
+			if in := parties[name].Provider; in != "" {
+				providers[in] = true
+			}
+		}
+	}
+	if name := p.alone(clouds, parties, provider); name != "" {
+		return fmt.Errorf("provider %s could satisfy every group of vaults alone: set acceptSingleProvider to accept that", name)
+	}
+	if len(providers) == 1 {
+		return errors.New("every vault is with one provider: set acceptSingleProvider to accept that")
+	}
+	return nil
 }
 
 func (p *VaultPolicy) holders() (names []string) {

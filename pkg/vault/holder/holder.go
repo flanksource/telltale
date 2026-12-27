@@ -30,11 +30,21 @@ func wait(format string, args ...any) error {
 }
 
 const (
-	// Longest is how long a request can stay open after it has settled.
+	// Longest is how long people have to agree to a request.
 	Longest = time.Hour
-	// clocks is how far those of members and witnesses may be apart.
-	clocks = 5 * time.Minute
+	// evidence is how long the logs of a cloud may take to vouch for the time of a
+	// request that settles. CloudTrail signs them once an hour.
+	evidence = 2 * time.Hour
+	clocks   = vault.Clocks
 )
+
+// Window is how long a request for an operation can stay open.
+func Window(o *policy.Operation) time.Duration {
+	if settling := o.Settling(); settling > 0 {
+		return settling + evidence + Longest
+	}
+	return Longest
+}
 
 // Evidence is what a holder looks at besides the state: its own copies of the
 // ledgers.
@@ -76,9 +86,9 @@ func Open(ctx context.Context, state *vault.State, evidence Evidence, network *v
 	if c.Request == nil {
 		return nil, fmt.Errorf("the ledger has no request %s", id)
 	}
-	for organization, fresh := range state.Fresh {
-		if age := now.Sub(fresh); age > clocks || age < -clocks {
-			return nil, wait("the ledger of %s is of %s", organization, fresh.UTC().Format(time.RFC3339))
+	for organization := range state.Fresh {
+		if err := state.Current(organization, now); err != nil {
+			return nil, wait("%w", err)
 		}
 	}
 	r := c.Request.Body
@@ -143,8 +153,8 @@ func (c *Case) time(ctx context.Context) error {
 	if !c.Now.Before(r.Body.Expires) {
 		return errors.New("the request is over")
 	}
-	if r.Body.Expires.After(r.At.Add(c.Operation.Settling() + Longest)) {
-		return fmt.Errorf("the request stays open for longer than %s", Longest)
+	if r.Body.Expires.After(r.At.Add(Window(c.Operation))) {
+		return fmt.Errorf("the request stays open for longer than %s", Window(c.Operation))
 	}
 	if late := c.Recorded.Sub(r.At); late < -clocks || late > clocks {
 		return errors.New("the request was not recorded when it says")
@@ -207,7 +217,7 @@ func (c *Case) Trusted(ctx context.Context, member *vault.Enrolled, trust *polic
 		if o.Body.Vault != member.ID() || o.Body.Policy != digest || o.Body.Trust != trust.Name || !slices.Contains(c.Quorum.Policy.Spec.Organizations, observer) {
 			continue
 		}
-		if last := latest[o.By]; last == nil || o.Where.Index > last.Where.Index {
+		if last := latest[o.By]; last == nil || o.At.After(last.At) {
 			latest[o.By] = o
 		}
 	}

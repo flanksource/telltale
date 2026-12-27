@@ -186,11 +186,11 @@ func (f *Front) keyPolicy(ctx context.Context, account, key string) (string, err
 		return "", err
 	}
 	var output struct{ Policy string }
-	return output.Policy, f.ask(ctx, account, "TrentService.GetKeyPolicy", body, &output)
+	return output.Policy, f.ask(ctx, account, Region, "TrentService.GetKeyPolicy", body, &output)
 }
 
-// ask calls MiniStack directly, as an account.
-func (f *Front) ask(ctx context.Context, account, target string, body []byte, into any) error {
+// ask calls MiniStack directly, as an account in a region.
+func (f *Front) ask(ctx context.Context, account, region, target string, body []byte, into any) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, f.upstream, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -201,7 +201,7 @@ func (f *Front) ask(ctx context.Context, account, target string, body []byte, in
 	}
 	request.Header.Set("Content-Type", "application/x-amz-json-1.1")
 	request.Header.Set("X-Amz-Target", target)
-	request.Header.Set("Authorization", fmt.Sprintf("AWS4-HMAC-SHA256 Credential=%s/20260101/%s/%s/aws4_request, SignedHeaders=host, Signature=0", account, Region, service))
+	request.Header.Set("Authorization", fmt.Sprintf("AWS4-HMAC-SHA256 Credential=%s/20260101/%s/%s/aws4_request, SignedHeaders=host, Signature=0", account, region, service))
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		return err

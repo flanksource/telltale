@@ -3,6 +3,7 @@ package awsfront_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -138,16 +139,48 @@ var _ = Describe("the emulated AWS", Ordered, func() {
 		front.Silence(false)
 	})
 
-	It("writes digests that say which came before", func() {
+	It("writes digests that say which came before, and list the log files with every call", func() {
 		_, err := front.S3(account).CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("acme-logs"), ObjectLockEnabledForBucket: aws.Bool(true)})
 		Expect(err).NotTo(HaveOccurred())
 		trail := awsfront.Trail{Account: account, Name: "vault", Bucket: "acme-logs"}
 		_, err = front.Digest(ctx, trail, time.Now().Add(-time.Hour))
 		Expect(err).NotTo(HaveOccurred())
-		object, err := front.Digest(ctx, trail, time.Now())
+		// Digests end at whole seconds, and the calls above were just now.
+		object, err := front.Digest(ctx, trail, time.Now().Add(time.Second))
 		Expect(err).NotTo(HaveOccurred())
 		stored, err := front.S3(account).HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String("acme-logs"), Key: &object})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(stored.Metadata).To(HaveKey("signature"))
+
+		var digest struct {
+			Previous string `json:"previousDigestS3Object"`
+			Files    []struct {
+				Object string `json:"s3Object"`
+				Hash   string `json:"hashValue"`
+			} `json:"logFiles"`
+		}
+		Expect(json.Unmarshal(unpack(ctx, front, object), &digest)).To(Succeed())
+		Expect(digest.Previous).NotTo(BeEmpty())
+		Expect(digest.Files).To(HaveLen(1))
+		log := unpack(ctx, front, digest.Files[0].Object)
+		Expect(fmt.Sprintf("%x", sha256.Sum256(log))).To(Equal(digest.Files[0].Hash))
+		// Those of MiniStack and of the front, each once, and none of the bucket's own objects.
+		Expect(string(log)).To(And(ContainSubstring("probe-123"), ContainSubstring("DeriveSharedSecret"), Not(ContainSubstring("PutObject"))))
+	})
+
+	It("logs what is done to IAM in us-east-1 alone", func() {
+		id := front.Happens(account, awsfront.Happening{Region: "eu-west-1", Source: "iam.amazonaws.com", Name: "AttachRolePolicy", At: time.Now()})
+		shown := func(region string) (ids []string) {
+			config := front.Config(account)
+			config.Region = region
+			found, err := cloudtrail.NewFromConfig(config).LookupEvents(ctx, &cloudtrail.LookupEventsInput{LookupAttributes: []trailtypes.LookupAttribute{{AttributeKey: trailtypes.LookupAttributeKeyEventName, AttributeValue: aws.String("AttachRolePolicy")}}})
+			Expect(err).NotTo(HaveOccurred())
+			for _, event := range found.Events {
+				ids = append(ids, *event.EventId)
+			}
+			return ids
+		}
+		Expect(shown("eu-west-1")).To(BeEmpty())
+		Expect(shown("us-east-1")).To(Equal([]string{id}))
 	})
 })

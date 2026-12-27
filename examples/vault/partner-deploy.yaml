@@ -35,10 +35,4 @@ spec:
       policy: |
         @id("deploy-repo-only")
         permit (principal, action, resource) when { context has repository && context.repository == "deploy" };
-    - name: sign-release
-      kind: sign
-      settle: 20m
-      policy: |
-        @id("releases")
-        permit (principal, action, resource);
     - {name: reshare, kind: reshare, settle: 20m}
