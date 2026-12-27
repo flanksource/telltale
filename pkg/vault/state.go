@@ -210,6 +210,9 @@ func (s *State) take(p pending) error {
 		if member.Suspended != "" {
 			return fmt.Errorf("%s is suspended: %s", p.by, member.Suspended)
 		}
+		if member.Role == RoleHub {
+			return fmt.Errorf("%s is a hub, which only reads", p.by)
+		}
 		p.role = member.Role
 	}
 	switch p.statement.Kind {
@@ -269,7 +272,7 @@ func (s *State) suspend(p pending) error {
 }
 
 // adminKinds are what only administrators state.
-var adminKinds = []Kind{KindMember, KindSuspend, KindPolicy, KindClear}
+var adminKinds = []Kind{KindMember, KindSuspend, KindPolicy, KindClear, KindConnect, KindInvite, KindWebhook, KindWatch, KindNetwork}
 
 // Authenticate checks who made a statement for an organization's ledger. The
 // first to sign it has to be of that organization, and every signature right.

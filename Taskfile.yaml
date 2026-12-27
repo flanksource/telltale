@@ -48,6 +48,33 @@ tasks:
       - go build -trimpath -ldflags '-s -w -X main.version={{.VERSION}}' -o .bin/telltale ./cmd/telltale
       - go build -trimpath -ldflags '-s -w' -o .bin/telltale-vault ./cmd/telltale-vault
 
+  vault-app:
+    desc: Build the Telltale vault app for this Mac into .bin, with the telltale of this checkout inside
+    platforms: [darwin]
+    deps: [binary]
+    vars:
+      APP: '.bin/Telltale vault.app'
+    cmds:
+      - swift build --package-path clients/apple --scratch-path .tmp/swift -c release
+      - rm -rf '{{.APP}}'
+      - mkdir -p '{{.APP}}/Contents/MacOS'
+      - cp clients/apple/Sources/telltale-vault-app/Info.plist '{{.APP}}/Contents/Info.plist'
+      # Clones, which take no room of their own.
+      - cp -c .tmp/swift/release/telltale-vault-app .tmp/swift/release/telltale-enclave .bin/telltale '{{.APP}}/Contents/MacOS/'
+      - codesign --force --deep --sign - '{{.APP}}'
+
+  vault-app:test:
+    desc: Test the vault app. VAULT_SHOTS=<directory> keeps a picture of every screen there
+    platforms: [darwin]
+    vars:
+      # The command-line tools have Swift Testing, but SwiftPM only finds it in Xcode.
+      TOOLS: /Library/Developer/CommandLineTools/Library/Developer
+      FLAGS: -Xswiftc -F{{.TOOLS}}/Frameworks -Xlinker -F{{.TOOLS}}/Frameworks -Xlinker -rpath -Xlinker {{.TOOLS}}/Frameworks -Xlinker -rpath -Xlinker {{.TOOLS}}/usr/lib
+      DEVELOPER:
+        sh: xcode-select -p
+    cmds:
+      - swift test --package-path clients/apple --scratch-path .tmp/swift {{if hasSuffix "CommandLineTools" .DEVELOPER}}{{.FLAGS}}{{end}} {{.CLI_ARGS}}
+
   cli:archives:
     desc: Build the CLI for every platform with existing embedded assets into .bin/cli
     cmds:

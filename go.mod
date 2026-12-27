@@ -17,6 +17,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.3
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.3
+	github.com/bwesterb/go-ristretto v1.2.4
 	github.com/cedar-policy/cedar-go v1.9.5
 	github.com/charmbracelet/x/ansi v0.11.6
 	github.com/chromedp/chromedp v0.15.1
@@ -28,7 +29,7 @@ require (
 	github.com/flanksource/clicky v1.21.142
 	github.com/flanksource/clicky/valkey v1.21.135
 	github.com/flanksource/commons v1.67.3
-	github.com/flanksource/commons-db v0.1.171
+	github.com/flanksource/commons-db v0.1.172
 	github.com/flanksource/commons-db/cmd/query v0.1.171
 	github.com/flanksource/commons-db/recordstore v0.1.171
 	github.com/flanksource/deps v1.0.60
@@ -151,7 +152,6 @@ require (
 	github.com/bmatcuk/doublestar v1.3.4 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
-	github.com/bwesterb/go-ristretto v1.2.4 // indirect
 	github.com/catppuccin/go v0.3.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

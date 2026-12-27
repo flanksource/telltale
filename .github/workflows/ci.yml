@@ -86,7 +86,7 @@ jobs:
       matrix:
         include:
           - shard: root
-            args: test --framework go,ginkgo --ignore pkg
+            args: test --framework go,ginkgo --ignore pkg --ignore tailnet
           - shard: tracing
             args: test --framework go,ginkgo ./pkg/tracing
             java: true
@@ -118,6 +118,27 @@ jobs:
           timeout-minutes: 18
           comment-header: gavel-${{ matrix.shard }}
           artifact-name: telltale-tests-${{ matrix.shard }}
+
+  # The hub is a module of its own, so that what Tailscale needs upgrades nothing in
+  # telltale. It is in no workspace, for the same reason.
+  vault-hub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOWORK: "off"
+    defaults:
+      run:
+        working-directory: cmd/telltale-vault-hub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: cmd/telltale-vault-hub/go.sum
+      - run: go mod tidy -diff
+      - run: go build -o /dev/null .
+      - run: go vet ./...
+      - run: go test ./...
 
   # e2e drives the built program's proxies with curl, psql and kubectl.
   e2e:

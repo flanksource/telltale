@@ -361,6 +361,14 @@ github.com/flanksource/commons-db/recordstore v0.1.171 h1:fZ1qRzmlMikezQ/KEszzZP
 github.com/flanksource/commons-db/recordstore v0.1.171/go.mod h1:DPs4MEGJUZvgzIbAJ1V+aCZHxzfWs+zr4WBq5go6CQU=
 github.com/flanksource/commons-db/tracing v0.1.171 h1:+OymJyBGp/kQgsITDG6RHge6GHd7fZrTSH9Iy3A7BnY=
 github.com/flanksource/commons-db/tracing v0.1.171/go.mod h1:ACJus5UILkap4LhwWrFxLGgKuiNLV1a9B+Bfcm0uNbg=
+github.com/flanksource/commons-db v0.1.172 h1:AqZ3oKpVdCTzGREEEnGJaY6F7w0g+RHsasCStAtSo54=
+github.com/flanksource/commons-db v0.1.172/go.mod h1:DUdas7XbCkrm90atQcbLT1IMFndUmQUnzunNFz6f7eQ=
+github.com/flanksource/commons-db/cmd/query v0.1.164 h1:fuPS60dldBrCIGjm2xBByEysPMVy44jJrckP5KRAUD0=
+github.com/flanksource/commons-db/cmd/query v0.1.164/go.mod h1:QRX9GK/x4BciswsVWfc/pBNIjqSb5J4LJ8ApJ94dnK0=
+github.com/flanksource/commons-db/recordstore v0.1.164 h1:gDDIZF1IRht0B1zQ0XyNxIisg8Em1jZWC/YhzGJrcfw=
+github.com/flanksource/commons-db/recordstore v0.1.164/go.mod h1:sOm1nnTY/4S+zZzgW1RKncY+3r11HKg05J+lQy8DShA=
+github.com/flanksource/commons-db/tracing v0.1.164 h1:rB9Bgi49iSvDDySalFqZlaT3KApaOV9P3GQo14GvsnY=
+github.com/flanksource/commons-db/tracing v0.1.164/go.mod h1:HuslQnji1ODyczssb7AY1XMQ2q0N1CXtzCgX4h75YhA=
 github.com/flanksource/deps v1.0.60 h1:oJvfMumsBCNNjZKQbJnRynw56duzrYN1M2vUjFvfKRU=
 github.com/flanksource/deps v1.0.60/go.mod h1:2+MwLoOnk+HIRhFcT7o2oCAvaM3iyH2f1vZBYwxUvv4=
 github.com/flanksource/deps/start v1.0.53 h1:Z+bKyjAzJXoJEI2pVVFIOGblb2c0HbOVoHJ9aXBY/ic=

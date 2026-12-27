@@ -45,7 +45,18 @@ func searchedSpans(service Service, request Request) SearchResult {
 	Expect(err).NotTo(HaveOccurred())
 	want, err := tracequery.Search(found, request)
 	Expect(err).NotTo(HaveOccurred())
+	want.AsOf = ""
 	return want
+}
+
+// search is a search without the time it was made at.
+func search(service Service, request Request) SearchResult {
+	GinkgoHelper()
+	got, err := service.Search(context.Background(), request)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(got.AsOf).NotTo(BeEmpty())
+	got.AsOf = ""
+	return got
 }
 
 var _ = Describe("searching trace summaries", func() {
@@ -64,19 +75,41 @@ var _ = Describe("searching trace summaries", func() {
 		service := Service{DataDir: dir}
 		want := searchedSpans(service, request)
 		Expect(want.Total).To(BeNumerically(">", 0))
-		got, err := service.Search(context.Background(), request)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(got).To(Equal(want))
+		Expect(search(service, request)).To(Equal(want))
 	},
 		Entry("everything", Request{}),
 		Entry("an error status", Request{Statuses: Modes{"error": Include}}),
 		Entry("a root operation", Request{Operations: Modes{"op-head": Include, "op-solo": Include}}),
 		Entry("a span of a service in a duration range", Request{Services: Modes{"svc-tail": Include}, MinDuration: "40ms", MaxDuration: "60ms"}),
 		Entry("a slow span and one of a service", Request{MinDuration: "800ms", And: []SpanFilter{{Services: Modes{"svc-tail": Include}}}}),
-		Entry("multi-span traces, paged", Request{MinSpans: 2, Limit: 1, Offset: 1}),
+		Entry("multi-span traces", Request{MinSpans: 2}),
 		Entry("an any-span attribute", Request{Attributes: Modes{"n=5": Include}}),
 		Entry("an excluded any-span attribute", Request{Attributes: Modes{"n=5": Exclude}, Statuses: Modes{"ok": Include}}),
 	)
+
+	It("gives every trace once, newest first, by the token of the page before", func() {
+		dir := GinkgoT().TempDir()
+		for index, id := range []string{"trace-a", "trace-b", "trace-c"} {
+			receive(dir, receivedSpan(id, "root", "", at.Add(time.Duration(index)*time.Second), 5, "ok"))
+		}
+		var pages [][]string
+		for request := windowed(at, Request{Limit: 2}); ; {
+			// Each request has a service of its own, as each of the server does.
+			page, err := Service{DataDir: dir}.Search(context.Background(), request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(page.Total).To(Equal(3))
+			var ids []string
+			for _, trace := range page.Traces {
+				ids = append(ids, trace.TraceID)
+			}
+			pages = append(pages, ids)
+			if page.NextToken == "" {
+				break
+			}
+			request = Request{Source: "records", ContinuationToken: page.NextToken}
+		}
+		Expect(pages).To(Equal([][]string{{"trace-c", "trace-b"}, {"trace-a"}}))
+	})
 
 	It("computes summaries from the spans of a store with no summary stream, and merges a trace held by it and a summarised store", func() {
 		ctx := context.Background()
@@ -98,8 +131,7 @@ var _ = Describe("searching trace summaries", func() {
 		}
 		Expect(kept).To(ConsistOf(true, false), "the receiver keeps summaries and the recorded run has none")
 		request := windowed(at, Request{})
-		got, err := service.Search(ctx, request)
-		Expect(err).NotTo(HaveOccurred())
+		got := search(service, request)
 		Expect(got).To(Equal(searchedSpans(service, request)))
 		Expect(got.Traces).To(ConsistOf(
 			And(HaveField("TraceID", "trace-x"), HaveField("SpanCount", 3), HaveField("Errors", 1), HaveField("StartedAt", at.Add(-20*time.Minute))),

@@ -65,6 +65,9 @@ const (
 	RoleObserver Role = "observer"
 	// RoleRequester only asks, such as a deploy job or an access broker.
 	RoleRequester Role = "requester"
+	// RoleHub reads for its organization, to tell people what waits for them. It
+	// states nothing.
+	RoleHub Role = "hub"
 )
 
 // Member is somebody whom an organization's administrators enrolled.
@@ -162,7 +165,7 @@ func (m *Member) validate(network *Network, at time.Time, roots *x509.CertPool) 
 		return m.validateDevice(network, at, roots)
 	case RoleVault:
 		return errors.Join(network.private(m.URL), m.AWS.validate())
-	case RoleObserver, RoleRequester:
+	case RoleObserver, RoleRequester, RoleHub:
 		return nil
 	}
 	return fmt.Errorf("there is no role %q", m.Role)
@@ -339,3 +342,13 @@ func Audience(observer string) string { return "telltale-vault:" + observer }
 
 // SharePoint is a key for shares as members are known by.
 func SharePoint(key *ecdh.PublicKey) []byte { return key.Bytes() }
+
+// CheckMember checks what administrators are about to enrol, as every ledger
+// will.
+func (n *Network) CheckMember(m *Member, at time.Time) error {
+	roots, err := n.Roots()
+	if err != nil {
+		return err
+	}
+	return m.validate(n, at, roots.Apple)
+}
