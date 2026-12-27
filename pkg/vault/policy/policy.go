@@ -104,12 +104,11 @@ type Observers struct {
 }
 
 // Witnesses says how many of its Members have to have cosigned each ledger of the
-// policy's organizations. Independent of them must be of another organization
-// than that ledger's.
+// policy's organizations. A vault does not count for the ledger of its own
+// organization, unless there is only one.
 type Witnesses struct {
-	Need        int      `json:"need" clicky:"required,title=Need,desc=How many have to have cosigned; more than half"`
-	Independent int      `json:"independent" clicky:"required,title=Independent,desc=How many must be of another organization than the ledger"`
-	Members     []string `json:"members" clicky:"required,title=Members,desc=Names of enrolled cloud vaults"`
+	Need    int      `json:"need" clicky:"required,title=Need,desc=How many have to have cosigned each ledger; vaults of the ledger's own organization do not count"`
+	Members []string `json:"members" clicky:"required,title=Members,desc=Names of enrolled cloud vaults"`
 }
 
 type Executors struct {

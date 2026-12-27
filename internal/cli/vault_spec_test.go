@@ -108,7 +108,7 @@ var _ = Describe("telltale vault", func() {
 		text, err := os.ReadFile("../../examples/vault/partner-deploy.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		document := strings.NewReplacer("[acme, partner]", "[acme]", "    - {name: partner-people, need: 1, members: [carol-iphone, dan-mac]}\n", "", "[alice-iphone, alice-mac, bob-iphone]", "[alice-iphone]",
-			"need: 2, members: [acme-aws-1, acme-aws-2, partner-aws]", "need: 1, members: [acme-aws-1]", "{need: 2, independent: 1, members: [acme-aws-1, acme-aws-2, partner-aws]}", "{need: 1, independent: 0, members: [acme-aws-1]}", "[acme-aws-1, partner-aws]", "[acme-aws-1]", "{need: 2, independent: 1}", "{need: 1, independent: 0}").Replace(string(text))
+			"need: 2, members: [acme-aws-1, acme-aws-2, partner-aws]", "need: 1, members: [acme-aws-1]", "{need: 1, members: [acme-aws-1, partner-aws]}", "{need: 1, members: [acme-aws-1]}", "[acme-aws-1, partner-aws]", "[acme-aws-1]", "{need: 2, independent: 1}", "{need: 1, independent: 0}").Replace(string(text))
 		path := write("policy.yaml", []byte(document))
 		run("admin.yaml", "", "policy", "validate", path)
 		run("admin.yaml", "", "record", write("policy.json", []byte(run("admin.yaml", "", "policy", "apply", path))))

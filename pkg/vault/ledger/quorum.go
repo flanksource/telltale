@@ -51,28 +51,18 @@ func (k WitnessKey) cosigned(signed []byte) (at time.Time, did bool) {
 	return at, err == nil
 }
 
-// Quorum are the witnesses that somebody relies on. Need of them have to cosign,
-// of whom Independent are of another organization than the ledger's.
+// Quorum are the witnesses that somebody relies on for one ledger, of whom Need
+// have to cosign. Whoever runs the ledger must not have the key of any of them, and
+// Need is more than half: then any two groups that are enough share a witness that
+// signs only one version.
 type Quorum struct {
-	Keys        []WitnessKey
-	Need        int
-	Independent int
+	Keys []WitnessKey
+	Need int
 }
 
-// count checks that enough of the names are there for the ledger with an origin.
-func count(origin string, names []string, need, independent int) error {
-	_, organization, err := ParseOrigin(origin)
-	if err != nil {
-		return err
-	}
-	others := 0
-	for _, name := range names {
-		if !strings.HasPrefix(name, organization+"/") {
-			others++
-		}
-	}
-	if len(names) < need || others < independent {
-		return fmt.Errorf("%w: %s has %d of %d, and %d of %d from other organizations", ErrUnwitnessed, origin, len(names), need, others, independent)
+func (q Quorum) enough(origin string, have int) error {
+	if have < q.Need {
+		return fmt.Errorf("%w: %s has %d of %d", ErrUnwitnessed, origin, have, q.Need)
 	}
 	return nil
 }
@@ -81,11 +71,7 @@ func count(origin string, names []string, need, independent int) error {
 // time by which enough of them say that they had. One that lies about the time
 // changes nothing, as long as enough others signed.
 func (q Quorum) cosigned(origin string, signed []byte, counts func(at time.Time) bool) (time.Time, error) {
-	type signature struct {
-		name string
-		at   time.Time
-	}
-	var signatures []signature
+	var times []time.Time
 	seen := map[string]bool{}
 	for _, key := range q.Keys {
 		at, did := key.cosigned(signed)
@@ -93,16 +79,13 @@ func (q Quorum) cosigned(origin string, signed []byte, counts func(at time.Time)
 			continue
 		}
 		seen[string(key.Point)] = true
-		signatures = append(signatures, signature{name: key.Name, at: at})
+		times = append(times, at)
 	}
-	slices.SortFunc(signatures, func(a, b signature) int { return a.at.Compare(b.at) })
-	var names []string
-	for _, s := range signatures {
-		if names = append(names, s.name); count(origin, names, q.Need, q.Independent) == nil {
-			return s.at, nil
-		}
+	if err := q.enough(origin, len(times)); err != nil {
+		return time.Time{}, err
 	}
-	return time.Time{}, count(origin, names, q.Need, q.Independent)
+	slices.SortFunc(times, time.Time.Compare)
+	return times[q.Need-1], nil
 }
 
 // Current checks that enough witnesses cosigned a checkpoint within some time of
@@ -115,36 +98,43 @@ func (q Quorum) Current(origin string, signed []byte, now time.Time, within time
 	return err
 }
 
-// Covering asks for the first checkpoint that has an entry, and that enough of
-// some witnesses cosigned. By has each as its name and the hash of its key.
+// Covering asks for the first checkpoint that has an entry, and that Need of some
+// witnesses cosigned. By has each as its name and the hash of its key.
 type Covering struct {
-	Index       int64
-	By          []string
-	Need        int
-	Independent int
+	Index int64
+	By    []string
+	Need  int
 }
 
-func (k WitnessKey) id() string { return fmt.Sprintf("%s+%08x", k.Name, k.hash()) }
+func (k WitnessKey) id() string { return witnessID(k.Name, k.hash()) }
 
-// by reports whether a checkpoint looks like that. The reader verifies it.
-func (c Covering) by(origin, signed string) bool {
-	var names []string
-	for line := range strings.Lines(signed) {
-		name, encoded, _ := strings.Cut(strings.TrimPrefix(line, "\u2014 "), " ")
-		raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
-		if err != nil || len(raw) < 4 {
-			continue
-		}
-		if slices.Contains(c.By, fmt.Sprintf("%s+%08x", name, binary.BigEndian.Uint32(raw))) {
-			names = append(names, name)
+func witnessID(name string, hash uint32) string { return fmt.Sprintf("%s+%08x", name, hash) }
+
+// by reports whether a checkpoint is as somebody asks. They verify it.
+func (c *Covering) by(checkpoint signedCheckpoint) bool {
+	have := 0
+	for _, id := range c.By {
+		if slices.Contains(checkpoint.by, id) {
+			have++
 		}
 	}
-	return count(origin, names, c.Need, c.Independent) == nil
+	return have >= c.Need
+}
+
+// signers are the IDs of all whose signatures a checkpoint has.
+func signers(signed string) (ids []string) {
+	for line := range strings.Lines(signed) {
+		name, encoded, _ := strings.Cut(strings.TrimPrefix(line, "\u2014 "), " ")
+		if raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded)); err == nil && len(raw) >= 4 {
+			ids = append(ids, witnessID(name, binary.BigEndian.Uint32(raw)))
+		}
+	}
+	return ids
 }
 
 // covering is the question that a quorum has about an entry.
 func (q Quorum) covering(index int64) Covering {
-	c := Covering{Index: index, Need: q.Need, Independent: q.Independent}
+	c := Covering{Index: index, Need: q.Need}
 	for _, key := range q.Keys {
 		c.By = append(c.By, key.id())
 	}

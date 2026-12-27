@@ -80,11 +80,12 @@ var _ = Describe("a VaultPolicy", func() {
 		Entry("one person with two devices", "alice could satisfy group acme-people alone", "name: acme-people, need: 1", "name: acme-people, need: 2"),
 		Entry("a device as executor", "only a cloud vault can be an executor", "members: [acme-aws-1, partner-aws]}", "members: [alice-mac]}"),
 		Entry("an organization that vouches for itself", "could vouch for itself", "independent: 1", "independent: 0"),
-		Entry("too few witnesses to agree", "it has to be at least 2", "witnesses: {need: 2", "witnesses: {need: 1"),
-		Entry("more witnesses than there are", "needs 4 of 3 members", "witnesses: {need: 2", "witnesses: {need: 4"),
-		Entry("a ledger that its own organization vouches for", "could vouch for its own ledger", "witnesses: {need: 2, independent: 1", "witnesses: {need: 2, independent: 0"),
-		Entry("a ledger without enough independent witnesses", "the ledger of partner needs 1 independent witnesses, and the policy names 0", "independent: 1, members: [acme-aws-1, acme-aws-2, partner-aws]}\n  op", "independent: 1, members: [partner-aws, partner-gcp]}\n  op"),
-		Entry("a device as witness", "only a cloud vault can be a witness", "independent: 1, members: [acme-aws-1, acme-aws-2, partner-aws]}\n  op", "independent: 1, members: [alice-mac, acme-aws-2, partner-aws]}\n  op"),
+		Entry("a ledger whose witnesses could sign two versions", "needs 1 for the ledger of partner, and has 2 that count for it", "witnesses: {need: 1, members: [acme-aws-1", "witnesses: {need: 1, members: [acme-aws-2, acme-aws-1"),
+		Entry("a ledger that would need its own organization's vault", "needs 2 for the ledger of acme, and has 1 that count for it", "witnesses: {need: 1, members: [acme-aws-1", "witnesses: {need: 2, members: [acme-aws-2, acme-aws-1"),
+		Entry("a ledger without a witness of others", "needs 1 for the ledger of partner, and has 0 that count for it", "witnesses: {need: 1, members: [acme-aws-1, partner-aws]", "witnesses: {need: 1, members: [partner-aws]"),
+		Entry("no number of witnesses", "leave it out to need none", "witnesses: {need: 1", "witnesses: {need: 0"),
+		Entry("a witness twice", `has "partner-aws" twice`, "witnesses: {need: 1, members: [acme-aws-1", "witnesses: {need: 1, members: [partner-aws"),
+		Entry("a device as witness", "only a cloud vault can be a witness", "witnesses: {need: 1, members: [acme-aws-1", "witnesses: {need: 1, members: [alice-mac"),
 		Entry("no measurements of what runs", "says nothing of what runs", `"4": `, `"9": `),
 		Entry("the measurements of a debug build", "all zeros", "\"4\": \""+strings.Repeat("a4", 48), "\"4\": \""+strings.Repeat("00", 48)),
 		Entry("boot code without its command line", "PCR 4 needs PCR 12", `"12": `, `"11": `),
@@ -97,11 +98,11 @@ var _ = Describe("a VaultPolicy", func() {
 
 	It("accepts one organization on its own", func() {
 		Expect(check("[acme, partner]", "[acme]", "[carol-iphone, dan-mac]", "[bob-iphone]", "alice-mac, bob-iphone", "alice-mac",
-			"[acme-aws-1, acme-aws-2, partner-aws]", "[acme-aws-1, acme-aws-2]", "[acme-aws-1, partner-aws]", "[acme-aws-1]", "independent: 1", "independent: 0", "independent: 1, members: [acme-aws-1, acme-aws-2, partner-aws]}", "independent: 0, members: [acme-aws-1, acme-aws-2]}")).To(Succeed())
+			"[acme-aws-1, acme-aws-2, partner-aws]", "[acme-aws-1, acme-aws-2]", "[acme-aws-1, partner-aws]", "[acme-aws-1]", "independent: 1", "independent: 0", "need: 1, members: [acme-aws-1, partner-aws]}", "need: 2, members: [acme-aws-1, acme-aws-2]}")).To(Succeed())
 	})
 
 	It("needs no witnesses", func() {
-		Expect(check("  witnesses: {need: 2, independent: 1, members: [acme-aws-1, acme-aws-2, partner-aws]}\n", "")).To(Succeed())
+		Expect(check("  witnesses: {need: 1, members: [acme-aws-1, partner-aws]}\n", "")).To(Succeed())
 	})
 
 	It("needs no acceptance with a second provider", func() {

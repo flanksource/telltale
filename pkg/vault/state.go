@@ -486,7 +486,7 @@ func (s *State) addPolicy(p pending) error {
 	r := record(p, body)
 	s.Policies[digest] = r
 	for _, secret := range body.Policy.Spec.Secrets {
-		if waiting := s.Waiting[secret]; waiting != nil && waiting.Revision < body.Policy.Spec.Revision {
+		if waiting := s.Waiting[secret]; waiting != nil && waiting.Revision <= body.Policy.Spec.Revision {
 			delete(s.Waiting, secret)
 		}
 		s.InForce[secret] = r

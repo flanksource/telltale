@@ -168,7 +168,7 @@ func (c *Case) time(ctx context.Context) error {
 	if late := c.Recorded.Sub(r.At); late < -clocks || late > clocks {
 		return errors.New("the request was not recorded when it says")
 	}
-	if quorum, needed := c.State.Quorum(c.Policy, false); needed {
+	if quorum, needed := c.State.Quorum(c.Policy, r.Where.Organization, false); needed {
 		seen, err := c.Evidence.Witnessed(ctx, r.Where, quorum)
 		if err != nil {
 			return wait("the witnesses of the policy have not seen the request: %w", err)

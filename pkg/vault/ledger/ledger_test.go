@@ -69,7 +69,7 @@ var _ = Describe("a ledger", func() {
 	}
 
 	BeforeEach(func() {
-		now, seed, reader, witnesses, asked, quorum = time.Unix(1_800_000_000, 0), ledger.NewSeed(), "acme", map[string]*httptest.Server{}, map[string]ledger.Asked{}, ledger.Quorum{Need: 2, Independent: 1}
+		now, seed, reader, witnesses, asked, quorum = time.Unix(1_800_000_000, 0), ledger.NewSeed(), "acme", map[string]*httptest.Server{}, map[string]ledger.Asked{}, ledger.Quorum{Need: 2}
 		options = ledger.Options{Environment: ledger.Test, Organization: "acme", Directory: GinkgoT().TempDir(), Seed: seed, Now: clock, Witnesses: func([]ledger.Entry) map[string]ledger.Asked { return asked }}
 		var err error
 		log, err = ledger.OpenLog(options)
@@ -189,7 +189,7 @@ var _ = Describe("a ledger", func() {
 		witnesses["partner/cloud"].Close()
 		index := add(log, "unseen", "acme")
 		mine := replica(GinkgoT().TempDir())
-		Expect(current(mine)).To(MatchError(ContainSubstring("has 1 of 2, and 0 of 1 from other organizations")))
+		Expect(current(mine)).To(MatchError(ContainSubstring("has 1 of 2")))
 
 		handler := witnesses["partner/cloud"].Config.Handler
 		listener, err := net.Listen("tcp", address)
@@ -210,7 +210,7 @@ var _ = Describe("a ledger", func() {
 		for _, line := range []string{"nonsense\n", "\u2014 acme/cloud AAAAAAAAAAAAAAAAAAAAAAAA\n"} {
 			asked["acme/cloud"] = ledger.Asked{Point: honest.Point, Submit: func(context.Context, int64, tlog.TreeProof, []byte) ([]byte, error) { return []byte(line), nil }}
 			index := add(log, line, "acme")
-			Expect(current(mine)).To(MatchError(ContainSubstring("has 1 of 2, and 1 of 1")))
+			Expect(current(mine)).To(MatchError(ContainSubstring("has 1 of 2")))
 			asked["acme/cloud"] = honest
 			now = now.Add(time.Minute)
 			Expect(current(mine)).To(Succeed())
@@ -243,7 +243,7 @@ var _ = Describe("a ledger", func() {
 		}
 	})
 
-	It("does not count a key twice, an old signature, or those of its own organization as independent", func() {
+	It("does not count a key twice, or an old signature", func() {
 		witnessed()
 		add(log, "one", "acme")
 		mine := replica(GinkgoT().TempDir())
@@ -256,9 +256,6 @@ var _ = Describe("a ledger", func() {
 		twice := quorum
 		twice.Keys = []ledger.WitnessKey{quorum.Keys[1], quorum.Keys[1]}
 		Expect(at(twice, 0)).To(MatchError(ContainSubstring("has 1 of 2")))
-		both := quorum
-		both.Independent = 2
-		Expect(at(both, 0)).To(MatchError(ContainSubstring("1 of 2 from other organizations")))
 		other := quorum
 		other.Keys = []ledger.WitnessKey{{Name: "acme/cloud", Point: quorum.Keys[1].Point}, quorum.Keys[1]}
 		Expect(at(other, 0)).To(MatchError(ContainSubstring("has 1 of 2")), "the name goes with the key")

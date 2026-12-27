@@ -109,51 +109,47 @@ func (p *VaultPolicy) validateWitnesses() error {
 	if w == nil {
 		return nil
 	}
-	var errs []error
-	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf("spec.witnesses "+format, args...)) }
+	if len(w.Members) == 0 || w.Need < 1 {
+		return fmt.Errorf("spec.witnesses needs %d of %d members: leave it out to need none", w.Need, len(w.Members))
+	}
 	if name := repeated(w.Members); name != "" {
-		fail("has %q twice", name)
+		return fmt.Errorf("spec.witnesses has %q twice", name)
 	}
-	// Any two groups of more than half have a witness in common, which signs only
-	// one version.
-	if least := len(w.Members)/2 + 1; w.Need < least || w.Need > len(w.Members) {
-		fail("needs %d of %d members: it has to be at least %d, or a ledger could show two versions to two halves", w.Need, len(w.Members), least)
-	}
-	switch {
-	case w.Independent < 0 || w.Independent > w.Need:
-		fail("needs %d members and %d independent ones", w.Need, w.Independent)
-	case w.Independent > 0 && len(p.Spec.Organizations) < 2:
-		fail("needs an independent member, and there is one organization")
-	case w.Independent == 0 && len(p.Spec.Organizations) > 1:
-		fail("needs no independent member, so an organization could vouch for its own ledger")
-	}
-	return errors.Join(errs...)
+	return nil
 }
 
-// validateWitnessParties checks that the witnesses are vaults, and that every
-// ledger can have enough of them.
+// validateWitnessParties checks that the witnesses are vaults, and that none of the
+// ledgers can show two versions: any two groups of more than half have a witness in
+// common, and it is not one that whoever runs the ledger has the key of.
 func (p *VaultPolicy) validateWitnessParties(parties map[string]Party) error {
 	w := p.Spec.Witnesses
 	if w == nil {
 		return nil
 	}
-	others := map[string]int{}
 	for _, name := range w.Members {
 		if parties[name].Provider == "" {
 			return fmt.Errorf("%s is a device, and only a cloud vault can be a witness", name)
 		}
-		for _, organization := range p.Spec.Organizations {
-			if parties[name].Organization != organization {
-				others[organization]++
+	}
+	var errs []error
+	for _, organization := range p.Spec.Organizations {
+		count := 0
+		for _, name := range w.Members {
+			if p.Witnesses(parties[name].Organization, organization) {
+				count++
 			}
 		}
-	}
-	for _, organization := range p.Spec.Organizations {
-		if others[organization] < w.Independent {
-			return fmt.Errorf("the ledger of %s needs %d independent witnesses, and the policy names %d", organization, w.Independent, others[organization])
+		if least := count/2 + 1; w.Need < least || w.Need > count {
+			errs = append(errs, fmt.Errorf("spec.witnesses needs %d for the ledger of %s, and has %d that count for it: it has to be more than half of them, so that no ledger can show two versions", w.Need, organization, count))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
+}
+
+// Witnesses reports whether a vault of one organization counts as a witness of
+// another's ledger. Its own count only where nobody else takes part.
+func (p *VaultPolicy) Witnesses(vault, ledger string) bool {
+	return vault != ledger || len(p.Spec.Organizations) == 1
 }
 
 func (p *VaultPolicy) validateTrust() error {

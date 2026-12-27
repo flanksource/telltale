@@ -16,7 +16,7 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/policy"
 )
 
-var witnesses = &policy.Witnesses{Need: 2, Independent: 1, Members: []string{"acme-aws-1", "acme-aws-2", "partner-aws"}}
+var witnesses = &policy.Witnesses{Need: 1, Members: []string{"acme-aws-1", "partner-aws"}}
 
 var _ = Describe("the witnesses of a policy", func() {
 	Describe("by what the ledgers say", func() {
@@ -42,8 +42,7 @@ var _ = Describe("the witnesses of a policy", func() {
 			s = b.state()
 			Expect(s.InForce[theSecret].Body.Policy.Spec.Revision).To(Equal(2))
 			Expect(s.Waiting).To(BeEmpty())
-			Expect(asked).To(And(HaveField("Need", 2), HaveField("Independent", 1), HaveField("Keys", ConsistOf(
-				HaveField("Name", "acme/acme-aws-1"), HaveField("Name", "acme/acme-aws-2"), HaveField("Name", "partner/partner-aws")))))
+			Expect(asked).To(And(HaveField("Need", 1), HaveField("Keys", ConsistOf(HaveField("Name", "partner/partner-aws")))), "Acme's own vault does not count for Acme's ledger")
 		})
 
 		It("do not hold up a secret for a revision that not everybody signed", func() {
@@ -59,6 +58,16 @@ var _ = Describe("the witnesses of a policy", func() {
 			b.apply("acme", p, admins("acme", "partner")...)
 			s := b.state()
 			Expect(s.InForce[theSecret].Body.Policy.Spec.Revision).To(Equal(3))
+			Expect(s.Waiting).To(BeEmpty())
+		})
+
+		It("do not hold up a secret whose organizations signed another policy with that revision", func() {
+			b.witnessed = func(vault.Where, ledger.Quorum) (time.Time, error) { return time.Time{}, unseen }
+			b.apply("acme", p, admins("acme", "partner")...)
+			p.Spec.Witnesses = nil
+			b.apply("acme", p, admins("acme", "partner")...)
+			s := b.state()
+			Expect(s.InForce[theSecret].Body.Policy.Spec.Revision).To(Equal(2))
 			Expect(s.Waiting).To(BeEmpty())
 		})
 
@@ -90,20 +99,22 @@ var _ = Describe("the witnesses of a policy", func() {
 			b.apply("acme", p, admins("acme", "partner")...)
 			names := func(now bool) (names []string) {
 				s := b.state()
-				quorum, needed := s.Quorum(&s.InForce[theSecret].Body, now)
-				Expect(needed).To(BeTrue())
-				for _, key := range quorum.Keys {
-					names = append(names, key.Name)
+				for _, organization := range []string{"partner", "acme"} {
+					quorum, needed := s.Quorum(&s.InForce[theSecret].Body, organization, now)
+					Expect(needed).To(BeTrue())
+					for _, key := range quorum.Keys {
+						names = append(names, key.Name)
+					}
 				}
 				return names
 			}
-			Expect(names(true)).To(HaveLen(3))
+			Expect(names(true)).To(Equal([]string{"acme/acme-aws-1", "partner/partner-aws"}))
 			b.pass(time.Second)
 			b.record("acme", b.say("acme", b.now, vault.KindSuspend, vault.Suspend{Member: "acme/acme-aws-1", Reason: "broken into"}, "acme/admin-1"))
 			b.pass(time.Second)
 			b.enrol(b.member("partner/partner-aws", ""))
-			Expect(names(true)).To(Equal([]string{"acme/acme-aws-2"}))
-			Expect(names(false)).To(HaveLen(3), "what they saw before stays")
+			Expect(names(true)).To(BeEmpty())
+			Expect(names(false)).To(HaveLen(2), "what they saw before stays")
 		})
 	})
 
@@ -140,14 +151,14 @@ var _ = Describe("the witnesses of a policy", func() {
 			state := must(admin.Sync(ctx))
 			return state.Witnessed(&state.InForce[theSecret].Body, s.clock())
 		}
-		Expect(now()).To(MatchError(ContainSubstring("telltale-vault/test/partner has 0 of 2")))
+		Expect(now()).To(MatchError(ContainSubstring("telltale-vault/test/partner has 0 of 1")))
 		s.ahead += 10 * time.Second
 		Expect(s.keepers["partner"].Follow(ctx)).To(Succeed())
 		Expect(now()).To(Succeed())
 
 		clouds["partner/partner-aws"].Close()
 		s.ahead += time.Minute
-		Expect(client.Suspend(ctx, admin, "acme/bob-iphone", "lost")).To(MatchError(And(ContainSubstring("acme/bob-iphone is suspended, but the witnesses of policy partner-deploy have not seen that yet"), ContainSubstring("0 of 1 from other organizations"))))
+		Expect(client.Suspend(ctx, admin, "acme/bob-iphone", "lost")).To(MatchError(And(ContainSubstring("acme/bob-iphone is suspended, but the witnesses of policy partner-deploy have not seen that yet"), ContainSubstring("telltale-vault/test/acme has 0 of 1"))))
 		Expect(must(admin.Sync(ctx)).Members["acme/bob-iphone"].Suspended).To(ContainSubstring("lost"))
 		Expect(slices.Sorted(func(yield func(string) bool) {
 			for name := range s.keepers["acme"].Witnesses(must(s.logs["acme"].All("acme"))) {
@@ -155,6 +166,6 @@ var _ = Describe("the witnesses of a policy", func() {
 					return
 				}
 			}
-		})).To(Equal([]string{"acme/acme-aws-1", "acme/acme-aws-2", "partner/partner-aws"}))
+		})).To(Equal([]string{"acme/acme-aws-1", "partner/partner-aws"}))
 	})
 })

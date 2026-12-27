@@ -257,7 +257,6 @@ func (c *Covering) query() url.Values {
 		query.Add("by", name)
 	}
 	query.Set("need", strconv.Itoa(c.Need))
-	query.Set("independent", strconv.Itoa(c.Independent))
 	return query
 }
 
@@ -270,12 +269,9 @@ func parseCovering(query url.Values) (*Covering, error) {
 	if c.Index, err = strconv.ParseInt(query.Get("covering"), 10, 64); err != nil || c.Index < 0 {
 		return nil, errors.New("covering is not the number of an entry")
 	}
-	for name, into := range map[string]*int{"need": &c.Need, "independent": &c.Independent} {
-		if query.Get(name) == "" {
-			continue
-		}
-		if *into, err = strconv.Atoi(query.Get(name)); err != nil {
-			return nil, fmt.Errorf("%s is not a number", name)
+	if query.Has("need") {
+		if c.Need, err = strconv.Atoi(query.Get("need")); err != nil {
+			return nil, errors.New("need is not a number")
 		}
 	}
 	return c, nil

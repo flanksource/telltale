@@ -256,7 +256,7 @@ func attackSpecs(ctx context.Context, world func() *world) {
 			address := "partner/partner-aws"
 			w.stop(address)
 			asked := w.ask(ctx, "acme/deploy-job", tokenWish)
-			Expect(w.approve(ctx, "acme/alice-iphone", asked.ID)).To(MatchError(ContainSubstring("too few witnesses cosigned the ledger: telltale-vault/test/acme has 2 of 2, and 0 of 1 from other organizations")))
+			Expect(w.approve(ctx, "acme/alice-iphone", asked.ID)).To(MatchError(ContainSubstring("too few witnesses cosigned the ledger: telltale-vault/test/acme has 0 of 1")))
 			w.restart(address)
 			w.allow(ctx, "acme/deploy-job", asked, "acme/alice-iphone", "partner/carol-iphone")
 		})

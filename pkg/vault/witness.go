@@ -21,18 +21,19 @@ func name(id string) string {
 	return short
 }
 
-// Quorum are the witnesses that a policy needs, as they were when it was signed.
+// Quorum are the witnesses that a policy needs for the ledger of one of its
+// organizations, as they were when it was signed.
 // Only while they are still enrolled with those keys, and not suspended, do they
 // count for how the ledgers are now.
-func (s *State) Quorum(body *Policy, now bool) (quorum ledger.Quorum, needed bool) {
+func (s *State) Quorum(body *Policy, organization string, now bool) (quorum ledger.Quorum, needed bool) {
 	w := body.Policy.Spec.Witnesses
 	if w == nil {
 		return quorum, false
 	}
-	quorum.Need, quorum.Independent = w.Need, w.Independent
+	quorum.Need = w.Need
 	for _, name := range w.Members {
 		member := s.pinned(body, name)
-		if member == nil {
+		if member == nil || !body.Policy.Witnesses(member.Organization, organization) {
 			continue
 		}
 		if now {
@@ -48,11 +49,11 @@ func (s *State) Quorum(body *Policy, now bool) (quorum ledger.Quorum, needed boo
 // Witnessed checks that the witnesses of a policy have seen the ledgers of its
 // organizations as they are here, and just now.
 func (s *State) Witnessed(body *Policy, now time.Time) error {
-	quorum, needed := s.Quorum(body, true)
-	if !needed {
-		return nil
-	}
 	for _, organization := range body.Policy.Spec.Organizations {
+		quorum, needed := s.Quorum(body, organization, true)
+		if !needed {
+			return nil
+		}
 		if err := quorum.Current(ledger.Origin(s.Environment, organization), s.books[organization].Signed, now, Clocks); err != nil {
 			return err
 		}
@@ -63,7 +64,7 @@ func (s *State) Witnessed(body *Policy, now time.Time) error {
 // witnessed is a time by which the witnesses of a policy had seen an entry. It is
 // zero where the policy has none.
 func (s *State) witnessed(where Where, body *Policy) (time.Time, error) {
-	quorum, needed := s.Quorum(body, false)
+	quorum, needed := s.Quorum(body, where.Organization, false)
 	if !needed {
 		return time.Time{}, nil
 	}

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -188,6 +189,8 @@ type signedCheckpoint struct {
 	Size int64  `json:"size"`
 	At   int64  `json:"at"`
 	Note string `json:"note"`
+	// by are who signed it.
+	by []string
 }
 
 // OpenLog reads a log, or starts it.
@@ -226,6 +229,7 @@ func OpenLog(options Options) (*Log, error) {
 		return nil, err
 	}
 	if err := readLines(l.path("checkpoints"), func(c signedCheckpoint) error {
+		c.by = signers(c.Note)
 		l.signed = append(l.signed, c)
 		return nil
 	}); err != nil {
@@ -306,7 +310,7 @@ func (l *Log) publish(ctx context.Context) error {
 	if _, err := l.trust.open(collected); err != nil {
 		return err
 	}
-	c := signedCheckpoint{Size: l.tree.size, At: now.Unix(), Note: string(collected)}
+	c := signedCheckpoint{Size: l.tree.size, At: now.Unix(), Note: string(collected), by: signers(string(collected))}
 	if err := appendLine(l.path("checkpoints"), c); err != nil {
 		return err
 	}
@@ -388,8 +392,9 @@ func (l *Log) Checkpoint(ctx context.Context, covering *Covering) ([]byte, error
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if covering != nil {
-		for _, c := range l.signed {
-			if c.Size > covering.Index && covering.by(l.origin, c.Note) {
+		first := sort.Search(len(l.signed), func(i int) bool { return l.signed[i].Size > covering.Index })
+		for _, c := range l.signed[first:] {
+			if covering.by(c) {
 				return []byte(c.Note), nil
 			}
 		}

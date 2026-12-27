@@ -255,12 +255,6 @@ spec:
                   without them whoever runs a ledger could show two versions of it
                 nullable: true
                 properties:
-                  independent:
-                    description: How many must be of another organization than the
-                      ledger
-                    format: int32
-                    title: Independent
-                    type: integer
                   members:
                     description: Names of enrolled cloud vaults
                     items:
@@ -269,13 +263,13 @@ spec:
                     type: array
                     x-kubernetes-list-type: atomic
                   need:
-                    description: How many have to have cosigned; more than half
+                    description: How many have to have cosigned each ledger; vaults
+                      of the ledger's own organization do not count
                     format: int32
                     title: Need
                     type: integer
                 required:
                 - need
-                - independent
                 - members
                 title: Witnesses
                 type: object

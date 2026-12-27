@@ -43,13 +43,13 @@ Whoever runs a ledger could show somebody a version without, say, the suspension
 Every vault can be a witness, with no key or service of its own. A policy says which are, and how many it needs:
 
 ```yaml
-witnesses: {need: 2, independent: 1, members: [acme-aws-1, acme-aws-2, partner-aws]}
+witnesses: {need: 1, members: [acme-aws-1, partner-aws]}
 ```
 
-- **`need` is more than half of `members`**, or a ledger could show two versions to two halves.
-- **`independent`** of them must be of another organization than the ledger's own. Where several organizations share a secret, it is at least 1.
+- **A vault doesn't count for its own organization's ledger**, since whoever runs that ledger may have the vault's key too. Here Acme's ledger needs `partner-aws`, and the partner's needs `acme-aws-1`. It counts where one organization uses a policy alone, and then protects only from a ledger that somebody else got into.
+- **`need` is more than half of those that count, for every ledger.** Otherwise a ledger could show one version to some of them and another to the rest. A policy where that can't be is refused.
 - **The count is per policy, and for the ledger of each of its organizations.** Every holder checks it before it gives its share, so whoever runs a ledger can't lower it.
-- **If too few answer, requests of that policy wait.** Nothing is lost, and other policies go on. A new revision also waits, and until its witnesses see it the older one can't be used either. With three witnesses and `need: 2`, one can be away, unless it is the only independent one.
+- **If too few answer, requests of that policy wait.** Nothing is lost, and other policies go on. A new revision also waits, and until its witnesses see it the older one can't be used either. In the example every witness has to be there. For one of them to be away, each organization needs three, and `need: 2`.
 - **If they are gone for good**, the organizations that share the secret sign a revision with other witnesses, or with none.
 
 **Without `witnesses`, everybody relies on whoever runs each ledger** to show all of them the same. `validate` says so. That is also so for everything that no such policy covers, such as who is enrolled before the first policy, and who may read a ledger.
