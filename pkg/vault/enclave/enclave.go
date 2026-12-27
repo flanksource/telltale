@@ -18,13 +18,25 @@ import (
 // Helper is the path of telltale-enclave.
 type Helper string
 
+// Access is when a key can be used.
+type Access string
+
+const (
+	// Person needs the finger that was enrolled when the key was made, each time.
+	Person Access = "person"
+	// Unlocked needs this Mac to be unlocked.
+	Unlocked Access = "unlocked"
+	// Service needs somebody to have logged in once since this Mac started.
+	Service Access = "service"
+)
+
 type request struct {
-	Op        string `json:"op"`
-	Key       []byte `json:"key,omitempty"`
-	Digest    []byte `json:"digest,omitempty"`
-	Peer      []byte `json:"peer,omitempty"`
-	Reason    string `json:"reason,omitempty"`
-	Biometric *bool  `json:"biometric,omitempty"`
+	Op     string `json:"op"`
+	Key    []byte `json:"key,omitempty"`
+	Digest []byte `json:"digest,omitempty"`
+	Peer   []byte `json:"peer,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	Access Access `json:"access,omitempty"`
 }
 
 type response struct {
@@ -65,17 +77,35 @@ type Pair struct {
 	Share Key `json:"share"`
 }
 
-// Create makes a device's keys. With biometric each use needs Touch ID.
-func Create(helper Helper, biometric bool) (*Pair, error) {
-	signing, err := helper.ask(request{Op: "create-signing", Biometric: &biometric})
+// Create makes a device's keys.
+func Create(helper Helper, access Access) (*Pair, error) {
+	signing, err := CreateSigning(helper, access)
 	if err != nil {
 		return nil, err
 	}
-	agreement, err := helper.ask(request{Op: "create-agreement", Biometric: &biometric})
+	share, err := CreateExchange(helper, access)
 	if err != nil {
 		return nil, err
 	}
-	return &Pair{Sign: Key{Helper: helper, Blob: signing.Key, Public: signing.PublicKey}, Share: Key{Helper: helper, Blob: agreement.Key, Public: agreement.PublicKey}}, nil
+	return &Pair{Sign: *signing, Share: *share}, nil
+}
+
+// CreateSigning makes only a key that signs.
+func CreateSigning(helper Helper, access Access) (*Key, error) {
+	made, err := helper.ask(request{Op: "create-signing", Access: access})
+	if err != nil {
+		return nil, err
+	}
+	return &Key{Helper: helper, Blob: made.Key, Public: made.PublicKey}, nil
+}
+
+// CreateExchange makes only a key that opens what is sealed.
+func CreateExchange(helper Helper, access Access) (*Key, error) {
+	made, err := helper.ask(request{Op: "create-agreement", Access: access})
+	if err != nil {
+		return nil, err
+	}
+	return &Key{Helper: helper, Blob: made.Key, Public: made.PublicKey}, nil
 }
 
 // Signer signs with a key of create-signing.

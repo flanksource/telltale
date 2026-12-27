@@ -39,7 +39,11 @@ func (n NewKeys) Make() (*Made, error) {
 		return nil, err
 	}
 	if n.Enclave != "" {
-		pair, err := enclave.Create(enclave.Helper(n.Enclave), n.TouchID)
+		access := enclave.Unlocked
+		if n.TouchID {
+			access = enclave.Person
+		}
+		pair, err := enclave.Create(enclave.Helper(n.Enclave), access)
 		if err != nil {
 			return nil, err
 		}

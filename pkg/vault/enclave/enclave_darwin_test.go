@@ -30,7 +30,7 @@ var _ = Describe("a key in the Secure Enclave", Ordered, func() {
 		helper, err := filepath.Abs("../../../.tmp/swift/debug/telltale-enclave")
 		Expect(err).NotTo(HaveOccurred())
 		// Without Touch ID, since nobody is there to touch it.
-		pair, err = enclave.Create(enclave.Helper(helper), false)
+		pair, err = enclave.Create(enclave.Helper(helper), enclave.Service)
 		Expect(err).NotTo(HaveOccurred())
 	})
 
