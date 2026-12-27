@@ -9,10 +9,7 @@ package broker
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
-	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -21,6 +18,7 @@ import (
 	"time"
 
 	"github.com/flanksource/telltale/pkg/access"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/principal"
@@ -63,6 +61,8 @@ type Options struct {
 	// Transform evaluates CEL. Without it, a policy with transform.grant grants
 	// nothing.
 	Transform func(ctx context.Context, expression string, variables map[string]jsontext.Value) (jsontext.Value, error)
+	// Opens are the ways of a role that give something to use. Without it, none do.
+	Opens func(role *access.Role) []credential.Access
 	// Now is time.Now, but for tests.
 	Now func() time.Time
 }
@@ -105,19 +105,22 @@ const (
 	Expired State = "expired"
 )
 
+// Usable reports whether a grant in this state can give credentials.
+func (s State) Usable() bool { return s == Approved || s == Active }
+
 const openStates = `'requested', 'approved', 'active'`
 
 // Grant is a role that somebody asked for.
 type Grant struct {
-	ID       string        `json:"id"`
-	Policy   string        `json:"policy"`
-	Role     string        `json:"role"`
-	State    State         `json:"state"`
-	Access   access.Access `json:"access,omitempty"`
-	Reason   string        `json:"reason,omitempty"`
-	Duration time.Duration `json:"duration"`
-	Device   string        `json:"device,omitempty"`
-	Created  time.Time     `json:"created"`
+	ID       string            `json:"id"`
+	Policy   string            `json:"policy"`
+	Role     string            `json:"role"`
+	State    State             `json:"state"`
+	Access   credential.Access `json:"access,omitempty"`
+	Reason   string            `json:"reason,omitempty"`
+	Duration time.Duration     `json:"duration"`
+	Device   string            `json:"device,omitempty"`
+	Created  time.Time         `json:"created"`
 	// Ends is when the request is over while it is Requested, and after that
 	// when the grant is.
 	Ends time.Time `json:"ends"`
@@ -173,7 +176,7 @@ type Wish struct {
 	Role     string
 	Reason   string
 	Duration time.Duration
-	Access   access.Access
+	Access   credential.Access
 	// Device is what a person's credentials are bound to, such as the thumbprint
 	// of its key. The caller of this package must have checked that they hold it.
 	Device string
@@ -202,7 +205,7 @@ func (b *Broker) Request(ctx context.Context, caller *identity.Caller, wish Wish
 		wish.Access = role.Access[0]
 	}
 	wish.Reason = strings.TrimSpace(wish.Reason)
-	digest, err := digest(role)
+	digest, err := role.Digest()
 	if err != nil {
 		return nil, err
 	}
@@ -266,17 +269,6 @@ func (b *Broker) role(ctx context.Context, policy, name string) (*access.AccessP
 	return found, &found.Spec.Roles[at], nil
 }
 
-// digest is what people agree to when they approve a role: what it opens, and
-// who had to agree.
-func digest(role *access.Role) (string, error) {
-	text, err := json.Marshal([]any{role.Target, role.Privileged, role.Emergency, role.Approval, role.Approvers})
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(text)
-	return hex.EncodeToString(sum[:]), nil
-}
-
 // decide has the policy decide on a step, and gives the ids of the rules that
 // allow it.
 func (b *Broker) decide(ctx context.Context, policy *access.AccessPolicy, g *Grant, action string, caller *identity.Caller) ([]string, error) {
@@ -306,7 +298,7 @@ func (b *Broker) current(ctx context.Context, g *Grant) (*access.AccessPolicy, *
 	if err != nil {
 		return nil, nil, err
 	}
-	now, err := digest(role)
+	now, err := role.Digest()
 	if err != nil {
 		return nil, nil, err
 	}

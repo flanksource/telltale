@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/flanksource/telltale/pkg/access"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 )
@@ -26,7 +27,7 @@ const (
 
 var _ = Describe("a grant", func() {
 	ada, grace := person("ada", engineering), person("grace", owners)
-	ask := func(role string, way access.Access) access.Ask {
+	ask := func(role string, way credential.Access) access.Ask {
 		return access.Ask{Action: access.ActionRequest, Role: role, Caller: ada, Reason: "OPS-1 deploy", Duration: time.Hour, Access: way}
 	}
 	decide := func(document string, ask access.Ask) (cedar.Decision, error) {
@@ -50,13 +51,13 @@ var _ = Describe("a grant", func() {
 	})
 
 	It("is allowed within its typed role, without a rule that permits it", func() {
-		for role, way := range map[string]access.Access{"claude": access.RemoteProxy, "aws-staging": access.LocalProxy, "gke-admin": ""} {
+		for role, way := range map[string]credential.Access{"claude": credential.RemoteProxy, "aws-staging": credential.LocalProxy, "gke-admin": ""} {
 			Expect(decide(engineers(), ask(role, way))).To(Equal(cedar.Decision{Allow: true, Rules: []string{"telltale/role"}}), role)
 		}
 	})
 
 	It("is refused by a rule for every role, whatever the target", func() {
-		for role, way := range map[string]access.Access{"cluster-admin": access.LocalProxy, "gke-admin": "", "break-glass": ""} {
+		for role, way := range map[string]credential.Access{"cluster-admin": credential.LocalProxy, "gke-admin": "", "break-glass": ""} {
 			vague := ask(role, way)
 			vague.Reason = "because"
 			Expect(decide(engineers(), vague)).To(Equal(cedar.Decision{Rules: []string{"engineers/tickets"}}), role)
@@ -64,7 +65,7 @@ var _ = Describe("a grant", func() {
 	})
 
 	DescribeTable("is narrowed by Cedar and never widened", func(policy string, minutes int, allowed bool) {
-		wanted := ask("r", access.LocalProxy)
+		wanted := ask("r", credential.LocalProxy)
 		wanted.Duration = time.Duration(minutes) * time.Minute
 		document := one(sample["aws"].target+", "+settle(access.Self)+", access: [local-proxy], policy: '"+policy+"'", "")
 		decision, err := decide(document, wanted)
@@ -93,7 +94,7 @@ var _ = Describe("a grant", func() {
 			Expect(err).NotTo(HaveOccurred())
 			policy := decode(one(sample["aws"].target+", "+settle(access.Self)+`, access: [local-proxy], policy: '@id("own") `+own+`'`, `  policy: '@id("every") `+every+"'\n"))
 			Expect(policy.Validate()).To(Succeed())
-			decision, err := policy.Decide(loaded, ask("r", access.LocalProxy))
+			decision, err := policy.Decide(loaded, ask("r", credential.LocalProxy))
 			Expect(err).NotTo(HaveOccurred())
 			return decision
 		}
@@ -119,11 +120,11 @@ var _ = Describe("a grant", func() {
 	It("is refused by the deployment's own rules", func() {
 		deployment, err := cedar.Load("policy.cedar", []byte(`@id("closed") forbid (principal, action in [Action::"access:request"], resource) when { principal.groups.contains("`+engineering+`") };`))
 		Expect(err).NotTo(HaveOccurred())
-		Expect(decode(engineers()).Decide(deployment, ask("claude", access.RemoteProxy))).To(Equal(cedar.Decision{Rules: []string{"closed"}}))
+		Expect(decode(engineers()).Decide(deployment, ask("claude", credential.RemoteProxy))).To(Equal(cedar.Decision{Rules: []string{"closed"}}))
 	})
 
 	DescribeTable("is refused before Cedar is asked", func(change func(*access.Ask), expected string) {
-		wanted := ask("aws-staging", access.LocalProxy)
+		wanted := ask("aws-staging", credential.LocalProxy)
 		change(&wanted)
 		_, err := decide(engineers(), wanted)
 		Expect(err).To(MatchError(ContainSubstring(expected)))
@@ -135,12 +136,12 @@ var _ = Describe("a grant", func() {
 		Entry("no reason", func(a *access.Ask) { a.Reason = " " }, "needs a reason"),
 		Entry("too long", func(a *access.Ask) { a.Duration = 61 * time.Minute }, "can last up to 1h"),
 		Entry("no end", func(a *access.Ask) { a.Duration = 0 }, "can last up to 1h"),
-		Entry("a weaker access than the role has", func(a *access.Ask) { a.Access = access.Install }, `cannot be had by access "install"`),
+		Entry("a weaker access than the role has", func(a *access.Ask) { a.Access = credential.Install }, `cannot be had by access "install"`),
 	)
 
 	It("of a privileged role cannot be had alone by whoever administers the policies", func() {
 		role := sample["aws"].target + ", privileged: true, access: [local-proxy], " + settle(access.SelfTwoFactor)
-		wanted := ask("r", access.LocalProxy)
+		wanted := ask("r", credential.LocalProxy)
 		Expect(decide(one(role, ""), wanted)).To(HaveField("Allow", true))
 		wanted.Administers = true
 		_, err := decide(one(role, ""), wanted)
@@ -185,7 +186,7 @@ var _ = Describe("a grant", func() {
 		})
 
 		It("has no say over a role that needs none", func() {
-			wanted := ask("aws-staging", access.LocalProxy)
+			wanted := ask("aws-staging", credential.LocalProxy)
 			wanted.Action, wanted.Caller, wanted.Requester = access.ActionApprove, grace, ada
 			_, err := decide(engineers(), wanted)
 			Expect(err).To(MatchError(ContainSubstring("not one that somebody else approves")))

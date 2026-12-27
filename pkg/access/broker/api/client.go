@@ -14,6 +14,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/broker"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/access/proof"
 )
 
@@ -70,8 +71,8 @@ func (c *Client) Request(ctx context.Context, wish Wish) (grant Grant, err error
 }
 
 // Credential is a new one of a grant, which starts to use it if nothing has.
-func (c *Client) Credential(ctx context.Context, id string) (credential Credential, err error) {
-	return credential, c.do(ctx, http.MethodPost, "/grants/"+url.PathEscape(id)+"/credential", nil, &credential)
+func (c *Client) Credential(ctx context.Context, id string) (issued credential.Issued, err error) {
+	return issued, c.do(ctx, http.MethodPost, "/grants/"+url.PathEscape(id)+"/credential", nil, &issued)
 }
 
 // Revoke ends a grant or a request.

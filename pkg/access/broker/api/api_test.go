@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/broker"
 	"github.com/flanksource/telltale/pkg/access/broker/api"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/access/proof"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/signin"
@@ -84,7 +86,7 @@ var _ = Describe("the access API", func() {
 		leases   []broker.Lease
 		// meanwhile happens once, as the policies are read.
 		meanwhile func()
-		deliver   func(*identity.Caller) (*api.Credential, error)
+		deliver   func(*identity.Caller) (*credential.Issued, error)
 	)
 	callers := map[string]*identity.Caller{
 		"ada":  {Provider: "google", Subject: "ada", Client: "cli", Claims: jwt.MapClaims{"email": "ada@example.com", "groups": []any{"engineering"}}},
@@ -103,11 +105,13 @@ var _ = Describe("the access API", func() {
 		Expect(err).NotTo(HaveOccurred())
 		unknown, admins, edited = nil, map[string]bool{"root": true}, people
 		log, failing, signedIn, leases, meanwhile = nil, nil, map[string]string{}, nil, nil
-		deliver = func(by *identity.Caller) (*api.Credential, error) {
-			return &api.Credential{Role: by.Subject, Kubernetes: &api.Kubernetes{Token: "t"}}, nil
+		deliver = func(by *identity.Caller) (*credential.Issued, error) {
+			return &credential.Issued{Role: by.Subject, Type: "kubernetes", Data: []byte(`{"token":"t"}`)}, nil
 		}
 		grants, err := broker.New(broker.Options{
-			Database: database, Administers: func(_ context.Context, caller *identity.Caller) (bool, error) { return admins[caller.Subject], nil },
+			Database: database, Opens: func(role *access.Role) []credential.Access {
+				return slices.DeleteFunc(slices.Clone(role.Access), credential.Access.Proxied)
+			}, Administers: func(_ context.Context, caller *identity.Caller) (bool, error) { return admins[caller.Subject], nil },
 			Policies: func(context.Context) (policies []access.AccessPolicy, err error) {
 				if happens := meanwhile; happens != nil {
 					meanwhile = nil
@@ -126,7 +130,7 @@ var _ = Describe("the access API", func() {
 		Expect(err).NotTo(HaveOccurred())
 		handler, err := api.New(api.Options{
 			Broker: grants, Address: address, Challenge: `Bearer resource_metadata="x"`, Log: func(entry api.Entry) { log = append(log, entry) },
-			Deliver: func(_ context.Context, by *identity.Caller, lease *broker.Lease) (*api.Credential, error) {
+			Deliver: func(_ context.Context, by *identity.Caller, lease *broker.Lease) (*credential.Issued, error) {
 				leases = append(leases, *lease)
 				return deliver(by)
 			},
@@ -175,7 +179,7 @@ var _ = Describe("the access API", func() {
 			HaveField("Role", "admin")))
 		grant, err := ada.Request(ctx, wish)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(grant).To(MatchFields(IgnoreExtras, Fields{"State": Equal(broker.Approved), "Minutes": BeEquivalentTo(30), "Access": Equal(access.LocalProxy), "Ends": BeTemporally("~", time.Now().Add(30*time.Minute), 5*time.Second)}))
+		Expect(grant).To(MatchFields(IgnoreExtras, Fields{"State": Equal(broker.Approved), "Minutes": BeEquivalentTo(30), "Access": Equal(credential.LocalProxy), "Ends": BeTemporally("~", time.Now().Add(30*time.Minute), 5*time.Second)}))
 		Expect(ada.Grants(ctx)).To(ConsistOf(grant))
 		Expect(ada.Revoke(ctx, grant.ID)).To(Succeed())
 		Expect(ada.Grants(ctx)).To(BeEmpty())
@@ -360,7 +364,7 @@ var _ = Describe("the access API", func() {
 
 	Describe("the credential of a grant", func() {
 		install := wish
-		install.Access = access.Install
+		install.Access = credential.Install
 		used := func() (names []string) {
 			GinkgoHelper()
 			rows, err := database.Query("SELECT event FROM access_events ORDER BY id")
@@ -379,10 +383,10 @@ var _ = Describe("the access API", func() {
 			grant, err := ada.Request(ctx, install)
 			Expect(err).NotTo(HaveOccurred())
 			for range 2 {
-				Expect(ada.Credential(ctx, grant.ID)).To(Equal(api.Credential{Role: "ada", Kubernetes: &api.Kubernetes{Token: "t"}}))
+				Expect(ada.Credential(ctx, grant.ID)).To(Equal(credential.Issued{Role: "ada", Type: "kubernetes", Data: []byte(`{"token":"t"}`)}))
 			}
 			Expect(used()).To(Equal([]string{"requested", "redeemed", "renewed"}))
-			Expect(leases).To(HaveEach(And(HaveField("Target.Kubernetes.Cluster", "staging"), HaveField("Until", BeTemporally("~", time.Now().Add(15*time.Minute), 5*time.Second)))))
+			Expect(leases).To(HaveEach(And(HaveField("Role.Kubernetes.Cluster", "staging"), HaveField("Until", BeTemporally("~", time.Now().Add(15*time.Minute), 5*time.Second)))))
 			Expect(ada.Revoke(ctx, grant.ID)).To(Succeed())
 			Expect(ada.Credential(ctx, grant.ID)).Error().To(MatchError(ContainSubstring("revoked")))
 			Expect(leases).To(HaveLen(2))
@@ -392,7 +396,7 @@ var _ = Describe("the access API", func() {
 			ada := client("ada")
 			grant, err := ada.Request(ctx, wish)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(ada.Credential(ctx, grant.ID)).Error().To(MatchError(ContainSubstring("access install")))
+			Expect(ada.Credential(ctx, grant.ID)).Error().To(MatchError(ContainSubstring("nothing to use the grant with")))
 			Expect(used()).To(Equal([]string{"requested"}))
 			Expect(leases).To(BeEmpty())
 		})
@@ -410,7 +414,7 @@ var _ = Describe("the access API", func() {
 			grant, err := ada.Request(ctx, install)
 			Expect(err).NotTo(HaveOccurred())
 			works := deliver
-			deliver = func(*identity.Caller) (*api.Credential, error) { return nil, errors.New("AccessDenied") }
+			deliver = func(*identity.Caller) (*credential.Issued, error) { return nil, errors.New("AccessDenied") }
 			Expect(ada.Credential(ctx, grant.ID)).Error().To(MatchError(ContainSubstring("there is no credential: AccessDenied")))
 			Expect(log[len(log)-1]).To(And(HaveField("Status", http.StatusBadGateway), HaveField("Reason", ContainSubstring("AccessDenied"))))
 			deliver = works

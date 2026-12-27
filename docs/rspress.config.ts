@@ -89,6 +89,7 @@ export default defineConfig({
                 { text: 'Cloudflare', link: '/access-proxy/cloudflare' },
                 { text: 'MCP', link: '/access-proxy/mcp' },
                 { text: 'HTTP', link: '/access-proxy/http' },
+                { text: 'OpenID Connect', link: '/access-proxy/oidc' },
               ],
             },
           ],

@@ -26,6 +26,11 @@ func (b *Broker) Offers(ctx context.Context, caller *identity.Caller) ([]access.
 		if err != nil {
 			return nil, fmt.Errorf("policy %s: %w", policies[i].Name, err)
 		}
+		if b.Opens != nil {
+			for at := range roles {
+				roles[at].Opens = b.Opens(&policies[i].Spec.Roles[at])
+			}
+		}
 		offers = append(offers, roles...)
 	}
 	return offers, nil

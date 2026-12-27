@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/broker"
+	"github.com/flanksource/telltale/pkg/access/credential"
 )
 
 // administration is where administrators of the policies see and end what others
@@ -17,16 +17,16 @@ const administration = "/admin"
 type Held struct {
 	ID string `json:"id" pretty:"label=ID"`
 	// Person is an email, or a subject where there is none.
-	Person  string        `json:"person" pretty:"label=Person"`
-	Issuer  string        `json:"issuer" pretty:"hide"`
-	Subject string        `json:"subject" pretty:"hide"`
-	Device  string        `json:"device" pretty:"label=Device"`
-	Policy  string        `json:"policy" pretty:"hide"`
-	Role    string        `json:"role" pretty:"label=Role"`
-	State   broker.State  `json:"state" pretty:"label=State"`
-	Access  access.Access `json:"access" pretty:"hide"`
-	Reason  string        `json:"reason" pretty:"hide"`
-	Ends    time.Time     `json:"ends" pretty:"label=Ends"`
+	Person  string            `json:"person" pretty:"label=Person"`
+	Issuer  string            `json:"issuer" pretty:"hide"`
+	Subject string            `json:"subject" pretty:"hide"`
+	Device  string            `json:"device" pretty:"label=Device"`
+	Policy  string            `json:"policy" pretty:"hide"`
+	Role    string            `json:"role" pretty:"label=Role"`
+	State   broker.State      `json:"state" pretty:"label=State"`
+	Access  credential.Access `json:"access" pretty:"hide"`
+	Reason  string            `json:"reason" pretty:"hide"`
+	Ends    time.Time         `json:"ends" pretty:"label=Ends"`
 }
 
 // Ended is what an administrator ended, with how many sign-ins.

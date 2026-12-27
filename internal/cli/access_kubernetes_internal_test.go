@@ -24,10 +24,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/yaml"
 
-	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/broker"
-	"github.com/flanksource/telltale/pkg/access/delivery"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/access/issuer"
+	kubeaccess "github.com/flanksource/telltale/pkg/access/kubernetes"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 )
 
@@ -58,7 +58,7 @@ var _ = Describe("access exec with a real cluster", Ordered, func() {
 		ctx     = context.Background()
 		cluster *envtest.Environment
 		signer  *issuer.Issuer
-		given   *delivery.Delivery
+		given   *kubeaccess.Issuer
 	)
 	ada := &identity.Caller{Provider: "google", Subject: "1", Client: "cli", Claims: jwt.MapClaims{"email": "ada@example.com", "email_verified": true}}
 
@@ -96,9 +96,9 @@ var _ = Describe("access exec with a real cluster", Ordered, func() {
 		if !strings.Contains(server, "://") {
 			server = "https://" + server
 		}
-		given, err = delivery.New(delivery.Options{Issuer: signer, Transport: http.DefaultTransport, Clusters: map[string]delivery.Cluster{
+		given, err = kubeaccess.NewIssuer(signer, map[string]kubeaccess.Cluster{
 			"staging": {Server: server, CA: string(admin.CAData)}, "production": {Server: server, CA: string(admin.CAData)},
-		}})
+		})
 		Expect(err).NotTo(HaveOccurred())
 
 		client, err := kubernetes.NewForConfig(admin)
@@ -117,15 +117,14 @@ var _ = Describe("access exec with a real cluster", Ordered, func() {
 	// kubectl is run with the credential of a role on a cluster.
 	kubectl := func(role, name string, until time.Time, args ...string) (string, string, error) {
 		GinkgoHelper()
-		made, err := given.Deliver(ctx, ada, &broker.Lease{Grant: broker.Grant{Role: role}, Until: until,
-			Target: access.Target{Kubernetes: &access.Kubernetes{Cluster: name, Role: "log-reader", Namespaces: []string{"orders"}}}})
+		made, err := given.Issue(ctx, credential.Lease{Name: role, Caller: ada, Until: until, Role: &kubeaccess.Role{Cluster: name, Role: "log-reader", Namespaces: []string{"orders"}}})
 		Expect(err).NotTo(HaveOccurred())
 		var out, notes bytes.Buffer
 		cmd := newAccessCommand(accessSignIn{})
 		cmd.SetContext(ctx)
 		cmd.SetOut(&out)
 		cmd.SetErr(&notes)
-		err = runWith(cmd, made, append([]string{cluster.ControlPlane.KubectlPath}, args...))
+		err = runWith(cmd, []credential.Issued{*made}, credential.Options{}, append([]string{cluster.ControlPlane.KubectlPath}, args...))
 		return out.String(), notes.String(), err
 	}
 	soon := func() time.Time { return time.Now().Add(broker.CredentialLifetime) }

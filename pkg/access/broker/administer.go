@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 )
@@ -95,12 +96,15 @@ func (b *Broker) administrator(ctx context.Context, by *identity.Caller) error {
 	return err
 }
 
-// Matches reports whether the role of a grant is still what was asked for. A
-// grant whose role is not gives no credential.
-func (b *Broker) Matches(ctx context.Context, g *Grant) (bool, error) {
-	_, _, err := b.current(ctx, g)
+// Usable reports whether the role of a grant is still what was asked for, and
+// whether the grant opens anything. One whose role has changed does not.
+func (b *Broker) Usable(ctx context.Context, g *Grant) (matches, opens bool, err error) {
+	_, role, err := b.current(ctx, g)
 	if errors.Is(err, ErrRefused) {
-		return false, nil
+		return false, false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return false, false, err
+	}
+	return true, b.Opens != nil && slices.Contains(b.Opens(role), g.Access), nil
 }

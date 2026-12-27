@@ -19,6 +19,15 @@ spec:
       policy: |
         @id("no-merge")
         forbid (principal, action == Action::"github:pulls/merge", resource);
+    - name: read-source
+      github:
+        app:
+          credential: review-app
+          repositories: [storefront]
+          permissions: {contents: read}
+      approval: self
+      maxDuration: 1h
+      access: [install]
     - name: join-support
       github:
         team: {org: example, team: support}

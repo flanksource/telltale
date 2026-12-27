@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 	"syscall/js"
 	"time"
 
@@ -25,10 +24,15 @@ import (
 	"github.com/flanksource/telltale/internal/cfworker"
 	"github.com/flanksource/telltale/internal/cfworker/callers"
 	"github.com/flanksource/telltale/pkg/access"
+	"github.com/flanksource/telltale/pkg/access/aws"
 	"github.com/flanksource/telltale/pkg/access/broker"
 	"github.com/flanksource/telltale/pkg/access/broker/api"
-	"github.com/flanksource/telltale/pkg/access/delivery"
+	"github.com/flanksource/telltale/pkg/access/credential"
+	"github.com/flanksource/telltale/pkg/access/gcp"
+	"github.com/flanksource/telltale/pkg/access/github"
 	"github.com/flanksource/telltale/pkg/access/issuer"
+	"github.com/flanksource/telltale/pkg/access/kubernetes"
+	"github.com/flanksource/telltale/pkg/access/oidc"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/oauth"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
@@ -114,7 +118,7 @@ func assemble() (*parts, error) {
 	if err != nil {
 		return nil, err
 	}
-	issuers, err := callers.Issuers()
+	platforms, err := callers.Issuers()
 	if err != nil {
 		return nil, err
 	}
@@ -135,12 +139,12 @@ func assemble() (*parts, error) {
 	}); err != nil {
 		return nil, err
 	}
-	credentials, err := deliveries(signer, policies)
+	credentials, err := issuers(signer, policies)
 	if err != nil {
 		return nil, err
 	}
 	grants, err := broker.New(broker.Options{
-		Database: options.Database, Transform: cfworker.Transform,
+		Database: options.Database, Transform: cfworker.Transform, Opens: credentials.Opens,
 		Policies: func(context.Context) ([]access.AccessPolicy, error) { return policies, nil },
 		Administers: func(_ context.Context, caller *identity.Caller) (bool, error) {
 			return slices.ContainsFunc(administrators, func(one policy.Principal) bool { return one.Matches(caller) }), nil
@@ -170,9 +174,12 @@ func assemble() (*parts, error) {
 		return nil, fmt.Errorf("SIGN_IN: %w", err)
 	}
 	handler, err := api.New(api.Options{
-		Broker: grants, Address: options.Address, Deliver: credentials.Deliver, Challenge: people.Challenge(api.Audience), Log: cfworker.Log[api.Entry],
+		Broker: grants, Address: options.Address, Challenge: people.Challenge(api.Audience), Log: cfworker.Log[api.Entry],
+		Deliver: func(ctx context.Context, caller *identity.Caller, lease *broker.Lease) (*credential.Issued, error) {
+			return credentials.Issue(ctx, access.Wanted{Role: &lease.Role, Access: lease.Grant.Access, Holder: caller, Until: lease.Until})
+		},
 		Verify: func(ctx context.Context, token string) (*identity.Caller, string, error) {
-			caller, err := verify(ctx, people, issuers, token)
+			caller, err := verify(ctx, people, platforms, token)
 			if errors.Is(err, callers.ErrOutage) {
 				err = api.Unavailable(err)
 			}
@@ -217,52 +224,41 @@ func signing(address string) (*issuer.Issuer, error) {
 	return issuer.New(issuer.Options{Address: address, Keys: keys})
 }
 
-// deliveries are to AWS, to the clusters that CLUSTERS describes by name, and to
-// GitHub with the Apps of GITHUB_APPS.
-func deliveries(signer *issuer.Issuer, policies []access.AccessPolicy) (*delivery.Delivery, error) {
-	clusters := map[string]delivery.Cluster{}
+// issuers make credentials for each type that can be given away. CLUSTERS and
+// GITHUB_APPS describe those that policies name, and GCP_PROVIDER is who trusts the
+// broker in Google Cloud.
+func issuers(signer *issuer.Issuer, policies []access.AccessPolicy) (access.Issuers, error) {
+	var none access.Issuers
+	clusters := map[string]kubernetes.Cluster{}
 	if raw := cloudflare.Getenv("CLUSTERS"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &clusters, json.RejectUnknownMembers(true)); err != nil {
-			return nil, fmt.Errorf("CLUSTERS: %w", err)
+			return none, fmt.Errorf("CLUSTERS: %w", err)
 		}
 	}
-	apps, err := githubApps(cloudflare.Getenv("GITHUB_APPS"))
+	tokens, err := kubernetes.NewIssuer(signer, clusters)
 	if err != nil {
-		return nil, fmt.Errorf("GITHUB_APPS: %w", err)
+		return none, fmt.Errorf("CLUSTERS: %w", err)
 	}
-	made, err := delivery.New(delivery.Options{Issuer: signer, Clusters: clusters, Apps: apps, Transport: cfworker.Outside{}})
+	apps, err := github.ParseApps(cloudflare.Getenv("GITHUB_APPS"))
 	if err != nil {
-		return nil, fmt.Errorf("CLUSTERS or GITHUB_APPS: %w", err)
+		return none, fmt.Errorf("GITHUB_APPS: %w", err)
+	}
+	made := access.Issuers{Install: map[string]credential.Issuer{
+		aws.Type:        aws.Issuer{Signer: signer, Transport: cfworker.Outside{}},
+		gcp.Type:        gcp.Issuer{Signer: signer, Federation: gcp.Federation{Provider: cloudflare.Getenv("GCP_PROVIDER"), Transport: cfworker.Outside{}}},
+		github.Type:     &github.Issuer{Apps: apps, Secret: cfworker.Secret, Transport: cfworker.Outside{}, Now: time.Now},
+		kubernetes.Type: tokens,
+		oidc.Type:       oidc.Issuer{Signer: signer, Transport: cfworker.Outside{}},
+	}}
+	if address := cloudflare.Getenv("GATEWAY"); address != "" {
+		if made.Gateway, err = access.NewGateway(signer, address); err != nil {
+			return none, fmt.Errorf("GATEWAY: %w", err)
+		}
 	}
 	if err := made.Check(policies); err != nil {
-		return nil, fmt.Errorf("CLUSTERS or GITHUB_APPS: %w", err)
+		return none, fmt.Errorf("policies.yaml has a role that this broker cannot open: %w", err)
 	}
 	return made, nil
-}
-
-// githubApps are by the name that policies give them as a credential. Each says
-// where its key is, which is read for each token.
-func githubApps(raw string) (map[string]delivery.App, error) {
-	if raw == "" {
-		return nil, nil
-	}
-	var listed map[string]struct {
-		ClientID       string `json:"client_id"`
-		InstallationID int64  `json:"installation_id"`
-		Key            string `json:"key"`
-	}
-	if err := json.Unmarshal([]byte(raw), &listed, json.RejectUnknownMembers(true)); err != nil {
-		// The error could quote a key that somebody put here.
-		return nil, errors.New("it is not a JSON object with a client_id, an installation_id and a key for each App")
-	}
-	apps := map[string]delivery.App{}
-	for name, one := range listed {
-		if one.Key == "" || strings.Contains(one.Key, "PRIVATE KEY") {
-			return nil, fmt.Errorf("%q: key must name a secret, and not be one", name)
-		}
-		apps[name] = delivery.App{ClientID: one.ClientID, InstallationID: one.InstallationID, Key: func() (string, error) { return cfworker.Secret(one.Key) }}
-	}
-	return apps, nil
 }
 
 // administrators are ADMINISTRATORS: who can change the policies or deploy the

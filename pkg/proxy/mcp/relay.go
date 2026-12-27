@@ -7,9 +7,9 @@ import (
 	"net/http"
 )
 
-// relay copies an answer as it comes, since one may be a stream of events. The
+// Relay copies an answer as it comes, since one may be a stream of events. The
 // status is sent and logged by now; a reader that left needs no more.
-func relay(w http.ResponseWriter, from io.Reader) {
+func Relay(w http.ResponseWriter, from io.Reader) {
 	_, _ = io.Copy(flushing{w, http.NewResponseController(w)}, from)
 }
 

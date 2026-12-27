@@ -10,6 +10,7 @@ import (
 
 	cedargo "github.com/cedar-policy/cedar-go"
 
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
@@ -44,7 +45,7 @@ type Ask struct {
 	Requester *identity.Caller
 	Reason    string
 	Duration  time.Duration
-	Access    Access
+	Access    credential.Access
 	// Administers is whether the requester can change the access policies.
 	Administers bool
 }
@@ -59,11 +60,11 @@ func (p *AccessPolicy) Decide(deployment *cedar.Policies, ask Ask) (cedar.Decisi
 	if err != nil {
 		return cedar.Decision{}, err
 	}
-	levels, err := p.levels(deployment, role)
+	levels, err := p.levels(deployment, role, onGrants)
 	if err != nil {
 		return cedar.Decision{}, err
 	}
-	kind, _, err := role.chosen()
+	kind, _, err := role.Chosen()
 	if err != nil {
 		return cedar.Decision{}, err
 	}
@@ -114,10 +115,7 @@ func (p *AccessPolicy) allows(ask Ask) (*Role, error) {
 		return nil, fmt.Errorf("role %q is not offered to them", ask.Role)
 	}
 	role := offers[at]
-	limit := role.Duration()
-	if limit == 0 {
-		limit = longest
-	}
+	limit := role.longest()
 	switch {
 	case ask.Duration <= 0 || ask.Duration > limit:
 		return nil, fmt.Errorf("role %s can last up to %s, not %s", role.Name, limit, ask.Duration)
@@ -167,13 +165,37 @@ const (
 permit (principal, action in [Action::"` + ActionRequest + `", Action::"` + ActionApprove + `", Action::"` + ActionRedeem + `", Action::"` + ActionRenew + `"], resource);`
 	// nothing is what a level that has one starts from.
 	nothing = `@id("telltale/none") forbid (principal, action, resource) when { false };`
+
+	// everything and session are the same for requests. A gateway keeps a role
+	// within its limits by itself, and a session with an MCP server does nothing.
+	everything = `@id("telltale/role") permit (principal, action, resource);`
+	session    = `@id("telltale/session") permit (principal, action == Action::"mcp:connect", resource);`
 )
 
-// levels are the rules on grants of a role: the deployment's, the policy's and
-// the role's own. Each has to allow a grant. Together in one set, a permit of
+// about is which decisions rules are for.
+type about struct {
+	// open is what a level starts from that permits none of them by itself, and
+	// closed what one starts from that does.
+	open, closed string
+	permits      func(rules) bool
+}
+
+var (
+	onGrants   = about{ceiling, nothing, func(r rules) bool { return r.permitsGrants }}
+	onRequests = about{everything, session, func(r rules) bool { return r.permitsRequests }}
+)
+
+// OnRequests are the rules on requests of a role: the deployment's, the policy's
+// and the role's own. Each has to allow a request.
+func (p *AccessPolicy) OnRequests(deployment *cedar.Policies, role *Role) ([]*cedar.Policies, error) {
+	return p.levels(deployment, role, onRequests)
+}
+
+// levels are the rules of a role: the deployment's, the policy's and the role's
+// own. Each has to allow what they are about. Together in one set, a permit of
 // the role would undo a limit in a permit of the policy.
-func (p *AccessPolicy) levels(deployment *cedar.Policies, role *Role) ([]*cedar.Policies, error) {
-	kind, _, err := role.chosen()
+func (p *AccessPolicy) levels(deployment *cedar.Policies, role *Role, of about) ([]*cedar.Policies, error) {
+	kind, _, err := role.Chosen()
 	if err != nil {
 		return nil, err
 	}
@@ -196,9 +218,9 @@ func (p *AccessPolicy) levels(deployment *cedar.Policies, role *Role) ([]*cedar.
 		prefix string
 		rules  rules
 	}{{"", all}, {p.Name + "/", every}, {p.Name + "/" + role.Name + "/", own}} {
-		base := ceiling
-		if level.rules.permitsGrants {
-			base = nothing
+		base := of.open
+		if of.permits(level.rules) {
+			base = of.closed
 		}
 		policies, err := cedar.Load("telltale", []byte(base))
 		if err != nil {

@@ -28,9 +28,10 @@ Validation prints the policy. Compare these fields from the role summary.
 
 ```sh
 telltale access request writing-assistant --duration 45m --reason "Compare release notes for the staging release"
+telltale access exec writing-assistant -- claude --model claude-sonnet-example
 ```
 
-This step is not available yet: `request` records the grant, or waits for a passkey, but nothing can be opened with it. See [what works today](/access-proxy/concepts#what-works-today).
+Claude Code and Anthropic's SDKs get their address and key from `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`. Some versions of Claude Code use a Haiku model for small tasks in the background. Those requests are refused unless the role lists it too.
 
 1. **Choose the key.** The writer's client sends its requests to the gateway, which adds the API key stored as `writing-key`. The policy contains only that name, and the key never reaches the laptop.
 2. **Choose a model.** The gateway refuses a model that the role does not list. The pattern `claude-sonnet-*` matches the illustrative ID `claude-sonnet-example`. It excludes `claude-haiku-example` and the bare name `claude-sonnet`, which lacks the trailing hyphen. These examples illustrate string matching, independent of model availability.
@@ -57,4 +58,4 @@ Restore `claude-sonnet-*` or supply a single exact model ID. Keep the pattern qu
 - `anthropic.credential` names the gateway's API key. Keep the key value out of the policy.
 - `anthropic.models` lists one or more model IDs or glob patterns. The example selects names starting with `claude-sonnet-`. Replace the pattern with one exact ID to pin a version.
 
-Both fields are required. Only `remote-proxy` is accepted. Validation checks glob syntax locally and does not query the provider's model catalog. For tracing an existing client, see [Record AI calls](/proxies/ai).
+Both fields are required. Only `remote-proxy` is accepted. The gateway finds the model in the body of a request, so requests that name none are refused, such as lists of models and message batches. So is a request of more than 16 MiB. Validation checks glob syntax locally and does not query the provider's model catalog. For tracing an existing client, see [Record AI calls](/proxies/ai).

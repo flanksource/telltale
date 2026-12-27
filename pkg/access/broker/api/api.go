@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/broker"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/access/proof"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/oauth"
@@ -39,35 +39,38 @@ const (
 
 // Wish is a request for a role. Without Access it is the role's default.
 type Wish struct {
-	Policy  string        `json:"policy"`
-	Role    string        `json:"role"`
-	Reason  string        `json:"reason,omitempty"`
-	Minutes int64         `json:"minutes"`
-	Access  access.Access `json:"access,omitempty"`
+	Policy  string            `json:"policy"`
+	Role    string            `json:"role"`
+	Reason  string            `json:"reason,omitempty"`
+	Minutes int64             `json:"minutes"`
+	Access  credential.Access `json:"access,omitempty"`
 }
 
 // Grant is a grant as its holder sees it.
 type Grant struct {
-	ID       string        `json:"id" pretty:"label=ID"`
-	Policy   string        `json:"policy" pretty:"label=Policy"`
-	Role     string        `json:"role" pretty:"label=Role"`
-	State    broker.State  `json:"state" pretty:"label=State"`
-	Access   access.Access `json:"access,omitempty" pretty:"label=Access"`
-	Reason   string        `json:"reason,omitempty" pretty:"label=Reason"`
-	Minutes  int64         `json:"minutes" pretty:"hide"`
-	Ends     time.Time     `json:"ends" pretty:"label=Ends"`
-	Confirms bool          `json:"confirms,omitempty" pretty:"hide"`
-	Approves bool          `json:"approves,omitempty" pretty:"hide"`
+	ID       string            `json:"id" pretty:"label=ID"`
+	Policy   string            `json:"policy" pretty:"label=Policy"`
+	Role     string            `json:"role" pretty:"label=Role"`
+	State    broker.State      `json:"state" pretty:"label=State"`
+	Access   credential.Access `json:"access,omitempty" pretty:"label=Access"`
+	Reason   string            `json:"reason,omitempty" pretty:"label=Reason"`
+	Minutes  int64             `json:"minutes" pretty:"hide"`
+	Ends     time.Time         `json:"ends" pretty:"label=Ends"`
+	Confirms bool              `json:"confirms,omitempty" pretty:"hide"`
+	Approves bool              `json:"approves,omitempty" pretty:"hide"`
 	// ThisDevice is whether it is for the device that asks, and Changed whether its
 	// role is no longer what was asked for. It gives a credential only to its own
 	// device, and none once its role has changed.
 	ThisDevice bool `json:"thisDevice" pretty:"label=Here"`
 	Changed    bool `json:"changed" pretty:"label=Changed"`
+	// Opens is whether the broker gives something to use it with. It is nil from
+	// v0.0.41 and before, which had only install.
+	Opens *bool `json:"opens" pretty:"hide"`
 }
 
 func (s *server) show(ctx context.Context, by who, g *broker.Grant) (Grant, error) {
-	matches, err := s.Broker.Matches(ctx, g)
-	return Grant{ThisDevice: g.Device == by.device, Changed: !matches, ID: g.ID, Policy: g.Policy, Role: g.Role, State: g.State, Access: g.Access, Reason: g.Reason, Minutes: int64(g.Duration / time.Minute), Ends: g.Ends.UTC(),
+	matches, opens, err := s.Broker.Usable(ctx, g)
+	return Grant{Opens: &opens, ThisDevice: g.Device == by.device, Changed: !matches, ID: g.ID, Policy: g.Policy, Role: g.Role, State: g.State, Access: g.Access, Reason: g.Reason, Minutes: int64(g.Duration / time.Minute), Ends: g.Ends.UTC(),
 		Confirms: g.Confirms && !g.Confirmed, Approves: g.Approves && !g.Approved}, err
 }
 
@@ -100,7 +103,7 @@ type Options struct {
 	Verify func(ctx context.Context, token string) (caller *identity.Caller, device string, err error)
 	// Deliver makes the credential of a grant that is in use. The caller is told
 	// its errors, so they must hold no secret.
-	Deliver func(ctx context.Context, caller *identity.Caller, lease *broker.Lease) (*Credential, error)
+	Deliver func(ctx context.Context, caller *identity.Caller, lease *broker.Lease) (*credential.Issued, error)
 	// Challenge is the WWW-Authenticate header that leads a client to sign in.
 	Challenge string
 	Log       func(Entry)

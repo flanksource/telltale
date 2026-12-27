@@ -27,6 +27,8 @@ import (
 	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/broker"
 	"github.com/flanksource/telltale/pkg/access/broker/api"
+	"github.com/flanksource/telltale/pkg/access/credential"
+	"github.com/flanksource/telltale/pkg/access/kubernetes"
 	"github.com/flanksource/telltale/pkg/access/proof"
 	"github.com/flanksource/telltale/pkg/access/session"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
@@ -52,6 +54,9 @@ type brokerWire struct {
 	device string
 	// answers are what comes instead of the next answers to a poll, and 0 is none.
 	answers []int
+	// old is what one of an earlier release answers to a list of grants and to a
+	// request for a credential, by the end of the path.
+	old map[string]string
 }
 
 func (b *brokerWire) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -64,6 +69,12 @@ func (b *brokerWire) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		recorder.WriteHeader(status)
 		return recorder.Result(), nil
+	}
+	for end, answer := range b.old {
+		if strings.HasSuffix(r.URL.Path, end) {
+			_, _ = recorder.WriteString(answer)
+			return recorder.Result(), nil
+		}
 	}
 	if r.URL.Path == "/token" {
 		proven, err := proof.Check(r.Header.Values(proof.Header), proof.Request{Method: r.Method, URL: accessBroker + "/token"}, time.Now())
@@ -87,6 +98,7 @@ var _ = Describe("access commands", func() {
 		database *sql.DB
 		admins   map[string]bool
 		view     string // what the clusterRole of logs is now
+		broken   string // the role whose credential cannot be made
 	)
 	ada := &identity.Caller{Provider: "google", Subject: "ada", Client: "cli", Claims: jwt.MapClaims{"email": "ada@example.com", "groups": []any{"engineering"}}}
 	grace := &identity.Caller{Provider: "google", Subject: "grace", Client: "phone", Claims: jwt.MapClaims{"groups": []any{"platform"}}}
@@ -123,9 +135,9 @@ var _ = Describe("access commands", func() {
 		DeferCleanup(database.Close)
 		_, err = database.Exec(broker.Schema + signin.Schema)
 		Expect(err).NotTo(HaveOccurred())
-		admins, view = map[string]bool{}, "clusterRole: view"
+		admins, view, broken = map[string]bool{}, "clusterRole: view", ""
 		grants, err = broker.New(broker.Options{
-			Database: database, Administers: func(_ context.Context, caller *identity.Caller) (bool, error) { return admins[caller.Subject], nil },
+			Database: database, Opens: access.Issuers{Install: map[string]credential.Issuer{"k8s": &kubernetes.Issuer{}}}.Opens, Administers: func(_ context.Context, caller *identity.Caller) (bool, error) { return admins[caller.Subject], nil },
 			Verify: func(context.Context, broker.Step) error { return nil },
 			Policies: func(context.Context) (policies []access.AccessPolicy, err error) {
 				for _, names := range [][]any{{"staging", "logs", "admin"}, {"qa", "traces", "other"}} {
@@ -141,10 +153,13 @@ var _ = Describe("access commands", func() {
 		Expect(err).NotTo(HaveOccurred())
 		wire = &brokerWire{}
 		wire.api, err = api.New(api.Options{Broker: grants, Address: accessBroker, Challenge: "Bearer", Log: func(entry api.Entry) { GinkgoWriter.Printf("%+v\n", entry) },
-			Deliver: func(_ context.Context, _ *identity.Caller, lease *broker.Lease) (*api.Credential, error) {
-				made := &api.Credential{Role: lease.Grant.Role, Expires: lease.Until, Kubernetes: &api.Kubernetes{Cluster: "staging", Server: "https://staging.example.com", Token: "of-" + lease.Grant.ID}}
+			Deliver: func(_ context.Context, _ *identity.Caller, lease *broker.Lease) (*credential.Issued, error) {
+				if lease.Grant.Role == broken {
+					return nil, errors.New("AccessDenied")
+				}
+				made := &credential.Issued{Role: lease.Grant.Role, Expires: lease.Until, Type: "kubernetes", Data: fmt.Appendf(nil, `{"cluster":"staging","server":"https://staging.example.com","token":"of-%s"}`, lease.Grant.ID)}
 				if lease.Grant.Role == "traces" {
-					made.AWS, made.Kubernetes = &api.AWS{AccessKeyID: "ASIA", SecretAccessKey: "s", SessionToken: "t", Region: "eu-west-1"}, nil
+					made.Type, made.Data = "aws", []byte(`{"accessKeyId":"ASIA","secretAccessKey":"s","sessionToken":"t","region":"eu-west-1"}`)
 				}
 				return made, nil
 			},
@@ -216,7 +231,7 @@ var _ = Describe("access commands", func() {
 		Expect(json.Unmarshal([]byte(out), &made)).To(Succeed())
 		Expect(made).To(HaveLen(1))
 		grant := made[0]
-		Expect(grant).To(And(HaveField("State", broker.Approved), HaveField("Policy", "staging"), HaveField("Minutes", int64(20)), HaveField("Access", access.Access("install")), HaveField("Reason", "Trace order 1042")))
+		Expect(grant).To(And(HaveField("State", broker.Approved), HaveField("Policy", "staging"), HaveField("Minutes", int64(20)), HaveField("Access", credential.Access("install")), HaveField("Reason", "Trace order 1042")))
 
 		out, _, err = run(ctx, "status")
 		Expect(err).NotTo(HaveOccurred())
@@ -243,6 +258,32 @@ var _ = Describe("access commands", func() {
 		Expect(err).To(MatchError(ContainSubstring(`role "admin" is in the policies staging and qa`)))
 		_, _, err = run(ctx, "policies", "validate", filepath.Join(dir, "a.yaml"))
 		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("ask for several roles as a grant each, and keep those that nobody refused", func() {
+		login()
+		out, _, err := run(ctx, "request", "logs", "traces", "--duration", "5m", "--reason", "OPS-1")
+		Expect(err).NotTo(HaveOccurred())
+		var made []api.Grant
+		Expect(json.Unmarshal([]byte(out), &made)).To(Succeed())
+		Expect(made).To(HaveExactElements(HaveField("Role", "logs"), HaveField("Role", "traces")))
+		Expect(held()).To(HaveLen(2))
+
+		go func() {
+			defer GinkgoRecover()
+			Eventually(held).Should(HaveLen(4))
+			for _, grant := range held() {
+				if grant.Role == "admin" {
+					Expect(grants.Deny(ctx, grace, grant.ID)).To(Succeed())
+				}
+			}
+		}()
+		out, _, err = run(ctx, "request", "admin", "logs", "--duration", "5m", "--reason", "OPS-1")
+		made = nil
+		Expect(json.Unmarshal([]byte(out), &made)).To(Succeed())
+		Expect(made).To(HaveExactElements(HaveField("Role", "logs")))
+		Expect(err).To(MatchError(And(ContainSubstring("role admin: the request for admin is denied"), ContainSubstring("telltale access revoke "+made[0].ID))))
+		Expect(held()).To(HaveLen(3))
 	})
 
 	It("wait until everybody agreed", func() {
@@ -298,10 +339,14 @@ var _ = Describe("access commands", func() {
 		login()
 		_, notes, err := run(ctx, "request", "logs", "--duration", "20m", "--reason", "x")
 		Expect(err).NotTo(HaveOccurred())
+		Expect(notes).To(BeEmpty())
+		Expect(held()).To(HaveExactElements(HaveField("Access", credential.Install)), "the first way that opens something")
+		_, notes, err = run(ctx, "request", "logs", "--duration", "20m", "--reason", "x", "--access", "local-proxy")
+		Expect(err).NotTo(HaveOccurred())
 		Expect(notes).To(Equal("Warning: this grant of logs opens nothing by itself: local-proxy is not available yet. Ask with --access install instead\n"))
 		for target, mode := range map[string]string{"github": "install", "gcp": ""} {
 			var out bytes.Buffer
-			Expect(warnUnopened(&out, access.Explanation{Target: target, Access: mode}, api.Grant{Role: "r", Access: access.Access(mode)})).To(Succeed())
+			Expect(warnUnopened(&out, access.Explanation{Target: target, Access: mode}, api.Grant{Role: "r", Access: credential.Access(mode), Opens: new(false)})).To(Succeed())
 			Expect(out.String()).To(ContainSubstring("opens nothing by itself"))
 		}
 	})
@@ -325,7 +370,7 @@ var _ = Describe("access commands", func() {
 		current := on(mine, 10)
 		out, _, err := run(ctx, "exec", "logs", "--", "/bin/sh", "-c", `cat "$KUBECONFIG"`)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(out).To(ContainSubstring("token: of-" + current))
+		Expect(out).To(ContainSubstring(`"token":"of-` + current))
 	})
 
 	It("let an administrator see and end what a person or a device has", func() {
@@ -421,7 +466,10 @@ var _ = Describe("access commands", func() {
 		Entry("part of a minute", "whole minutes", "admin", "--duration", "90s"),
 		Entry("an unknown role", `no role "root"`, "root", "--duration", "5m"),
 		Entry("no reason", "reason", "admin", "--duration", "5m"),
-		Entry("too long", "refused", "logs", "--duration", "2h", "--reason", "x"),
+		Entry("too long", "can last up to 1h", "logs", "--duration", "2h", "--reason", "x"),
+		Entry("another way than the role has", "cannot be had by access remote-proxy", "logs", "--duration", "5m", "--reason", "x", "--access", "remote-proxy"),
+		Entry("a role twice", "there twice", "logs", "logs", "--duration", "5m", "--reason", "x"),
+		Entry("one of several that is unknown", `no role "root"`, "logs", "root", "--duration", "5m", "--reason", "x"),
 	)
 
 	It("run a command with the grant that lasts longest, and print a credential for a shell", func() {
@@ -447,7 +495,7 @@ var _ = Describe("access commands", func() {
 		}
 		out, _, err := run(ctx, "exec", "logs", "--", "/bin/sh", "-c", `cat "$KUBECONFIG"; echo "$@"`, "sh", "--duration", "-h")
 		Expect(err).NotTo(HaveOccurred())
-		Expect(out).To(And(ContainSubstring("token: of-"+longest), HaveSuffix("--duration -h\n")))
+		Expect(out).To(And(ContainSubstring(`"token":"of-`+longest), HaveSuffix("--duration -h\n")))
 		_, notes, err := run(ctx, "exec", "logs", "--", "/bin/sh", "-c", "exit 9")
 		Expect(err).To(MatchError(&ExitError{Code: 9}))
 		Expect(notes).To(BeEmpty())
@@ -460,6 +508,44 @@ var _ = Describe("access commands", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(out).To(ContainSubstring("export AWS_ACCESS_KEY_ID='ASIA'\n"))
 		Expect(notes).To(MatchRegexp(`^The credential of traces ends at \d\d:\d\d\n$`))
+	})
+
+	It("run a command with several roles, and only if it can have them all", func() {
+		login()
+		ask := func(role string) {
+			GinkgoHelper()
+			_, _, err := run(ctx, "request", role, "--duration", "5m", "--reason", "x", "--access", "install")
+			Expect(err).NotTo(HaveOccurred())
+		}
+		ran := filepath.Join(GinkgoT().TempDir(), "ran")
+		_, _, err := run(ctx, "exec", "logs", "traces", "--", "touch", ran)
+		Expect(err).To(MatchError(And(ContainSubstring("the role logs now"), ContainSubstring("the role traces now"))))
+		ask("logs")
+		_, _, err = run(ctx, "exec", "logs", "traces", "--", "touch", ran)
+		Expect(err).To(MatchError(And(ContainSubstring("the role traces now"), Not(ContainSubstring("the role logs now")))))
+		Expect(held()).To(HaveExactElements(HaveField("State", broker.Approved)), "no credential was made of the other")
+		ask("traces")
+		broken = "traces"
+		_, _, err = run(ctx, "exec", "logs", "traces", "--", "touch", ran)
+		Expect(err).To(MatchError(ContainSubstring("role traces: ")))
+		Expect(ran).NotTo(BeAnExistingFile())
+		broken = ""
+		out, _, err := run(ctx, "exec", "logs", "traces", "--", "/bin/sh", "-c", `cat "$KUBECONFIG"; echo " $AWS_ACCESS_KEY_ID"`)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(out).To(And(ContainSubstring(`"current-context":"logs"`), HaveSuffix(" ASIA\n")))
+		_, _, err = run(ctx, "exec", "logs", "logs", "--", "true")
+		Expect(err).To(MatchError(ContainSubstring("there twice")))
+	})
+
+	It("work with a broker of v0.0.41, which has the same credentials and does not say what a grant opens", func() {
+		login()
+		wire.old = map[string]string{
+			"/access/grants": `[{"id":"g","role":"logs","state":"approved","access":"install","thisDevice":true,"changed":false,"ends":"2099-01-01T00:00:00Z"}]`,
+			"/credential":    `{"role":"logs","expires":"2099-01-01T00:00:00Z","kubernetes":{"cluster":"staging","server":"https://staging.example.com","token":"the-token"}}`,
+		}
+		out, _, err := run(ctx, "exec", "logs", "--", "/bin/sh", "-c", `cat "$KUBECONFIG"`)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(out).To(ContainSubstring(`"token":"the-token"`))
 	})
 
 	It("give no credential of a request that waits", func() {

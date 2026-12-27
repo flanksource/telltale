@@ -3,7 +3,6 @@ package access
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -98,6 +97,8 @@ type rules struct {
 	// permitsGrants is whether a rule permits an action of a grant, so that
 	// what no rule permits is refused.
 	permitsGrants bool
+	// permitsRequests is the same for requests.
+	permitsRequests bool
 }
 
 // load reads a Cedar document. Its actions must be ones that exist: a mistyped
@@ -137,6 +138,7 @@ func describe(policies *cedar.Policies, only string) (rules, error) {
 			found.requests = append(found.requests, scope.ID)
 		}
 		found.permitsGrants = found.permitsGrants || scope.Permit && grants
+		found.permitsRequests = found.permitsRequests || scope.Permit && requests
 	}
 	return found, nil
 }
@@ -153,9 +155,4 @@ func knownAction(action, only string) error {
 		return fmt.Errorf("action %q never happens in a role on %s", action, only)
 	}
 	return nil
-}
-
-func isHTTPS(value string) bool {
-	u, err := url.Parse(value)
-	return err == nil && u.Scheme == "https" && u.Host != ""
 }

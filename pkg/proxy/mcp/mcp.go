@@ -45,6 +45,9 @@ type Options struct {
 	// Find is the EgressPolicy of a name, or nil without one. It is asked for
 	// each request, so a policy counts from the moment it is there.
 	Find func(ctx context.Context, name string) (*policy.EgressPolicy, error)
+	// Server is one that no EgressPolicy describes, or nil without one of that name.
+	// Where it is set, Find and Policies are not used.
+	Server func(ctx context.Context, name string) (*Server, error)
 	// Policies are the deployment's own rules, for every server. A server's
 	// policy adds to them, and cannot permit what they forbid.
 	Policies *cedar.Policies
@@ -62,6 +65,14 @@ type Options struct {
 	// Transport reaches the servers. It must not follow redirects.
 	Transport http.RoundTripper
 	Log       func(Entry)
+}
+
+// Server is what a gateway needs of one. Its tools are the actions mcp:<tool>.
+type Server struct {
+	URL        string
+	Credential string
+	Policies   *cedar.Policies
+	Transform  policy.Transform
 }
 
 // Entry is one line of the log: a decision, and then its result. It never
@@ -85,7 +96,9 @@ type Gateway struct{ Options }
 
 // upstream is the server a request is for.
 type upstream struct {
-	name       string
+	name string
+	// actions is what comes before the name of a tool in its action.
+	actions    string
 	url        *url.URL
 	credential string
 	policies   *cedar.Policies
@@ -95,7 +108,7 @@ type upstream struct {
 
 // New is a gateway to the servers of the policies it finds.
 func New(options Options) (*Gateway, error) {
-	if options.Find == nil || options.Policies == nil || options.Credential == nil || options.Verify == nil || options.Transport == nil || options.Log == nil {
+	if options.Server == nil && (options.Find == nil || options.Policies == nil) || options.Credential == nil || options.Verify == nil || options.Transport == nil || options.Log == nil {
 		return nil, errors.New("an MCP gateway needs a way to find policies and credentials, policies of its own, a verifier, a transport and a log")
 	}
 	return &Gateway{options}, nil
@@ -106,6 +119,23 @@ func New(options Options) (*Gateway, error) {
 func (g *Gateway) find(ctx context.Context, name string) (upstream, error) {
 	broken := func(err error) error {
 		return &failure{refusal: refuse(http.StatusInternalServerError, codeInvalid, "the policy of %s cannot be used; see the gateway's log", name), cause: fmt.Sprintf("the policy of %s: %s", name, err)}
+	}
+	if g.Server != nil {
+		found, err := g.Server(ctx, name)
+		if err != nil {
+			return upstream{}, broken(err)
+		}
+		if found == nil {
+			return upstream{}, errNoServer
+		}
+		to, err := url.Parse(found.URL)
+		if err != nil {
+			return upstream{}, broken(err)
+		}
+		if found.Transform != (policy.Transform{}) && g.Transform == nil {
+			return upstream{}, broken(errors.New("it has transforms, which this gateway is not set up for"))
+		}
+		return upstream{name: name, actions: "mcp:", url: to, credential: found.Credential, policies: found.Policies, transform: found.Transform}, nil
 	}
 	found, err := g.Find(ctx, name)
 	if err != nil {
@@ -132,7 +162,7 @@ func (g *Gateway) find(ctx context.Context, name string) (upstream, error) {
 	if err != nil {
 		return upstream{}, broken(err)
 	}
-	server := upstream{name: name, url: to, credential: found.Spec.MCP.Credential, policies: policies}
+	server := upstream{name: name, actions: name + "/", url: to, credential: found.Spec.MCP.Credential, policies: policies}
 	if found.Spec.Transform != nil {
 		if server.transform = *found.Spec.Transform; g.Transform == nil {
 			return upstream{}, broken(errors.New("it has transforms, which this gateway is not set up for"))
@@ -140,6 +170,10 @@ func (g *Gateway) find(ctx context.Context, name string) (upstream, error) {
 	}
 	return server, nil
 }
+
+// connect is the action of using a server at all. A tool of that name would be
+// mcp:connect too where the actions of tools start with mcp:, so it is refused.
+const connect = "mcp:connect"
 
 var errNoServer = refuse(http.StatusNotFound, codeInvalid, "there is no MCP server at this address")
 
@@ -194,7 +228,7 @@ func (g *Gateway) judge(r *http.Request, entry *Entry) (to upstream, m message, 
 	}
 	to.caller = caller
 	policies := to.asks(entry)
-	if !policies.permit("mcp:connect") {
+	if !policies.permit(connect) {
 		return to, m, refuse(http.StatusForbidden, codeForbidden, "no policy permits this caller to use %s", to.name)
 	}
 	if err := m.known(); err != nil {
@@ -208,7 +242,10 @@ func (g *Gateway) judge(r *http.Request, entry *Entry) (to upstream, m message, 
 	if entry.Tool = m.tool; asked != m.tool {
 		entry.Asked = asked
 	}
-	if m.method == callTool && !policies.permit(to.name+"/"+m.tool) {
+	if m.method == callTool && to.actions+m.tool == connect {
+		return to, m, refuse(http.StatusOK, codeForbidden, "no policy can be about a tool called %s", m.tool)
+	}
+	if m.method == callTool && !policies.permit(to.actions+m.tool) {
 		// With 200, so that a client shows its model the reason: many take any
 		// other status for a broken connection.
 		return to, m, refuse(http.StatusOK, codeForbidden, "no policy permits this caller to call %s", m.tool)
@@ -251,7 +288,7 @@ func (g *Gateway) Permits(ctx context.Context, caller *identity.Caller, name str
 		return false, cause(err)
 	}
 	to.caller = caller
-	return to.asks(&Entry{}).permit("mcp:connect"), nil
+	return to.asks(&Entry{}).permit(connect), nil
 }
 
 // cause is what the log has of an error, in place of what a caller is told.
@@ -290,7 +327,7 @@ func (u upstream) asks(entry *Entry) asking {
 // the rules that refused, or all that together permitted.
 func (a asking) permit(action string) bool {
 	uid := cedargo.NewEntityUID("Action", cedargo.String(action))
-	if strings.HasPrefix(action, a.to.name+"/") {
+	if action != connect {
 		a.entities[uid] = cedargo.Entity{UID: uid, Parents: cedargo.NewEntityUIDSet(cedargo.NewEntityUID("Action", cedargo.String(a.to.name)), cedargo.NewEntityUID("Action", endpoint.Call))}
 	}
 	decision := a.to.policies.Decide(a.entities, cedargo.Request{Principal: a.principal, Action: uid, Resource: cedargo.NewEntityUID("Server", cedargo.String(a.to.name)), Context: a.context})
@@ -388,7 +425,7 @@ func (g *Gateway) send(w http.ResponseWriter, r *http.Request, entry Entry, to u
 			g.Log(entry)
 		}
 	default:
-		relay(w, response.Body)
+		Relay(w, response.Body)
 	}
 }
 

@@ -2,7 +2,7 @@
 
 A Worker that decides who gets access, and for how long. People sign in with Google from [`telltale access login`](../docs/access-proxy/setup.md), and workloads send the token that their platform signed. The broker checks each request against its [access policies](../docs/access-policies.md) and records every step.
 
-It has no passkeys yet, so a role with the approval `self-2fa` or `two-man` stays requested until it expires after 30 minutes. It makes credentials for `aws`, `kubernetes` and `github.app` roles, for grants with the access `install`. Other targets and ways of access are granted, but nothing can be opened with the grant.
+It has no passkeys yet, so a role with the approval `self-2fa` or `two-man` stays requested until it expires after 30 minutes. For grants with the access `install`, it makes credentials for `aws`, `kubernetes`, `github.app`, `gcp.serviceAccount` and `oidc` roles. For `remote-proxy`, it signs tokens for the [access gateway](#the-access-gateway), which opens `anthropic`, `openai`, `cloudflare`, `mcp` and `http` roles. Other targets and ways of access are granted, but nothing can be opened with the grant.
 
 :warning: Whoever can deploy this Worker, or change its variables and secrets, can give themselves any role. Run it in a Cloudflare account of its own, with few administrators and an alert on every deployment. It should share nothing with the other gateways.
 
@@ -21,6 +21,8 @@ A release holds `access.js`, `access.wasm` and `access.sql`, and for transforms 
 | `OTHER_SIGNING_KEY` | Optional. A second key to publish, while one [replaces the other](#replacing-the-signing-key) |
 | `CLUSTERS` | Needed by `kubernetes` roles with the access `install`. Where each cluster is, by its name in the policies |
 | `GITHUB_APPS` | Needed by `github.app` roles with the access `install`. The [GitHub Apps](../docs/access-proxy/github.md#trust-the-broker) by the name that roles give as `credential`. `key` names the secret with the App's private key: a binding, or an `op://` reference |
+| `GCP_PROVIDER` | Needed by `gcp.serviceAccount` roles with the access `install`. The [provider that trusts the broker](../docs/access-proxy/gcp.md#trust-the-broker) |
+| `GATEWAY` | Needed by roles with the access `remote-proxy`. The address of the [access gateway](#the-access-gateway) |
 | `GOOGLE_GROUPS` | Needed by policies that name Google groups. The [service account that reads them](../docs/access-proxy/gcp.md#look-up-peoples-groups), and the provider that trusts the broker |
 | `ISSUERS` | Optional. Who signs the tokens of workloads, as for the MCP gateway. The `audience` is the broker's address |
 | `TRANSFORMS` | Needed by policies with transforms. The broker does not start until they compile there. A service binding to the Worker with `transform.js`, with the entrypoint `Transforms` |
@@ -43,8 +45,10 @@ A release holds `access.js`, `access.wasm` and `access.sql`, and for transforms 
     "staging": {"server": "https://staging.example.com:6443", "ca": "-----BEGIN CERTIFICATE-----\n…"}
   },
   "GITHUB_APPS": {
-    "runner-app": {"client_id": "Iv1.example", "installation_id": 12345, "key": "RUNNER_APP_KEY"}
+    "review-app": {"client_id": "Iv1.example", "installation_id": 12345, "key": "REVIEW_APP_KEY"}
   },
+  "GCP_PROVIDER": "projects/123456789012/locations/global/workloadIdentityPools/telltale/providers/broker",
+  "GATEWAY": "https://access-gateway.example.com",
   "GOOGLE_GROUPS": {
     "account": "group-reader@example-prod.iam.gserviceaccount.com",
     "provider": "projects/123456789012/locations/global/workloadIdentityPools/telltale/providers/broker"
@@ -59,6 +63,39 @@ Leave `ca` out if the certificate of the cluster is a public one. Make a signing
 `GET /health` answers 200 once the policies hold, their transforms compile, the tables are there and the sign-in provider can be reached.
 
 Run `access.sql` again when you deploy a new release: the broker needs every table that is in it.
+
+The broker does not start while a policy has a role with `install` that these bindings cannot open.
+
+## The access gateway
+
+A second Worker, which holds the secrets that the broker must not have. It trusts the broker's tokens alone. For each request at `/<role>/…` it checks that the token is for this role, that the role covers the request, and that the [rules](../docs/access-proxy/rules.md#proxy-request-actions) of the policy and the role allow it. Then it adds the secret.
+
+A release holds `access-gateway.js` and `access-gateway.wasm`. Deploy them as you do the broker, with the same `policies.yaml`. The gateway needs no database.
+
+| Binding | Contents |
+| --- | --- |
+| `BROKER` | The address of the broker, as in its `SIGN_IN` |
+| `GATEWAY` | The gateway's own address, the same as the broker's `GATEWAY` |
+| `CREDENTIALS` | Each credential by its name in the policies, as for the [MCP gateway](MCP.md#deploying): the only `origin` it may go to, the binding that holds the `secret`, and a `header` where it is not a bearer token. A key for Anthropic goes in `X-Api-Key` by itself |
+| `TRANSFORMS` | Needed by policies with transforms on requests. The same binding as the broker's |
+| `RATE_LIMIT` | Optional, as for the broker |
+
+```json
+{
+  "BROKER": "https://access.example.com",
+  "GATEWAY": "https://access-gateway.example.com",
+  "CREDENTIALS": {
+    "writing-key": {"origin": "https://api.anthropic.com", "secret": "ANTHROPIC_KEY"},
+    "billing": {"origin": "https://billing.example.com", "secret": "BILLING_KEY", "header": "X-Billing-Key"}
+  }
+}
+```
+
+- **Deploy the broker and the gateway together** when a policy changes. The gateway refuses a token for a role that is another there, until both have the same policies.
+- **The gateway does not ask the broker about each request.** A token is good for up to 15 minutes, which is how long access can outlast a revoked grant.
+- **It answers 500 to everything** while a role with `remote-proxy` lacks its credential, or its rules do not hold. The log says why.
+
+`GET /health` answers 200 once each secret has a value and the broker's keys can be read. It tries no secret.
 
 ## Revoking
 
@@ -95,6 +132,6 @@ If a key may have leaked, replace it at once and leave the old one out. Credenti
 - **Only telltale's command line can sign in**, for 12 hours, with an email that the provider has verified.
 - **No step happens without a record of it.** The database refuses to change or delete a row of `access_events`.
 - **Groups are looked up each time** that a person asks, so leaving one counts at once. If Google, the database or the keys of an issuer cannot be read, nobody gets in: the answer is 503, and 401 only where the token itself is not good. Without `GOOGLE_GROUPS`, a group in a policy matches nobody from Google.
-- **The broker asks AWS itself**, so that nobody can leave out the limits of their role. A credential is over within 15 minutes, which is how long one can outlast a revoked grant. The exception is a GitHub App's token: GitHub ends it after an hour and has none that is shorter.
+- **The broker asks AWS itself**, so that nobody can leave out the limits of their role. A credential is over within 15 minutes, which is how long one can outlast a revoked grant. The exception is a GitHub App's token: GitHub ends it after an hour and has none that is shorter. A service that swaps an `oidc` token decides on its own lifetime too.
 
 The log has a line for each sign-in and each request, with the caller and the outcome, and never a token.

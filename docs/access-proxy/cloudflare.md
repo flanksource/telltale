@@ -26,7 +26,7 @@ Validation prints the policy. Compare these fields from the role summary.
 
 ### Use the role
 
-The job exchanges the token that GitHub signs for it for one from the broker, then runs Wrangler with the gateway's address and that token.
+The job [exchanges the token](/access-proxy/setup#give-a-ci-job-access) that GitHub signs for it for one from the broker. It then runs Wrangler with `CLOUDFLARE_API_BASE_URL` set to the address that it got and `/client/v4`, and with the token in `CLOUDFLARE_API_TOKEN`. For a person, `telltale access exec` sets both.
 
 1. **Identify the job.** The policy matches `github-actions` and `repo:example/storefront:ref:refs/heads/main`. A job on a feature branch has a different subject and is refused. So is a job in `example/docs`.
 2. **Check the destination.** The gateway adds the API token stored as `migrations`, for this account alone. The role has only `d1:write`, so the job cannot deploy a Worker. It can write to every database in the account.

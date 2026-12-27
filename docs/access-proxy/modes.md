@@ -1,6 +1,6 @@
 # Approval and delivery modes
 
-Approval controls who must agree to a grant. Delivery controls where the credential goes. The example below uses five roles so you can compare both choices in one review. Of these, only `install`, `auto` and `self` are available yet: see [what works today](/access-proxy/concepts#what-works-today).
+Approval controls who must agree to a grant. Delivery controls where the credential goes. The example below uses five roles so you can compare both choices in one review. Not all of them are available yet: see [what works today](/access-proxy/concepts#what-works-today).
 
 ## Delivery
 

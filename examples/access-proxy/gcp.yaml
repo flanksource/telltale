@@ -14,7 +14,7 @@ spec:
           scopes: [https://www.googleapis.com/auth/bigquery.readonly]
       approval: self
       maxDuration: 1h
-      access: [install-auto]
+      access: [install, install-auto]
     - name: project-admin
       gcp:
         project: example-prod

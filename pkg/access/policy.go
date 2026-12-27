@@ -14,12 +14,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
@@ -65,8 +65,8 @@ type Role struct {
 	Approvers  []policy.Principal `json:"approvers,omitempty" clicky:"title=Approvers,desc=Who can approve a two-man role or is told of an emergency"`
 	// Access are the ways the role can reach a tool, the default first. A
 	// target that elevates somebody's own account has none.
-	Access      []Access `json:"access,omitempty" clicky:"title=Access,desc=How the credential reaches tools with the default first"`
-	MaxDuration string   `json:"maxDuration,omitempty" clicky:"title=Maximum duration,desc=Longest a grant can last such as 1h; required unless approval is auto"`
+	Access      []credential.Access `json:"access,omitempty" clicky:"title=Access,desc=How the credential reaches tools with the default first"`
+	MaxDuration string              `json:"maxDuration,omitempty" clicky:"title=Maximum duration,desc=Longest a grant can last such as 1h; required unless approval is auto"`
 	// Emergency is break-glass: it starts at once, tells every approver, and
 	// needs a review afterwards.
 	Emergency bool `json:"emergency,omitempty" clicky:"title=Emergency,desc=Break-glass: starts at once and tells every approver"`
@@ -103,45 +103,12 @@ const (
 
 func (Approval) JSONSchema() map[string]any { return enum(Auto, Self, SelfTwoFactor, TwoMan) }
 
-// Access is how a credential reaches a tool.
-type Access string
-
-const (
-	// RemoteProxy adds it in a gateway: it is never on the laptop.
-	RemoteProxy Access = "remote-proxy"
-	// LocalProxy adds it in the laptop's agent, which keeps it in memory.
-	LocalProxy Access = "local-proxy"
-	// Install gives it to one command that asks.
-	Install Access = "install"
-	// InstallAuto keeps it in the tools' own helpers while the grant lives.
-	InstallAuto Access = "install-auto"
-)
-
-func (Access) JSONSchema() map[string]any {
-	return enum(RemoteProxy, LocalProxy, Install, InstallAuto)
-}
-
-// Proxied reports whether telltale sees each request made this way, and so can
-// apply rules to it.
-func (a Access) Proxied() bool { return a == RemoteProxy || a == LocalProxy }
-
 func enum[T ~string](values ...T) map[string]any {
 	names := make([]any, 0, len(values))
 	for _, value := range values {
 		names = append(names, string(value))
 	}
 	return map[string]any{"type": "string", "enum": names}
-}
-
-func known[T ~string](field string, value T, values ...T) error {
-	var names []string
-	for _, candidate := range values {
-		if value == candidate {
-			return nil
-		}
-		names = append(names, string(candidate))
-	}
-	return fmt.Errorf("%s %q is not one of %s", field, value, strings.Join(names, ", "))
 }
 
 // Duration is the longest a grant can last, or zero when the role sets none.

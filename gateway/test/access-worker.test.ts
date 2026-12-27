@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 
 const at = (path: string) => new URL(path, import.meta.url);
 const address = "https://access.example.com";
+const gateway = "https://access-gateway.example.com";
 const client = `${address}/access/cli`;
 const redirect = "http://127.0.0.1:53682/callback";
 const google = "https://accounts.google.com";
@@ -31,6 +32,9 @@ spec:
     - {name: admin, kubernetes: {cluster: staging, clusterRole: cluster-admin}, privileged: true, approval: self-2fa, maxDuration: 1h, access: [local-proxy]}
     - {name: inspect, kubernetes: {cluster: staging, clusterRole: view}, approval: self, maxDuration: 1h, access: [install]}
     - {name: inventory, aws: {role: "arn:aws:iam::123456789012:role/inventory", region: eu-west-1}, approval: self, maxDuration: 1h, access: [install]}
+    - {name: review, github: {app: {credential: deploy-app, repositories: [storefront], permissions: {contents: read}}}, approval: self, maxDuration: 1h, access: [install]}
+    - {name: azure, oidc: {audience: "api://AzureADTokenExchange", exchange: {url: "https://login.example.com/token", grant: client-credentials, clientId: app}}, approval: self, maxDuration: 1h, access: [install]}
+    - {name: reporting, gcp: {serviceAccount: {email: reporting@acme.iam.gserviceaccount.com, scopes: ["https://www.googleapis.com/auth/bigquery.readonly"]}}, approval: self, maxDuration: 1h, access: [install]}
 ---
 apiVersion: telltale.flanksource.com/v1alpha1
 kind: AccessPolicy
@@ -41,6 +45,9 @@ spec:
   roles:
     - {name: models, openai: {credential: a, models: [b]}, approval: auto, maxDuration: 1h, access: [remote-proxy]}
     - {name: runners, github: {app: {credential: runner-app, repositories: [app], permissions: {administration: write, metadata: read}}}, privileged: true, approval: auto, maxDuration: 1h, access: [install]}
+    - {name: claude, anthropic: {credential: claude, models: ["claude-*"]}, approval: auto, maxDuration: 1h, access: [remote-proxy]}
+    - {name: invoices, http: {credential: billing, url: "https://billing.example.com/api", methods: [GET], paths: [/v2/**]}, approval: auto, maxDuration: 1h, access: [remote-proxy]}
+    - {name: docs, mcp: {url: "https://docs.example.com/mcp", credential: docs, tools: [search]}, approval: auto, maxDuration: 1h, access: [remote-proxy]}
 ---
 apiVersion: telltale.flanksource.com/v1alpha1
 kind: AccessPolicy
@@ -51,7 +58,7 @@ spec:
 `;
 const workloads = "projects/1/locations/global/workloadIdentityPools/telltale/providers/broker";
 const groups = JSON.stringify({ account: "groups@acme.iam.gserviceaccount.com", provider: workloads });
-const apps = JSON.stringify({ "runner-app": { client_id: "Iv1.example", installation_id: 7, key: "RUNNER_APP_KEY" } });
+const apps = JSON.stringify({ "deploy-app": { client_id: "1234", installation_id: 5678, key: "DEPLOY_APP_KEY" }, "runner-app": { client_id: "Iv1.example", installation_id: 7, key: "RUNNER_APP_KEY" } });
 const clusters = JSON.stringify({ staging: { server: "https://staging.acme.com:6443" } });
 
 let miniflare: Miniflare;
@@ -88,11 +95,22 @@ async function outside(request: Request): Promise<Response> {
       return Response.json({ token: "ghs_1", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
     case "https://sts.googleapis.com/v1/token": {
       const { subjectToken } = (await request.json()) as { subjectToken: string };
-      expect(verified(subjectToken)).toMatchObject({ iss: address, sub: "service:groups", aud: `https://iam.googleapis.com/${workloads}` });
+      expect(verified(subjectToken)).toMatchObject({ iss: address, sub: expect.stringMatching(/^(service:groups|role:reporting:ada@acme.com)$/), aud: `https://iam.googleapis.com/${workloads}` });
       return Response.json({ access_token: "federated" });
     }
     case "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/groups@acme.iam.gserviceaccount.com:generateAccessToken":
       return Response.json({ accessToken: "reads-groups" });
+    case "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/reporting@acme.iam.gserviceaccount.com:generateAccessToken":
+      return Response.json({ accessToken: "reports" });
+    case "https://api.github.com/app/installations/5678/access_tokens": {
+      const [head, claims, signature] = request.headers.get("authorization")!.replace("Bearer ", "").split(".");
+      expect(createVerify("RSA-SHA256").update(`${head}.${claims}`).verify(appKeys.publicKey, signature, "base64url")).toBe(true);
+      expect(await request.json()).toEqual({ repositories: ["storefront"], permissions: { contents: "read" } });
+      return Response.json({ token: "ghs_x", expires_at: new Date(Date.now() + 3600_000).toISOString() }, { status: 201 });
+    }
+    case "https://login.example.com/token":
+      expect(verified(new URLSearchParams(await request.text()).get("client_assertion")!)).toMatchObject({ sub: "role:azure:ada@acme.com", aud: "api://AzureADTokenExchange" });
+      return Response.json({ access_token: "swapped", expires_in: 3600 });
   }
   if (request.url.startsWith("https://cloudidentity.googleapis.com/") && memberships) return Response.json({ memberships: memberships.map((id) => ({ groupKey: { id } })) });
   return new Response(null, { status: 404 });
@@ -120,8 +138,11 @@ const worker = (bindings: Record<string, string> = {}, documents = policies): Wo
     SIGNING_KEY: pem(brokerKeys),
     CLUSTERS: clusters,
     GITHUB_APPS: apps,
+    DEPLOY_APP_KEY: pem(appKeys),
     // As GitHub gives it out, in PKCS #1.
     RUNNER_APP_KEY: appKeys.privateKey.export({ type: "pkcs1", format: "pem" }) as string,
+    GCP_PROVIDER: workloads,
+    GATEWAY: gateway,
     ...bindings,
   },
   d1Databases: { DB: "access" },
@@ -203,7 +224,8 @@ it("is healthy", async () => {
 it("signs a person in on their device, and keeps their grants", async () => {
   const { access_token: token, refresh_token } = await signIn();
   const roles = await (await call("GET", "/access/roles", token)).json();
-  expect(roles.map(({ role }: { role: string }) => role)).toEqual(["logs", "admin", "inspect", "inventory"]);
+  expect(roles.map(({ role }: { role: string }) => role)).toEqual(["logs", "admin", "inspect", "inventory", "review", "azure", "reporting"]);
+  expect(roles.map(({ opens }: { opens?: string[] }) => opens ?? [])).toEqual([[], [], ["install"], ["install"], ["install"], ["install"], ["install"]]);
 
   const wish = { policy: "staging", role: "logs", reason: "OPS-1", minutes: 20 };
   const made = await (await call("POST", "/access/grants", token, { body: wish })).json();
@@ -244,6 +266,9 @@ it("gives a credential of its own making to who has a role, and none once it is 
   expect(assumed.get("RoleArn")).toBe("arn:aws:iam::123456789012:role/inventory");
   expect(verified(assumed.get("WebIdentityToken")!)).toMatchObject({ sub: "role:inventory:ada@acme.com", aud: "sts.amazonaws.com" });
   expect((await credential("logs")).response.status).toBe(403);
+  for (const [role, type, token] of [["review", "github", "ghs_x"], ["azure", "oidc", "swapped"], ["reporting", "gcp", "reports"]]) {
+    expect((await credential(role)).made).toMatchObject({ role, [type]: { token } });
+  }
 });
 
 it("gives a workload the token of a GitHub App, for the token that its platform signed", async () => {
@@ -258,7 +283,7 @@ it("gives a workload the token of a GitHub App, for the token that its platform 
   expect(state).toBe("approved");
   const answer = await job(`/access/grants/${id}/credential`);
   const made = await answer.json();
-  expect([answer.status, answer.headers.get("cache-control"), made]).toEqual([200, "no-store", { role: "runners", expires: made.expires, github: { token: "ghs_1" } }]);
+  expect([answer.status, answer.headers.get("cache-control"), made]).toEqual([200, "no-store", { role: "runners", expires: made.expires, github: { token: "ghs_1", ends: made.github.ends } }]);
   expect(Date.parse(made.expires) - Date.now()).toBeLessThanOrEqual(900_000);
   expect(installed).toEqual({ agent: "telltale", app: "Iv1.example", wish: { repositories: ["app"], permissions: { administration: "write", metadata: "read" } } });
   expect((await job(`/access/grants/${id}/credential`)).status).toBe(200);
@@ -387,6 +412,106 @@ it("knows a workload by the token that its platform signed", async () => {
   expect((await send(rs256(claims, googleKeys))).status).toBe(401);
 });
 
+const main = { iss: github, aud: address, sub: "repo:acme/app:ref:refs/heads/main", repository_owner_id: "1" };
+
+/** What the broker gives a workload for a role that the gateway opens. */
+async function pass(role: "claude" | "invoices" | "docs"): Promise<{ address: string; token: string }> {
+  const headers = { authorization: `Bearer ${rs256(main, githubKeys)}`, "content-type": "application/json" };
+  const { id } = await (await ask("/access/grants", { method: "POST", headers, body: JSON.stringify({ policy: "ci", role, minutes: 5 }) })).json();
+  const made = await (await ask(`/access/grants/${id}/credential`, { method: "POST", headers })).json();
+  const type = { claude: "anthropic", invoices: "http", docs: "mcp" }[role];
+  expect(made).toMatchObject({ role, [type]: { address: `${gateway}/${role}` } });
+  return made[type];
+}
+
+let sent: { url: string; key: string | null; bearer: string | null; body: string } | undefined;
+
+async function upstream(request: Request): Promise<Response> {
+  if (request.url === `${address}/.well-known/openid-configuration`) return Response.json({ issuer: address, jwks_uri: `${address}/.well-known/jwks.json` });
+  if (request.url === `${address}/.well-known/jwks.json`) return Response.json(await (await ask("/.well-known/jwks.json")).json());
+  sent = { url: request.url, key: request.headers.get("x-api-key"), bearer: request.headers.get("authorization"), body: await request.text() };
+  if (request.url.startsWith("https://api.anthropic.com/")) return new Response("event: message_start\ndata: {}\n\n", { headers: { "content-type": "text/event-stream" } });
+  return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+}
+
+const held = {
+  a: { origin: "https://api.openai.com", secret: "HELD" },
+  claude: { origin: "https://api.anthropic.com", secret: "HELD" },
+  billing: { origin: "https://billing.example.com", secret: "HELD" },
+  docs: { origin: "https://docs.example.com", secret: "HELD" },
+};
+
+async function withGateway(run: (go: (path: string, init?: RequestInit) => ReturnType<typeof fetch>) => Promise<void>, bindings: Record<string, string> = {}, documents = policies) {
+  const running = new Miniflare({
+    modules: [
+      { type: "ESModule", path: "access-gateway.js", contents: readFileSync(at("../dist/access-gateway.js"), "utf8") },
+      { type: "CompiledWasm", path: "access-gateway.wasm", contents: readFileSync(at("../dist/access-gateway.wasm")) },
+      { type: "Text", path: "policies.yaml", contents: documents },
+    ],
+    compatibilityDate: "2026-07-01",
+    bindings: { BROKER: address, GATEWAY: gateway, CREDENTIALS: JSON.stringify(held), HELD: "the-secret", ...bindings },
+    outboundService: upstream,
+  });
+  sent = undefined;
+  try {
+    await run(async (path, init) => fetch(new URL(path, await running.ready), init));
+  } finally {
+    await running.dispose();
+  }
+}
+
+it("opens what the broker granted through the gateway, which alone has the secret", () =>
+  withGateway(async (go) => {
+    expect(await (await go("/health")).json()).toEqual({ ok: true });
+
+    const claude = await pass("claude");
+    const body = JSON.stringify({ model: "claude-opus-5-6", messages: [] });
+    for (const headers of [{ authorization: `Bearer ${claude.token}` }, { "x-api-key": claude.token }] as Record<string, string>[]) {
+      const answer = await go("/claude/v1/messages", { method: "POST", headers, body });
+      expect([answer.status, answer.headers.get("content-type"), await answer.text()]).toEqual([200, "text/event-stream", "event: message_start\ndata: {}\n\n"]);
+      expect(sent).toEqual({ url: "https://api.anthropic.com/v1/messages", key: "the-secret", bearer: null, body });
+    }
+
+    const invoices = { headers: { authorization: `Bearer ${(await pass("invoices")).token}` } };
+    expect((await go("/invoices/v2/7?page=2", invoices)).status).toBe(200);
+    expect(sent).toEqual({ url: "https://billing.example.com/api/v2/7?page=2", key: null, bearer: "Bearer the-secret", body: "" });
+
+    const docs = { authorization: `Bearer ${(await pass("docs")).token}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
+    const use = (name: string) => go("/docs/mcp", { method: "POST", headers: docs, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }) });
+    expect(await (await use("search")).json()).toMatchObject({ result: {} });
+    expect(sent!.url).toBe("https://docs.example.com/mcp");
+
+    sent = undefined;
+    expect(await (await use("delete")).json()).toMatchObject({ error: {} });
+    expect((await go("/claude/v1/messages", { method: "POST", headers: { "x-api-key": claude.token }, body: JSON.stringify({ model: "other" }) })).status).toBe(403);
+    expect((await go("/invoices/v1/7", invoices)).status).toBe(403);
+    expect((await go("/claude/v2/7", invoices)).status).toBe(403);
+    for (const token of ["", "x", rs256({ iss: address, aud: gateway, sub: "1" }, googleKeys)]) {
+      expect((await go("/invoices/v2/7", { headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
+    }
+    expect(sent).toBeUndefined();
+  }));
+
+it("does not open a role that is another at the gateway", async () => {
+  const { token } = await pass("invoices");
+  await withGateway(async (go) => {
+    expect((await go("/invoices/v2/7", { headers: { authorization: `Bearer ${token}` } })).status).toBe(403);
+    expect(sent).toBeUndefined();
+  }, {}, policies.replace("paths: [/v2/**]", "paths: [/**]"));
+});
+
+it.each([
+  ["a credential that nobody described", { CREDENTIALS: JSON.stringify({ ...held, docs: undefined }) }, policies],
+  ["a policy that does not hold", {}, policies.replace("privileged: true, ", "")],
+  ["transforms that nothing can run", {}, policies.replace("{name: invoices, ", "{name: invoices, transform: {request: request}, ")],
+])("starts the gateway only with settings that hold: %s", async (_, bindings, documents) => {
+  const { token } = await pass("claude");
+  await withGateway(async (go) => {
+    expect((await go("/claude/v1/models", { headers: { "x-api-key": token } })).status).toBe(500);
+    expect(sent).toBeUndefined();
+  }, bindings, documents);
+});
+
 it("does not start the program for who cannot be known", async () => {
   for (const authorization of ["", "Bearer x", "DPoP telltale_access_short", `Bearer ${rs256({ iss: "https://evil.example.com" }, githubKeys)}`]) {
     const response = await ask("/access/grants", { headers: { authorization } });
@@ -407,6 +532,10 @@ it.each([
   ["no key to sign with", { SIGNING_KEY: "" }, policies, 500],
   ["two keys that are one", { OTHER_SIGNING_KEY: pem(brokerKeys) }, policies, 500],
   ["a cluster that nobody described", { CLUSTERS: "{}" }, policies, 500],
+  ["a GitHub App that nobody described", { GITHUB_APPS: "{}" }, policies, 500],
+  ["nobody in Google Cloud who trusts the broker", { GCP_PROVIDER: "" }, policies, 500],
+  ["a gateway that is not at an address of its own", { GATEWAY: "https://access-gateway.example.com/x" }, policies, 500],
+  ["a token for the gateway by another way", {}, policies.replace("api://AzureADTokenExchange", gateway), 500],
   ["groups of no account", { GOOGLE_GROUPS: JSON.stringify({ account: "ada@acme.com", provider: workloads }) }, policies, 500],
   ["transforms that nothing can compile", {}, transforming("grant"), 500],
   ["one role name in two policies", {}, policies.replace("name: models", "name: logs"), 500],
