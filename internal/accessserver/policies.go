@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -227,7 +228,12 @@ func (p *policies) report(ctx context.Context, kind schema.GroupVersionResource,
 		return
 	}
 	entry := event{Event: "policy", Kind: kind.Resource, Name: object.GetName(), Ready: refused == nil, Reason: condition["message"].(string)}
-	if _, err := p.resources.Resource(kind).Namespace(p.namespace).UpdateStatus(ctx, changed, metav1.UpdateOptions{}); err != nil {
+	_, err := p.resources.Resource(kind).Namespace(p.namespace).UpdateStatus(ctx, changed, metav1.UpdateOptions{})
+	// Somebody changed or removed it since, which is about to be looked at.
+	if apierrors.IsConflict(err) || apierrors.IsNotFound(err) {
+		return
+	}
+	if err != nil {
 		entry.Error = "write its status: " + err.Error()
 	}
 	p.log(entry)
