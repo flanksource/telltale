@@ -84,6 +84,26 @@ Apply the CRDs from `telltale access policies crd` and `telltale vault policy cr
 
 A policy that does not hold grants nothing until it is fixed, and `kubectl get accesspolicies` says why. Where two have a role or a secret of the same name, the older one keeps it.
 
+### Make its keys and clients
+
+These commands run on your own machine, and you confirm each in your browser. They need [SOPS](https://getsops.io) with a `.sops.yaml` that covers the file, and for Cloud KMS `gcloud auth application-default login`.
+
+```sh
+telltale access signing-key create --secret-file secrets.enc.yaml --secret-name telltale-access --secret-namespace telltale-access
+
+telltale access oauth-client create google --project acme-prod --name "Access broker" \
+  --redirect https://access.example.com/callback --secret-file secrets.enc.yaml
+
+telltale access github-app create --organization acme --name acme-runners --homepage https://acme.example.com \
+  --repository storefront --permission administration=write --permission metadata=read \
+  --key-ring projects/acme-prod/locations/europe-west1/keyRings/telltale-access > build-runners.yaml
+```
+
+- `github-app create` shows its steps, and does them with `--apply`. It moves the App's key into an HSM, where nobody can read it again, and prints the `VaultPolicy`. If the key is ever lost, delete the App and make it again.
+- `oauth-client create google` opens a Chrome window, where you sign in to Google. It fills in the form, since Google has no API for this. Google may change the page, or refuse the sign-in in a window that a tool controls. Then make the client yourself, and add its secret with `sops`.
+
+### Health
+
 `GET /health` needs the sign-in provider too. Use it to see whether a new broker can start, and not to restart one that runs: workloads do not need the provider.
 
 :warning: Whoever can change these resources, or run a pod with the broker's service account, can give themselves any role. Let only your deployment tool change them.
