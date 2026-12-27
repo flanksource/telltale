@@ -33,10 +33,11 @@ The broker is an OpenID Connect issuer. AWS, Google Cloud and Kubernetes trust i
 | | Available | Not available yet |
 | --- | --- | --- |
 | Approval | `auto` and `self` | `self-2fa`, `two-man` and emergencies. They need passkeys, the approval page and its notices. A request for such a role waits until it ends after 30 minutes |
-| Delivery | `install`, with `telltale access exec` and `telltale access env` | `remote-proxy`, `local-proxy`, `install-auto`, and changes to a person's own account. Such a grant is recorded, but opens nothing, and `telltale access request` warns of it |
-| Upstreams | AWS, Kubernetes and the tokens of a GitHub App | The others |
+| `install` | AWS, Kubernetes, GitHub Apps, Google Cloud service accounts and OpenID Connect | |
+| `remote-proxy` | Anthropic, OpenAI, Cloudflare, MCP and HTTP, if the broker has a [gateway](https://github.com/flanksource/telltale/blob/main/gateway/ACCESS.md#the-access-gateway) | GitHub, AWS and Google Cloud |
+| Other delivery | | `local-proxy`, `install-auto`, and changes to a person's own account |
 
-The broker, its policies, the record of grants and revocation work as described here.
+A grant for something that is not available is recorded, but opens nothing, and `telltale access request` warns of it. `telltale access types` lists what a command gets for each upstream. The broker, its policies, the record of grants and revocation work as described here.
 
 ## From a caller to a request
 
@@ -45,7 +46,7 @@ The broker, its policies, the record of grants and revocation work as described 
 3. **Ask for a role.** A role describes one upstream and its scope. For the engineer, that could be the Kubernetes role `log-reader` in `orders` and `payments`. The name of the role in the policy is independent of its name upstream.
 4. **Decide the grant.** A grant is a time-limited use of that role. The requested duration and delivery method must fit the role. The role may need a reason, a second factor or another person. Cedar can narrow the decision further.
 5. **Deliver access.** A proxy adds credentials as requests pass through it. An installed credential lets the tool call the upstream directly. A personal account grant changes the account's permissions without delivering a credential.
-6. **End it.** Credentials are shorter than the grant, and each renewal checks the grant again. Revoked access ends within the lifetime of one credential, which is at most 15 minutes, or an hour for a GitHub App's token. If somebody changes what the role opens or who has to approve it, the grant can no longer be renewed: ask for it again.
+6. **End it.** Credentials are shorter than the grant, and each renewal checks the grant again. Revoked access ends within the lifetime of one credential, which is at most 15 minutes. GitHub and services that swap an [OpenID Connect](/access-proxy/oidc) token decide on their own lifetime, often an hour, so a role for them needs a `maxDuration` at least that long. If somebody changes what the role opens or who has to approve it, the grant can no longer be renewed: ask for it again.
 
 ## Why delivery matters
 

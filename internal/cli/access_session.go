@@ -4,17 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/flanksource/clicky/rpc"
 	"github.com/spf13/cobra"
 
-	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/broker"
 	"github.com/flanksource/telltale/pkg/access/broker/api"
 	"github.com/flanksource/telltale/pkg/access/session"
@@ -30,10 +28,12 @@ type accessSignIn struct {
 	browse  func(page string) error
 	// poll is how often a request that waits is looked at.
 	poll time.Duration
+	// gateway reaches the access gateway.
+	gateway http.RoundTripper
 }
 
 func defaultAccessSignIn() accessSignIn {
-	return accessSignIn{browse: rpc.OpenBrowser, poll: 5 * time.Second, session: func() (*session.Session, error) {
+	return accessSignIn{gateway: http.DefaultTransport, browse: rpc.OpenBrowser, poll: 5 * time.Second, session: func() (*session.Session, error) {
 		dir, err := datadir.Config()
 		if err != nil {
 			return nil, err
@@ -123,73 +123,6 @@ func (a accessSignIn) list() *cobra.Command {
 			return printRecords(cmd, roles)
 		},
 	}
-}
-
-func (a accessSignIn) request() *cobra.Command {
-	var wish api.Wish
-	var duration time.Duration
-	var mode string
-	cmd := &cobra.Command{
-		Use: "request <role>", Short: "Ask for a role, and wait for approval if it needs one", Args: cobra.ExactArgs(1),
-		Long:    "Ask for a role, and wait for approval if it needs one.",
-		Example: `  telltale access request inspect-orders --duration 20m --reason "Trace order 1042"`,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if duration < time.Minute || duration%time.Minute != 0 {
-				return fmt.Errorf("--duration must be in whole minutes, such as 20m, not %s", duration)
-			}
-			wish.Minutes, wish.Access = int64(duration/time.Minute), access.Access(mode)
-			client, err := a.client(cmd.Context())
-			if err != nil {
-				return err
-			}
-			roles, err := client.Roles(cmd.Context())
-			if err != nil {
-				return err
-			}
-			at := slices.IndexFunc(roles, func(role access.Explanation) bool { return role.Role == args[0] })
-			if at < 0 {
-				return fmt.Errorf("there is no role %q for you; `telltale access list` shows those you can have", args[0])
-			}
-			wish.Policy, wish.Role = roles[at].Policy, roles[at].Role
-			grant, err := client.Request(cmd.Context(), wish)
-			if err != nil {
-				return err
-			}
-			if err := warnUnopened(cmd.ErrOrStderr(), roles[at], grant); err != nil {
-				return err
-			}
-			if grant, err = a.wait(cmd, client, grant); err != nil {
-				return err
-			}
-			return printGrants(cmd, []api.Grant{grant})
-		},
-	}
-	cmd.Flags().DurationVar(&duration, "duration", 0, "How long you need it, up to the role's maxDuration")
-	cmd.Flags().StringVar(&wish.Reason, "reason", "", "Why you need it (required unless approval is auto)")
-	cmd.Flags().StringVar(&mode, "access", "", "How it reaches your tools: remote-proxy, local-proxy, install or install-auto (default: the role's first)")
-	if err := cmd.MarkFlagRequired("duration"); err != nil {
-		panic(err)
-	}
-	return cmd
-}
-
-// warnUnopened says so where a grant opens nothing by itself.
-func warnUnopened(notes io.Writer, role access.Explanation, grant api.Grant) error {
-	var why string
-	switch modes := strings.Split(role.Access, ", "); {
-	case grant.Access == access.Install && (role.Target == "aws" || role.Target == "k8s"):
-		return nil
-	case grant.Access == access.Install:
-		why = fmt.Sprintf("the broker makes no credential for %s yet", role.Target)
-	case grant.Access == "":
-		why = "the broker does not change your own account yet"
-	case slices.Contains(modes, string(access.Install)):
-		why = fmt.Sprintf("%s is not available yet. Ask with --access install instead", grant.Access)
-	default:
-		why = fmt.Sprintf("%s is not available yet, and the role does not allow install", grant.Access)
-	}
-	_, err := fmt.Fprintf(notes, "Warning: this grant of %s opens nothing by itself: %s\n", grant.Role, why)
-	return err
 }
 
 // printGrants shows when each ends by the clock of who reads it.

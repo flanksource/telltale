@@ -1,0 +1,26 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: oidc-access}
+spec:
+  callers: people
+  principals:
+    - provider: google
+      claims: {groups: engineering@example.com}
+  roles:
+    - name: azure-reader
+      oidc:
+        audience: api://AzureADTokenExchange
+        exchange:
+          url: https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/oauth2/v2.0/token
+          grant: client-credentials
+          clientId: 11111111-1111-1111-1111-111111111111
+          scopes: [https://management.azure.com/.default]
+      approval: self
+      maxDuration: 2h
+      access: [install]
+    - name: orders-api
+      oidc:
+        audience: https://orders.example.com
+      approval: self
+      maxDuration: 1h
+      access: [install]

@@ -41,7 +41,16 @@ policy: |
 
 ## Proxy request actions
 
-Use `action in Action::"read"`, `"write"`, `"delete"` or `"call"` for categories across targets. For one operation, use a qualified name such as `action == Action::"github:pulls/merge"`. Role rules may only name their own target prefix. The recognized prefixes are `github`, `aws`, `gcp`, `k8s`, `anthropic`, `openai`, `cloudflare`, `mcp` and `http`. A recognized prefix and nonempty suffix pass the target-name check. Verify the operation name against the upstream independently.
+Use `action in Action::"read"`, `"write"`, `"delete"` or `"call"` for categories across targets. For one operation, use a qualified name such as `action == Action::"github:pulls/merge"`. Role rules may only name their own target prefix. The recognized prefixes are `github`, `aws`, `gcp`, `k8s`, `anthropic`, `openai`, `cloudflare`, `mcp`, `http` and `oidc`. A recognized prefix and nonempty suffix pass the target-name check. Verify the operation name against the upstream independently.
+
+Through the gateway, the deployment's, the policy's and the role's rules each have to allow a request, as they do a grant. Without a permit on requests, a level allows what the role covers, and its forbids narrow that. Once a level has one, each request needs a matching permit there. No permit reaches past what the role lists, such as its models, paths or tools.
+
+| Upstream | Actions | Resource |
+| --- | --- | --- |
+| Anthropic and OpenAI | `anthropic:call` or `openai:call` for each POST, and `:read`, `:write` and `:delete` | `Model::"<model>"`, or `AI::"anthropic"` and `AI::"openai"` for requests that name none |
+| HTTP | `http:<method>`, such as `http:GET` | `Path::"/v2/invoices/1042"` |
+| MCP | `mcp:<tool>`, and `mcp:connect` for the connection | `Server::"<role>"` |
+| Cloudflare | `cloudflare:<service>:<read or write>`, such as `cloudflare:d1:write` | As for the [Cloudflare gateway](/cloudflare-gateway) |
 
 A rule with no action restriction covers both grants and requests. For roles that can bypass a proxy, validation rejects role-specific request rules and request transforms. For shared ones, review the [delivery comparison](/access-proxy/modes) before acknowledging the gap with `unenforced: true`. Grant-only restrictions remain in effect.
 

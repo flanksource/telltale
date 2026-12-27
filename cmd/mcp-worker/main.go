@@ -6,7 +6,6 @@ package main
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/flanksource/telltale/internal/cfworker"
 	"github.com/flanksource/telltale/internal/cfworker/callers"
+	"github.com/flanksource/telltale/internal/cfworker/held"
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/mcp"
@@ -26,27 +26,6 @@ import (
 )
 
 func main() { cfworker.Serve(build, ready) }
-
-// credential is one of CREDENTIALS, by the name policies know it by: the only
-// origin it may go to, the binding that holds it, and the header it travels in
-// when not as a bearer token.
-type credential struct {
-	Origin string `json:"origin"`
-	Secret string `json:"secret"`
-	Header string `json:"header"`
-}
-
-func credentials() (map[string]credential, error) {
-	raw := cloudflare.Getenv("CREDENTIALS")
-	if raw == "" {
-		return nil, nil
-	}
-	var listed map[string]credential
-	if err := json.Unmarshal([]byte(raw), &listed, json.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("CREDENTIALS: %w", err)
-	}
-	return listed, nil
-}
 
 // people is the sign-in server, or nil without SIGN_IN.
 func people(gateway *mcp.Gateway) (*signin.Server, error) {
@@ -78,7 +57,7 @@ func build() (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	listed, err := credentials()
+	listed, err := held.Credentials()
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +70,7 @@ func build() (http.Handler, error) {
 			if !ok {
 				return mcp.Header{}, errors.New("CREDENTIALS does not have it")
 			}
-			return known.read()
+			return known.Read()
 		},
 		Challenge: func(name string) string {
 			if server == nil {
@@ -138,25 +117,11 @@ func find(_ context.Context, name string) (*policy.EgressPolicy, error) {
 	return policy.Decode([]byte(document.String()))
 }
 
-func (c credential) read() (mcp.Header, error) {
-	value, err := cfworker.Secret(c.Secret)
-	if c.Header != "" {
-		return mcp.Header{Origin: c.Origin, Name: c.Header, Value: value}, err
-	}
-	return mcp.Header{Origin: c.Origin, Name: "Authorization", Prefix: "Bearer ", Value: value}, err
-}
-
 // ready reads the database, every credential and what the sign-in provider
 // publishes. It tries no credential.
 func ready() error {
-	listed, err := credentials()
-	if err != nil {
+	if err := held.Ready(); err != nil {
 		return err
-	}
-	for name, credential := range listed {
-		if header, err := credential.read(); err != nil || header.Value == "" {
-			return errors.Join(fmt.Errorf("CREDENTIALS: %s is empty", name), err)
-		}
 	}
 	if _, err := find(context.Background(), "health"); err != nil {
 		return err

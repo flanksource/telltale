@@ -19,6 +19,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/broker"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/signin"
 	"github.com/flanksource/telltale/pkg/proxy/transform"
@@ -130,12 +131,12 @@ var _ = Describe("a grant", func() {
 	It("starts at once where nobody has to agree, and ends on time", func() {
 		grant := request("logs")
 		Expect(*grant).To(MatchFields(IgnoreExtras, Fields{
-			"State": Equal(broker.Approved), "Access": Equal(access.LocalProxy), "Ends": Equal(now.Add(30 * time.Minute)), "Duration": Equal(30 * time.Minute),
+			"State": Equal(broker.Approved), "Access": Equal(credential.LocalProxy), "Ends": Equal(now.Add(30 * time.Minute)), "Duration": Equal(30 * time.Minute),
 		}))
 		lease, err := redeem(grant.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(lease.Until).To(Equal(now.Add(broker.CredentialLifetime)), "a credential is shorter than its grant")
-		Expect(lease.Target.Kubernetes).To(HaveField("Cluster", "staging"))
+		Expect(lease.Role.Kubernetes).To(HaveField("Cluster", "staging"))
 		now = now.Add(20 * time.Minute)
 		lease, err = b.Renew(ctx, ada, grant.ID, "laptop")
 		Expect(err).NotTo(HaveOccurred())
@@ -153,7 +154,7 @@ var _ = Describe("a grant", func() {
 			"needs a device":       func(w *broker.Wish) { w.Device = "" },
 			"can last up to 1h":    func(w *broker.Wish) { w.Duration = 2 * time.Hour },
 			"at least a minute":    func(w *broker.Wish) { w.Duration = time.Second },
-			"cannot be had by":     func(w *broker.Wish) { w.Access = access.RemoteProxy },
+			"cannot be had by":     func(w *broker.Wish) { w.Access = credential.RemoteProxy },
 			"there is no policy":   func(w *broker.Wish) { w.Policy = "other" },
 			`role "x" is not offe`: func(w *broker.Wish) { w.Role = "x" },
 		} {
@@ -404,7 +405,7 @@ var _ = Describe("a grant", func() {
 	DescribeTable("is changed by CEL before anything is decided, and only made smaller", func(expression string, minutes int, why string) {
 		policy = document + "  transform: {grant: '" + expression + "'}\n"
 		wanted := wish("logs")
-		wanted.Access = access.Install
+		wanted.Access = credential.Install
 		grant, err := b.Request(ctx, ada, wanted)
 		if why != "" {
 			Expect(err).To(refused(why))

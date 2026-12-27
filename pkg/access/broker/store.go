@@ -12,7 +12,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/flanksource/telltale/pkg/access"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 )
 
@@ -90,7 +90,7 @@ func (b *Broker) scan(row interface{ Scan(...any) error }) (*Grant, error) {
 	if err := json.Unmarshal([]byte(claims), &g.Requester.Claims); err != nil {
 		return nil, errors.New("the claims of the grant cannot be read")
 	}
-	g.Access, g.State, g.Duration = access.Access(way), State(state), time.Duration(seconds)*time.Second
+	g.Access, g.State, g.Duration = credential.Access(way), State(state), time.Duration(seconds)*time.Second
 	g.Confirms, g.Confirmed, g.Approves, g.Approved = confirms != 0, confirmed != 0, approves != 0, approved != 0
 	g.Created, g.Ends = time.Unix(created, 0), time.Unix(ends, 0)
 	if g.open() && !b.Now().Before(g.Ends) {

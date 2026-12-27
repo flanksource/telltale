@@ -7,6 +7,7 @@ package egress
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"net/url"
 	"path"
@@ -33,6 +34,8 @@ type family struct {
 	access func(r *http.Request, rel string, body []byte) access
 	// vocabulary is what EgressPolicies can say about its requests.
 	vocabulary vocabulary
+	// literal families have rules on the path as it is written.
+	literal bool
 	// judged families are authorized by their connection's own policies, and
 	// not by EgressPolicies.
 	judged bool
@@ -42,7 +45,7 @@ type family struct {
 // package needs no database.
 var families = map[string]*family{
 	"http": {
-		header: "Authorization", vocabulary: httpVocabulary,
+		header: "Authorization", vocabulary: httpVocabulary, literal: true,
 		access: func(r *http.Request, rel string, _ []byte) access {
 			return access{target: rel, action: "http:" + r.Method, groups: []string{endpoint.MethodGroup(r.Method)}, resource: cedargo.NewEntityUID("Path", cedargo.String(rel))}
 		},
@@ -81,6 +84,10 @@ func Credential(connectionType string) (header, scheme string) {
 	f := families[connectionType]
 	return f.header, f.scheme
 }
+
+// Address is where a connection type's requests go without an address of their own,
+// or empty where they need one.
+func Address(connectionType string) string { return families[connectionType].defaultURL }
 
 // githubAccess decodes a REST route to its repository, its organization, or
 // GitHub's user, gists or other, and to its operation when the operation table
@@ -142,9 +149,11 @@ func graphqlQuery(document string) bool {
 }
 
 // aiAccess decodes a request to the model its body names, if it does: any POST
-// is a call.
+// is a call. The name is read as strictly as it can be, or "Model" beside "model"
+// would have telltale decide on another one than the service uses. A batch has a
+// model for each of its requests, and so none that it is for.
 func aiAccess(service string) func(*http.Request, string, []byte) access {
-	return func(r *http.Request, _ string, body []byte) access {
+	return func(r *http.Request, rel string, body []byte) access {
 		var request struct {
 			Model string `json:"model"`
 		}
@@ -154,7 +163,7 @@ func aiAccess(service string) func(*http.Request, string, []byte) access {
 		}
 		api := cedargo.NewEntityUID("AI", cedargo.String(service))
 		found := access{target: "ai", action: service + ":" + group, groups: []string{group}, resource: api}
-		if json.Unmarshal(body, &request) == nil && request.Model != "" {
+		if !strings.HasSuffix(rel, "/batches") && jsonv2.Unmarshal(body, &request) == nil && request.Model != "" {
 			found.target, found.within = "model/"+request.Model, &api
 			found.resource = cedargo.NewEntityUID("Model", cedargo.String(request.Model))
 			found.attributes = cedargo.RecordMap{"name": cedargo.String(request.Model)}

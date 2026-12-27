@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
@@ -25,7 +26,7 @@ func (p *AccessPolicy) Validate() error {
 		errs = append(errs, errors.New("metadata.name is required"))
 	}
 	if p.Spec.Callers != "" {
-		errs = append(errs, known("spec.callers", p.Spec.Callers, People, Workloads))
+		errs = append(errs, credential.Known("spec.callers", p.Spec.Callers, People, Workloads))
 	}
 	errs = append(errs, matchers("spec.principals", p.Spec.Principals))
 	if len(p.Spec.Principals) == 0 {
@@ -120,22 +121,23 @@ func (r *Role) validate(spec Spec, every rules) error {
 	if !policy.ValidMCPName(r.Name) {
 		errs = append(errs, errors.New("name: use lowercase letters, digits and hyphens"))
 	}
-	kind, target, err := r.chosen()
+	kind, target, err := r.Chosen()
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	if err := target.validate(); err != nil {
+	if err := target.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("%s: %w", kind, err))
 	}
-	if why := target.powerful(); why != "" && !r.Privileged {
+	support := target.Supports()
+	if why := support.Privileged; why != "" && !r.Privileged {
 		errs = append(errs, fmt.Errorf("mark it privileged: %s", why))
 	}
-	errs = append(errs, r.validateApproval(spec.Callers), r.validateDuration(), r.validateAccess(kind, target.access(), spec.Callers))
-	return errors.Join(append(errs, r.validateRules(kind, target.access(), spec, every))...)
+	errs = append(errs, r.validateApproval(spec.Callers), r.validateDuration(), r.validateLifetime(kind, support.Lifetime), r.validateAccess(kind, support.Access, spec.Callers))
+	return errors.Join(append(errs, r.validateRules(kind, support.Access, spec, every))...)
 }
 
 func (r *Role) validateApproval(callers Callers) error {
-	errs := []error{known("approval", r.Approval, Auto, Self, SelfTwoFactor, TwoMan), matchers("approvers", r.Approvers)}
+	errs := []error{credential.Known("approval", r.Approval, Auto, Self, SelfTwoFactor, TwoMan), matchers("approvers", r.Approvers)}
 	if callers == Workloads {
 		if r.Approval != Auto {
 			errs = append(errs, fmt.Errorf("approval %s needs a person: a workload can only have auto; use GitHub's environment approvals to involve somebody", r.Approval))
@@ -173,7 +175,16 @@ func (r *Role) validateDuration() error {
 	return nil
 }
 
-func (r *Role) validateAccess(kind string, possible []Access, callers Callers) error {
+// validateLifetime refuses to give away a credential that would last longer than
+// any grant of the role.
+func (r *Role) validateLifetime(kind string, lifetime time.Duration) error {
+	if lifetime <= r.longest() || !slices.ContainsFunc(r.Access, func(access credential.Access) bool { return !access.Proxied() }) {
+		return nil
+	}
+	return fmt.Errorf("maxDuration must be at least %s with access install or install-auto: a token of %s always lasts that long", lifetime, kind)
+}
+
+func (r *Role) validateAccess(kind string, possible []credential.Access, callers Callers) error {
 	if len(possible) == 0 {
 		if callers == Workloads {
 			return errors.New("it raises a person's own account, which a workload does not have")
@@ -193,7 +204,7 @@ func (r *Role) validateAccess(kind string, possible []Access, callers Callers) e
 			errs = append(errs, fmt.Errorf("access %s is there twice", access))
 		case !slices.Contains(possible, access):
 			errs = append(errs, fmt.Errorf("access %q is not possible for %s: use %s", access, kind, join(possible)))
-		case callers == Workloads && (access == LocalProxy || access == InstallAuto):
+		case callers == Workloads && (access == credential.LocalProxy || access == credential.InstallAuto):
 			errs = append(errs, fmt.Errorf("access %s needs a laptop's agent, which a workload does not have", access))
 		}
 	}
@@ -203,7 +214,7 @@ func (r *Role) validateAccess(kind string, possible []Access, callers Callers) e
 // validateRules refuses rules on requests that telltale would never see. Once a
 // tool holds a credential, or a person's own account has the role, nothing
 // passes through here.
-func (r *Role) validateRules(kind string, possible []Access, spec Spec, every rules) error {
+func (r *Role) validateRules(kind string, possible []credential.Access, spec Spec, every rules) error {
 	var errs []error
 	own, err := load(r.Policy, kind)
 	if err != nil {
@@ -245,12 +256,20 @@ func (r *Role) validateRules(kind string, possible []Access, spec Spec, every ru
 	return errors.Join(errs...)
 }
 
+// longest is how long a grant of the role can last.
+func (r *Role) longest() time.Duration {
+	if limit := r.Duration(); limit != 0 {
+		return limit
+	}
+	return longest
+}
+
 // Gives reports whether the role can be had in a way.
-func (r *Role) Gives(access Access) bool { return slices.Contains(r.Access, access) }
+func (r *Role) Gives(access credential.Access) bool { return slices.Contains(r.Access, access) }
 
 // unseen is why telltale does not see every request made with the role, or
 // empty when it does.
-func (r *Role) unseen(possible []Access) string {
+func (r *Role) unseen(possible []credential.Access) string {
 	if len(possible) == 0 {
 		return "it raises the person's own account"
 	}
@@ -262,7 +281,7 @@ func (r *Role) unseen(possible []Access) string {
 	return ""
 }
 
-func join(access []Access) string {
+func join(access []credential.Access) string {
 	names := make([]string, 0, len(access))
 	for _, one := range access {
 		names = append(names, string(one))

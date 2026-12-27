@@ -57,7 +57,10 @@ func newAccessCommand(signIn accessSignIn) *cobra.Command {
 		},
 	)
 	root := &cobra.Command{Use: "access", Short: "Time-limited access to clouds, clusters and APIs"}
-	root.AddCommand(policies)
+	root.AddCommand(policies, &cobra.Command{
+		Use: "types", Short: "Show what a role can open, and what a command gets for it", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return printRecords(cmd, access.Types()) },
+	})
 	root.AddCommand(signIn.commands()...)
 	return root
 }

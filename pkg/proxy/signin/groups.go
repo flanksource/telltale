@@ -1,16 +1,17 @@
 package signin
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
+	"github.com/flanksource/telltale/pkg/access/credential"
+	"github.com/flanksource/telltale/pkg/access/gcp"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 )
 
@@ -36,8 +37,7 @@ const (
 )
 
 var (
-	serviceAccount   = regexp.MustCompile(`^[a-z0-9-]+@[a-z0-9.-]+\.gserviceaccount\.com$`)
-	workloadProvider = regexp.MustCompile(`^projects/[0-9]+/locations/global/workloadIdentityPools/[a-z0-9-]+/providers/[a-z0-9-]+$`)
+	serviceAccount = regexp.MustCompile(`^[a-z0-9-]+@[a-z0-9.-]+\.gserviceaccount\.com$`)
 	// quotable is an email that means nothing more inside a quoted CEL string.
 	quotable = regexp.MustCompile(`^[^\s'"\\]+@[^\s'"\\]+$`)
 )
@@ -47,13 +47,10 @@ func (g GoogleGroups) Validate() error {
 	if !serviceAccount.MatchString(g.Account) {
 		return fmt.Errorf("groups need the email of a service account, not %q", g.Account)
 	}
-	if !workloadProvider.MatchString(g.Provider) {
-		return fmt.Errorf("groups need a provider such as projects/123/locations/global/workloadIdentityPools/<pool>/providers/<provider>, not %q", g.Provider)
+	if g.Assertion == nil {
+		return errors.New("groups need a signature")
 	}
-	if g.Assertion == nil || g.Transport == nil {
-		return errors.New("groups need a signature and a way to reach Google")
-	}
-	return nil
+	return g.federation().Validate()
 }
 
 // Of are the emails of the groups that a person is in directly. A group inside
@@ -78,7 +75,7 @@ func (g GoogleGroups) Of(ctx context.Context, caller *identity.Caller) ([]string
 			} `json:"memberships"`
 			Next string `json:"nextPageToken"`
 		}
-		if err := g.ask(ctx, "https://cloudidentity.googleapis.com/v1/groups/-/memberships:searchDirectGroups?"+query.Encode(), token, nil, &page); err != nil {
+		if err := credential.Ask(ctx, g.Transport, credential.Call{Method: http.MethodGet, URL: "https://cloudidentity.googleapis.com/v1/groups/-/memberships:searchDirectGroups?" + query.Encode(), Bearer: token}, &page); err != nil {
 			return nil, fmt.Errorf("the groups of a person: %w", err)
 		}
 		for _, membership := range page.Memberships {
@@ -94,51 +91,15 @@ func (g GoogleGroups) Of(ctx context.Context, caller *identity.Caller) ([]string
 
 // token is one of the service account that can read groups for five minutes.
 func (g GoogleGroups) token(ctx context.Context) (string, error) {
-	assertion, err := g.Assertion(ctx, "https://iam.googleapis.com/"+g.Provider)
+	assertion, err := g.Assertion(ctx, g.federation().Audience())
 	if err != nil {
 		return "", fmt.Errorf("sign for Google: %w", err)
 	}
-	var federated struct {
-		Token string `json:"access_token"`
-	}
-	if err := g.ask(ctx, "https://sts.googleapis.com/v1/token", "", map[string]string{
-		"grantType": "urn:ietf:params:oauth:grant-type:token-exchange", "requestedTokenType": "urn:ietf:params:oauth:token-type:access_token",
-		"subjectTokenType": "urn:ietf:params:oauth:token-type:jwt", "subjectToken": assertion,
-		"audience": "//iam.googleapis.com/" + g.Provider, "scope": "https://www.googleapis.com/auth/iam",
-	}, &federated); err != nil {
-		return "", fmt.Errorf("google did not take the signature: %w", err)
-	}
-	var given struct {
-		Token string `json:"accessToken"`
-	}
-	if err := g.ask(ctx, "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/"+g.Account+":generateAccessToken", federated.Token,
-		map[string]any{"scope": []string{groupsScope}, "lifetime": "300s"}, &given); err != nil {
-		return "", fmt.Errorf("act as %s: %w", g.Account, err)
-	}
-	return given.Token, nil
+	return g.federation().Token(ctx, gcp.Wanted{Account: g.Account, Scopes: []string{groupsScope}, Lifetime: 5 * time.Minute, Assertion: assertion})
 }
 
-// ask posts body, or gets without one.
-func (g GoogleGroups) ask(ctx context.Context, address, token string, body, into any) error {
-	method, sent := http.MethodGet, []byte(nil)
-	if body != nil {
-		var err error
-		if sent, err = json.Marshal(body); err != nil {
-			return err
-		}
-		method = http.MethodPost
-	}
-	r, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(sent))
-	if err != nil {
-		return err
-	}
-	if body != nil {
-		r.Header.Set("Content-Type", "application/json")
-	}
-	if token != "" {
-		r.Header.Set("Authorization", "Bearer "+token)
-	}
-	return read(g.Transport, r, into)
+func (g GoogleGroups) federation() gcp.Federation {
+	return gcp.Federation{Provider: g.Provider, Transport: g.Transport}
 }
 
 // group sets the groups that a person is in now. What a provider's token says

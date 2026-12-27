@@ -14,6 +14,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -137,12 +138,26 @@ func ParseKey(text string) (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
+// Audiences that one type of target owns, which limits what a token for them opens.
+const (
+	AudienceAWS = "sts.amazonaws.com"
+	// AudienceOwn is how those of telltale's own start, such as that of a cluster.
+	AudienceOwn = "telltale:"
+)
+
+// Owned reports whether no other type of target may have tokens for an audience.
+func Owned(audience string) bool {
+	return audience == AudienceAWS || strings.HasPrefix(audience, AudienceOwn)
+}
+
 // Token is what to sign. Until must be no later than that of the broker's Lease.
 type Token struct {
 	Subject  string
 	Audience string
 	Groups   []string
 	Until    time.Time
+	// Claims are more of them, which cannot take the place of those above.
+	Claims map[string]any
 }
 
 // Sign makes a token for one audience.
@@ -156,7 +171,9 @@ func (i *Issuer) Sign(t Token) (string, error) {
 	case t.Until.Sub(now) > MaxLifetime:
 		return "", fmt.Errorf("a token lasts at most %s", MaxLifetime)
 	}
-	claims := jwt.MapClaims{"iss": i.Address, "sub": t.Subject, "aud": t.Audience, "iat": now.Unix(), "nbf": now.Unix(), "exp": t.Until.Unix(), "jti": rand.Text()}
+	claims := jwt.MapClaims{}
+	maps.Copy(claims, t.Claims)
+	maps.Copy(claims, jwt.MapClaims{"iss": i.Address, "sub": t.Subject, "aud": t.Audience, "iat": now.Unix(), "nbf": now.Unix(), "exp": t.Until.Unix(), "jti": rand.Text()})
 	if len(t.Groups) > 0 {
 		claims["groups"] = t.Groups
 	}

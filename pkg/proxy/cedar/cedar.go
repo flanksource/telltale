@@ -24,6 +24,10 @@ type Policies struct {
 	forbids map[cedargo.PolicyID]bool
 	// byName is whether a rule may know a database by its name.
 	byName bool
+	// above are levels that each have to allow a request too.
+	above []*Policies
+	// prefix comes before the names of Cloudflare's actions.
+	prefix string
 }
 
 // Decision is what the policies made of one request. Rules are the ids of
@@ -32,6 +36,9 @@ type Decision struct {
 	Allow bool     `json:"allow"`
 	Rules []string `json:"rules,omitempty"`
 }
+
+// Quote writes a string as Cedar has it.
+func Quote(text string) string { return string(cedargo.String(text).MarshalCedar()) }
 
 // New is no policies at all, which permit nothing.
 func New() *Policies {
@@ -69,6 +76,7 @@ func Load(name string, document []byte) (*Policies, error) {
 func (p *Policies) With(prefix string, other *Policies) (*Policies, error) {
 	both := New()
 	both.byName = p.byName || other.byName
+	both.above = slices.Concat(p.above, other.above)
 	for id, policy := range p.set.All() {
 		both.set.Add(id, policy)
 		both.forbids[id] = p.forbids[id]
@@ -81,6 +89,32 @@ func (p *Policies) With(prefix string, other *Policies) (*Policies, error) {
 		both.forbids[named] = other.forbids[id]
 	}
 	return both, nil
+}
+
+// Within is p where each level above has to allow a request too. Together in one
+// set, a permit of p would undo a limit in a permit of theirs.
+func (p *Policies) Within(above ...*Policies) *Policies {
+	inner := *p
+	inner.above = slices.Concat(p.above, above)
+	for _, level := range above {
+		inner.byName = inner.byName || level.byName
+	}
+	return &inner
+}
+
+// Prefixed is p for rules that name Cloudflare's actions with what comes before
+// them, such as cloudflare:d1:write. The groups of every target stay as they are.
+func (p *Policies) Prefixed(prefix string) *Policies {
+	named := *p
+	named.prefix = prefix
+	return &named
+}
+
+func (p *Policies) action(name string) cedargo.EntityUID {
+	if !slices.Contains(endpoint.Groups, name) {
+		name = p.prefix + name
+	}
+	return cedargo.NewEntityUID("Action", cedargo.String(name))
 }
 
 // ByName is whether the policies need the names of D1 databases.
@@ -188,10 +222,10 @@ func (p *Policies) Authorize(caller *identity.Caller, access cloudflare.Access) 
 		context["key"] = cedargo.String(access.Key)
 	}
 
-	action := cedargo.NewEntityUID("Action", cedargo.String(access.Operation))
+	action := p.action(access.Operation)
 	var groups []cedargo.EntityUID
 	for _, group := range details.Groups {
-		groups = append(groups, cedargo.NewEntityUID("Action", cedargo.String(group)))
+		groups = append(groups, p.action(group))
 	}
 	entities[action] = cedargo.Entity{UID: action, Parents: cedargo.NewEntityUIDSet(groups...)}
 
@@ -219,8 +253,24 @@ func byName(access cloudflare.Access) []string {
 }
 
 // Decide is the policies' decision over one request, with the entities it
-// names.
+// names. A refusal has the rules of the level that refused.
 func (p *Policies) Decide(entities cedargo.EntityMap, request cedargo.Request) Decision {
+	decision := p.decide(entities, request)
+	for _, level := range p.above {
+		if !decision.Allow {
+			return decision
+		}
+		next := level.Decide(entities, request)
+		if next.Allow {
+			next.Rules = slices.Concat(decision.Rules, next.Rules)
+			slices.Sort(next.Rules)
+		}
+		decision = next
+	}
+	return decision
+}
+
+func (p *Policies) decide(entities cedargo.EntityMap, request cedargo.Request) Decision {
 	allowed, diagnostic := cedargo.Authorize(p.set, entities, request)
 	// Cedar skips a rule that fails to evaluate. For a permit that refuses;
 	// for a forbid it would allow, so it counts as forbidding.

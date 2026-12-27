@@ -1,4 +1,4 @@
-package delivery
+package aws
 
 import (
 	"context"
@@ -14,21 +14,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flanksource/telltale/pkg/access"
-	"github.com/flanksource/telltale/pkg/access/broker/api"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/access/issuer"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 )
 
 const (
-	audienceSTS = "sts.amazonaws.com"
 	// shortest is the least that AWS takes, in seconds.
 	shortest  = "900"
 	maxAnswer = 64 << 10
 	// maxSessionName is AWS's.
 	maxSessionName = 64
-	// timeout is as for Google's groups: somebody waits for the answer.
-	timeout = 8 * time.Second
 )
 
 var (
@@ -38,42 +34,82 @@ var (
 	domains = map[string]string{"aws": "amazonaws.com", "aws-us-gov": "amazonaws.com", "aws-cn": "amazonaws.com.cn"}
 )
 
-// assume makes a session of an IAM role that ends with the token.
-func (d *Delivery) assume(ctx context.Context, role access.AWS, token issuer.Token, name string) (*api.AWS, error) {
-	partition := strings.SplitN(role.Role, ":", 3)[1]
-	domain, known := domains[partition]
-	if !known {
-		return nil, fmt.Errorf("aws: the partition %s is not one that this broker can reach", partition)
+// Issuer assumes roles itself: the holder of a grant could leave out the limits
+// of theirs.
+type Issuer struct {
+	Signer *issuer.Issuer
+	// Transport must keep nothing.
+	Transport http.RoundTripper
+}
+
+// session is one of an IAM role.
+type session struct {
+	AccessKeyID     string `json:"accessKeyId"`
+	SecretAccessKey string `json:"secretAccessKey"`
+	SessionToken    string `json:"sessionToken"`
+	Region          string `json:"region"`
+}
+
+// Check refuses a role of a partition that is on a network of its own.
+func (i Issuer) Check(role credential.Role) error {
+	_, err := domain(role.(*Role))
+	return err
+}
+
+func domain(role *Role) (string, error) {
+	parts := strings.SplitN(role.Role, ":", 3)
+	if len(parts) < 3 {
+		return "", fmt.Errorf("aws: role %q is not the ARN of an IAM role", role.Role)
 	}
-	if err := role.Assumable(); err != nil {
-		return nil, fmt.Errorf("aws: %w", err)
+	if domain, known := domains[parts[1]]; known {
+		return domain, nil
 	}
-	policy, err := ending(role, token.Until)
-	if err != nil {
-		return nil, fmt.Errorf("aws: the session policy: %w", err)
-	}
-	signed, err := d.Issuer.Sign(token)
+	return "", fmt.Errorf("aws: the partition %s is not one that this broker can reach", parts[1])
+}
+
+// Issue makes a session that ends with the lease.
+func (i Issuer) Issue(ctx context.Context, lease credential.Lease) (*credential.Issued, error) {
+	role := lease.Role.(*Role)
+	domain, err := domain(role)
 	if err != nil {
 		return nil, err
 	}
-	form := url.Values{"Action": {"AssumeRoleWithWebIdentity"}, "Version": {"2011-06-15"}, "RoleArn": {role.Role}, "RoleSessionName": {name},
+	if err := role.Validate(); err != nil {
+		return nil, fmt.Errorf("aws: %w", err)
+	}
+	policy, err := ending(*role, lease.Until)
+	if err != nil {
+		return nil, fmt.Errorf("aws: the session policy: %w", err)
+	}
+	subject, err := issuer.Subject(lease.Name, lease.Caller)
+	if err != nil {
+		return nil, err
+	}
+	signed, err := i.Signer.Sign(issuer.Token{Subject: subject, Audience: issuer.AudienceAWS, Until: lease.Until})
+	if err != nil {
+		return nil, err
+	}
+	form := url.Values{"Action": {"AssumeRoleWithWebIdentity"}, "Version": {"2011-06-15"}, "RoleArn": {role.Role}, "RoleSessionName": {sessionName(lease.Caller)},
 		"WebIdentityToken": {signed}, "DurationSeconds": {shortest}, "Policy": {policy}}
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://sts."+role.Region+"."+domain+"/", strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	client := http.Client{Transport: d.Transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	answer, err := client.Do(r)
+	answer, err := credential.Client(i.Transport).Do(r)
 	if err != nil {
 		return nil, fmt.Errorf("ask AWS for a session: %w", err)
 	}
 	defer func() { _ = answer.Body.Close() }()
-	return session(answer, role)
+	made, err := read(answer, role)
+	if err != nil {
+		return nil, err
+	}
+	return credential.New(lease, Type, made)
 }
 
-// session is what AWS answered.
-func session(answer *http.Response, role access.AWS) (*api.AWS, error) {
+// read is what AWS answered.
+func read(answer *http.Response, role *Role) (*session, error) {
 	var told struct {
 		ID      string `xml:"AssumeRoleWithWebIdentityResult>Credentials>AccessKeyId"`
 		Secret  string `xml:"AssumeRoleWithWebIdentityResult>Credentials>SecretAccessKey"`
@@ -92,16 +128,16 @@ func session(answer *http.Response, role access.AWS) (*api.AWS, error) {
 	case told.ID == "" || told.Secret == "" || told.Session == "":
 		return nil, errors.New("the answer of AWS lacks a credential")
 	}
-	return &api.AWS{AccessKeyID: told.ID, SecretAccessKey: told.Secret, SessionToken: told.Session, Region: role.Region}, nil
+	return &session{AccessKeyID: told.ID, SecretAccessKey: told.Secret, SessionToken: told.Session, Region: role.Region}, nil
 }
 
 // ending adds to a session policy that nothing is allowed after a moment. AWS
 // has no session shorter than 15 minutes, and a grant can have less left.
-func ending(role access.AWS, until time.Time) (string, error) {
+func ending(role Role, until time.Time) (string, error) {
 	if role.SessionPolicy == "" {
 		role.SessionPolicy = `{"Version":"2012-10-17","Statement":{"Effect":"Allow","Action":"*","Resource":"*"}}`
 	}
-	document, statements, err := role.Session()
+	document, statements, err := role.session()
 	if err != nil {
 		return "", err
 	}

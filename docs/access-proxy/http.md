@@ -28,9 +28,10 @@ Validation prints the policy. Compare these fields from the role summary.
 
 ```sh
 telltale access request invoice-reader --duration 20m --reason "Investigate invoice 1042"
+telltale access exec invoice-reader --variable BILLING -- sh -c 'curl -H "Authorization: Bearer $BILLING_TOKEN" "$BILLING_URL/v2/invoices/1042"'
 ```
 
-This step is not available yet: `request` records the grant, or waits for a passkey, but nothing can be opened with it. See [what works today](/access-proxy/concepts#what-works-today).
+Telltale does not know which variables your program reads, so you give it a name. `BILLING` makes `BILLING_URL` and `BILLING_TOKEN`.
 
 The request fits the 45-minute cap. Both the method and the path decide what passes.
 
@@ -41,6 +42,7 @@ The request fits the 45-minute cap. Both the method and the path decide what pas
 | `GET /v2/invoices/1042/items/3/tax` | Allowed by the second path. |
 | `PATCH /v2/invoices/1042` | Refused. The role does not have this method. |
 | `GET /v2/customers/1042` | Refused. Neither path covers customers. |
+| `GET /v2/invoices/%2e%2e/customers` | Refused. A server could read the path as another one. |
 
 The three CEL expressions return their inputs unchanged. To leave a field out of what the caller gets, change `response`.
 

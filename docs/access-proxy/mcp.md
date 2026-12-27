@@ -26,7 +26,16 @@ Validation prints the policy. Compare these fields from the role summary.
 
 ### Use the role
 
-Add the server's address on the gateway to the MCP client and sign in. The role is automatic, so there is nothing to ask for.
+```sh
+telltale access request search-docs --duration 1h
+telltale access exec search-docs --variable DOCS -- claude
+```
+
+The command gets the address of the server in `DOCS_URL`, and a key for it in `DOCS_TOKEN`. Claude Code reads both from its `.mcp.json`:
+
+```json
+{"mcpServers": {"docs": {"type": "http", "url": "${DOCS_URL}", "headers": {"Authorization": "Bearer ${DOCS_TOKEN}"}}}}
+```
 
 1. **Connect.** The gateway passes requests on to `https://docs.example.com/mcp` with the credential stored as `docs`. The role allows only the tool `search`.
 2. **List the tools.** The server answers `[{"name":"search"},{"name":"publish"}]`. The CEL filter leaves `[{"name":"search"}]`. If the server adds an `archive` tool later, the client does not see it.
@@ -65,4 +74,4 @@ Restore `params`. At MCP role scope, use `result` for a response and `tools` for
 | `mcp.credential` | Optional gateway credential name. Omit for a server that needs no credential. |
 | `mcp.tools` | Required nonempty list of tool names. A literal `"*"` includes future tools too. |
 
-Only `remote-proxy` is accepted. Use the [URL rules](/access-proxy/reference#public-urls) and [MCP transform variables](/access-proxy/rules). To open a server with an `EgressPolicy` and no broker, see the [MCP gateway](https://github.com/flanksource/telltale/blob/main/gateway/MCP.md).
+Only `remote-proxy` is accepted. The gateway runs one expression for each `transform` field, so `tools` can be set on the policy or on the role, and not on both. It does not start with a policy that has `transform.request` or `transform.response` above an MCP role: put those on the role. Use the [URL rules](/access-proxy/reference#public-urls) and [MCP transform variables](/access-proxy/rules). To open a server with an `EgressPolicy` and no broker, see the [MCP gateway](https://github.com/flanksource/telltale/blob/main/gateway/MCP.md).

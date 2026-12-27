@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/flanksource/telltale/pkg/access"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/proxy/transform"
 )
 
@@ -44,7 +45,7 @@ func one(role, spec string) string {
 // it can have. Without any, it raises the person's own account.
 var sample = map[string]struct {
 	target   string
-	possible []access.Access
+	possible []credential.Access
 }{
 	"github.app":         {`github: {app: {credential: a, repositories: [b], permissions: {contents: read}}}`, all},
 	"github.team":        {`github: {team: {org: a, team: b}}`, nil},
@@ -52,17 +53,18 @@ var sample = map[string]struct {
 	"aws":                {`aws: {role: "arn:aws:iam::123456789012:role/a", region: eu-west-1}`, all},
 	"gcp":                {`gcp: {project: example, roles: [roles/container.admin]}`, nil},
 	"gcp.serviceAccount": {`gcp: {serviceAccount: {email: a@b.iam.gserviceaccount.com, scopes: ["https://a.example/b"]}}`, all},
-	"kubernetes":         {`kubernetes: {cluster: a, clusterRole: view}`, []access.Access{access.LocalProxy, access.Install, access.InstallAuto}},
+	"kubernetes":         {`kubernetes: {cluster: a, clusterRole: view}`, []credential.Access{credential.LocalProxy, credential.Install, credential.InstallAuto}},
 	"anthropic":          {`anthropic: {credential: a, models: [b]}`, remote},
 	"openai":             {`openai: {credential: a, models: [b]}`, remote},
 	"cloudflare":         {`cloudflare: {credential: a, account: "0123456789abcdef0123456789abcdef", permissions: ["d1:write"]}`, remote},
 	"mcp":                {`mcp: {url: "https://a.example/mcp", tools: [b]}`, remote},
+	"oidc":               {`oidc: {audience: "api://a"}`, []credential.Access{credential.Install}},
 	"http":               {`http: {credential: a, url: "https://a.example", methods: [GET], paths: [/b]}`, remote},
 }
 
 var (
-	all       = []access.Access{access.RemoteProxy, access.LocalProxy, access.Install, access.InstallAuto}
-	remote    = []access.Access{access.RemoteProxy}
+	all       = []credential.Access{credential.RemoteProxy, credential.LocalProxy, credential.Install, credential.InstallAuto}
+	remote    = []credential.Access{credential.RemoteProxy}
 	approvals = []access.Approval{access.Auto, access.Self, access.SelfTwoFactor, access.TwoMan}
 )
 
@@ -143,7 +145,7 @@ var _ = Describe("an access policy", func() {
 	It("combines each target with each approval and access that it can have, and no other", func() {
 		for name, target := range sample {
 			for _, approval := range approvals {
-				for _, way := range append([]access.Access{""}, all...) {
+				for _, way := range append([]credential.Access{""}, all...) {
 					role := target.target + ", privileged: true, " + settle(approval)
 					if way != "" {
 						role += ", access: [" + string(way) + "]"
@@ -158,6 +160,15 @@ var _ = Describe("an access policy", func() {
 				}
 			}
 		}
+	})
+
+	It("gives away no credential that lasts longer than any grant of its role", func() {
+		role := func(duration, way string) string {
+			return sample["github.app"].target + ", approval: self, maxDuration: " + duration + ", access: [" + way + "]"
+		}
+		Expect(decode(one(role("59m", "remote-proxy, install"), "")).Validate()).To(MatchError(ContainSubstring("maxDuration must be at least 1h0m0s")))
+		Expect(decode(one(role("59m", "remote-proxy"), "")).Validate()).To(Succeed(), "a gateway keeps it")
+		Expect(decode(one(role("1h", "install"), "")).Validate()).To(Succeed())
 	})
 
 	DescribeTable("can be for workloads, which have nobody to ask and no laptop", func(role, expected string) {
@@ -230,7 +241,7 @@ var _ = Describe("rules on requests", func() {
 		ofBoth     = "    @id(\"a\")\n    forbid (principal, action, resource);\n"
 	)
 	// given has a role reached one way, with these rules for all roles.
-	given := func(name string, way access.Access, more, spec string) error {
+	given := func(name string, way credential.Access, more, spec string) error {
 		role := sample[name].target + ", privileged: true, " + settle(access.TwoMan) + more
 		if way != "" {
 			role += ", access: [" + string(way) + "]"
@@ -242,7 +253,7 @@ var _ = Describe("rules on requests", func() {
 		for name, target := range sample {
 			ways := target.possible
 			if len(ways) == 0 {
-				ways = []access.Access{""}
+				ways = []credential.Access{""}
 			}
 			for _, way := range ways {
 				for _, rules := range []string{"  policy: |\n" + ofRequests, "  policy: |\n" + ofBoth, "  transform: {request: request}\n", "  transform: {response: response}\n"} {

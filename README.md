@@ -284,11 +284,11 @@ telltale access request inspect-orders --access install --duration 20m --reason 
 telltale access exec inspect-orders -- kubectl logs deployment/checkout -n orders
 ```
 
-So far, one command at a time gets a credential for AWS or Kubernetes. The proxies and passkeys are not available yet: see [what works today](docs/access-proxy/concepts.md#what-works-today).
+A command gets short-lived credentials for AWS, Kubernetes, GitHub, Google Cloud or anything that takes OpenID Connect tokens. For Anthropic, OpenAI, Cloudflare, MCP servers and other APIs, a gateway keeps the secret. The local proxy and passkeys are not available yet: see [what works today](docs/access-proxy/concepts.md#what-works-today).
 
 An [AccessPolicy](docs/access-policies.md) says who can ask for a role, who approves it and how tools get access. See the [Access Proxy guide](docs/access-proxy/index.md), [field reference](docs/access-proxy/reference.md) and [Cedar and CEL reference](docs/access-proxy/rules.md).
 
-The [examples](examples/access-proxy) cover every delivery mode and all nine upstreams. Check a policy before you merge it:
+The [examples](examples/access-proxy) cover every delivery mode and all ten upstreams. Check a policy before you merge it:
 
 ```sh
 telltale access policies validate examples/access-proxy/modes.yaml
@@ -397,7 +397,9 @@ The other Go packages are importable too:
 | `pkg/access/broker/api` | The broker over HTTP, and its Go client |
 | `cmd/access-worker`, `gateway` | The [Worker](gateway/ACCESS.md) that runs the broker and signs people in |
 | `pkg/access/session` | A person's sign-in to a broker on their device: its key and tokens, in the macOS keychain or a private file |
-| `pkg/access/delivery` | The credential that a grant opens its target with: AWS sessions and Kubernetes tokens |
+| `pkg/access/credential` | What each type of target implements: which ways it supports, how its credential is made and how a command gets it |
+| `pkg/access/aws`, `kubernetes`, `github`, `gcp`, `ai`, `cloudflare`, `mcp`, `http`, `oidc` | Those types. `pkg/access/kinds.go` lists them |
+| `pkg/access/gateway`, `cmd/access-gateway-worker` | The gateway for roles whose secret stays there: it checks each request against the role and every level of rules |
 | `pkg/access/issuer` | Tokens for who holds a grant, signed as an OpenID Connect issuer that clouds and clusters trust |
 | `pkg/access/proof` | Proof that a request comes from the device that holds a key (DPoP) |
 | `pkg/vault`, `cmd/telltale-vault`, `clients/apple` | [Secrets that several organizations share](docs/vault.md) and use without seeing them: split between devices and cloud vaults, checked by observers and recorded in cosigned ledgers |
@@ -475,7 +477,7 @@ main:        A --- B --- C
 
 Versions start at `v0.0.1` and advance the patch version past stable versions already used by root or SDK tags. SDK module tags and the root tag point to the same release commit. Checksums are calculated from the tracked release tree before that commit is created, so the SDK tags can be pushed first and the root build can resolve them with `GOWORK=off` before the root tag is published. A retry reuses the release commit only when its parent matches the verified source and its changes are limited to assets and module files. Tags are never force-moved. Release preparation is covered by disposable Git-repository tests and is not a command to run in a developer checkout.
 
-Then every download is built and started on its own system, and the release is installed with `go install`. Only after all of that is the GitHub release published, with the CLI (`checksums.txt`) and the Cloudflare gateway, the MCP gateway and the access broker (`SHA256SUMS`).
+Then every download is built and started on its own system, and the release is installed with `go install`. Only after all of that is the GitHub release published, with the CLI (`checksums.txt`) and the Cloudflare gateway, the MCP gateway, the access broker and its gateway (`SHA256SUMS`).
 
 Go refuses to install a command whose `go.mod` has `replace` directives. Release preparation removes the SDK's, and fails on any other.
 

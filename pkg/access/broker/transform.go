@@ -8,15 +8,16 @@ import (
 	"time"
 
 	"github.com/flanksource/telltale/pkg/access"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/proxy/intercept"
 )
 
 // changeable is a grant as transform.grant has it. Its minutes are those of
 // context.minutes in Cedar.
 type changeable struct {
-	Minutes int64         `json:"minutes"`
-	Access  access.Access `json:"access"`
-	Reason  string        `json:"reason"`
+	Minutes int64             `json:"minutes"`
+	Access  credential.Access `json:"access"`
+	Reason  string            `json:"reason"`
 }
 
 // transform has the policy's transform.grant change what is asked for, and then

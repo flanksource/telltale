@@ -6,9 +6,10 @@
 | --- | --- |
 | `telltale access login` | Signs in with your browser, for up to 12 hours. |
 | `telltale access list` | Lists the roles you can have, with how each is approved and delivered. |
-| `telltale access request <role>` | Asks for a role, and waits for approval if it needs one. Warns when the grant [opens nothing yet](/access-proxy/concepts#what-works-today). |
-| `telltale access exec <role> -- <command>` | Runs one command with the credential of a role that allows `install`. |
-| `telltale access env <role>` | Prints that credential as environment variables, for a shell. For AWS only. |
+| `telltale access types` | Shows what a role can open, and what a command gets for it. Needs no sign-in. |
+| `telltale access request <role>...` | Asks for one or more roles, and waits for approval if they need it. Warns when the grant [opens nothing yet](/access-proxy/concepts#what-works-today). |
+| `telltale access exec <role>... -- <command>` | Runs one command with the credentials of roles, or through the gateway for those with `remote-proxy`. |
+| `telltale access env <role>...` | Prints the same as environment variables, for a shell. Not for Kubernetes or several AWS roles, which need a file. |
 | `telltale access status` | Shows your grants and requests, and when each ends. |
 | `telltale access revoke <role>` | Ends your grants and requests of a role early. Give the ID of one, from `status`, to end only that. |
 | `telltale access status --person <email>` | For administrators. Shows what a person has, with the ID of each device. `--device` is for one device, and `--all` for everybody. |
@@ -29,10 +30,16 @@
 
 `--person` takes an email or a subject. Administrators are those that the broker's `ADMINISTRATORS` names.
 
+`exec` and `env` take `--variable`, for MCP, HTTP and OpenID Connect roles. Give `NAME` for a single role, or `role=NAME` once for each.
+
 `exec` and `env` use the grant that you have now on this device, and the one that lasts longest if there are more. A grant whose role has changed since you asked gives no credential. `status` shows whether a grant is for this device under **Here**, and whether its role has changed under **Changed**. Their credential lasts up to 15 minutes, and never longer than the grant.
 
 - For AWS, the command gets the credential in `AWS_ACCESS_KEY_ID` and the variables beside it, with its end in `AWS_CREDENTIAL_EXPIRATION`. Others that lead to a different sign-in or account, such as `AWS_PROFILE`, are removed.
 - For Kubernetes, `exec` sets `KUBECONFIG` to a file that only you can read, and deletes it when the command ends.
+- For GitHub, it gets `GH_TOKEN` and `GITHUB_TOKEN`, and `git` uses the token for `https://github.com`. SSH remotes are not covered. `exec` revokes the token when the command ends.
+- For Google Cloud, it gets `CLOUDSDK_AUTH_ACCESS_TOKEN` for `gcloud` and `GOOGLE_OAUTH_ACCESS_TOKEN` for Terraform. Tools that read only application default credentials are not covered.
+- For OpenID Connect, it gets the token in the variable that you name.
+- For Anthropic, OpenAI and Cloudflare, it gets the address and key variables of their own tools. For MCP and HTTP, it gets `NAME_URL` and `NAME_TOKEN`. With `exec`, these lead to an address on your machine that stops working when the command ends. With `env`, they lead to the gateway itself, and the token lasts up to 15 minutes.
 - `exec` exits with the code of the command. Ctrl+C and Ctrl+\ go to the command.
 
 ## Policy commands
@@ -109,7 +116,7 @@ Each item in `spec.roles` has the fields below and exactly one [upstream field](
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `name` | string | Required, unique among all policies of a broker, because credentials name only the role. The broker refuses a role whose name two policies share. Use 1–64 lowercase letters, digits or hyphens. Start and end with a letter or digit. |
-| [Upstream](/access-proxy/) | object | Set exactly one of `github`, `aws`, `gcp`, `kubernetes`, `anthropic`, `openai`, `cloudflare`, `mcp` or `http`. Each upstream page lists its required fields. |
+| [Upstream](/access-proxy/) | object | Set exactly one of `github`, `aws`, `gcp`, `kubernetes`, `anthropic`, `openai`, `cloudflare`, `mcp`, `http` or `oidc`. Each upstream page lists its required fields. |
 | `description` | string | Optional purpose of this role. |
 | `privileged` | boolean | Defaults to false. Required for certain administrative targets. People need `self-2fa` or `two-man` when true. |
 | `approval` | string | Required. Choose `auto`, `self`, `self-2fa` or `two-man`. Workloads require `auto`. |

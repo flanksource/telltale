@@ -26,7 +26,7 @@ Validation prints the policy. Compare these fields from the role summary.
 
 ### Use the role
 
-The job exchanges the token that GitHub signs for it for one from the broker, and sends its requests to the gateway. There is no key in the repository's secrets.
+The job [exchanges the token](/access-proxy/setup#give-a-ci-job-access) that GitHub signs for it for one from the broker, and sends its requests to the gateway. There is no key in the repository's secrets.
 
 1. **Match the job.** The provider is `github-actions` and the subject is `repo:example/docs:ref:refs/heads/main`. A job on the `preview` branch has another subject, so it is refused. A person signed in through a client also falls outside this workload policy.
 2. **Review the model.** The job can use `text-embedding-3-small`. The gateway refuses `text-embedding-3-large`. Changing it to `"text-embedding-*"` would broaden the scope.
@@ -53,4 +53,16 @@ Restore `auto`. If a person must authorize the job, configure that approval in t
 - `openai.credential` names the gateway's API key.
 - `openai.models` requires at least one model ID or glob. Use an exact name for a single model, `"text-embedding-*"` for a family or `"*"` for all matching names.
 
-Both fields are required. Only `remote-proxy` is accepted. The CLI checks the pattern without contacting OpenAI. To inspect the traffic of a running client, see [Record AI calls](/proxies/ai).
+Both fields are required. Only `remote-proxy` is accepted. The gateway finds the model in the body of a request, so requests that name none are refused, such as lists of models and file uploads.
+
+## Run Codex with a role
+
+For people, `telltale access exec` gives OpenAI's SDKs their address and key in `OPENAI_BASE_URL` and `OPENAI_API_KEY`. Codex reads its address only from its settings, so pass it on. The role `coding` stands for one of your own that lists the model:
+
+```sh
+telltale access exec coding -- sh -c 'codex exec -c openai_base_url="\"$OPENAI_BASE_URL\"" "Explain this repository"'
+```
+
+Codex first tries a WebSocket, which the gateway refuses, and then uses HTTPS.
+
+ The CLI checks the pattern without contacting OpenAI. To inspect the traffic of a running client, see [Record AI calls](/proxies/ai).

@@ -22,7 +22,7 @@ Validation prints the policy. Compare these fields from the role summary.
 
 | Role | Target | Callers | Approval | Access | Longest |
 | --- | --- | --- | --- | --- | --- |
-| `reporting` | `gcp` | `people` | `self` | `install-auto` | `1h` |
+| `reporting` | `gcp` | `people` | `self` | `install, install-auto` | `1h` |
 | `project-admin` | `gcp` | `people` | `two-man` | `the person's own account` | `30m` |
 | `folder-logs` | `gcp` | `people` | `self` | `the person's own account` | `1h` |
 | `org-audit` | `gcp` | `people` | `self-2fa` | `the person's own account` | `1h` |
@@ -31,16 +31,17 @@ Validation prints the policy. Compare these fields from the role summary.
 
 ```sh
 telltale access request reporting --duration 40m --reason "Prepare the weekly usage report"
+telltale access exec reporting -- sh -c 'curl -H "Authorization: Bearer $GOOGLE_OAUTH_ACCESS_TOKEN" https://bigquery.googleapis.com/bigquery/v2/projects/example-prod/datasets'
 ```
 
-This step is not available yet: `request` records the grant, or waits for a passkey, but nothing can be opened with it. See [what works today](/access-proxy/concepts#what-works-today).
+The other three roles are not available yet: `request` records the grant, or waits for a passkey, but nothing can be opened with it. See [what works today](/access-proxy/concepts#what-works-today).
 
-1. **Export a report.** The tool's helper gets short-lived tokens of `reporting@example-prod.iam.gserviceaccount.com` with the BigQuery read-only scope, and renews them until the grant ends. The 40-minute request fits the one-hour limit. The service account still needs the relevant dataset permissions.
+1. **Export a report.** The command gets a token of `reporting@example-prod.iam.gserviceaccount.com` with the BigQuery read-only scope for up to 15 minutes, in `CLOUDSDK_AUTH_ACCESS_TOKEN` and `GOOGLE_OAUTH_ACCESS_TOKEN`. A tool that reads only application default credentials, such as Google's client libraries, does not find it there. With `install-auto`, which is not available yet, the tool's helper renews the token until the grant ends. The 40-minute request fits the one-hour limit. The service account still needs the relevant dataset permissions.
 2. **Repair a project.** For a 20-minute cluster repair in `example-prod`, ask for `project-admin`. A different person in `platform@example.com` must approve. The engineer's own account then has `roles/container.admin`, and `gcloud` works as usual. A 40-minute request would exceed the 30-minute maximum.
 3. **Read folder logs.** For a one-hour investigation, `folder-logs` names folder `123456789012` and `roles/logging.viewer`. Supply a reason. The engineer's own account gets the role.
 4. **Audit the organization.** For a 15-minute audit, `org-audit` uses the custom `Auditor` role in the specified organization. The requester confirms with a passkey.
 
-The final three rows all show the person's own account. Inspect the YAML to distinguish their scopes. Only the reporting row installs a credential in a helper.
+The final three rows all show the person's own account. Inspect the YAML to distinguish their scopes. Only the reporting row gives away a credential.
 
 Each role on a person's own account is an IAM binding with a condition that ends it, so Google removes the access on time even if the broker is down.
 
@@ -60,7 +61,7 @@ Restore `roles/container.admin` for the cluster repair. Keep the privileged flag
 
 ## Trust the broker
 
-For service accounts, add the broker as a provider in workload identity federation and let it impersonate each account in your policies.
+For service accounts, add the broker as a provider in workload identity federation, and name that provider in the broker's [`GCP_PROVIDER`](https://github.com/flanksource/telltale/blob/main/gateway/ACCESS.md#deploying). Then give `roles/iam.workloadIdentityUser` on each account in your policies to the subjects that may use it. A subject is `role:<role name>:<email>`, such as `role:reporting:ada@example.com`. To allow everybody who has the role, map an attribute of the provider to the part of `google.subject` before the email, and name that.
 
 For roles on a person's own account, the broker needs permission to change IAM policies. Limit it to the roles in your policies with a condition on `modifiedGrantsByRole`. Give that conditional role to a group that contains the broker, since a principal that holds it directly could remove the condition. Never list a role that can change IAM.
 

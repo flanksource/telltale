@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -33,6 +34,10 @@ type Upstream struct {
 	Transport func() (http.RoundTripper, error)
 	// Cloudflare are the rules of a cloudflare connection, which needs them.
 	Cloudflare *Cloudflare
+	// Policies and Changes are rules and transforms of the connection's own, before
+	// those of any EgressPolicy.
+	Policies *cedar.Policies
+	Changes  []intercept.Interceptor
 }
 
 // Connect finds the connection an endpoint names, its secrets resolved.
@@ -43,6 +48,9 @@ type Connect func(endpoint.Policy) (Upstream, error)
 // that say which callers may do what through them, and what changes on the way.
 type Dispatcher struct {
 	routes []*route
+	// MaxBody is how much of a request's body is read before it is decided on, or
+	// 0 for 1 MiB. A longer one that has to be decoded is refused.
+	MaxBody int64
 }
 
 type route struct {
@@ -170,6 +178,13 @@ func newRoute(connect Connect, policy endpoint.Policy) (*route, error) {
 		policy: policy, kind: upstream.Type, family: f, scheme: u.Scheme, hostport: withPort(u.Host, u.Scheme),
 		prefix: strings.TrimSuffix(u.EscapedPath(), "/"), placeholder: policy.Placeholder,
 	}
+	if upstream.Policies != nil {
+		r.policies = upstream.Policies
+	}
+	for _, change := range upstream.Changes {
+		change.Credentials = append(slices.Clone(change.Credentials), f.header)
+		r.changes = append(r.changes, change)
+	}
 	if r.transport, err = upstream.Transport(); err != nil {
 		return nil, fmt.Errorf("connection %s: %w", policy.Connection, err)
 	}
@@ -193,7 +208,7 @@ func ValidateEndpoint(policy endpoint.Policy) error {
 
 // RoutesRequest reports whether an endpoint routes r.
 func (d *Dispatcher) RoutesRequest(r *http.Request) bool {
-	found, _ := d.matchRoute(r, scanBody(r))
+	found, _ := d.matchRoute(r, d.scanBody(r))
 	return found != nil
 }
 
@@ -244,7 +259,7 @@ func refuse(endpoint string, format string, args ...any) Decision {
 func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
 	var body []byte
 	if d.scans() {
-		body = scanBody(r)
+		body = d.scanBody(r)
 	}
 	for _, raw := range []string{r.URL.String(), r.RequestURI, r.Host} {
 		if d.containsPlaceholder(raw) {
@@ -269,7 +284,7 @@ func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
 		return Decision{Reason: "no endpoint routes it; forwarded without credentials"}
 	}
 	name := route.policy.Name
-	if !canonical(r) {
+	if !route.canonical(r) {
 		return refuse(name, "request path is not canonical")
 	}
 	if caller == nil && !route.family.judged {
@@ -290,13 +305,13 @@ func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
 		// What was made is judged as if the client had sent it, and stays with
 		// the policies that changed it.
 		if d.scans() {
-			body = scanBody(sent)
+			body = d.scanBody(sent)
 		}
 		to, changed := d.matchRoute(sent, body)
 		if asked = changed; to != route {
 			return refuse(name, "a transform sends it past the endpoint")
 		}
-		if !canonical(sent) || d.containsPlaceholder(sent.URL.String()) || d.containsPlaceholder(string(body)) {
+		if !route.canonical(sent) || d.containsPlaceholder(sent.URL.String()) || d.containsPlaceholder(string(body)) {
 			return refuse(name, "a transform made a request that the endpoint refuses")
 		}
 	}
@@ -318,9 +333,20 @@ func (d *Dispatcher) Decide(caller *identity.Caller, r *http.Request) Decision {
 	return decision
 }
 
-func canonical(r *http.Request) bool {
-	requestPath := r.URL.EscapedPath()
-	return requestPath == "" || cleanPath(requestPath) == requestPath
+// needless are escapes of characters that mean the same without one (RFC 3986,
+// 2.3). Rules that compare a path as it is written would miss it.
+var needless = regexp.MustCompile(`(?i)%(2[de]|3[0-9]|4[1-9a-f]|5[0-9af]|6[1-9a-f]|7[0-9ae])`)
+
+// canonical reports whether every server reads the path as the rules do.
+func (r *route) canonical(request *http.Request) bool {
+	requestPath := request.URL.EscapedPath()
+	if requestPath == "" {
+		return true
+	}
+	if cleanPath(requestPath) != requestPath || r.family.literal && needless.MatchString(requestPath) {
+		return false
+	}
+	return !slices.ContainsFunc(strings.FieldsFunc(request.URL.Path, func(c rune) bool { return c == '/' || c == '\\' }), func(part string) bool { return part == "." || part == ".." })
 }
 
 // interceptors change what passes through an endpoint: the transforms of every
@@ -430,12 +456,16 @@ func (d *Dispatcher) scans() bool {
 
 // scanBody reads a bounded prefix of the body and puts it back for the
 // transport.
-func scanBody(r *http.Request) []byte {
+func (d *Dispatcher) scanBody(r *http.Request) []byte {
 	if r.Body == nil || r.Body == http.NoBody {
 		return nil
 	}
 	var scanned bytes.Buffer
-	_, _ = scanned.ReadFrom(io.LimitReader(r.Body, maxScannedBody))
+	limit := d.MaxBody
+	if limit == 0 {
+		limit = maxScannedBody
+	}
+	_, _ = scanned.ReadFrom(io.LimitReader(r.Body, limit))
 	rest := r.Body
 	r.Body = readCloser{io.MultiReader(bytes.NewReader(scanned.Bytes()), rest), rest}
 	return scanned.Bytes()

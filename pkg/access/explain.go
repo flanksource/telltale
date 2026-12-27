@@ -1,6 +1,10 @@
 package access
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/flanksource/telltale/pkg/access/credential"
+)
 
 // Explanation says what one role comes to, for a review. No field is left out
 // when empty: a table has only the columns of its first row.
@@ -16,6 +20,8 @@ type Explanation struct {
 	Emergency   bool     `json:"emergency" pretty:"label=Emergency"`
 	// Unenforced are the rules for every role that do not reach this one.
 	Unenforced string `json:"unenforced" pretty:"label=Rules that do not reach it"`
+	// Opens are the ways of Access that give something to use. Only a broker knows.
+	Opens []credential.Access `json:"opens,omitempty" pretty:"hide"`
 }
 
 // Explain says what each role of a valid policy comes to.
@@ -34,7 +40,7 @@ func (p *AccessPolicy) Explain() ([]Explanation, error) {
 	var explained []Explanation
 	for i := range p.Spec.Roles {
 		role := &p.Spec.Roles[i]
-		kind, _, err := role.chosen()
+		kind, _, err := role.Chosen()
 		if err != nil {
 			return nil, err
 		}

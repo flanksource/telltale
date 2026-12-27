@@ -33,21 +33,38 @@ With `install`, one command gets the credential:
 telltale access exec inspect-orders -- kubectl logs deployment/checkout -n orders
 ```
 
-This works for [Kubernetes](/access-proxy/kubernetes) and [AWS](/access-proxy/aws).
+`telltale access types` shows what a command gets for each upstream.
 
-#### Through a proxy
+#### Through the gateway
 
-Not available yet. A grant for a proxy mode opens nothing for now, and `request` warns of that.
+With `remote-proxy`, the secret stays in the gateway. `exec` works the same way, but the command gets an address on your machine and a key that works only there. Telltale passes its requests on to the gateway, and gets new tokens for as long as the grant lasts, so a coding agent can run for hours.
 
-With a proxy mode, use your tools as before. Telltale points them at the proxy, which adds the credential.
+```sh
+telltale access request writing-assistant --duration 45m --reason "Compare release notes"
+telltale access exec writing-assistant -- claude
+```
 
-| Tool | How it reaches the proxy |
+#### Several roles at once
+
+Name several roles to ask for them together, and to use them in one command.
+
+```sh
+telltale access request inspect-orders inventory-cli --access install --duration 15m --reason "Compare order 1042 with the inventory"
+telltale access exec inspect-orders inventory-cli -- ./compare.sh
+```
+
+Each role is a grant of its own, with the same reason and duration. If one of them does not exist or does not allow what you ask for, `request` asks for none. After that, one can still be refused while the others are granted. `exec` runs nothing unless you have them all.
+
+| Upstream | Two roles in one command |
 | --- | --- |
-| `kubectl` | A kubeconfig for the proxy |
-| `git` | `url.<proxy>.insteadOf` in the Git configuration |
-| AWS CLI and SDKs | `AWS_ENDPOINT_URL`, with placeholder keys |
-| Anthropic and OpenAI SDKs | Their base URL variables |
-| MCP clients | The address of the server on the gateway |
+| Kubernetes | One kubeconfig with a context for each role, under the role's name. The first role that you name is the current one |
+| AWS | A profile for each role, under the role's name, and no default. Use `--profile` or `AWS_PROFILE` |
+| MCP, HTTP and OpenID Connect | A name for each, such as `--variable invoice-reader=BILLING` |
+| GitHub, Google Cloud, Anthropic, OpenAI and Cloudflare | Not possible, since their tools read one variable. Use one role that covers what you need |
+
+#### Local proxy
+
+Not available yet. A grant for `local-proxy` opens nothing for now, and `request` warns of that. It will point `kubectl`, `git` and the AWS CLI at a proxy on your laptop, which adds the credential to each request.
 
 ### Give it back
 
@@ -81,7 +98,18 @@ An approver gets a notification on their phone, and a link in Slack. Both open t
 
 ## Give a CI job access
 
-A job exchanges the token that GitHub signs for it for one from the broker, so the repository stores no secret. The commands above are for people only. For now, a job has to call the [broker's API](https://github.com/flanksource/telltale/blob/main/pkg/access/broker/api/api.go) itself, and gets credentials only for AWS, Kubernetes and GitHub App roles with `install`. Write a policy with `callers: workloads` that names the repository and branch. The [OpenAI](/access-proxy/openai) and [Cloudflare](/access-proxy/cloudflare) guides have examples.
+A job exchanges the token that GitHub signs for it for one from the broker, so the repository stores no secret. Write a policy with `callers: workloads` that names the repository and branch, such as the ones in the [OpenAI](/access-proxy/openai) and [Cloudflare](/access-proxy/cloudflare) guides.
+
+The commands above are for people only. A job calls the [broker's API](https://github.com/flanksource/telltale/blob/main/pkg/access/broker/api/api.go) itself. This step of a GitHub Actions job needs the permission `id-token: write`:
+
+```sh
+broker=https://access.example.com
+identity=$(curl -sf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$broker" | jq -r .value)
+grant=$(curl -sf "$broker/access/grants" -H "Authorization: Bearer $identity" --json '{"policy": "openai-access", "role": "index-docs", "minutes": 15}' | jq -r .id)
+made=$(curl -sf -X POST "$broker/access/grants/$grant/credential" -H "Authorization: Bearer $identity")
+```
+
+For a role with `remote-proxy`, `made` has the credential under the name of its upstream, as in the policy. Here `openai.address` is the address of the role on the gateway, and `openai.token` is what to send there as a bearer token. The token lasts up to 15 minutes. Repeat the last call for a new one, with a new token from GitHub if the first has expired.
 
 ## Write a policy
 
@@ -107,7 +135,8 @@ Each upstream has to accept what the broker signs, or give it something to work 
 | [Kubernetes](/access-proxy/kubernetes#trust-the-broker) | The broker as an issuer, and bindings for the group of each role |
 | [GitHub](/access-proxy/github#trust-the-broker) | A GitHub App for tokens, and a separate one for memberships |
 | [Google Cloud](/access-proxy/gcp#trust-the-broker) | Workload identity federation, and a limit on the roles it can grant |
-| Anthropic, OpenAI, Cloudflare, MCP and HTTP | The secret, stored in the gateway under the name in `credential` |
+| [Anything else](/access-proxy/oidc#trust-the-broker) that takes OpenID Connect tokens | The broker as an issuer, with a condition on the subject |
+| Anthropic, OpenAI, Cloudflare, MCP and HTTP | The secret, stored in the [gateway](https://github.com/flanksource/telltale/blob/main/gateway/ACCESS.md#the-access-gateway) under the name in `credential` |
 
 :::warning
 Whoever can deploy the broker or change its secrets can give themselves any role. Run it in an account of its own, with few administrators and an alert on every deployment.

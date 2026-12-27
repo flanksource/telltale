@@ -405,6 +405,58 @@ spec:
                         hyphens
                       title: Name
                       type: string
+                    oidc:
+                      description: Anything else that trusts telltale's tokens or
+                        swaps them for its own
+                      nullable: true
+                      properties:
+                        audience:
+                          description: Whom the signed token is for
+                          title: Audience
+                          type: string
+                        exchange:
+                          description: Where to swap it for the token to use; leave
+                            out to use the signed one
+                          nullable: true
+                          properties:
+                            audience:
+                              description: 'For token-exchange: whom the token to
+                                use is for'
+                              title: Audience
+                              type: string
+                            clientId:
+                              description: Required for client-credentials
+                              title: Client ID
+                              type: string
+                            grant:
+                              description: token-exchange (RFC 8693) or client-credentials
+                                (RFC 7523) as Microsoft Entra has it
+                              enum:
+                              - token-exchange
+                              - client-credentials
+                              title: Grant
+                              type: string
+                            scopes:
+                              description: Scopes to ask for
+                              items:
+                                type: string
+                              title: Scopes
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            url:
+                              description: The token endpoint's https address on the
+                                public internet
+                              title: URL
+                              type: string
+                          required:
+                          - url
+                          - grant
+                          title: Exchange
+                          type: object
+                      required:
+                      - audience
+                      title: OIDC
+                      type: object
                     openai:
                       description: OpenAI models
                       nullable: true
