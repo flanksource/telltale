@@ -192,7 +192,7 @@ func attackSpecs(ctx context.Context, world func() *world) {
 		It("waits until it settled, when it is a dangerous one", func() {
 			w := world()
 			digest := strings.Repeat("ab", 32)
-			asked := w.ask(ctx, "acme/deploy-job", client.Wish{Secret: "github-app-key", Operation: "sign-release", Input: map[string]any{"sha256": digest}, Reason: "release v1.4.0"})
+			asked := w.ask(ctx, "acme/deploy-job", client.Wish{Secret: "release-key", Operation: "sign-release", Input: map[string]any{"sha256": digest}, Reason: "release v1.4.0"})
 			Expect(w.approve(ctx, "acme/alice-iphone", asked.ID)).To(And(MatchError(holder.ErrWait), MatchError(ContainSubstring("the request settles at"))))
 			var signed executor.Signature
 			Expect(json.Unmarshal([]byte(w.allow(ctx, "acme/deploy-job", asked, "acme/alice-iphone", "partner/carol-iphone")), &signed)).To(Succeed())
@@ -219,7 +219,7 @@ func attackSpecs(ctx context.Context, world func() *world) {
 				return err
 			}, patience, "1s").Should(Succeed())
 			share.Offer = other.Offers()[0]
-			Expect(other.Send(ctx, http.DefaultClient, share)).To(Succeed())
+			Expect(other.Send(ctx, http.DefaultClient, share)).To(MatchError(ContainSubstring("no ledger says that alice-iphone gave this share")))
 			Eventually(func() error { return w.approve(ctx, "partner/carol-iphone", second.ID) }, patience, "500ms").Should(Succeed())
 			Consistently(func() error { _, err := w.result(ctx, "acme/deploy-job", second); return err }, "4s", "500ms").Should(MatchError(client.ErrNoResult))
 			_, err := c.Envelope.Body.Release("alice-iphone", alice.share, other.State.Offers[share.Offer].Body.Key, []byte(share.Offer))
@@ -303,7 +303,7 @@ func attackSpecs(ctx context.Context, world func() *world) {
 			ids := must(trips())
 			alone := must(client.Clear(ctx, admin, ids[0], "a drill"))
 			w.countersign(alone, "acme/admin-2")
-			Expect(alone.Record(ctx, admin)).To(Succeed())
+			Expect(alone.Record(ctx, admin)).To(MatchError(ContainSubstring("0 of the 1 administrators that partner needs signed it")))
 			Expect(trips()).To(HaveLen(len(ids)))
 			for _, id := range ids {
 				both := must(client.Clear(ctx, admin, id, "a drill"))

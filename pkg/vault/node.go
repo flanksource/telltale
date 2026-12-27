@@ -4,9 +4,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -68,17 +66,15 @@ func NewNode(options NodeOptions) (*Node, error) {
 	return n, nil
 }
 
-func (n *Node) source(o *Organization) *ledger.Client {
-	return &ledger.Client{URL: o.URL, HTTP: n.client, Sign: func(r *http.Request) error {
-		header, err := n.introduce(o.Ledger.Origin, r)
-		if err == nil {
-			r.Header.Set(readerHeader, header)
-		}
-		return err
-	}}
+func (n *Node) source(o *Organization) *ledger.Client { return source(o, n.client, n.introduce) }
+
+// Reads is an organization's ledger as this node reads it, unchecked.
+func (n *Node) Reads(organization string) *ledger.Client {
+	return n.source(n.Network.Find(organization))
 }
 
-// reader is what the header of a request to a ledger has.
+// reader is what the header of a request to a ledger has. By is a member, an
+// administrator or another ledger.
 type reader struct {
 	By        string  `json:"by"`
 	At        int64   `json:"at"`
@@ -86,56 +82,11 @@ type reader struct {
 	Signature []byte  `json:"signature"`
 }
 
-func (n *Node) introduce(origin string, r *http.Request) (string, error) {
-	who := reader{By: n.Signer.Name, At: n.Now().Unix(), Member: n.member}
-	value, err := n.Signer.Key.Sign(rand.Reader, signedHash("reader", readText(origin, r, who.At)), crypto.SHA256)
-	if err != nil {
-		return "", err
-	}
-	who.Signature = value
-	text, err := json.Marshal(who)
-	return base64.StdEncoding.EncodeToString(text), err
-}
-
-// Reader finds which organization a request to one's ledger is from.
-func (n *Network) Reader(origin string, now func() time.Time) func(*http.Request) (string, error) {
-	return func(r *http.Request) (string, error) {
-		text, err := base64.StdEncoding.DecodeString(r.Header.Get(readerHeader))
-		if err != nil || len(text) == 0 {
-			return "", errors.New("say who reads the ledger")
-		}
-		var who reader
-		if err := decode(text, &who); err != nil {
-			return "", err
-		}
-		if age := now().Sub(time.Unix(who.At, 0)); age > 5*time.Minute || age < -5*time.Minute {
-			return "", errors.New("the request is not of now")
-		}
-		// Nobody's own ledger is needed for this, only how each begins.
-		state, err := NewState(n, nil)
-		if err != nil {
-			return "", err
-		}
-		organization := Signer{Name: who.By}.Organization()
-		if who.Member != nil {
-			if err := state.introduce(organization, who.Member); err != nil {
-				return "", err
-			}
-		}
-		key, _ := state.key(who.By)
-		if key == nil || !verifyPoint(key, "reader", readText(origin, r, who.At), who.Signature) {
-			return "", fmt.Errorf("nothing shows that this is %s", who.By)
-		}
-		return organization, nil
-	}
-}
-
-func (s *State) introduce(organization string, member *Signed) error {
-	statement, by, err := s.Authenticate(organization, member)
-	if err != nil {
-		return err
-	}
-	return s.enrol(pending{signed: member, statement: statement, where: Where{Organization: organization}, by: by})
+func (n *Node) introduce(text func(at int64) []byte) (*reader, error) {
+	who := &reader{By: n.Signer.Name, At: n.Now().Unix(), Member: n.member}
+	var err error
+	who.Signature, err = n.Signer.Key.Sign(rand.Reader, signedHash("reader", text(who.At)), crypto.SHA256)
+	return who, err
 }
 
 // Sync brings every copy up to date, and gives the state that follows. It fails
@@ -147,7 +98,9 @@ func (n *Node) Sync(ctx context.Context) (*State, error) {
 			return nil, err
 		}
 		entries, fresh := replica.Entries()
-		books[name] = Books{Entries: entries, Fresh: fresh}
+		books[name] = Books{Entries: entries, Fresh: fresh, Recorded: func(index int64) (time.Time, error) {
+			return n.Recorded(ctx, Where{Organization: name, Index: index})
+		}}
 	}
 	return NewState(n.Network, books)
 }
@@ -245,40 +198,4 @@ func (n *Network) Everybody() (names []string) {
 		names = append(names, name)
 	}
 	return names
-}
-
-// Admit is what a ledger checks before it adds an entry: that somebody of its
-// organization who may say this has signed it.
-func (n *Network) Admit(log *ledger.Log, organization string) func(context.Context, ledger.Entry) error {
-	return func(ctx context.Context, e ledger.Entry) error {
-		if e.Check() != nil || e.Hidden() {
-			return errors.New("that is not an entry with its content")
-		}
-		var signed Signed
-		if err := decode(e.Content, &signed); err != nil {
-			return err
-		}
-		entries, err := log.All(organization)
-		if err != nil {
-			return err
-		}
-		state, err := NewState(n, map[string]Books{organization: {Entries: entries}})
-		if err != nil {
-			return err
-		}
-		statement, by, err := state.Authenticate(organization, &signed)
-		if err != nil {
-			return err
-		}
-		if statement.Kind == KindGenesis || statement.Kind == KindChallenge {
-			return fmt.Errorf("a %s is not for a ledger that has begun", statement.Kind)
-		}
-		if member := state.Members[by]; member != nil && member.Suspended != "" {
-			return fmt.Errorf("%s is suspended: %s", by, member.Suspended)
-		}
-		if statement.Kind == KindMember {
-			return state.introduce(organization, &signed)
-		}
-		return nil
-	}
 }

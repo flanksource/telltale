@@ -179,6 +179,8 @@ func (v *Vault) issue(ctx context.Context, secret []byte, app *policy.GitHub, in
 	return &token, nil
 }
 
+const largestAnswer = 1 << 20
+
 func (v *Vault) send(request *http.Request) (status int, answer []byte, err error) {
 	client := *v.Outside
 	// A redirect could take the secret somewhere else.
@@ -188,7 +190,10 @@ func (v *Vault) send(request *http.Request) (status int, answer []byte, err erro
 		return 0, nil, err
 	}
 	defer func() { _ = response.Body.Close() }()
-	answer, err = io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	answer, err = io.ReadAll(io.LimitReader(response.Body, largestAnswer+1))
+	if err == nil && len(answer) > largestAnswer {
+		err = fmt.Errorf("the request was made with status %d, but the answer is larger than 1 MiB", response.StatusCode)
+	}
 	return response.StatusCode, answer, err
 }
 
@@ -196,6 +201,40 @@ func (v *Vault) send(request *http.Request) (status int, answer []byte, err erro
 type Answer struct {
 	Status int    `json:"status"`
 	Body   string `json:"body"`
+}
+
+// address puts a path and its query below a URL. The policy's rules read the path
+// as it is written, so there is only one way to write each.
+func address(base, below string) (*url.URL, error) {
+	target, err := url.Parse(base)
+	if err != nil {
+		return nil, err
+	}
+	plain, query, _ := strings.Cut(below, "?")
+	if !strings.HasPrefix(plain, "/") || path.Clean(plain) != plain || strings.ContainsAny(plain, "%#\\") {
+		return nil, errors.New("path has to be one below the policy's url, with nothing encoded, and no dots, double slashes or slash at its end")
+	}
+	if strings.Contains(query, "#") || needless(query) {
+		return nil, errors.New("path has to be one below the policy's url, with nothing encoded in its query that need not be")
+	}
+	target.Path, target.RawPath, target.RawQuery = path.Join("/", target.Path, plain), "", query
+	return target, nil
+}
+
+// needless reports whether a query encodes a character that means the same as it
+// is, or in another way than usual.
+func needless(query string) bool {
+	for i := range len(query) {
+		if query[i] != '%' {
+			continue
+		}
+		code := query[i:min(i+3, len(query))]
+		raw, err := hex.DecodeString(code[1:])
+		if err != nil || len(raw) != 1 || code != "%20" && url.QueryEscape(string(raw)) != code {
+			return true
+		}
+	}
+	return false
 }
 
 // call makes one request with the secret in a header, below the policy's URL.
@@ -208,16 +247,14 @@ func (v *Vault) call(ctx context.Context, secret []byte, to *policy.HTTP, input 
 	if err != nil {
 		return nil, err
 	}
-	target, err := url.Parse(to.URL)
+	target, err := address(to.URL, below)
 	if err != nil {
 		return nil, err
 	}
-	relative, err := url.Parse(below)
-	if err != nil || relative.IsAbs() || relative.Host != "" || strings.Contains(relative.Path, "..") {
-		return nil, errors.New("path has to be one below the policy's url")
+	body, isText := input["body"].(string)
+	if input["body"] != nil && !isText {
+		return nil, errors.New("body has to be a text")
 	}
-	target.Path, target.RawQuery = path.Join("/", target.Path, relative.Path), relative.RawQuery
-	body, _ := input["body"].(string)
 	request, err := http.NewRequestWithContext(ctx, method, target.String(), strings.NewReader(body))
 	if err != nil {
 		return nil, err

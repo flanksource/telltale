@@ -22,6 +22,9 @@ type Record[T any] struct {
 	At    time.Time
 	Where Where
 	Body  T
+	// recorded is by when witnesses had seen it, where the order between ledgers
+	// matters.
+	recorded time.Time
 }
 
 // Where is a place in an organization's ledger.
@@ -33,8 +36,10 @@ type Where struct {
 // Enrolled is a member as it is now.
 type Enrolled struct {
 	Member
-	Digest    string
+	Digest string
+	// Since is when it was enrolled as it is, and First when it first was.
 	Since     time.Time
+	First     time.Time
 	Suspended string
 }
 
@@ -43,7 +48,13 @@ type Books struct {
 	Entries []ledger.Entry
 	// Fresh is when witnesses last vouched that there was nothing more.
 	Fresh time.Time
+	// Recorded is a time by which witnesses had seen an entry. It orders what is
+	// in different ledgers, so that no later entry comes before an earlier one.
+	Recorded func(index int64) (time.Time, error)
 }
+
+// Clocks is how far those of members and witnesses may be apart.
+const Clocks = 5 * time.Minute
 
 // State is what follows from every ledger. It is made again from the start each
 // time, so nothing but the ledgers can change it.
@@ -70,12 +81,18 @@ type State struct {
 	Tripped map[string]bool
 	// Ignored are statements that do not count, and why.
 	Ignored []string
+	// Refused is why a statement does not count, by its ID.
+	Refused map[string]string
 
-	network  *Network
-	genesis  map[string]Genesis
-	roots    attest.Roots
-	pending  []pending
-	suspends []Record[Suspend]
+	network *Network
+	genesis map[string]Genesis
+	roots   attest.Roots
+	pending []pending
+	// enrolled is every member as it ever was, by digest.
+	enrolled map[string]*Enrolled
+	// reigns are the policies that were in force for each secret, in order.
+	reigns map[string][]*Record[Policy]
+	seen   map[string]bool
 }
 
 type pending struct {
@@ -83,10 +100,26 @@ type pending struct {
 	statement *Statement
 	where     Where
 	by        string
+	role      Role
+	recorded  time.Time
 }
 
 // NewState reads the copies of every ledger of a network.
 func NewState(network *Network, books map[string]Books) (*State, error) {
+	s, err := newMembership(network, books)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.sequence(books); err != nil {
+		return nil, err
+	}
+	s.replay()
+	return s, nil
+}
+
+// newMembership reads only who takes part, which each ledger says of its own
+// organization.
+func newMembership(network *Network, books map[string]Books) (*State, error) {
 	roots, err := network.Roots()
 	if err != nil {
 		return nil, err
@@ -94,7 +127,8 @@ func NewState(network *Network, books map[string]Books) (*State, error) {
 	s := &State{
 		Environment: network.Environment(), Fresh: map[string]time.Time{}, Members: map[string]*Enrolled{}, Policies: map[string]*Record[Policy]{}, InForce: map[string]*Record[Policy]{},
 		Envelopes: map[string]*Record[envelope.Envelope]{}, Requests: map[string]*Record[Request]{}, Offers: map[string]*Record[Offer]{}, Uses: map[string]*Record[Use]{},
-		Results: map[string]*Record[Result]{}, Trips: map[string]*Record[Trip]{}, Tripped: map[string]bool{}, network: network, genesis: map[string]Genesis{}, roots: roots,
+		Results: map[string]*Record[Result]{}, Trips: map[string]*Record[Trip]{}, Tripped: map[string]bool{}, Refused: map[string]string{}, network: network, genesis: map[string]Genesis{}, roots: roots,
+		enrolled: map[string]*Enrolled{}, reigns: map[string][]*Record[Policy]{}, seen: map[string]bool{},
 	}
 	// Everybody's first entry comes first: administrators sign for each other.
 	for _, o := range network.Organizations {
@@ -108,21 +142,42 @@ func NewState(network *Network, books map[string]Books) (*State, error) {
 		s.Fresh[organization] = books[organization].Fresh
 		s.read(organization, books[organization].Entries)
 	}
-	for _, suspend := range s.suspends {
-		if member := s.Members[suspend.Body.Member]; member != nil {
-			member.Suspended = suspend.Body.Reason + " (" + suspend.By + ")"
-		}
-	}
-	s.replay()
 	return s, nil
 }
 
-func (s *State) ignore(where Where, err error) {
+// sequence finds when witnesses had seen what has to be in order between the
+// ledgers. A ledger that gives an entry a time before that of an earlier one
+// gains nothing by it.
+func (s *State) sequence(books map[string]Books) error {
+	latest := map[string]time.Time{}
+	for i := range s.pending {
+		p := &s.pending[i]
+		if !slices.Contains(sequenced, p.statement.Kind) {
+			continue
+		}
+		organization := p.where.Organization
+		at, err := books[organization].Recorded(p.where.Index)
+		if err != nil {
+			return fmt.Errorf("when entry %d of %s was recorded: %w", p.where.Index, organization, err)
+		}
+		if at.Before(latest[organization]) {
+			at = latest[organization]
+		}
+		p.recorded, latest[organization] = at, at
+	}
+	return nil
+}
+
+func (s *State) ignore(where Where, id string, err error) {
 	s.Ignored = append(s.Ignored, fmt.Sprintf("%s entry %d: %v", where.Organization, where.Index, err))
+	if id != "" {
+		s.Refused[id] = err.Error()
+	}
 }
 
 // read goes through one ledger in order. A member's statements count only from
-// when it is enrolled, and with the key that it had then.
+// when it is enrolled until it is suspended, with the key that it had then, and
+// each only the first time: whoever has one could record it again.
 func (s *State) read(organization string, entries []ledger.Entry) {
 	for i, entry := range entries {
 		where := Where{Organization: organization, Index: int64(i)}
@@ -131,30 +186,85 @@ func (s *State) read(organization string, entries []ledger.Entry) {
 		}
 		var signed Signed
 		if err := decode(entry.Content, &signed); err != nil {
-			s.ignore(where, err)
+			s.ignore(where, "", err)
+			continue
+		}
+		if s.seen[signed.ID()] {
 			continue
 		}
 		statement, by, err := s.Authenticate(organization, &signed)
 		if err != nil {
-			s.ignore(where, err)
+			// Not seen: the same statement may be there again with enough signatures.
+			s.ignore(where, "", err)
 			continue
 		}
-		p := pending{signed: &signed, statement: statement, where: where, by: by}
-		switch statement.Kind {
-		case KindMember:
-			err = s.enrol(p)
-		case KindSuspend:
-			var body Suspend
-			if err = statement.Read(KindSuspend, &body); err == nil {
-				s.suspends = append(s.suspends, *record(p, body))
-			}
-		default:
-			s.pending = append(s.pending, p)
-		}
-		if err != nil {
-			s.ignore(where, err)
+		if err := s.take(pending{signed: &signed, statement: statement, where: where, by: by}); err != nil {
+			s.ignore(where, signed.ID(), err)
 		}
 	}
+}
+
+func (s *State) take(p pending) error {
+	if member := s.Members[p.by]; member != nil {
+		if member.Suspended != "" {
+			return fmt.Errorf("%s is suspended: %s", p.by, member.Suspended)
+		}
+		p.role = member.Role
+	}
+	switch p.statement.Kind {
+	case KindMember:
+		if err := s.enrol(p); err != nil {
+			return err
+		}
+	case KindSuspend:
+		if err := s.suspend(p); err != nil {
+			return err
+		}
+	default:
+		s.pending = append(s.pending, p)
+		if slices.Contains(sequenced, p.statement.Kind) {
+			// Whether it has enough signatures shows later. Until then, the same may
+			// be there again with more of them.
+			return nil
+		}
+	}
+	s.counts(p)
+	return nil
+}
+
+// sequenced is what has to be in order between ledgers.
+var sequenced = []Kind{KindPolicy, KindEnvelope, KindClear}
+
+func (s *State) counts(p pending) {
+	s.seen[p.signed.ID()] = true
+	delete(s.Refused, p.signed.ID())
+}
+
+// suspend takes a member of the same organization out, until it is enrolled
+// again.
+func (s *State) suspend(p pending) error {
+	var body Suspend
+	if err := p.statement.Read(KindSuspend, &body); err != nil {
+		return err
+	}
+	if organization, _, _ := strings.Cut(body.Member, "/"); organization != p.where.Organization {
+		return fmt.Errorf("%s cannot suspend %s", p.where.Organization, body.Member)
+	}
+	member := s.Members[body.Member]
+	if member == nil {
+		return fmt.Errorf("%s is not enrolled", body.Member)
+	}
+	suspended := *member
+	suspended.Suspended = body.Reason + " (" + p.by + ")"
+	// A date ahead of its record would keep the member from coming back.
+	if suspended.Since = p.statement.At; suspended.Since.After(s.Fresh[p.where.Organization]) {
+		suspended.Since = s.Fresh[p.where.Organization]
+	}
+	if suspended.Since.Before(member.Since) {
+		suspended.Since = member.Since
+	}
+	s.Members[body.Member] = &suspended
+	return nil
 }
 
 // adminKinds are what only administrators state.
@@ -222,7 +332,7 @@ func (s *State) agreed(signed *Signed, organizations []string) error {
 		}
 		count := 0
 		for _, signature := range signed.Signatures {
-			if strings.HasPrefix(signature.By, organization+"/") {
+			if strings.HasPrefix(signature.By, organization+"/") && s.Admin(signature.By) {
 				count++
 			}
 		}
@@ -234,7 +344,7 @@ func (s *State) agreed(signed *Signed, organizations []string) error {
 }
 
 func record[T any](p pending, body T) *Record[T] {
-	return &Record[T]{ID: p.signed.ID(), By: p.by, At: p.statement.At, Where: p.where, Body: body}
+	return &Record[T]{ID: p.signed.ID(), By: p.by, At: p.statement.At, Where: p.where, Body: body, recorded: p.recorded}
 }
 
 func (s *State) enrol(p pending) error {
@@ -251,14 +361,26 @@ func (s *State) enrol(p pending) error {
 	if s.Admin(member.ID()) {
 		return fmt.Errorf("%s is an administrator's name", member.ID())
 	}
-	if err := member.validate(s.Environment, p.statement.At, s.roots.Apple); err != nil {
+	// Observers look at what happened since, so nobody may date it ahead.
+	if at := p.statement.At; at.After(s.Fresh[member.Organization].Add(Clocks)) {
+		return fmt.Errorf("member %s is enrolled as of %s, which is still to come", member.ID(), at.Format(time.RFC3339))
+	}
+	first := p.statement.At
+	if before := s.Members[member.ID()]; before != nil {
+		if !p.statement.At.After(before.Since) {
+			return fmt.Errorf("member %s was enrolled or suspended after this was signed", member.ID())
+		}
+		first = before.First
+	}
+	if err := member.validate(s.network, p.statement.At, s.roots.Apple); err != nil {
 		return fmt.Errorf("member %s: %w", member.ID(), err)
 	}
 	digest, err := member.Digest()
 	if err != nil {
 		return err
 	}
-	s.Members[member.ID()] = &Enrolled{Member: member, Digest: digest, Since: p.statement.At}
+	enrolled := &Enrolled{Member: member, Digest: digest, Since: p.statement.At, First: first}
+	s.Members[member.ID()], s.enrolled[digest] = enrolled, enrolled
 	return nil
 }
 
@@ -279,14 +401,20 @@ func (s *State) replay() {
 				those = append(those, p)
 			}
 		}
+		slices.SortStableFunc(those, func(a, b pending) int { return a.recorded.Compare(b.recorded) })
 		if step.kind == KindEnvelope {
 			// A later version may come from a use of the one before.
 			slices.SortStableFunc(those, func(a, b pending) int { return version(a) - version(b) })
 		}
 		for _, p := range those {
-			if err := step.apply(p); err != nil {
-				s.ignore(p.where, err)
+			if slices.Contains(sequenced, step.kind) && s.seen[p.signed.ID()] {
+				continue
 			}
+			if err := step.apply(p); err != nil {
+				s.ignore(p.where, p.signed.ID(), err)
+				continue
+			}
+			s.counts(p)
 		}
 	}
 	s.pending = nil
@@ -307,7 +435,7 @@ func (s *State) addPolicy(p pending) error {
 	if err := s.CheckPolicy(&body); err != nil {
 		return err
 	}
-	if err := s.agreed(p.signed, body.Policy.Spec.Organizations); err != nil {
+	if err := s.agreed(p.signed, s.Owners(&body.Policy)); err != nil {
 		return fmt.Errorf("policy %s: %w", body.Policy.Name, err)
 	}
 	digest, err := body.Policy.Digest()
@@ -317,31 +445,54 @@ func (s *State) addPolicy(p pending) error {
 	if s.Policies[digest] != nil {
 		return nil
 	}
-	r := record(p, body)
-	s.Policies[digest] = r
+	// Either it is in force for all of its secrets, or for none.
 	for _, secret := range body.Policy.Spec.Secrets {
 		current := s.InForce[secret]
 		switch {
 		case current == nil:
 		case current.Body.Policy.Name != body.Policy.Name:
 			return fmt.Errorf("secret %s is of policy %s already", secret, current.Body.Policy.Name)
-		case current.Body.Policy.Spec.Revision == body.Policy.Spec.Revision:
-			return fmt.Errorf("policy %s has two versions of revision %d", body.Policy.Name, body.Policy.Spec.Revision)
-		case current.Body.Policy.Spec.Revision > body.Policy.Spec.Revision:
-			continue
+		case current.Body.Policy.Spec.Revision >= body.Policy.Spec.Revision:
+			return fmt.Errorf("policy %s is at revision %d for secret %s, and revision %d does not come after it", body.Policy.Name, current.Body.Policy.Spec.Revision, secret, body.Policy.Spec.Revision)
 		}
+	}
+	r := record(p, body)
+	s.Policies[digest] = r
+	for _, secret := range body.Policy.Spec.Secrets {
 		s.InForce[secret] = r
+		s.reigns[secret] = append(s.reigns[secret], r)
 	}
 	return nil
 }
 
-// CheckPolicy checks a policy with the members that it is for.
+// Owners are who has to agree to a policy: the organizations that it is for, and
+// those that share its secrets until now.
+func (s *State) Owners(p *policy.VaultPolicy) []string {
+	owners := slices.Clone(p.Spec.Organizations)
+	for _, secret := range p.Spec.Secrets {
+		if current := s.InForce[secret]; current != nil {
+			owners = append(owners, current.Body.Policy.Spec.Organizations...)
+		}
+	}
+	slices.Sort(owners)
+	return slices.Compact(owners)
+}
+
+// superseded reports whether another policy was in force for a secret by a time.
+func (s *State) superseded(secret string, p *Record[Policy], by time.Time) bool {
+	return slices.ContainsFunc(s.reigns[secret], func(other *Record[Policy]) bool {
+		return other.Body.Policy.Spec.Revision > p.Body.Policy.Spec.Revision && other.recorded.Before(by)
+	})
+}
+
+// CheckPolicy checks a policy with the members that it is for, as they were when
+// it was signed.
 func (s *State) CheckPolicy(body *Policy) error {
 	if err := body.Policy.Validate(); err != nil {
 		return err
 	}
 	return body.Policy.ValidateParties(func(name string) (policy.Party, bool) {
-		member := s.Holder(body, name)
+		member := s.pinned(body, name)
 		if member == nil {
 			return policy.Party{}, false
 		}
@@ -351,6 +502,15 @@ func (s *State) CheckPolicy(body *Policy) error {
 		}
 		return party, true
 	})
+}
+
+// pinned finds a member as a policy means it, though it may be another by now.
+func (s *State) pinned(body *Policy, name string) *Enrolled {
+	member := s.enrolled[body.Members[name]]
+	if member == nil || member.Name != name || !slices.Contains(body.Policy.Spec.Organizations, member.Organization) || (member.Role != RoleDevice && member.Role != RoleVault) {
+		return nil
+	}
+	return member
 }
 
 // Holder finds the member that a policy means by a name: the one that was there
@@ -395,9 +555,16 @@ func (s *State) addEnvelope(p pending) error {
 	if pol == nil || !pol.Body.Policy.Has(body.Secret) {
 		return fmt.Errorf("the envelope of %s is of an unknown policy", body.Secret)
 	}
-	organization, _, _ := strings.Cut(p.by, "/")
-	if !slices.Contains(pol.Body.Policy.Spec.Organizations, organization) || !s.Admin(p.by) && !s.reshared(p.by, body) {
+	if !slices.Contains(pol.Body.Policy.Spec.Organizations, p.where.Organization) || !s.Admin(p.by) && !s.reshared(p.by, body) {
 		return fmt.Errorf("%s cannot replace %s", p.by, body.Secret)
+	}
+	if s.Admin(p.by) {
+		if err := s.agreed(p.signed, []string{p.where.Organization}); err != nil {
+			return fmt.Errorf("the envelope of %s: %w", body.Secret, err)
+		}
+	}
+	if s.superseded(body.Secret, pol, p.recorded) {
+		return fmt.Errorf("the envelope of %s is of a policy that was not in force any more", body.Secret)
 	}
 	if err := matchGroups(&body, &pol.Body.Policy); err != nil {
 		return err
@@ -434,7 +601,10 @@ func matchGroups(e *envelope.Envelope, p *policy.VaultPolicy) error {
 	}
 	for i, g := range p.Spec.Groups {
 		var holders []string
-		for _, share := range e.Groups[i].Shares {
+		for j, share := range e.Groups[i].Shares {
+			if share.Index != uint64(j+1) {
+				return fmt.Errorf("the share of %s has index %d, not %d", share.Holder, share.Index, j+1)
+			}
 			holders = append(holders, share.Holder)
 		}
 		if e.Groups[i].Name != g.Name || e.Groups[i].Need != g.Need || !slices.Equal(holders, g.Members) {
@@ -542,8 +712,10 @@ func (s *State) addTrip(p pending) error {
 	if err := p.statement.Read(KindTrip, &body); err != nil {
 		return err
 	}
-	if err := s.observer(p.by); err != nil {
-		return err
+	// It stays when its observer leaves later.
+	organization := p.where.Organization
+	if p.role != RoleObserver || !slices.Contains(s.Affected(body.Vault), organization) {
+		return fmt.Errorf("%s does not observe %s", p.by, body.Vault)
 	}
 	s.Trips[p.signed.ID()] = record(p, body)
 	s.Tripped[body.Vault+" "+body.Event] = true
@@ -559,7 +731,7 @@ func (s *State) addClear(p pending) error {
 	if trip == nil {
 		return errors.New("there is no such trip")
 	}
-	if err := s.agreed(p.signed, s.Affected(trip.Body.Vault)); err != nil {
+	if err := s.agreed(p.signed, s.affected(trip.Body.Vault, func(pol *Record[Policy]) bool { return !pol.recorded.After(p.recorded) })); err != nil {
 		return err
 	}
 	delete(s.Trips, body.Trip)
@@ -585,15 +757,28 @@ func (s *State) Challenge(signed *Signed, now time.Time) (*Challenge, string, er
 	return &body, by, statement.Read(KindChallenge, &body)
 }
 
-// Affected are the organizations that rely on a vault.
+// Affected are the organizations that rely on a vault, or did.
 func (s *State) Affected(vault string) []string {
+	return s.affected(vault, func(*Record[Policy]) bool { return true })
+}
+
+func (s *State) affected(vault string, counts func(*Record[Policy]) bool) []string {
 	organization, name, _ := strings.Cut(vault, "/")
 	affected := []string{organization}
 	for _, p := range s.Policies {
-		if s.Holder(&p.Body, name) != nil {
+		if member := s.pinned(&p.Body, name); member != nil && member.ID() == vault && counts(p) {
 			affected = append(affected, p.Body.Policy.Spec.Organizations...)
 		}
 	}
 	slices.Sort(affected)
 	return slices.Compact(affected)
+}
+
+// Current checks that a copy of an organization's ledger is of now, so that a
+// suspension in it could not be missing.
+func (s *State) Current(organization string, now time.Time) error {
+	if age := now.Sub(s.Fresh[organization]); age > Clocks || age < -Clocks {
+		return fmt.Errorf("the ledger of %s is of %s", organization, s.Fresh[organization].UTC().Format(time.RFC3339))
+	}
+	return nil
 }

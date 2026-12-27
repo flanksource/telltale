@@ -141,7 +141,7 @@ func (m *Member) ClientDataHash() ([]byte, error) {
 	return sum[:], nil
 }
 
-func (m *Member) validate(environment ledger.Environment, at time.Time, roots *x509.CertPool) error {
+func (m *Member) validate(network *Network, at time.Time, roots *x509.CertPool) error {
 	if m.Name == "" || strings.ContainsAny(m.Name, "/ \n") || !onP256(m.SignKey) {
 		return errors.New("a member needs a name and a P-256 key to sign with")
 	}
@@ -159,16 +159,20 @@ func (m *Member) validate(environment ledger.Environment, at time.Time, roots *x
 	}
 	switch m.Role {
 	case RoleDevice:
-		return m.validateDevice(environment, at, roots)
+		return m.validateDevice(network, at, roots)
 	case RoleVault:
-		return m.AWS.validate()
+		return errors.Join(network.private(m.URL), m.AWS.validate())
 	case RoleObserver, RoleRequester:
 		return nil
 	}
 	return fmt.Errorf("there is no role %q", m.Role)
 }
 
-func (m *Member) validateDevice(environment ledger.Environment, at time.Time, roots *x509.CertPool) error {
+func (m *Member) validateDevice(network *Network, at time.Time, roots *x509.CertPool) error {
+	environment := network.Environment()
+	if !slices.Contains(network.Apps, m.Device.AppID) {
+		return fmt.Errorf("the device's app is %s, and the network accepts only %q", m.Device.AppID, network.Apps)
+	}
 	if environment == ledger.Production && m.Device.Platform != IOS {
 		return fmt.Errorf("a production ledger does not accept a device of %q yet", m.Device.Platform)
 	}

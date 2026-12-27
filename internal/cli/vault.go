@@ -35,7 +35,7 @@ func newVaultCommand() *cobra.Command {
 		v.settings = filepath.Join(home, ".config", "telltale", "vault-identity.yaml")
 	}
 	root.PersistentFlags().StringVar(&v.settings, "identity", v.settings, "File with who you are, your keys and your network")
-	root.AddCommand(v.keys(), v.init(), v.member(), v.policy(), v.sign(), v.record(), v.put(), v.request(), v.show(), v.approve(), v.refuse(), v.suspend(), v.clear(), v.log())
+	root.AddCommand(v.keys(), v.init(), v.member(), v.policy(), v.sign(), v.record(), v.put(), v.request(), v.result(), v.show(), v.approve(), v.refuse(), v.suspend(), v.clear(), v.log())
 	return root
 }
 
@@ -83,6 +83,9 @@ func (v *vaultCommands) init() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if need == 0 {
+				need = ledger.Majority(len(witnesses))
+			}
 			key, err := service.EnsureSeed(seed)
 			if err != nil {
 				return err
@@ -97,7 +100,7 @@ func (v *vaultCommands) init() *cobra.Command {
 	cmd.Flags().StringVar(&url, "url", "", "Address of the ledger")
 	cmd.Flags().StringVar(&seed, "seed", "ledger.seed", "File with the seed of the ledger's key, made if it is not there")
 	cmd.Flags().StringSliceVar(&witnesses, "witness", nil, "Keys of the witnesses that cosign the ledger")
-	cmd.Flags().IntVar(&need, "need", 1, "How many of the witnesses have to")
+	cmd.Flags().IntVar(&need, "need", 0, "How many of the witnesses have to, which is more than half (default: just over half)")
 	return cmd
 }
 
@@ -184,7 +187,7 @@ func (v *vaultCommands) sign() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s for %s, for %s to read:\n%s", statement.Kind, statement.Ledger, strings.Join(draft.Audience, ", "), text); err != nil {
+			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s for %s as of %s, for %s to read:\n%s", statement.Kind, statement.Ledger, statement.At.Format(time.RFC3339), strings.Join(draft.Audience, ", "), text); err != nil {
 				return err
 			}
 			node, _, err := v.open("sign a " + string(statement.Kind))
@@ -211,7 +214,7 @@ func (v *vaultCommands) record() *cobra.Command {
 }
 
 func (v *vaultCommands) put() *cobra.Command {
-	return &cobra.Command{Use: "put <secret>", Short: "Split a secret from stdin between the holders of its policy", Args: cobra.ExactArgs(1),
+	return &cobra.Command{Use: "put <secret>", Short: "Split a secret from stdin between the holders of its policy, and draft that for the administrators to sign", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			secret, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
@@ -225,11 +228,8 @@ func (v *vaultCommands) put() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			version, err := client.Put(cmd.Context(), node, args[0], secret)
-			if err != nil {
-				return err
-			}
-			return printRecords(cmd, map[string]any{"secret": args[0], "version": version})
+			draft, err := client.Put(cmd.Context(), node, args[0], secret)
+			return printDraft(cmd, draft, err)
 		}}
 }
 
@@ -243,7 +243,7 @@ func (v *vaultCommands) request() *cobra.Command {
 			for name, value := range input {
 				wish.Input[name] = value
 			}
-			node, _, err := v.open("ask for " + args[1])
+			node, person, err := v.open("ask for " + args[1])
 			if err != nil {
 				return err
 			}
@@ -251,21 +251,57 @@ func (v *vaultCommands) request() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			kept := service.Requests{Directory: person.Directory}
+			if err := kept.Keep(asked); err != nil {
+				return fmt.Errorf("request %s was made, but its result cannot be read later: %w", asked.ID, err)
+			}
 			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "request %s waits for approval\n", asked.ID); err != nil {
 				return err
 			}
+			if wait == 0 {
+				wait = asked.Expires.Sub(node.Now()) + time.Minute
+			}
 			result, err := client.Wait(cmd.Context(), node, asked, wait)
+			if errors.Is(err, client.ErrNoResult) {
+				return fmt.Errorf("%w: ask again with telltale vault result %s", err, asked.ID)
+			}
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(cmd.OutOrStdout(), string(result))
-			return err
+			return printResult(cmd, kept, asked.ID, result)
 		}}
 	cmd.Flags().StringToStringVar(&input, "input", nil, "What the operation needs, such as repository=deploy")
 	cmd.Flags().StringVar(&wish.Reason, "reason", "", "Why, for those who have to agree")
 	cmd.Flags().StringVar(&wish.Executor, "executor", "", "The vault that should do it, as organization/name")
-	cmd.Flags().DurationVar(&wait, "wait", time.Hour, "How long to wait for the result")
+	cmd.Flags().DurationVar(&wait, "wait", 0, "How long to wait for the result (default: until the request is over)")
 	return cmd
+}
+
+func printResult(cmd *cobra.Command, kept service.Requests, id string, result []byte) error {
+	if _, err := fmt.Fprintln(cmd.OutOrStdout(), string(result)); err != nil {
+		return err
+	}
+	return kept.Forget(id)
+}
+
+func (v *vaultCommands) result() *cobra.Command {
+	return &cobra.Command{Use: "result <request>", Short: "Print the result of a request that you made here before", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			node, person, err := v.open("read a result")
+			if err != nil {
+				return err
+			}
+			kept := service.Requests{Directory: person.Directory}
+			asked, err := kept.Find(args[0])
+			if err != nil {
+				return err
+			}
+			result, err := client.Result(cmd.Context(), node, asked)
+			if err != nil {
+				return err
+			}
+			return printResult(cmd, kept, asked.ID, result)
+		}}
 }
 
 func (v *vaultCommands) show() *cobra.Command {

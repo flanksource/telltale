@@ -27,8 +27,12 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/authority"
 )
 
-// Region is the only one.
-const Region = "us-east-1"
+const (
+	// Region is that of everything here, unless something says otherwise.
+	Region = "us-east-1"
+	// global is where AWS logs the calls to IAM, wherever they come from.
+	global = "us-east-1"
+)
 
 // Machine is an EC2 instance with NitroTPM.
 type Machine struct {
@@ -51,7 +55,11 @@ type Front struct {
 	web      *httptest.Server
 	proxy    *httputil.ReverseProxy
 	tokens   *ecdsa.PrivateKey
-	digests  *rsa.PrivateKey
+	// digests are the keys that sign those of each region.
+	digests map[string]*rsa.PrivateKey
+
+	// writing keeps digests one after another.
+	writing sync.Mutex
 
 	mu       sync.Mutex
 	keys     map[string]*ecdh.PrivateKey
@@ -59,7 +67,7 @@ type Front struct {
 	machines map[string]*Machine
 	events   map[string][]Event
 	chains   map[string]*chain
-	denied   map[string]bool
+	refused  map[string]string
 	delay    time.Duration
 	silent   bool
 }
@@ -79,11 +87,8 @@ func New(upstream string) (*Front, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &Front{Nitro: nitro, upstream: upstream, keys: map[string]*ecdh.PrivateKey{}, sessions: map[string]session{}, machines: map[string]*Machine{}, events: map[string][]Event{}, chains: map[string]*chain{}, denied: map[string]bool{}}
+	f := &Front{Nitro: nitro, upstream: upstream, keys: map[string]*ecdh.PrivateKey{}, sessions: map[string]session{}, machines: map[string]*Machine{}, events: map[string][]Event{}, chains: map[string]*chain{}, refused: map[string]string{}, digests: map[string]*rsa.PrivateKey{}}
 	if f.tokens, err = ecdsa.GenerateKey(elliptic.P384(), rand.Reader); err != nil {
-		return nil, err
-	}
-	if f.digests, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
 		return nil, err
 	}
 	f.proxy = &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
@@ -101,12 +106,13 @@ func (f *Front) Close() {
 	f.web.Close()
 }
 
-var accessKey = regexp.MustCompile(`Credential=([^/]+)/[^/]+/[^/]+/([^/]+)/`)
+var accessKey = regexp.MustCompile(`Credential=([^/]+)/[^/]+/([^/]+)/([^/]+)/`)
 
 // call is one request to AWS, as the front understands it.
 type call struct {
 	action  string
 	service string
+	region  string
 	session session
 	key     string
 	body    []byte
@@ -122,7 +128,7 @@ func (f *Front) read(r *http.Request) (*call, error) {
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	c := &call{body: body, agent: r.UserAgent()}
 	if match := accessKey.FindStringSubmatch(r.Header.Get("Authorization")); match != nil {
-		c.key, c.service = match[1], match[2]
+		c.key, c.region, c.service = match[1], match[2], match[3]
 	}
 	c.session = f.session(c.key)
 	if target := r.Header.Get("X-Amz-Target"); target != "" {
@@ -164,8 +170,8 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if f.isDenied(c.action) {
-		f.refuse(w, c, "AccessDeniedException", "not authorized to perform "+c.action)
+	if code := f.refusal(c.action); code != "" {
+		f.refuse(w, c, code, "no "+c.action+" now")
 		return
 	}
 	switch c.action {
@@ -184,17 +190,17 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.lookupEvents(w, r, c)
 		return
 	case "cloudtrail:ListPublicKeys":
-		f.listPublicKeys(w)
+		f.listPublicKeys(w, c)
 		return
 	}
 	f.recordChange(c, r)
 	f.proxy.ServeHTTP(w, r)
 }
 
-func (f *Front) isDenied(action string) bool {
+func (f *Front) refusal(action string) (code string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.denied[action]
+	return f.refused[action]
 }
 
 func (f *Front) refuse(w http.ResponseWriter, c *call, code, message string) {
@@ -280,12 +286,24 @@ func (f *Front) Launch(m Machine, accessKeyID string) {
 
 // Deny has AWS refuse an action, such as cloudtrail:GetTrailStatus.
 func (f *Front) Deny(action string, denied bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.denied[action] = denied
+	f.answerOnly(action, "AccessDeniedException", denied)
 }
 
-// Delay is how late CloudTrail shows events.
+// Throttle has AWS answer an action only with that there are too many.
+func (f *Front) Throttle(action string, throttled bool) {
+	f.answerOnly(action, "ThrottlingException", throttled)
+}
+
+func (f *Front) answerOnly(action, code string, always bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !always {
+		code = ""
+	}
+	f.refused[action] = code
+}
+
+// Delay is how late CloudTrail shows events, and writes them to log files.
 func (f *Front) Delay(delay time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

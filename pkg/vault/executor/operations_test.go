@@ -52,11 +52,22 @@ var _ = Describe("an operation", func() {
 		Expect(call("/payments?limit=1")).To(Equal(&Answer{Status: 200, Body: "ok"}))
 		Expect(call("/away")).To(HaveField("Status", http.StatusFound))
 		Expect(got).To(Equal([]string{"POST /v1/payments?limit=1 Key " + secret + " hello", "POST /v1/away Key " + secret + " hello"}))
-		for _, path := range []string{"https://elsewhere.example/", "//elsewhere.example/", "/../admin", "/%2e%2e/admin"} {
+		// What a rule reads has to be what is sent.
+		for _, path := range []string{"https://elsewhere.example/", "//elsewhere.example/", "/../admin", "/%2e%2e/admin", "/%70ayments", "/a//b", "/./a", "/a/", "a", "/a#b", "/a?%61dmin=1"} {
 			_, err := call(path)
 			Expect(err).To(MatchError(ContainSubstring("below the policy's url")), path)
 		}
 		Expect(got).To(HaveLen(2))
+		Expect(call("/q?name=a%26b%20c")).To(HaveField("Status", http.StatusOK))
+		Expect(got[2]).To(ContainSubstring("/v1/q?name=a%26b%20c "))
+		_, err := v.call(ctx, []byte(secret), to, map[string]any{"method": "POST", "path": "/a", "body": map[string]any{"amount": 1}})
+		Expect(err).To(MatchError("body has to be a text"))
+
+		answer = strings.Repeat("a", 1<<20)
+		Expect(call("/whole")).To(HaveField("Body", HaveLen(1<<20)))
+		answer += "a"
+		_, err = call("/more")
+		Expect(err).To(MatchError(ContainSubstring("the answer is larger than 1 MiB")))
 
 		for _, echo := range []string{secret, base64.StdEncoding.EncodeToString([]byte(secret)), hex.EncodeToString([]byte(secret)), "s3cret%2Fwith%2Bsigns"} {
 			answer = "you sent " + echo

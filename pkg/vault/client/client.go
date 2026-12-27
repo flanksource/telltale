@@ -70,9 +70,20 @@ func draft(node *vault.Node, kind vault.Kind, audience []string, body any) (*Dra
 	return d, d.Signed.Sign(node.Signer)
 }
 
-// Record adds a draft to the ledger of who runs the node, once enough signed.
+// Record adds a draft to the ledger of who runs the node, once enough signed. It
+// fails if the statement does not count there, and says why.
 func (d *Draft) Record(ctx context.Context, node *vault.Node) error {
-	return node.Record(ctx, &d.Signed, d.Audience)
+	if err := node.Record(ctx, &d.Signed, d.Audience); err != nil {
+		return err
+	}
+	state, err := node.Sync(ctx)
+	if err != nil {
+		return fmt.Errorf("it was recorded, but whether it counts is unknown: %w", err)
+	}
+	if reason := state.Refused[d.Signed.ID()]; reason != "" {
+		return fmt.Errorf("it was recorded, and does not count: %s", reason)
+	}
+	return nil
 }
 
 // Enrol drafts a member, whom every organization can see.
@@ -80,7 +91,7 @@ func Enrol(node *vault.Node, member vault.Member) (*Draft, error) {
 	return draft(node, vault.KindMember, node.Network.Everybody(), member)
 }
 
-// Suspend takes a member out at once.
+// Suspend takes a member out at once, until it is enrolled again.
 func Suspend(ctx context.Context, node *vault.Node, member, reason string) error {
 	d, err := draft(node, vault.KindSuspend, node.Network.Everybody(), vault.Suspend{Member: member, Reason: reason})
 	if err != nil {
@@ -89,8 +100,8 @@ func Suspend(ctx context.Context, node *vault.Node, member, reason string) error
 	return d.Record(ctx, node)
 }
 
-// Apply drafts a policy with its members as they are now. Administrators of
-// each of its organizations sign it.
+// Apply drafts a policy with its members as they are now. Administrators of each
+// of its organizations sign it, and of those that share its secrets until now.
 func Apply(ctx context.Context, node *vault.Node, p *policy.VaultPolicy) (*Draft, error) {
 	state, err := node.Sync(ctx)
 	if err != nil {
@@ -103,26 +114,25 @@ func Apply(ctx context.Context, node *vault.Node, p *policy.VaultPolicy) (*Draft
 	if err := state.CheckPolicy(&body); err != nil {
 		return nil, err
 	}
-	return draft(node, vault.KindPolicy, p.Spec.Organizations, body)
+	return draft(node, vault.KindPolicy, state.Owners(p), body)
 }
 
-// Put seals a secret here and records the envelope. The secret itself goes
-// nowhere.
-func Put(ctx context.Context, node *vault.Node, name string, secret []byte) (version int, err error) {
+// Put seals a secret here and drafts the envelope, for as many administrators to
+// sign as the organization needs. The secret itself goes nowhere.
+func Put(ctx context.Context, node *vault.Node, name string, secret []byte) (*Draft, error) {
 	state, err := node.Sync(ctx)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	version = 1
+	version := 1
 	if current := state.Envelopes[name]; current != nil {
 		version = current.Body.Version + 1
 	}
 	sealed, err := executor.Seal(state, name, version, secret)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	_, err = node.State(ctx, vault.KindEnvelope, state.InForce[name].Body.Policy.Spec.Organizations, sealed)
-	return version, err
+	return draft(node, vault.KindEnvelope, state.InForce[name].Body.Policy.Spec.Organizations, sealed)
 }
 
 // Clear drafts the end of a trip. Administrators of every affected organization
@@ -150,8 +160,9 @@ type Wish struct {
 
 // Asked is a request, and the key that only who asked can read its result with.
 type Asked struct {
-	ID  string
-	Key *ecdh.PrivateKey
+	ID      string
+	Key     *ecdh.PrivateKey
+	Expires time.Time
 }
 
 // Ask records a request. Its content is what others approve.
@@ -183,14 +194,15 @@ func Ask(ctx context.Context, node *vault.Node, wish Wish) (*Asked, error) {
 	if err != nil {
 		return nil, err
 	}
+	expires := node.Now().Add(holder.Window(operation)).UTC().Truncate(time.Second)
 	signed, err := node.State(ctx, vault.KindRequest, p.Spec.Organizations, vault.Request{
 		Secret: wish.Secret, Envelope: sealed.ID, Policy: digest, Operation: wish.Operation, Input: wish.Input, Reason: wish.Reason, Executor: wish.Executor,
-		ResultKey: key.PublicKey().Bytes(), Expires: node.Now().Add(operation.Settling() + holder.Longest).UTC().Truncate(time.Second),
+		ResultKey: key.PublicKey().Bytes(), Expires: expires,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &Asked{ID: signed.ID(), Key: key}, nil
+	return &Asked{ID: signed.ID(), Key: key, Expires: expires}, nil
 }
 
 // ErrNoResult is when there is none yet.
@@ -201,6 +213,9 @@ func Result(ctx context.Context, node *vault.Node, asked *Asked) ([]byte, error)
 	state, err := node.Sync(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if state.Requests[asked.ID] == nil {
+		return nil, fmt.Errorf("the ledger has no request %s", asked.ID)
 	}
 	result := state.Results[asked.ID]
 	if result == nil {

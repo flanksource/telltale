@@ -18,8 +18,12 @@ import (
 // KindStep is a device's agreement to one step of a grant. It is in no ledger.
 const KindStep vault.Kind = "access-step"
 
-// fresh is how old an answer can be.
-const fresh = 5 * time.Minute
+const (
+	// fresh is how old an answer can be.
+	fresh = 5 * time.Minute
+	// ahead is how far a device's clock may be in front.
+	ahead = time.Minute
+)
 
 type step struct {
 	Action string `json:"action"`
@@ -45,9 +49,10 @@ func Answer(node *vault.Node, action string, grant broker.Grant) ([]byte, error)
 }
 
 // Verify is for the broker's Options: an enrolled device of the caller has to
-// have signed this action on this grant, just now. Person gives the name that
-// the vault knows a caller by.
-func Verify(node *vault.Node, person func(broker.Step) string) func(context.Context, broker.Step) error {
+// have signed this action on this grant, just now. Person gives the organization
+// and the name that the vault knows a caller by: another organization can have
+// somebody of the same name.
+func Verify(node *vault.Node, person func(broker.Step) (organization, name string)) func(context.Context, broker.Step) error {
 	return func(ctx context.Context, s broker.Step) error {
 		var signed vault.Signed
 		if err := json.Unmarshal(s.Answer, &signed); err != nil {
@@ -65,16 +70,19 @@ func Verify(node *vault.Node, person func(broker.Step) string) func(context.Cont
 			return err
 		}
 		device := state.Members[by]
-		who := person(s)
+		organization, who := person(s)
 		switch {
 		case device == nil || device.Role != vault.RoleDevice:
 			return fmt.Errorf("%s is not a device", by)
 		case device.Suspended != "":
 			return fmt.Errorf("%s is suspended: %s", by, device.Suspended)
-		case who == "" || device.Person != who:
+		case who == "" || device.Person != who || device.Organization != organization:
 			return fmt.Errorf("%s is not a device of theirs", by)
 		}
-		if age := node.Now().Sub(statement.At); age > fresh || age < -fresh {
+		if err := state.Current(organization, node.Now()); err != nil {
+			return fmt.Errorf("whether %s is suspended is unknown: %w", by, err)
+		}
+		if age := node.Now().Sub(statement.At); age > fresh || age < -ahead {
 			return errors.New("the answer is not of now")
 		}
 		var got step

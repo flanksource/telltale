@@ -84,7 +84,7 @@ func (v *cosignerVerifier) Verify(text, signature []byte) bool {
 }
 
 // newWitnessVerifier reads what VerifierKey wrote.
-func newWitnessVerifier(encoded string) (note.Verifier, error) {
+func newWitnessVerifier(encoded string) (*cosignerVerifier, error) {
 	name, rest, _ := strings.Cut(encoded, "+")
 	hash, data, _ := strings.Cut(rest, "+")
 	key, err := base64.StdEncoding.DecodeString(data)
@@ -96,6 +96,39 @@ func newWitnessVerifier(encoded string) (note.Verifier, error) {
 		return nil, fmt.Errorf("the key of witness %s does not match its hash", name)
 	}
 	return v, nil
+}
+
+// SignAs signs a text with the key of a ledger, for who has to know that it is
+// from there. The text ends its lines, and is no checkpoint.
+func SignAs(origin string, seed, text []byte) ([]byte, error) {
+	private, _, err := logKey(origin, seed)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := note.NewSigner(private)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := parseCheckpoint(string(text)); err == nil {
+		return nil, errors.New("a checkpoint is signed only for witnesses")
+	}
+	return note.Sign(&note.Note{Text: string(text)}, signer)
+}
+
+// VerifyAs checks what SignAs made, with the key that others know a ledger by.
+func VerifyAs(key string, text, signed []byte) error {
+	verifier, err := note.NewVerifier(key)
+	if err != nil {
+		return err
+	}
+	opened, err := note.Open(signed, note.VerifierList(verifier))
+	if err != nil {
+		return err
+	}
+	if opened.Text != string(text) {
+		return fmt.Errorf("%s signed something else", verifier.Name())
+	}
+	return nil
 }
 
 // checkpoint is the state of a log that was signed.

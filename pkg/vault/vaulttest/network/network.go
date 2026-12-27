@@ -50,10 +50,11 @@ func Start(ctx context.Context, name string) *Organization {
 	server := httptest.NewUnstartedServer(nil)
 	genesis := vault.Genesis{Organization: name, Need: 1, Admins: []vault.Admin{{Name: "admin", Key: must(vault.Point(o.Key.Public()))}}}
 	made := must(client.Begin{Environment: ledger.Test, Genesis: genesis, Seed: seed, URL: "http://" + server.Listener.Addr().String(), Witnesses: []string{cosigner.VerifierKey()}, Need: 1, Now: time.Now()}.Make())
-	o.Network = &vault.Network{Organizations: []vault.Organization{*made}, Emulated: &vault.Emulated{Nitro: string(o.Apple.PEM()), Apple: string(o.Apple.PEM()), Web: string(o.Apple.PEM())}}
+	o.Network = &vault.Network{Apps: []string{AppID}, Organizations: []vault.Organization{*made}, Emulated: &vault.Emulated{Nitro: string(o.Apple.PEM()), Apple: string(o.Apple.PEM()), Web: string(o.Apple.PEM())}}
 	log := must(ledger.OpenLog(ledger.Options{Environment: ledger.Test, Organization: name, Directory: ginkgo.GinkgoT().TempDir(), Seed: seed, Keys: made.Ledger.Witnesses, Need: 1, Refresh: time.Millisecond, Witnesses: map[string]ledger.Submit{"witness": ledger.SubmitTo(nil, witness.URL)}}))
 	must(log.Append(ctx, made.First))
-	server.Config.Handler = ledger.Handler{Log: log, Admit: o.Admit(log, name), Reader: o.Reader(made.Ledger.Origin, time.Now)}
+	keeper := must(vault.NewKeeper(vault.KeeperOptions{Network: o.Network, Log: log, Organization: name, Seed: seed, Directory: ginkgo.GinkgoT().TempDir()}))
+	server.Config.Handler = ledger.Handler{Log: log, Admit: keeper.Admit, Reader: keeper.Reader}
 	server.Start()
 	ginkgo.DeferCleanup(server.Close)
 	o.Admin = must(vault.NewNode(vault.NodeOptions{Network: o.Network, Signer: vault.Signer{Name: name + "/admin", Key: o.Key}, Directory: ginkgo.GinkgoT().TempDir()}))

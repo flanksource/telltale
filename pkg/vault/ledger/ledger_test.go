@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -169,6 +170,56 @@ var _ = Describe("a ledger", func() {
 		Expect(mine.Recorded(ctx, index)).To(BeTemporally("==", asked))
 		_, fresh := mine.Entries()
 		Expect(fresh).To(BeTemporally("==", now))
+	})
+
+	It("needs more than half of its witnesses, each with a key of its own", func() {
+		trust.Need = 1
+		_, err := ledger.OpenReplica(trust, nil, "acme", GinkgoT().TempDir())
+		Expect(err).To(MatchError(ContainSubstring("it needs at least 2")))
+		key := ledger.NewSeed()
+		trust.Need, trust.Witnesses = 2, nil
+		for _, name := range []string{"one", "two"} {
+			same, err := ledger.NewCosigner(name, key, clock)
+			Expect(err).NotTo(HaveOccurred())
+			trust.Witnesses = append(trust.Witnesses, same.VerifierKey())
+		}
+		_, err = ledger.OpenReplica(trust, nil, "acme", GinkgoT().TempDir())
+		Expect(err).To(MatchError(ContainSubstring("witness two is there twice")))
+	})
+
+	It("can be followed by several processes with one copy", func() {
+		directory := GinkgoT().TempDir()
+		one, two := replica(directory), replica(directory)
+		for i := range 3 {
+			add(log, fmt.Sprint("entry ", i), "acme")
+			Expect(one.Sync(ctx)).To(Succeed())
+			Expect(two.Sync(ctx)).To(Succeed())
+		}
+		add(log, "last", "acme")
+		failed := make(chan error, 2)
+		for _, r := range []*ledger.Replica{one, two} {
+			go func() { failed <- r.Sync(ctx) }()
+		}
+		Expect(<-failed).To(Succeed())
+		Expect(<-failed).To(Succeed())
+		want := []string{"genesis", "entry 0", "entry 1", "entry 2", "last"}
+		Expect(contents(one)).To(Equal(want))
+		Expect(contents(two)).To(Equal(want))
+		Expect(contents(replica(directory))).To(Equal(want))
+	})
+
+	It("drops a last line that a process did not finish", func() {
+		directory := GinkgoT().TempDir()
+		add(log, "one", "acme")
+		Expect(replica(directory).Sync(ctx)).To(Succeed())
+		path := filepath.Join(directory, "ledger-acme.jsonl")
+		whole, err := os.ReadFile(path)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(os.WriteFile(path, append(whole, `{"audience":["ac`...), 0o600)).To(Succeed())
+		add(log, "two", "acme")
+		again := replica(directory)
+		Expect(again.Sync(ctx)).To(Succeed())
+		Expect(contents(again)).To(Equal([]string{"genesis", "one", "two"}))
 	})
 
 	It("knows its own past heads", func() {

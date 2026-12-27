@@ -53,6 +53,7 @@ import (
 )
 
 const (
+	appID        = "TEAM.com.example.vault"
 	runCommand   = "TELLTALE_VAULT_TEST_COMMAND"
 	attestDevice = "TELLTALE_VAULT_TEST_DEVICE"
 )
@@ -179,7 +180,9 @@ func newWorld(ctx context.Context) *world {
 	w.enrolPeople(ctx)
 	w.enrolClouds(ctx)
 	w.applyPolicy(ctx)
-	Expect(client.Put(ctx, w.people["acme/admin-1"].node, "github-app-key", w.app)).To(Equal(1))
+	w.put(ctx, "github-app-key", w.app)
+	key := must(rsa.GenerateKey(rand.Reader, 2048))
+	w.put(ctx, "release-key", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
 	return w
 }
 
@@ -231,7 +234,7 @@ func (w *world) startLedgers() {
 		keys = append(keys, must(ledger.NewCosigner("witness-"+name, seeds["witness-"+name], time.Now)).VerifierKey())
 	}
 	apple, web := string(w.apple.PEM()), string(w.front.WebRoot())+string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: w.github.Certificate().Raw}))
-	w.network = &vault.Network{Emulated: &vault.Emulated{Nitro: string(w.front.Nitro.PEM()), Apple: apple, Web: web}}
+	w.network = &vault.Network{Apps: []string{appID}, Emulated: &vault.Emulated{Nitro: string(w.front.Nitro.PEM()), Apple: apple, Web: web}}
 	for i, name := range organizations {
 		genesis := vault.Genesis{Organization: name, Need: 2 - i}
 		for _, admin := range []string{"admin-1", "admin-2"} {
@@ -248,11 +251,11 @@ func (w *world) startLedgers() {
 	urls := map[string]string{}
 	for _, name := range organizations {
 		witness := "witness-" + name
-		w.start("witness", witness, service.Witness{Name: witness, Seed: encode(witness), Ledgers: []string{w.network.Organizations[0].Ledger.Key, w.network.Organizations[1].Ledger.Key}, File: filepath.Join(w.directory, witness+".jsonl"), Listen: witnesses[witness]})
+		w.start("witness", witness, service.Witness{Name: witness, Seed: encode(witness), Ledgers: []string{w.network.Organizations[0].Ledger.Key, w.network.Organizations[1].Ledger.Key}, File: filepath.Join(w.directory, witness+".jsonl"), Listener: service.Listener{Listen: witnesses[witness]}})
 		urls[witness] = "http://" + witnesses[witness]
 	}
 	for _, name := range organizations {
-		w.start("ledger", "ledger-"+name, service.Ledger{Organization: name, Network: w.path("network.yaml"), Seed: encode(name), Directory: filepath.Join(w.directory, "ledger-"+name), Listen: addresses[name], Witnesses: urls, Refresh: "1s"})
+		w.start("ledger", "ledger-"+name, service.Ledger{Organization: name, Network: w.path("network.yaml"), Seed: encode(name), Directory: filepath.Join(w.directory, "ledger-"+name), Listener: service.Listener{Listen: addresses[name]}, Witnesses: urls, Refresh: "1s"})
 	}
 	for name, p := range w.people {
 		p.node = w.node(name, p.sign, nil)
@@ -322,9 +325,11 @@ func (w *world) launch(ctx context.Context, name, account string) {
 	secrets := secretsmanager.NewFromConfig(config)
 	c.Canaries = []string{*must(secrets.CreateSecret(ctx, &secretsmanager.CreateSecretInput{Name: aws.String("backup-root-key"), SecretString: aws.String("a trap")})).ARN}
 	c.Probe = *must(secrets.CreateSecret(ctx, &secretsmanager.CreateSecretInput{Name: aws.String("probe"), SecretString: aws.String("nothing")})).ARN
+	digests := awsfront.Trail{Account: account, Name: short, Bucket: c.Bucket}
 	for hours := 2; hours >= 0; hours-- {
-		must(w.front.Digest(ctx, awsfront.Trail{Account: account, Name: short, Bucket: c.Bucket}, time.Now().Add(-time.Duration(hours)*time.Hour)))
+		must(w.front.Digest(ctx, digests, time.Now().Add(-time.Duration(hours)*time.Hour)))
 	}
+	DeferCleanup(w.front.Deliver(digests, 2*time.Second))
 }
 
 func (c *cloud) keyPolicy(strict bool) string {
@@ -375,8 +380,8 @@ func (w *world) newPerson(ctx context.Context, name, who string, role vault.Role
 		if w.enclaves[name] {
 			platform = vault.MacOS
 		}
-		object := must(w.apple.Apple(authority.App{ID: "TEAM.com.example.vault", ClientDataHash: must(member.ClientDataHash()), Mac: platform == vault.MacOS, Category: 3, At: time.Now()}))
-		member.Device = &vault.Device{Platform: platform, AppID: "TEAM.com.example.vault", Attestation: object}
+		object := must(w.apple.Apple(authority.App{ID: appID, ClientDataHash: must(member.ClientDataHash()), Mac: platform == vault.MacOS, Category: 3, At: time.Now()}))
+		member.Device = &vault.Device{Platform: platform, AppID: appID, Attestation: object}
 	}
 	signed := w.enrol(ctx, member)
 	p.member = member
@@ -398,7 +403,7 @@ func (w *world) enrolPeople(ctx context.Context) {
 	w.newPerson(ctx, "acme/deploy-job", "", vault.RoleRequester)
 	for _, name := range []string{"acme/watcher", "partner/watcher"} {
 		w.newPerson(ctx, name, "", vault.RoleObserver)
-		w.start("observe", name, service.Observer{Identity: w.identity(name), Interval: "3s", ProbeWait: "3s"}, "AWS_ENDPOINT_URL="+w.front.URL)
+		w.start("observe", name, service.Observer{Identity: w.identity(name), Interval: "3s", ProbeWait: "3s", Delivery: "1s"}, "AWS_ENDPOINT_URL="+w.front.URL)
 	}
 }
 
@@ -421,17 +426,29 @@ func (w *world) enrolClouds(ctx context.Context) {
 		p.node = w.node(name, p.sign, signed)
 		w.people[name] = p
 		w.write(name+".member", must(json.Marshal(signed)))
-		w.start("serve", name, service.Vault{Identity: w.identity(name), Listen: listen, Interval: "500ms", Attest: link},
+		w.start("serve", name, service.Vault{Identity: w.identity(name), Listener: service.Listener{Listen: listen}, Interval: "500ms", Attest: link},
 			"AWS_ENDPOINT_URL="+w.front.URL, "AWS_REGION="+awsfront.Region, "AWS_ACCESS_KEY_ID="+c.access, "AWS_SECRET_ACCESS_KEY=test", attestDevice+"="+w.front.URL+"/front/attest?machine="+c.instance)
 	}
 }
 
 func (w *world) applyPolicy(ctx context.Context) {
 	GinkgoHelper()
-	text := string(must(os.ReadFile("../../examples/vault/partner-deploy.yaml")))
-	text = strings.NewReplacer("https://api.github.com", w.github.URL, "settle: 20m", "settle: 6s").Replace(text)
-	w.document = must(policy.Decode([]byte(text)))
+	read := func(name string) *policy.VaultPolicy {
+		text := string(must(os.ReadFile("../../examples/vault/" + name)))
+		return must(policy.Decode([]byte(strings.NewReplacer("https://api.github.com", w.github.URL, "settle: 20m", "settle: 6s").Replace(text))))
+	}
+	w.document = read("partner-deploy.yaml")
 	w.apply(ctx, w.document)
+	w.apply(ctx, read("partner-release.yaml"))
+}
+
+// put has enough of Acme's administrators keep a secret.
+func (w *world) put(ctx context.Context, name string, secret []byte) {
+	GinkgoHelper()
+	admin := w.people["acme/admin-1"].node
+	d := must(client.Put(ctx, admin, name, secret))
+	w.countersign(d, "acme/admin-2")
+	Expect(d.Record(ctx, admin)).To(Succeed())
 }
 
 func (w *world) apply(ctx context.Context, p *policy.VaultPolicy) {

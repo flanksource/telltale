@@ -405,17 +405,21 @@ func readLines[T any](path string, each func(T) error) error {
 	return nil
 }
 
-func appendLine(path string, value any) (err error) {
+func appendLine(path string, value any) error {
 	line, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
+	return appendBytes(path, append(line, '\n'))
+}
+
+func appendBytes(path string, data []byte) (err error) {
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	if _, err := file.Write(append(line, '\n')); err != nil {
+	if _, err := file.Write(data); err != nil {
 		return err
 	}
 	return file.Sync()
