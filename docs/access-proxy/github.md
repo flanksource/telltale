@@ -33,6 +33,8 @@ telltale access request review --duration 45m --reason "Review checkout retry lo
 gh pr diff 83 --repo example/storefront
 ```
 
+This step is not available yet: `request` records the grant, or waits for a passkey, but nothing can be opened with it. See [what works today](/access-proxy/concepts#what-works-today).
+
 1. **Review a patch.** The gateway adds a token of the App `review-app` that can read the contents of `storefront` and write to its pull requests. A 45-minute request fits the two-hour cap. To use the laptop proxy instead, add `--access local-proxy`. The `no-merge` rule refuses `github:pulls/merge` through either proxy, so the request never reaches GitHub.
 2. **Join the support rotation.** For 30 minutes of team membership, ask for `join-support` with a reason and confirm with a passkey. Maya's own account joins `example/support`, and leaves it when the grant ends. There is no App token to deliver. The App role's merge restriction is scoped to that role alone.
 3. **Recover organization ownership.** For an incident such as “OPS-417 restore owner access”, `emergency-owner` makes the account an organization admin for up to 15 minutes, with a second factor. It starts at once, and everybody in the owners group is told. A 30-minute request exceeds this role's limit.

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 	"k8s.io/client-go/tools/clientcmd"
@@ -27,24 +28,25 @@ type ExitError struct{ Code int }
 func (e *ExitError) Error() string { return fmt.Sprintf("the command exited with code %d", e.Code) }
 
 // awsOthers are the ways that an AWS tool finds other credentials than those of
-// the grant. Some prefer a profile to the keys beside it.
+// the grant, or takes these for others. Some prefer a profile to the keys beside
+// it.
 var awsOthers = []string{
-	"AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_ROLE_ARN", "AWS_ROLE_SESSION_NAME", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+	"AWS_CREDENTIAL_EXPIRATION", "AWS_ACCOUNT_ID", "AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_ROLE_ARN", "AWS_ROLE_SESSION_NAME", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_CONTAINER_CREDENTIALS_FULL_URI",
 	"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_AUTHORIZATION_TOKEN", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", "AWS_SECURITY_TOKEN", "AWS_BEARER_TOKEN_BEDROCK",
 }
 
 // variable is one of an environment.
 type variable struct{ name, value string }
 
-func awsVariables(made *api.AWS) []variable {
+func awsVariables(made *api.Credential) []variable {
 	return []variable{
-		{"AWS_ACCESS_KEY_ID", made.AccessKeyID}, {"AWS_SECRET_ACCESS_KEY", made.SecretAccessKey}, {"AWS_SESSION_TOKEN", made.SessionToken},
-		{"AWS_REGION", made.Region}, {"AWS_DEFAULT_REGION", made.Region},
+		{"AWS_ACCESS_KEY_ID", made.AWS.AccessKeyID}, {"AWS_SECRET_ACCESS_KEY", made.AWS.SecretAccessKey}, {"AWS_SESSION_TOKEN", made.AWS.SessionToken},
+		{"AWS_CREDENTIAL_EXPIRATION", made.Expires.UTC().Format(time.RFC3339)}, {"AWS_REGION", made.AWS.Region}, {"AWS_DEFAULT_REGION", made.AWS.Region},
 	}
 }
 
 // awsScript sets them in a shell.
-func awsScript(made *api.AWS) string {
+func awsScript(made *api.Credential) string {
 	lines := []string{"unset " + strings.Join(awsOthers, " ")}
 	for _, one := range awsVariables(made) {
 		lines = append(lines, "export "+one.name+"='"+strings.ReplaceAll(one.value, "'", `'\''`)+"'")
@@ -92,7 +94,7 @@ func (a accessSignIn) env() *cobra.Command {
 			if made.AWS == nil {
 				return fmt.Errorf("the credential of %s does not fit in environment variables: use telltale access exec %s -- <command>", made.Role, made.Role)
 			}
-			if _, err := fmt.Fprintln(cmd.OutOrStdout(), awsScript(made.AWS)); err != nil {
+			if _, err := fmt.Fprintln(cmd.OutOrStdout(), awsScript(made)); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.ErrOrStderr(), "The credential of %s ends at %s\n", made.Role, made.Expires.Local().Format("15:04"))
@@ -102,7 +104,7 @@ func (a accessSignIn) env() *cobra.Command {
 }
 
 // credential is a new one of the person's grant of a role: of the one that lasts
-// longest, where there are more.
+// longest, where this device can use more.
 func (a accessSignIn) credential(ctx context.Context, role string) (*api.Credential, error) {
 	client, err := a.client(ctx)
 	if err != nil {
@@ -114,17 +116,10 @@ func (a accessSignIn) credential(ctx context.Context, role string) (*api.Credent
 	}
 	grants = slices.DeleteFunc(grants, func(grant api.Grant) bool { return grant.Role != role })
 	usable := slices.DeleteFunc(slices.Clone(grants), func(grant api.Grant) bool {
-		return grant.Access != access.Install || grant.State != broker.Approved && grant.State != broker.Active
+		return !given(grant) || !grant.ThisDevice || grant.Changed
 	})
 	if len(usable) == 0 {
-		ask := fmt.Sprintf("telltale access request %s --access install --duration 15m", role)
-		switch {
-		case slices.ContainsFunc(grants, func(grant api.Grant) bool { return grant.State == broker.Requested }):
-			return nil, fmt.Errorf("your request for %s is not approved yet; `telltale access status` shows it", role)
-		case len(grants) > 0:
-			return nil, fmt.Errorf("your grant of %s is for %s, which gives its credential to no command; if the role allows install, ask for that: %s", role, grants[0].Access, ask)
-		}
-		return nil, fmt.Errorf("you do not have the role %s now; ask for it first: %s", role, ask)
+		return nil, whyUnusable(role, grants)
 	}
 	longest := slices.MaxFunc(usable, func(a, b api.Grant) int { return a.Ends.Compare(b.Ends) })
 	made, err := client.Credential(ctx, longest.ID)
@@ -134,13 +129,37 @@ func (a accessSignIn) credential(ctx context.Context, role string) (*api.Credent
 	return &made, nil
 }
 
+// given is whether a grant gives its credential to a command somewhere.
+func given(grant api.Grant) bool {
+	return grant.Access == access.Install && (grant.State == broker.Approved || grant.State == broker.Active)
+}
+
+// whyUnusable says why no grant of a role is of use here, and what to do.
+func whyUnusable(role string, grants []api.Grant) error {
+	ask := fmt.Sprintf("telltale access request %s --access install --duration 15m", role)
+	some := func(is func(api.Grant) bool) bool { return slices.ContainsFunc(grants, is) }
+	switch {
+	case some(func(grant api.Grant) bool { return grant.ThisDevice && given(grant) }):
+		return fmt.Errorf("the role %s has changed since you asked for it, so your grant gives no credential; ask for it again: %s", role, ask)
+	case some(func(grant api.Grant) bool { return grant.ThisDevice && grant.State == broker.Requested }):
+		return fmt.Errorf("your request for %s is not approved yet; `telltale access status` shows it", role)
+	case some(func(grant api.Grant) bool {
+		return !grant.ThisDevice && (given(grant) || grant.State == broker.Requested)
+	}):
+		return fmt.Errorf("you asked for %s on another device, and only that one can use it; ask for it on this one: %s", role, ask)
+	case len(grants) > 0:
+		return fmt.Errorf("your grant of %s is for %s, which gives its credential to no command; if the role allows install, ask for that: %s", role, grants[0].Access, ask)
+	}
+	return fmt.Errorf("you do not have the role %s now; ask for it first: %s", role, ask)
+}
+
 // runWith runs a command that has a credential in its environment, and nowhere
 // else once it is over.
 func runWith(cmd *cobra.Command, made *api.Credential, args []string) (err error) {
 	set, others := []variable(nil), []string(nil)
 	switch {
 	case made.AWS != nil:
-		set, others = awsVariables(made.AWS), awsOthers
+		set, others = awsVariables(made), awsOthers
 	case made.Kubernetes != nil:
 		// kubectl reads no token from its environment.
 		dir, file, failed := kubeconfig(made.Kubernetes)
@@ -175,10 +194,11 @@ func runWith(cmd *cobra.Command, made *api.Credential, args []string) (err error
 	return nil
 }
 
-// runForeground gives a command the terminal until it ends by itself. Ctrl+C
-// goes to the command too, which may do something else with it than end.
+// runForeground gives a command the terminal until it ends by itself. Ctrl+C and
+// Ctrl+\ go to the command too, which may do something else with them than end.
 func runForeground(ctx context.Context, command *exec.Cmd) (int, error) {
-	stops := []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
+	keys := []os.Signal{os.Interrupt, syscall.SIGQUIT}
+	stops := append(keys, syscall.SIGTERM, syscall.SIGHUP)
 	// This takes them from telltale's own shutdown, which would end it first.
 	signal.Reset(stops...)
 	signals := make(chan os.Signal, 1)
@@ -193,7 +213,7 @@ func runForeground(ctx context.Context, command *exec.Cmd) (int, error) {
 	for {
 		select {
 		case sent := <-signals:
-			if sent != os.Interrupt {
+			if !slices.Contains(keys, sent) {
 				_ = command.Process.Signal(sent)
 			}
 		case <-cancelled:

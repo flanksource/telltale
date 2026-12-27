@@ -6,11 +6,14 @@
 | --- | --- |
 | `telltale access login` | Signs in with your browser, for up to 12 hours. |
 | `telltale access list` | Lists the roles you can have, with how each is approved and delivered. |
-| `telltale access request <role>` | Asks for a role, and waits for approval if it needs one. |
+| `telltale access request <role>` | Asks for a role, and waits for approval if it needs one. Warns when the grant [opens nothing yet](/access-proxy/concepts#what-works-today). |
 | `telltale access exec <role> -- <command>` | Runs one command with the credential of a role that allows `install`. |
 | `telltale access env <role>` | Prints that credential as environment variables, for a shell. For AWS only. |
 | `telltale access status` | Shows your grants and requests, and when each ends. |
 | `telltale access revoke <role>` | Ends your grants and requests of a role early. Give the ID of one, from `status`, to end only that. |
+| `telltale access status --person <email>` | For administrators. Shows what a person has, with the ID of each device. `--device` is for one device, and `--all` for everybody. |
+| `telltale access revoke --grant <id>` | For administrators. Ends anybody's grant or request. |
+| `telltale access revoke --person <email>` | For administrators. Ends the sign-ins, grants and requests of a person. `--device <id>` does it for a device, and both together for a person on that device. |
 
 `login` takes the address of the broker from `--broker`, then from `TELLTALE_ACCESS_BROKER`, and otherwise uses the last one. The sign-in is kept in the macOS keychain, and on Linux in `~/.config/telltale/access-session.json`, which only you can read.
 
@@ -22,11 +25,15 @@
 | `--reason` | Why you need it. Required unless approval is `auto`. |
 | `--access` | One of the role's [delivery modes](/access-proxy/modes). The first in the policy is the default. |
 
-`exec` and `env` use the grant that you have now, and the one that lasts longest if there are more. Their credential lasts up to 15 minutes, and never longer than the grant.
+`request` goes on waiting while the broker does not answer, until the request itself is over.
 
-- For AWS, the command gets the credential in `AWS_ACCESS_KEY_ID` and the variables beside it. Others that lead to a different sign-in, such as `AWS_PROFILE`, are removed.
+`--person` takes an email or a subject. Administrators are those that the broker's `ADMINISTRATORS` names.
+
+`exec` and `env` use the grant that you have now on this device, and the one that lasts longest if there are more. A grant whose role has changed since you asked gives no credential. `status` shows whether a grant is for this device under **Here**, and whether its role has changed under **Changed**. Their credential lasts up to 15 minutes, and never longer than the grant.
+
+- For AWS, the command gets the credential in `AWS_ACCESS_KEY_ID` and the variables beside it, with its end in `AWS_CREDENTIAL_EXPIRATION`. Others that lead to a different sign-in or account, such as `AWS_PROFILE`, are removed.
 - For Kubernetes, `exec` sets `KUBECONFIG` to a file that only you can read, and deletes it when the command ends.
-- `exec` exits with the code of the command. Ctrl+C goes to the command.
+- `exec` exits with the code of the command. Ctrl+C and Ctrl+\ go to the command.
 
 ## Policy commands
 

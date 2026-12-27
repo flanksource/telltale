@@ -20,6 +20,7 @@ import (
 	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/broker"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/signin"
 	"github.com/flanksource/telltale/pkg/proxy/transform"
 )
 
@@ -69,7 +70,7 @@ var _ = Describe("a grant", func() {
 		database, err = sql.Open("sqlite", "file:"+filepath.Join(GinkgoT().TempDir(), "db")+"?_pragma=busy_timeout(5000)")
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(database.Close)
-		_, err = database.Exec(broker.Schema)
+		_, err = database.Exec(broker.Schema + signin.Schema)
 		Expect(err).NotTo(HaveOccurred())
 		now, policy, others, admins, alerts = time.Unix(1_800_000_000, 0), document, nil, map[string]bool{}, nil
 		options = broker.Options{
@@ -314,18 +315,62 @@ var _ = Describe("a grant", func() {
 		third, err := b.Request(ctx, ada, elsewhere)
 		Expect(err).NotTo(HaveOccurred())
 
-		Expect(b.RevokeAll(ctx, alan, broker.Holder{Issuer: "google", Subject: "ada"})).To(refused("administrator"))
-		admins["grace"] = true
-		Expect(b.RevokeAll(ctx, grace, broker.Holder{})).To(refused("whose"))
-		Expect(b.RevokeAll(ctx, grace, broker.Holder{Issuer: "google", Subject: "ada", Device: "laptop"})).To(Succeed())
-		Expect(b.Held(ctx, ada)).To(ConsistOf(HaveField("ID", third.ID)), "the other device keeps its own")
-		Expect(b.RevokeAll(ctx, ada, broker.Holder{Issuer: "google", Subject: "ada"})).To(Succeed(), "their own")
-		for _, grant := range []*broker.Grant{first, second, third} {
-			Expect(events(grant.ID)).To(ContainElement(HavePrefix("revoked ")))
+		signIn := func(id, subject, device string) {
+			GinkgoHelper()
+			_, err := database.Exec(`INSERT INTO grants VALUES (?, 'google', ?, ?, 'cli', 'access', 1, 1, 9999999999)`, id, subject, `{"email":"`+subject+`@example.com"}`)
+			Expect(err).NotTo(HaveOccurred())
+			_, err = database.Exec(`INSERT INTO device_keys VALUES (?, ?, 9999999999)`, id, device)
+			Expect(err).NotTo(HaveOccurred())
 		}
+		signIn("1", "ada", "laptop")
+		signIn("2", "ada", "desktop")
+		signIn("3", "alan", "laptop")
+		signedIn := func() (ids string) {
+			GinkgoHelper()
+			Expect(database.QueryRow(`SELECT coalesce(group_concat(id), '') FROM grants`).Scan(&ids)).To(Succeed())
+			return ids
+		}
+
+		laptop := broker.Whose{Person: "Ada@example.com", Device: "laptop"}
+		Expect(b.RevokeAll(ctx, ada, laptop)).Error().To(refused("administrator"), "not even their own")
+		Expect(b.Everybodys(ctx, alan, broker.Whose{})).Error().To(refused("administrator"))
+		admins["grace"] = true
+		Expect(b.RevokeAll(ctx, grace, broker.Whose{})).Error().To(refused("whose"))
+		Expect(signedIn()).To(Equal("1,2,3"))
+		Expect(b.Everybodys(ctx, grace, broker.Whose{})).To(HaveLen(4))
+		Expect(b.Everybodys(ctx, grace, broker.Whose{Device: "desktop"})).To(ConsistOf(HaveField("ID", third.ID)))
+
+		done, err := b.RevokeAll(ctx, grace, laptop)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(*done).To(MatchAllFields(Fields{"SignIns": BeEquivalentTo(1), "Grants": ConsistOf(
+			And(HaveField("ID", first.ID), HaveField("State", broker.Revoked)), HaveField("ID", second.ID))}))
+		Expect(signedIn()).To(Equal("2,3"))
+		Expect(b.Everybodys(ctx, grace, broker.Whose{Person: "ada"})).To(ConsistOf(HaveField("ID", third.ID)), "the other device keeps its own")
+		Expect(b.RevokeAll(ctx, grace, broker.Whose{Person: "ada"})).To(HaveField("SignIns", BeEquivalentTo(1)))
+		for _, grant := range []*broker.Grant{first, second, third} {
+			Expect(events(grant.ID)).To(ContainElement("revoked grace"))
+		}
+		var recorded string
+		Expect(database.QueryRow(`SELECT group_concat(subject || ' ended ' || person || ' ' || device, ';') FROM access_revocations`).Scan(&recorded)).To(Succeed())
+		Expect(recorded).To(Equal("grace ended Ada@example.com laptop;grace ended ada "))
 		held, err := b.Held(ctx, alan)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(held).To(ConsistOf(HaveField("ID", other.ID)))
+	})
+
+	It("ends the grants even where the sign-ins cannot, and nothing without a record", func() {
+		request("logs")
+		admins["grace"] = true
+		_, err := database.Exec(`ALTER TABLE grants RENAME TO gone`)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(b.RevokeAll(ctx, grace, broker.Whose{Person: "ada"})).Error().To(MatchError(ContainSubstring("end the sign-ins")))
+		Expect(b.Held(ctx, ada)).To(BeEmpty())
+
+		grant := request("logs")
+		_, err = database.Exec(`CREATE TRIGGER full BEFORE INSERT ON access_revocations BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(b.RevokeAll(ctx, grace, broker.Whose{Person: "ada"})).Error().To(MatchError(ContainSubstring("disk full")))
+		Expect(b.Held(ctx, ada)).To(ConsistOf(HaveField("ID", grant.ID)))
 	})
 
 	It("tells the approvers of an emergency before it starts, or does not start", func() {
@@ -413,7 +458,9 @@ var _ = Describe("a grant", func() {
 
 	It("leaves a record that cannot be changed", func() {
 		grant := request("logs")
-		for _, statement := range []string{`UPDATE access_events SET subject = 'x'`, `DELETE FROM access_events`, `DELETE FROM access_grants`} {
+		_, err := database.Exec(`INSERT INTO access_revocations VALUES (1, 1, 'google', 'grace', 'ada', '')`)
+		Expect(err).NotTo(HaveOccurred())
+		for _, statement := range []string{`UPDATE access_events SET subject = 'x'`, `DELETE FROM access_events`, `DELETE FROM access_grants`, `DELETE FROM access_revocations`} {
 			_, err := database.Exec(statement)
 			Expect(err).To(MatchError(ContainSubstring("append-only")), statement)
 		}

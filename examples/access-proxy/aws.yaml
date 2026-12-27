@@ -20,6 +20,6 @@ spec:
       aws:
         role: arn:aws:iam::123456789012:role/staging-inventory
         region: eu-west-1
-      approval: self-2fa
+      approval: self
       maxDuration: 30m
       access: [install, install-auto]

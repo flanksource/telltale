@@ -48,7 +48,7 @@ func People() (*signin.Options, error) {
 		return nil, fmt.Errorf("DB: %w", err)
 	}
 	return &signin.Options{
-		Address: set.Address, Database: sql.OpenDB(connector), Log: cfworker.Log[signin.Entry],
+		Address: set.Address, Database: sql.OpenDB(storage{connector}), Log: cfworker.Log[signin.Entry],
 		Provider: signin.Provider{
 			Name: set.Provider.Name, Issuer: set.Provider.Issuer, Require: set.Provider.Require,
 			Client: func(context.Context) (string, string, error) {
@@ -82,7 +82,10 @@ func Groups(assertion func(ctx context.Context, audience string) (string, error)
 	if err := groups.Validate(); err != nil {
 		return nil, fmt.Errorf("GOOGLE_GROUPS: %w", err)
 	}
-	return groups.Of, nil
+	return func(ctx context.Context, caller *identity.Caller) ([]string, error) {
+		names, err := groups.Of(ctx, caller)
+		return names, away(err)
+	}, nil
 }
 
 // Issuers are ISSUERS, who sign the tokens of workloads. There may be none
@@ -105,11 +108,12 @@ func Issuers() ([]identity.Config, error) {
 	return listed, nil
 }
 
-// Workload is whose token one of the issuers signed.
+// Workload is whose token one of the issuers signed. That the issuer's keys cannot
+// be read is an ErrOutage.
 func Workload(issuers []identity.Config, raw string) (*identity.Caller, error) {
 	registry, err := identity.NewRegistry(identity.Claimed(issuers, raw), cfworker.Keys{})
 	if err != nil {
-		return nil, err
+		return nil, away(err)
 	}
 	return registry.Verify(raw)
 }

@@ -175,7 +175,7 @@ func (s *Session) exchange(ctx context.Context, k *kept, key *ecdsa.PrivateKey, 
 	r.Header.Set(proof.Header, made)
 	answer, err := s.http.Do(r)
 	if err != nil {
-		return fmt.Errorf("ask the broker for a token: %w", err)
+		return api.Unavailable(fmt.Errorf("ask the broker for a token: %w", err))
 	}
 	defer func() { _ = answer.Body.Close() }()
 	var told struct {
@@ -188,6 +188,8 @@ func (s *Session) exchange(ctx context.Context, k *kept, key *ecdsa.PrivateKey, 
 	}
 	malformed := json.NewDecoder(io.LimitReader(answer.Body, maxAnswer)).Decode(&told)
 	switch {
+	case api.Temporary(answer.StatusCode):
+		return api.Unavailable(fmt.Errorf("the broker gave no token: it answered %s", answer.Status))
 	case told.Error == "invalid_grant":
 		return fmt.Errorf("the broker ended this sign-in (%s: %q): %w", told.Error, told.Description, api.ErrSignIn)
 	case told.Error != "":

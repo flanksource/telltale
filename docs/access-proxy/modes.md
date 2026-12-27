@@ -1,6 +1,6 @@
 # Approval and delivery modes
 
-Approval controls who must agree to a grant. Delivery controls where the credential goes. The example below uses five roles so you can compare both choices in one review.
+Approval controls who must agree to a grant. Delivery controls where the credential goes. The example below uses five roles so you can compare both choices in one review. Of these, only `install`, `auto` and `self` are available yet: see [what works today](/access-proxy/concepts#what-works-today).
 
 ## Delivery
 
@@ -27,7 +27,7 @@ For emergency access, see [GitHub emergency ownership](/access-proxy/github). It
 
 ## Work through a support incident
 
-An engineer signed in through Google with the group `support@example.com` is investigating a failed checkout. Each step below uses a different delivery method. The policy is `examples/access-proxy/modes.yaml` in the repository.
+An engineer signed in through Google with the group `support@example.com` is investigating a failed checkout. Each step below uses a different delivery method. None of the five can be used yet, since each needs a proxy, a passkey or both. For steps that you can try now, see [Kubernetes](/access-proxy/kubernetes) and [AWS](/access-proxy/aws). The policy is `examples/access-proxy/modes.yaml` in the repository.
 
 ```yaml file="../../examples/access-proxy/modes.yaml"
 ```

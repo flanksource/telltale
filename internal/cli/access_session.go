@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -154,6 +155,9 @@ func (a accessSignIn) request() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := warnUnopened(cmd.ErrOrStderr(), roles[at], grant); err != nil {
+				return err
+			}
 			if grant, err = a.wait(cmd, client, grant); err != nil {
 				return err
 			}
@@ -167,6 +171,25 @@ func (a accessSignIn) request() *cobra.Command {
 		panic(err)
 	}
 	return cmd
+}
+
+// warnUnopened says so where a grant opens nothing by itself.
+func warnUnopened(notes io.Writer, role access.Explanation, grant api.Grant) error {
+	var why string
+	switch modes := strings.Split(role.Access, ", "); {
+	case grant.Access == access.Install && (role.Target == "aws" || role.Target == "k8s"):
+		return nil
+	case grant.Access == access.Install:
+		why = fmt.Sprintf("the broker makes no credential for %s yet", role.Target)
+	case grant.Access == "":
+		why = "the broker does not change your own account yet"
+	case slices.Contains(modes, string(access.Install)):
+		why = fmt.Sprintf("%s is not available yet. Ask with --access install instead", grant.Access)
+	default:
+		why = fmt.Sprintf("%s is not available yet, and the role does not allow install", grant.Access)
+	}
+	_, err := fmt.Fprintf(notes, "Warning: this grant of %s opens nothing by itself: %s\n", grant.Role, why)
+	return err
 }
 
 // printGrants shows when each ends by the clock of who reads it.
@@ -187,74 +210,34 @@ func (a accessSignIn) wait(cmd *cobra.Command, client *api.Client, grant api.Gra
 		if grant.Approves {
 			needs = append(needs, "somebody else's approval")
 		}
-		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Waiting for %s until %s. To take the request back: telltale access revoke %s\n", strings.Join(needs, " and "), grant.Ends.Local().Format("15:04"), grant.ID); err != nil {
+		if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Waiting for %s until %s. Nobody can give that yet, so the request ends then. To take it back: telltale access revoke %s\n", strings.Join(needs, " and "), grant.Ends.Local().Format("15:04"), grant.ID); err != nil {
 			return grant, err
 		}
 	}
-	for grant.State == broker.Requested {
+	for away := false; grant.State == broker.Requested; {
 		select {
 		case <-cmd.Context().Done():
 			return grant, fmt.Errorf("stopped waiting, and the request stays open: %w", context.Cause(cmd.Context()))
 		case <-time.After(a.poll):
 		}
 		next, err := client.Grant(cmd.Context(), grant.ID)
-		if err != nil {
+		switch {
+		case err == nil:
+			grant, away = next, false
+		case cmd.Context().Err() != nil:
+		case !errors.Is(err, api.ErrUnavailable):
 			return grant, fmt.Errorf("the request stays open, but looking at it failed: %w", err)
+		case !time.Now().Before(grant.Ends):
+			return grant, fmt.Errorf("the request for %s is over, and what became of it is not known: %w", grant.Role, err)
+		case !away:
+			away = true
+			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Still waiting, though the broker does not answer now: %v\n", err); err != nil {
+				return grant, err
+			}
 		}
-		grant = next
 	}
 	if grant.State != broker.Approved && grant.State != broker.Active {
 		return grant, fmt.Errorf("the request for %s is %s", grant.Role, grant.State)
 	}
 	return grant, nil
-}
-
-func (a accessSignIn) status() *cobra.Command {
-	return &cobra.Command{
-		Use: "status", Short: "Show your grants and requests, and when each ends", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := a.client(cmd.Context())
-			if err != nil {
-				return err
-			}
-			grants, err := client.Grants(cmd.Context())
-			if err != nil {
-				return err
-			}
-			return printGrants(cmd, grants)
-		},
-	}
-}
-
-func (a accessSignIn) revoke() *cobra.Command {
-	return &cobra.Command{
-		Use: "revoke <role>", Short: "End your grants and requests of a role early", Args: cobra.ExactArgs(1),
-		Long: "End your grants and requests of a role early. Give the ID of one to end only that.",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := a.client(cmd.Context())
-			if err != nil {
-				return err
-			}
-			grants, err := client.Grants(cmd.Context())
-			if err != nil {
-				return err
-			}
-			ending := slices.DeleteFunc(grants, func(grant api.Grant) bool { return grant.ID != args[0] && grant.Role != args[0] })
-			if len(ending) == 0 {
-				return fmt.Errorf("you have no grant or request of %q; `telltale access status` shows those you have", args[0])
-			}
-			// One that fails must not keep the others.
-			var failed []error
-			for _, grant := range ending {
-				if err := client.Revoke(cmd.Context(), grant.ID); err != nil {
-					failed = append(failed, fmt.Errorf("%s (%s) goes on: %w", grant.Role, grant.ID, err))
-					continue
-				}
-				if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Ended %s (%s)\n", grant.Role, grant.ID); err != nil {
-					failed = append(failed, err)
-				}
-			}
-			return errors.Join(failed...)
-		},
-	}
 }

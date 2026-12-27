@@ -26,6 +26,7 @@ import (
 	"github.com/flanksource/telltale/pkg/access/broker/api"
 	"github.com/flanksource/telltale/pkg/access/proof"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/signin"
 )
 
 func TestAPI(t *testing.T) {
@@ -76,6 +77,9 @@ var _ = Describe("the access API", func() {
 		network  *wire
 		log      []api.Entry
 		failing  error
+		unknown  error // why a token cannot be checked
+		admins   map[string]bool
+		edited   string            // what the policies have now
 		signedIn map[string]string // the device of each token
 		leases   []broker.Lease
 		// meanwhile happens once, as the policies are read.
@@ -83,8 +87,9 @@ var _ = Describe("the access API", func() {
 		deliver   func(*identity.Caller) (*api.Credential, error)
 	)
 	callers := map[string]*identity.Caller{
-		"ada":  {Provider: "google", Subject: "ada", Client: "cli", Claims: jwt.MapClaims{"groups": []any{"engineering"}}},
+		"ada":  {Provider: "google", Subject: "ada", Client: "cli", Claims: jwt.MapClaims{"email": "ada@example.com", "groups": []any{"engineering"}}},
 		"alan": {Provider: "google", Subject: "alan", Client: "cli", Claims: jwt.MapClaims{"groups": []any{"engineering"}}},
+		"root": {Provider: "google", Subject: "root", Client: "cli", Claims: jwt.MapClaims{}},
 		"eve":  {Provider: "google", Subject: "eve", Client: "cli", Claims: jwt.MapClaims{}},
 		"job":  {Provider: "github", Subject: "repo:acme/app:ref"},
 	}
@@ -94,20 +99,21 @@ var _ = Describe("the access API", func() {
 		database, err = sql.Open("sqlite", "file:"+filepath.Join(GinkgoT().TempDir(), "db")+"?_pragma=busy_timeout(5000)")
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(database.Close)
-		_, err = database.Exec(broker.Schema)
+		_, err = database.Exec(broker.Schema + signin.Schema)
 		Expect(err).NotTo(HaveOccurred())
+		unknown, admins, edited = nil, map[string]bool{"root": true}, people
 		log, failing, signedIn, leases, meanwhile = nil, nil, map[string]string{}, nil, nil
 		deliver = func(by *identity.Caller) (*api.Credential, error) {
 			return &api.Credential{Role: by.Subject, Kubernetes: &api.Kubernetes{Token: "t"}}, nil
 		}
 		grants, err := broker.New(broker.Options{
-			Database: database, Administers: func(context.Context, *identity.Caller) (bool, error) { return false, nil },
+			Database: database, Administers: func(_ context.Context, caller *identity.Caller) (bool, error) { return admins[caller.Subject], nil },
 			Policies: func(context.Context) (policies []access.AccessPolicy, err error) {
 				if happens := meanwhile; happens != nil {
 					meanwhile = nil
 					happens()
 				}
-				for _, document := range []string{people, jobs} {
+				for _, document := range []string{edited, jobs} {
 					policy, err := access.Decode([]byte(document))
 					if err != nil {
 						return nil, err
@@ -125,6 +131,9 @@ var _ = Describe("the access API", func() {
 				return deliver(by)
 			},
 			Verify: func(_ context.Context, token string) (*identity.Caller, string, error) {
+				if unknown != nil {
+					return nil, "", unknown
+				}
 				if caller := callers[token]; caller != nil {
 					return caller, signedIn[token], nil
 				}
@@ -232,6 +241,11 @@ var _ = Describe("the access API", func() {
 		Entry("request", func(c *api.Client) error { _, err := c.Request(context.Background(), wish); return err }),
 		Entry("credential", func(c *api.Client) error { _, err := c.Credential(context.Background(), "x"); return err }),
 		Entry("revoke", func(c *api.Client) error { return c.Revoke(context.Background(), "x") }),
+		Entry("everybody's grants", func(c *api.Client) error { _, err := c.Everybodys(context.Background(), broker.Whose{}); return err }),
+		Entry("revoke all", func(c *api.Client) error {
+			_, err := c.RevokeAll(context.Background(), broker.Whose{Person: "ada"})
+			return err
+		}),
 	)
 
 	It("accepts a proof once, and for its own request alone", func() {
@@ -246,6 +260,74 @@ var _ = Describe("the access API", func() {
 		status, body = send(other)
 		Expect(status).To(Equal(http.StatusUnauthorized))
 		Expect(body).To(ContainSubstring("another request"))
+	})
+
+	It("answers 503 and lets nobody in where it cannot find out who asks", func() {
+		ada := client("ada")
+		unknown = api.Unavailable(errors.New("Google is away"))
+		_, err := ada.Roles(ctx)
+		Expect(err).To(And(MatchError(api.ErrUnavailable), Not(MatchError(api.ErrSignIn)), MatchError(Not(ContainSubstring("Google")))))
+		Expect(log[0]).To(And(HaveField("Status", http.StatusServiceUnavailable), HaveField("Reason", ContainSubstring("Google is away"))))
+		unknown = nil
+		_, err = database.Exec(`DROP TABLE access_proofs`)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(ada.Roles(ctx)).Error().To(MatchError(api.ErrUnavailable))
+		Expect(log[1].Status).To(Equal(http.StatusServiceUnavailable))
+	})
+
+	It("says of each grant whether this device can use it, and whether its role changed", func() {
+		first := client("ada")
+		grant, err := first.Request(ctx, wish)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(grant).To(And(HaveField("ThisDevice", true), HaveField("Changed", false)))
+		second := client("ada")
+		Expect(second.Grants(ctx)).To(ConsistOf(And(HaveField("ThisDevice", false), HaveField("Changed", false))))
+		edited = strings.Replace(people, "clusterRole: view", "clusterRole: edit", 1)
+		Expect(second.Grant(ctx, grant.ID)).To(And(HaveField("ThisDevice", false), HaveField("Changed", true)))
+	})
+
+	It("lets an administrator see and end what others have, and nobody else", func() {
+		ada, root := client("ada"), client("root")
+		grant, err := ada.Request(ctx, wish)
+		Expect(err).NotTo(HaveOccurred())
+		device, err := proof.Device(&ada.Key.PublicKey)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = database.Exec(`INSERT INTO grants VALUES ('s', 'google', 'ada', '{}', 'cli', 'access', 1, 1, 9999999999)`)
+		Expect(err).NotTo(HaveOccurred())
+
+		everybodys := []broker.Whose{{}, {Person: "ada@example.com"}, {Device: device}, {Person: "ada", Device: device}}
+		for _, whose := range everybodys {
+			Expect(ada.Everybodys(ctx, whose)).Error().To(MatchError(ContainSubstring("only an administrator")))
+			Expect(root.Everybodys(ctx, whose)).To(ConsistOf(MatchFields(IgnoreExtras, Fields{
+				"ID": Equal(grant.ID), "Person": Equal("ada@example.com"), "Subject": Equal("ada"), "Device": Equal(device), "Role": Equal("logs"), "State": Equal(broker.Approved)})))
+		}
+		Expect(root.Everybodys(ctx, broker.Whose{Person: "alan"})).To(BeEmpty())
+		Expect(ada.RevokeAll(ctx, everybodys[1])).Error().To(MatchError(ContainSubstring("only an administrator")))
+		Expect(ada.Grants(ctx)).To(HaveLen(1))
+		Expect(root.RevokeAll(ctx, broker.Whose{})).Error().To(MatchError(ContainSubstring("say whose")))
+
+		Expect(root.RevokeAll(ctx, broker.Whose{Person: "ada"})).To(And(HaveField("SignIns", BeEquivalentTo(1)), HaveField("Grants", ConsistOf(HaveField("ID", grant.ID)))))
+		Expect(ada.Grants(ctx)).To(BeEmpty())
+		another, err := ada.Request(ctx, wish)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(root.Revoke(ctx, another.ID)).To(Succeed())
+		Expect(ada.Grants(ctx)).To(BeEmpty())
+	})
+
+	It("does not take a misspelled question for one about everybody", func() {
+		root := client("root")
+		_, err := root.Everybodys(ctx, broker.Whose{})
+		Expect(err).NotTo(HaveOccurred())
+		for _, query := range []string{"persn=ada", "person=", "person=ada&person=alan"} {
+			token := "root"
+			made, err := proof.New(root.Key, proof.Request{Method: http.MethodGet, URL: address + "/access/admin/grants", Token: token}, time.Now())
+			Expect(err).NotTo(HaveOccurred())
+			r := httptest.NewRequest(http.MethodGet, address+"/access/admin/grants?"+query, nil)
+			r.Header.Set("Authorization", "DPoP "+token)
+			r.Header.Set("DPoP", made)
+			status, _ := send(r)
+			Expect(status).To(Equal(http.StatusBadRequest), query)
+		}
 	})
 
 	It("needs no device of a workload", func() {

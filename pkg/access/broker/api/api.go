@@ -54,15 +54,21 @@ type Grant struct {
 	State    broker.State  `json:"state" pretty:"label=State"`
 	Access   access.Access `json:"access,omitempty" pretty:"label=Access"`
 	Reason   string        `json:"reason,omitempty" pretty:"label=Reason"`
-	Minutes  int64         `json:"minutes" pretty:"label=Minutes"`
+	Minutes  int64         `json:"minutes" pretty:"hide"`
 	Ends     time.Time     `json:"ends" pretty:"label=Ends"`
 	Confirms bool          `json:"confirms,omitempty" pretty:"hide"`
 	Approves bool          `json:"approves,omitempty" pretty:"hide"`
+	// ThisDevice is whether it is for the device that asks, and Changed whether its
+	// role is no longer what was asked for. It gives a credential only to its own
+	// device, and none once its role has changed.
+	ThisDevice bool `json:"thisDevice" pretty:"label=Here"`
+	Changed    bool `json:"changed" pretty:"label=Changed"`
 }
 
-func show(g *broker.Grant) Grant {
-	return Grant{ID: g.ID, Policy: g.Policy, Role: g.Role, State: g.State, Access: g.Access, Reason: g.Reason, Minutes: int64(g.Duration / time.Minute), Ends: g.Ends.UTC(),
-		Confirms: g.Confirms && !g.Confirmed, Approves: g.Approves && !g.Approved}
+func (s *server) show(ctx context.Context, by who, g *broker.Grant) (Grant, error) {
+	matches, err := s.Broker.Matches(ctx, g)
+	return Grant{ThisDevice: g.Device == by.device, Changed: !matches, ID: g.ID, Policy: g.Policy, Role: g.Role, State: g.State, Access: g.Access, Reason: g.Reason, Minutes: int64(g.Duration / time.Minute), Ends: g.Ends.UTC(),
+		Confirms: g.Confirms && !g.Confirmed, Approves: g.Approves && !g.Approved}, err
 }
 
 // Problem is every answer that is not a success.
@@ -88,7 +94,9 @@ type Options struct {
 	// for it, whatever host a request names.
 	Address string
 	// Verify is who a token for Audience speaks for, and for a person the device
-	// that they signed in with. Without one, a person is refused.
+	// that they signed in with. Without one, a person is refused. Its error must be
+	// ErrUnavailable where it could not find out: any other says that the token is
+	// not good.
 	Verify func(ctx context.Context, token string) (caller *identity.Caller, device string, err error)
 	// Deliver makes the credential of a grant that is in use. The caller is told
 	// its errors, so they must hold no secret.
@@ -132,26 +140,21 @@ func New(options Options) (http.Handler, error) {
 	mux.Handle("GET "+Path+"/roles", s.as(func(r *http.Request, by who) (any, error) {
 		return list(s.Broker.Offers(r.Context(), by.caller))
 	}))
-	mux.Handle("GET "+Path+"/grants", s.as(func(r *http.Request, by who) (any, error) {
-		held, err := s.Broker.Held(r.Context(), by.caller)
-		shown := make([]Grant, len(held))
-		for i := range held {
-			shown[i] = show(&held[i])
-		}
-		return shown, err
-	}))
+	mux.Handle("GET "+Path+"/grants", s.as(s.grants))
 	mux.Handle("POST "+Path+"/grants", s.as(s.request))
 	mux.Handle("GET "+Path+"/grants/{id}", s.as(func(r *http.Request, by who) (any, error) {
 		g, err := s.Broker.Find(r.Context(), by.caller, r.PathValue("id"))
 		if err != nil {
 			return nil, err
 		}
-		return show(g), nil
+		return s.show(r.Context(), by, g)
 	}))
 	mux.Handle("POST "+Path+"/grants/{id}/credential", s.as(s.credential))
 	mux.Handle("POST "+Path+"/grants/{id}/revoke", s.as(func(r *http.Request, by who) (any, error) {
 		return struct{}{}, s.Broker.Revoke(r.Context(), by.caller, r.PathValue("id"))
 	}))
+	mux.Handle("GET "+Path+administration+"/grants", s.as(s.everybodys))
+	mux.Handle("POST "+Path+administration+"/revoke", s.as(s.revokeAll))
 	return mux, nil
 }
 
@@ -177,6 +180,12 @@ type problem struct {
 }
 
 func (p *problem) Error() string { return p.text }
+
+func malformed(text string) error { return &problem{status: http.StatusBadRequest, text: text} }
+
+func unavailable(cause error) error {
+	return &problem{status: http.StatusServiceUnavailable, text: "the broker cannot check who you are now: try again", cause: cause}
+}
 
 func (s *server) as(handle func(*http.Request, who) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -221,6 +230,9 @@ func (s *server) identify(r *http.Request) (who, error) {
 		return who{}, &problem{status: http.StatusUnauthorized, text: "sign in first"}
 	}
 	caller, own, err := s.Verify(r.Context(), token)
+	if errors.Is(err, ErrUnavailable) {
+		return who{}, unavailable(err)
+	}
 	if err != nil || caller == nil {
 		return who{}, &problem{status: http.StatusUnauthorized, text: "the token is not accepted: sign in again", cause: err}
 	}
@@ -235,25 +247,46 @@ func (s *server) identify(r *http.Request) (who, error) {
 	case errors.Is(err, broker.ErrRefused):
 		return who{caller: caller}, &problem{status: http.StatusUnauthorized, text: err.Error()}
 	case err != nil:
-		return who{caller: caller}, err
+		return who{caller: caller}, unavailable(err)
 	case own == "" || own != device:
 		return who{caller: caller}, &problem{status: http.StatusUnauthorized, text: "the token belongs to another device: sign in on this one"}
 	}
 	return who{caller: caller, device: device}, nil
 }
 
-func (s *server) request(r *http.Request, by who) (any, error) {
-	malformed := func(text string) error { return &problem{status: http.StatusBadRequest, text: text} }
+// body reads what a request says, which should be what.
+func body(r *http.Request, into any, what string) error {
 	if kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || kind != "application/json" {
-		return nil, malformed("the request must be JSON")
+		return malformed("the request must be JSON")
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if err != nil || len(body) > maxBody {
-		return nil, malformed("the request is too long or was cut off")
+	text, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	if err != nil || len(text) > maxBody {
+		return malformed("the request is too long or was cut off")
 	}
+	if err := json.Unmarshal(text, into, json.RejectUnknownMembers(true)); err != nil {
+		return malformed("the request is not " + what + ": " + err.Error())
+	}
+	return nil
+}
+
+func (s *server) grants(r *http.Request, by who) (any, error) {
+	held, err := s.Broker.Held(r.Context(), by.caller)
+	if err != nil {
+		return nil, err
+	}
+	shown := make([]Grant, len(held))
+	for i := range held {
+		if shown[i], err = s.show(r.Context(), by, &held[i]); err != nil {
+			return nil, err
+		}
+	}
+	return shown, nil
+}
+
+func (s *server) request(r *http.Request, by who) (any, error) {
 	var wish Wish
-	if err := json.Unmarshal(body, &wish, json.RejectUnknownMembers(true)); err != nil {
-		return nil, malformed("the request is not a wish for a role: " + err.Error())
+	if err := body(r, &wish, "a wish for a role"); err != nil {
+		return nil, err
 	}
 	// More would overflow a duration, and could come out as an allowed one.
 	if wish.Minutes < 1 || wish.Minutes > maxMinutes {
@@ -264,5 +297,5 @@ func (s *server) request(r *http.Request, by who) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return show(g), nil
+	return s.show(r.Context(), by, g)
 }

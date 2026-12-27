@@ -44,6 +44,7 @@ type signIns struct {
 	seconds   int
 	tokenType string
 	ended     bool
+	away      int // the status that every token is refused with, for a while
 	last      *http.Request
 }
 
@@ -60,6 +61,10 @@ func (s *signIns) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != oauth.TokenPath {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, "[]")
+		return
+	}
+	if s.away != 0 {
+		http.Error(w, `{"error": "wait 10 seconds"}`, s.away)
 		return
 	}
 	refuse := func(code string) { oauth.WriteError(w, http.StatusBadRequest, code, "no") }
@@ -242,6 +247,19 @@ var _ = Describe("a session", func() {
 		group.Wait()
 		Expect(tokens).To(HaveEach("access-2"))
 		Expect(server.issued).To(Equal(2))
+	})
+
+	It("keeps the sign-in while the broker cannot renew it, and can be asked again", func() {
+		server.seconds = 30
+		Expect(signing.Login(ctx, address, agree)).To(Succeed())
+		client, err := signing.Client(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+			server.away = status
+			Expect(client.Grants(ctx)).Error().To(And(MatchError(api.ErrUnavailable), Not(MatchError(api.ErrSignIn))))
+		}
+		server.away = 0
+		Expect(client.Grants(ctx)).Error().NotTo(HaveOccurred())
 	})
 
 	It("asks for a new sign-in once the broker ends this one", func() {

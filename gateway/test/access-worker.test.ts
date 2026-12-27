@@ -118,6 +118,16 @@ const worker = (bindings: Record<string, string> = {}, documents = policies): Wo
   outboundService: outside,
 });
 
+const transforms: WorkerOptions = {
+  name: "transform",
+  modules: [
+    { type: "ESModule", path: "transform.js", contents: readFileSync(at("../dist/transform.js"), "utf8") },
+    { type: "CompiledWasm", path: "transform.wasm", contents: readFileSync(at("../dist/transform.wasm")) },
+  ],
+  compatibilityDate: "2026-07-01",
+};
+const transforming = (expression: string) => policies.replace("kind: AccessPolicy\nmetadata: {name: staging}\nspec:", `kind: AccessPolicy\nmetadata: {name: staging}\nspec:\n  transform: {grant: '${expression}'}`);
+
 const statements = () => readFileSync(at("../dist/access.sql"), "utf8").replace(/^\s*--.*$/gm, "").split(/^(?=CREATE )/m).map((statement) => statement.trim()).filter(Boolean);
 
 beforeAll(async () => {
@@ -137,7 +147,7 @@ const jwk = ({ publicKey }: { publicKey: KeyObject }) => {
 };
 const thumbprint = (key: { publicKey: KeyObject }) => sha256(JSON.stringify(jwk(key)));
 function proof(method: string, path: string, key: { publicKey: KeyObject; privateKey: KeyObject }, token?: string): string {
-  const text = `${part({ typ: "dpop+jwt", alg: "ES256", jwk: jwk(key) })}.${part({ jti: randomUUID(), htm: method, htu: address + path, iat: now(), ...(token && { ath: sha256(token) }) })}`;
+  const text = `${part({ typ: "dpop+jwt", alg: "ES256", jwk: jwk(key) })}.${part({ jti: randomUUID(), htm: method, htu: address + path.split("?")[0], iat: now(), ...(token && { ath: sha256(token) }) })}`;
   return `${text}.${createSign("SHA256").update(text).sign({ key: key.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
 }
 
@@ -247,10 +257,60 @@ it("knows the Google groups of a person each time that they ask", async () => {
     memberships = [];
     expect(await roles()).not.toContain("metrics");
     memberships = undefined;
-    expect((await call("GET", "/access/roles", token)).status).not.toBe(200);
+    const away = await call("GET", "/access/roles", token);
+    expect([away.status, away.headers.get("www-authenticate"), await away.json()]).toEqual([503, null, { error: "the broker cannot check who you are now: try again" }]);
     expect((await (await ask("/.well-known/jwks.json")).json()).keys).toHaveLength(2);
   } finally {
     miniflare = before;
+    await fresh.dispose();
+  }
+});
+
+it("answers 503, and not that the token is bad, while its database fails", async () => {
+  const { access_token: token } = await signIn();
+  const database = await miniflare.getD1Database("DB");
+  await database.prepare("ALTER TABLE tokens RENAME TO away").run();
+  try {
+    expect((await call("GET", "/access/grants", token)).status).toBe(503);
+  } finally {
+    await database.prepare("ALTER TABLE away RENAME TO tokens").run();
+  }
+  expect((await call("GET", "/access/grants", token)).status).toBe(200);
+  expect((await call("GET", "/access/grants", `telltale_access_${"x".repeat(43)}`)).status).toBe(401);
+});
+
+it("has an administrator end the sign-ins and the grants of a person, so that nothing can be renewed", async () => {
+  const theirs = await signIn();
+  const made = await (await call("POST", "/access/grants", theirs.access_token, { body: { policy: "staging", role: "inspect", reason: "OPS-1", minutes: 20 } })).json();
+  const whose = { person: "ada@acme.com" };
+  expect((await call("POST", "/access/admin/revoke", theirs.access_token, { body: whose })).status).toBe(403);
+  expect((await call("GET", "/access/admin/grants", theirs.access_token)).status).toBe(403);
+
+  person = { sub: "5678", email: "grace@acme.com" };
+  const { access_token: grace } = await signIn();
+  person = {};
+  const everybodys = await (await call("GET", `/access/admin/grants?person=ada%40acme.com&device=${thumbprint(mine)}`, grace)).json();
+  expect(everybodys).toContainEqual(expect.objectContaining({ id: made.id, person: "ada@acme.com", subject: "1234", device: thumbprint(mine) }));
+  const ended = await (await call("POST", "/access/admin/revoke", grace, { body: whose })).json();
+  expect(ended.grants.map(({ id }: { id: string }) => id).sort()).toEqual(everybodys.map(({ id }: { id: string }) => id).sort());
+  expect(ended.signIns).toBeGreaterThan(0);
+
+  expect((await call("GET", "/access/grants", theirs.access_token)).status).toBe(401);
+  expect(await (await exchange({ grant_type: "refresh_token", refresh_token: theirs.refresh_token })).json()).toMatchObject({ error: "invalid_grant" });
+  expect((await call("GET", "/access/grants", grace)).status).toBe(200);
+  const database = await miniflare.getD1Database("DB");
+  expect((await database.prepare("SELECT subject, person, device FROM access_revocations").all()).results).toEqual([{ subject: "5678", person: "ada@acme.com", device: "" }]);
+  expect((await database.prepare("SELECT event, subject FROM access_events WHERE grant_id = ? ORDER BY id DESC").bind(made.id).first())).toEqual({ event: "revoked", subject: "5678" });
+});
+
+it.each([
+  ["that compile", transforming("grant"), 200],
+  ["that do not", transforming("grant.merge({"), 500],
+])("starts only with transforms %s", async (_, documents, status) => {
+  const fresh = new Miniflare({ workers: [{ ...worker({}, documents), name: "access", serviceBindings: { TRANSFORMS: { name: "transform", entrypoint: "Transforms" } } } as WorkerOptions, transforms] });
+  try {
+    for (let i = 0; i < 2; i++) expect((await fetch(new URL("/.well-known/oauth-authorization-server", await fresh.ready))).status).toBe(status);
+  } finally {
     await fresh.dispose();
   }
 });
@@ -301,6 +361,7 @@ it.each([
   ["two keys that are one", { OTHER_SIGNING_KEY: pem(brokerKeys) }, policies, 500],
   ["a cluster that nobody described", { CLUSTERS: "{}" }, policies, 500],
   ["groups of no account", { GOOGLE_GROUPS: JSON.stringify({ account: "ada@acme.com", provider: workloads }) }, policies, 500],
+  ["transforms that nothing can compile", {}, transforming("grant"), 500],
   ["one role name in two policies", {}, policies.replace("name: models", "name: logs"), 500],
 ])("starts only with settings that hold: %s", async (_, bindings, documents, status) => {
   const fresh = new Miniflare(worker(bindings, documents));

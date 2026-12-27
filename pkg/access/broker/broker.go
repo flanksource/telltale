@@ -46,14 +46,15 @@ var errUnknown = refuse("there is no such grant")
 
 // Options are what a broker is made of.
 type Options struct {
-	// Database holds the tables of Schema: SQLite, or D1.
+	// Database holds the tables of Schema: SQLite, or D1. RevokeAll also needs those
+	// of the sign-in there (pkg/proxy/signin).
 	Database *sql.DB
 	// Policies are those of the moment, which must have been validated.
 	Policies func(ctx context.Context) ([]access.AccessPolicy, error)
 	// Deployment are Cedar rules above those of every policy, if any.
 	Deployment *cedar.Policies
 	// Administers reports whether a caller can change the policies. They can
-	// also take back anybody's grant.
+	// also see and take back anybody's grant.
 	Administers func(ctx context.Context, caller *identity.Caller) (bool, error)
 	// Verify checks a second factor. Without it, no step that needs one happens.
 	Verify func(ctx context.Context, step Step) error
@@ -133,12 +134,10 @@ type Grant struct {
 	digest string
 }
 
-// Holder is whose grants are meant: of one person or workload, and if Device is
-// set only those there.
+// Holder is one person or workload.
 type Holder struct {
 	Issuer  string `json:"issuer"`
 	Subject string `json:"subject"`
-	Device  string `json:"device,omitempty"`
 }
 
 func (h Holder) is(caller *identity.Caller) bool {

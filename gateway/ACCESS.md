@@ -16,13 +16,13 @@ A release holds `access.js`, `access.wasm` and `access.sql`, and for transforms 
 | --- | --- |
 | `DB` | The D1 database with the grants, their record and the sign-ins |
 | `SIGN_IN` | Who people sign in with, as for the [MCP gateway](MCP.md#deploying). Here `require` must say whose people, such as `{"hd": "example.com"}` |
-| `ADMINISTRATORS` | A JSON list of who can change the policies or deploy the Worker, each as in `spec.principals` of a policy. They can revoke anybody's grant, and cannot confirm a privileged role for themselves without an approver |
+| `ADMINISTRATORS` | A JSON list of who can change the policies or deploy the Worker, each as in `spec.principals` of a policy. They can [see and revoke anybody's grant](#revoking), and cannot confirm a privileged role for themselves without an approver |
 | `SIGNING_KEY` | A secret: the RSA key that signs for clouds and clusters, in PKCS #8 |
 | `OTHER_SIGNING_KEY` | Optional. A second key to publish, while one [replaces the other](#replacing-the-signing-key) |
 | `CLUSTERS` | Needed by `kubernetes` roles with the access `install`. Where each cluster is, by its name in the policies |
 | `GOOGLE_GROUPS` | Needed by policies that name Google groups. The [service account that reads them](../docs/access-proxy/gcp.md#look-up-peoples-groups), and the provider that trusts the broker |
 | `ISSUERS` | Optional. Who signs the tokens of workloads, as for the MCP gateway. The `audience` is the broker's address |
-| `TRANSFORMS` | Needed by policies with transforms. A service binding to the Worker with `transform.js`, with the entrypoint `Transforms` |
+| `TRANSFORMS` | Needed by policies with transforms. The broker does not start until they compile there. A service binding to the Worker with `transform.js`, with the entrypoint `Transforms` |
 | `RATE_LIMIT` | Optional. A [rate limit](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) for each address |
 
 ```json
@@ -54,6 +54,22 @@ Leave `ca` out if the certificate of the cluster is a public one. Make a signing
 
 `GET /health` answers 200 once the policies hold, their transforms compile, the tables are there and the sign-in provider can be reached.
 
+Run `access.sql` again when you deploy a new release: the broker needs every table that is in it.
+
+## Revoking
+
+Whoever `ADMINISTRATORS` names can see and end what others have. The broker refuses everybody else.
+
+| Command | Route | Result |
+| --- | --- | --- |
+| `telltale access status --person`, `--device` or `--all` | `GET /access/admin/grants` with `person`, `device`, both or neither | The open grants and requests, with whose they are and the ID of each device |
+| `telltale access revoke --grant` | `POST /access/grants/{id}/revoke` | Ends one grant or request |
+| `telltale access revoke --person`, `--device` or both | `POST /access/admin/revoke` with `person` and `device` in JSON | Ends the sign-ins, refresh tokens too, and then the grants and requests |
+
+A person is an email or a subject. An email is that of when they signed in or asked. `access_events` names the administrator for each grant that ended, and `access_revocations` has each use of `--person` and `--device`. The database refuses to change either.
+
+Revoking ends no Google account. Suspend the account too, or whoever has it can sign in again.
+
 ## Signing for clouds and clusters
 
 The broker is an OpenID Connect issuer. [AWS](../docs/access-proxy/aws.md#trust-the-broker), [Kubernetes](../docs/access-proxy/kubernetes.md#trust-the-broker) and [Google Cloud](../docs/access-proxy/gcp.md#trust-the-broker) read its keys from `/.well-known/openid-configuration` and `/.well-known/jwks.json`. Its address is part of that trust: a broker that moves has to be trusted again everywhere.
@@ -74,7 +90,7 @@ If a key may have leaked, replace it at once and leave the old one out. Credenti
 - **A sign-in belongs to a device.** Each request brings a proof made with the device's key ([DPoP](https://datatracker.ietf.org/doc/html/rfc9449)), and each proof works once. A copied token opens nothing.
 - **Only telltale's command line can sign in**, for 12 hours, with an email that the provider has verified.
 - **No step happens without a record of it.** The database refuses to change or delete a row of `access_events`.
-- **Groups are looked up each time** that a person asks, so leaving one counts at once. If Google does not answer, nobody gets in. Without `GOOGLE_GROUPS`, a group in a policy matches nobody from Google.
+- **Groups are looked up each time** that a person asks, so leaving one counts at once. If Google, the database or the keys of an issuer cannot be read, nobody gets in: the answer is 503, and 401 only where the token itself is not good. Without `GOOGLE_GROUPS`, a group in a policy matches nobody from Google.
 - **The broker asks AWS itself**, so that nobody can leave out the limits of their role. A credential is over within 15 minutes, which is how long one can outlast a revoked grant.
 
 The log has a line for each sign-in and each request, with the caller and the outcome, and never a token.

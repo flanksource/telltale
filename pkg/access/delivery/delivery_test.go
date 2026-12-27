@@ -48,6 +48,7 @@ var _ = Describe("the delivery of credentials", func() {
 		now    = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 		key    *rsa.PrivateKey
 		at     string
+		by     time.Time // when the request gives up
 		form   url.Values
 		status int
 		answer string
@@ -70,6 +71,7 @@ var _ = Describe("the delivery of credentials", func() {
 				Clusters: map[string]delivery.Cluster{"staging": {Server: "https://staging.example.com:6443"}},
 				Transport: transport(func(r *http.Request) (*http.Response, error) {
 					at = r.URL.String()
+					by, _ = r.Context().Deadline()
 					Expect(r.ParseForm()).To(Succeed())
 					form = r.PostForm
 					return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader(answer)), Request: r}, nil
@@ -108,6 +110,7 @@ var _ = Describe("the delivery of credentials", func() {
 			Expect(*made).To(Equal(api.Credential{Role: "inventory", Expires: now.Add(15 * time.Minute),
 				AWS: &api.AWS{AccessKeyID: "ASIAEXAMPLE", SecretAccessKey: "the-secret", SessionToken: "the-session", Region: "eu-west-1"}}))
 			Expect(at).To(Equal("https://sts.eu-west-1.amazonaws.com/"))
+			Expect(by).To(BeTemporally("~", time.Now().Add(8*time.Second), 3*time.Second), "AWS may never answer")
 			Expect(claims(form.Get("WebIdentityToken"))).To(And(HaveKeyWithValue("sub", "role:inventory:ada@example.com"), HaveKeyWithValue("aud", "sts.amazonaws.com"), HaveKeyWithValue("iss", address)))
 			form.Del("WebIdentityToken")
 			form.Del("Policy")
@@ -141,7 +144,7 @@ var _ = Describe("the delivery of credentials", func() {
 			Expect(at).To(BeEmpty())
 		},
 			Entry("a session policy that allows nothing", "Statement", func(a *access.AWS) { a.SessionPolicy = `{"Version":"2012-10-17"}` }),
-			Entry("a session policy that is a list", "session policy", func(a *access.AWS) { a.SessionPolicy = `[]` }),
+			Entry("a session policy that is a list", "sessionPolicy", func(a *access.AWS) { a.SessionPolicy = `[]` }),
 			Entry("a region that is another host", "region", func(a *access.AWS) { a.Region = "evil.example.com/x" }),
 			Entry("a partition on another network", "partition", func(a *access.AWS) { a.Role = "arn:aws-iso:iam::123456789012:role/x" }),
 		)

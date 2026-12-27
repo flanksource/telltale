@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"syscall/js"
 	"time"
 
 	"github.com/syumai/workers-go/cloudflare"
@@ -49,6 +50,9 @@ func build() (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := compile(p.policies); err != nil {
+		return nil, fmt.Errorf("policies.yaml: %w", err)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case issuer.Handles(r.URL.Path):
@@ -61,21 +65,35 @@ func build() (http.Handler, error) {
 	}), nil
 }
 
-// ready reads the tables and what the sign-in provider publishes, and has the
-// transforms of the policies compiled.
+// compiled is the name in JavaScript, whose globals outlive a request, of whether
+// the transforms have been: neither they nor the bindings change without a
+// deployment.
+const compiled = "telltaleTransformsCompiled"
+
+// compile has the Worker bound as TRANSFORMS compile those of the policies, once
+// for each time that the runtime loads this one.
+func compile(policies []access.AccessPolicy) error {
+	if js.Global().Get(compiled).Truthy() {
+		return nil
+	}
+	for i := range policies {
+		if err := policies[i].CheckTransforms(func(expression string, variables []string) error {
+			return cfworker.CheckTransform(context.Background(), expression, variables)
+		}); err != nil {
+			return fmt.Errorf("access policy %s: %w", policies[i].Name, err)
+		}
+	}
+	js.Global().Set(compiled, true)
+	return nil
+}
+
+// ready reads the tables and what the sign-in provider publishes.
 func ready() error {
 	p, err := assemble()
 	if err != nil {
 		return err
 	}
 	ctx := context.Background()
-	for i := range p.policies {
-		if err := p.policies[i].CheckTransforms(func(expression string, variables []string) error {
-			return cfworker.CheckTransform(ctx, expression, variables)
-		}); err != nil {
-			return fmt.Errorf("access policy %s: %w", p.policies[i].Name, err)
-		}
-	}
 	return errors.Join(p.grants.Ready(ctx), p.people.Ready(ctx))
 }
 
@@ -153,11 +171,10 @@ func assemble() (*parts, error) {
 	handler, err := api.New(api.Options{
 		Broker: grants, Address: options.Address, Deliver: credentials.Deliver, Challenge: people.Challenge(api.Audience), Log: cfworker.Log[api.Entry],
 		Verify: func(ctx context.Context, token string) (*identity.Caller, string, error) {
-			if !signin.Issued(token) {
-				caller, err := callers.Workload(issuers, token)
-				return caller, "", err
+			caller, err := verify(ctx, people, issuers, token)
+			if errors.Is(err, callers.ErrOutage) {
+				err = api.Unavailable(err)
 			}
-			caller, err := people.Caller(ctx, token, api.Audience)
 			if err != nil {
 				return nil, "", err
 			}
@@ -168,6 +185,13 @@ func assemble() (*parts, error) {
 		return nil, err
 	}
 	return &parts{policies: policies, grants: grants, people: people, issuer: signer, api: handler}, nil
+}
+
+func verify(ctx context.Context, people *signin.Server, issuers []identity.Config, token string) (*identity.Caller, error) {
+	if signin.Issued(token) {
+		return people.Caller(ctx, token, api.Audience)
+	}
+	return callers.Workload(issuers, token)
 }
 
 // signing is the issuer whose key is SIGNING_KEY. OTHER_SIGNING_KEY is published

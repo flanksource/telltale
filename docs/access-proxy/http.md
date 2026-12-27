@@ -30,6 +30,8 @@ Validation prints the policy. Compare these fields from the role summary.
 telltale access request invoice-reader --duration 20m --reason "Investigate invoice 1042"
 ```
 
+This step is not available yet: `request` records the grant, or waits for a passkey, but nothing can be opened with it. See [what works today](/access-proxy/concepts#what-works-today).
+
 The request fits the 45-minute cap. Both the method and the path decide what passes.
 
 | Example request | Result |

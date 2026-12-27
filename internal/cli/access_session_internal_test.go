@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,6 +30,7 @@ import (
 	"github.com/flanksource/telltale/pkg/access/proof"
 	"github.com/flanksource/telltale/pkg/access/session"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/signin"
 )
 
 const accessBroker = "https://broker.example.com"
@@ -48,10 +50,21 @@ spec:
 type brokerWire struct {
 	api    http.Handler
 	device string
+	// answers are what comes instead of the next answers to a poll, and 0 is none.
+	answers []int
 }
 
 func (b *brokerWire) RoundTrip(r *http.Request) (*http.Response, error) {
 	recorder := httptest.NewRecorder()
+	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/access/grants/") && len(b.answers) > 0 {
+		status := b.answers[0]
+		b.answers = b.answers[1:]
+		if status == 0 {
+			return nil, errors.New("no route")
+		}
+		recorder.WriteHeader(status)
+		return recorder.Result(), nil
+	}
 	if r.URL.Path == "/token" {
 		proven, err := proof.Check(r.Header.Values(proof.Header), proof.Request{Method: r.Method, URL: accessBroker + "/token"}, time.Now())
 		if err != nil {
@@ -72,8 +85,10 @@ var _ = Describe("access commands", func() {
 		signIn   accessSignIn
 		page     string
 		database *sql.DB
+		admins   map[string]bool
+		view     string // what the clusterRole of logs is now
 	)
-	ada := &identity.Caller{Provider: "google", Subject: "ada", Client: "cli", Claims: jwt.MapClaims{"groups": []any{"engineering"}}}
+	ada := &identity.Caller{Provider: "google", Subject: "ada", Client: "cli", Claims: jwt.MapClaims{"email": "ada@example.com", "groups": []any{"engineering"}}}
 	grace := &identity.Caller{Provider: "google", Subject: "grace", Client: "phone", Claims: jwt.MapClaims{"groups": []any{"platform"}}}
 
 	run := func(ctx context.Context, args ...string) (string, string, error) {
@@ -106,14 +121,15 @@ var _ = Describe("access commands", func() {
 		database, err = sql.Open("sqlite", "file:"+filepath.Join(dir, "db")+"?_pragma=busy_timeout(5000)")
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(database.Close)
-		_, err = database.Exec(broker.Schema)
+		_, err = database.Exec(broker.Schema + signin.Schema)
 		Expect(err).NotTo(HaveOccurred())
+		admins, view = map[string]bool{}, "clusterRole: view"
 		grants, err = broker.New(broker.Options{
-			Database: database, Administers: func(context.Context, *identity.Caller) (bool, error) { return false, nil },
+			Database: database, Administers: func(_ context.Context, caller *identity.Caller) (bool, error) { return admins[caller.Subject], nil },
 			Verify: func(context.Context, broker.Step) error { return nil },
 			Policies: func(context.Context) (policies []access.AccessPolicy, err error) {
 				for _, names := range [][]any{{"staging", "logs", "admin"}, {"qa", "traces", "other"}} {
-					policy, err := access.Decode(fmt.Appendf(nil, accessRoles, names...))
+					policy, err := access.Decode(bytes.ReplaceAll(fmt.Appendf(nil, accessRoles, names...), []byte("clusterRole: view"), []byte(view)))
 					if err != nil {
 						return nil, err
 					}
@@ -183,7 +199,7 @@ var _ = Describe("access commands", func() {
 		Expect(page).To(BeEmpty())
 		Expect(held()).To(BeEmpty())
 	},
-		Entry(nil, "login"), Entry(nil, "list"), Entry(nil, "status"), Entry(nil, "revoke", "admin"), Entry(nil, "request", "admin", "--duration", "5m", "--reason", "x"))
+		Entry(nil, "login"), Entry(nil, "list"), Entry(nil, "status"), Entry(nil, "revoke", "admin"), Entry(nil, "revoke", "--person", "ada"), Entry(nil, "request", "admin", "--duration", "5m", "--reason", "x"))
 
 	It("list the roles, ask for one, show it and end it", func() {
 		login()
@@ -240,9 +256,133 @@ var _ = Describe("access commands", func() {
 		}()
 		out, notes, err := run(ctx, "request", "admin", "--duration", "20m", "--reason", "OPS-1")
 		Expect(err).NotTo(HaveOccurred())
-		Expect(notes).To(ContainSubstring("Waiting for your passkey and somebody else's approval until "))
+		Expect(notes).To(And(ContainSubstring("Warning: this grant of admin opens nothing by itself: local-proxy is not available yet, and the role does not allow install"),
+			ContainSubstring("Waiting for your passkey and somebody else's approval until "), ContainSubstring("Nobody can give that yet")))
 		Expect(out).To(ContainSubstring(`"approved"`))
 	})
+
+	It("wait on while the broker does not answer, until the request itself is over", func() {
+		login()
+		wire.answers = []int{http.StatusServiceUnavailable, http.StatusTooManyRequests, http.StatusBadGateway, 0}
+		approve := func() {
+			defer GinkgoRecover()
+			Eventually(func() ([]broker.Grant, error) { return grants.Held(ctx, ada) }).Should(HaveLen(1))
+			id := held()[0].ID
+			Expect(grants.Confirm(ctx, ada, id, nil)).Error().NotTo(HaveOccurred())
+			Expect(grants.Approve(ctx, grace, id, 0, nil)).Error().NotTo(HaveOccurred())
+		}
+		go approve()
+		out, notes, err := run(ctx, "request", "admin", "--duration", "20m", "--reason", "OPS-1")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(out).To(ContainSubstring(`"approved"`))
+		Expect(strings.Count(notes, "Still waiting")).To(Equal(1))
+		Expect(wire.answers).To(BeEmpty())
+	})
+
+	It("stop waiting where the broker does not answer and the request is over, or it refuses", func() {
+		login()
+		client, err := signIn.client(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		cmd := newAccessCommand(signIn)
+		cmd.SetContext(ctx)
+		cmd.SetErr(GinkgoWriter)
+		wire.answers = []int{http.StatusServiceUnavailable}
+		_, err = signIn.wait(cmd, client, api.Grant{ID: "x", Role: "admin", State: broker.Requested, Ends: time.Now()})
+		Expect(err).To(And(MatchError(api.ErrUnavailable), MatchError(ContainSubstring("the request for admin is over"))))
+		wire.answers = []int{http.StatusUnauthorized}
+		_, err = signIn.wait(cmd, client, api.Grant{ID: "x", Role: "admin", State: broker.Requested, Ends: time.Now().Add(time.Hour)})
+		Expect(err).To(MatchError(api.ErrSignIn))
+	})
+
+	It("warn of a grant that opens nothing, and say what would", func() {
+		login()
+		_, notes, err := run(ctx, "request", "logs", "--duration", "20m", "--reason", "x")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(notes).To(Equal("Warning: this grant of logs opens nothing by itself: local-proxy is not available yet. Ask with --access install instead\n"))
+		for target, mode := range map[string]string{"github": "install", "gcp": ""} {
+			var out bytes.Buffer
+			Expect(warnUnopened(&out, access.Explanation{Target: target, Access: mode}, api.Grant{Role: "r", Access: access.Access(mode)})).To(Succeed())
+			Expect(out.String()).To(ContainSubstring("opens nothing by itself"))
+		}
+	})
+
+	It("use no grant of another device, nor one whose role has changed", func() {
+		login()
+		mine := wire.device
+		on := func(device string, minutes int) string {
+			GinkgoHelper()
+			grant, err := grants.Request(ctx, ada, broker.Wish{Policy: "staging", Role: "logs", Reason: "x", Access: "install", Duration: time.Duration(minutes) * time.Minute, Device: device})
+			Expect(err).NotTo(HaveOccurred())
+			return grant.ID
+		}
+		on("another", 50)
+		_, _, err := run(ctx, "exec", "logs", "--", "true")
+		Expect(err).To(MatchError(ContainSubstring("on another device")))
+		on(mine, 40)
+		view = "clusterRole: logs"
+		_, _, err = run(ctx, "exec", "logs", "--", "true")
+		Expect(err).To(MatchError(ContainSubstring("has changed since you asked for it")))
+		current := on(mine, 10)
+		out, _, err := run(ctx, "exec", "logs", "--", "/bin/sh", "-c", `cat "$KUBECONFIG"`)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(out).To(ContainSubstring("token: of-" + current))
+	})
+
+	It("let an administrator see and end what a person or a device has", func() {
+		login()
+		alan := &identity.Caller{Provider: "google", Subject: "alan", Client: "cli", Claims: jwt.MapClaims{"email": "alan@example.com", "groups": []any{"engineering"}}}
+		on := func(device string) string {
+			GinkgoHelper()
+			grant, err := grants.Request(ctx, alan, broker.Wish{Policy: "staging", Role: "logs", Reason: "x", Duration: time.Minute, Device: device})
+			Expect(err).NotTo(HaveOccurred())
+			return grant.ID
+		}
+		first, second, third := on("laptop"), on("laptop"), on("desktop")
+		for _, args := range [][]string{{"status", "--all"}, {"status", "--person", "alan"}, {"revoke", "--device", "laptop"}} {
+			_, _, err := run(ctx, args...)
+			Expect(err).To(MatchError(ContainSubstring("only an administrator")))
+		}
+		_, _, err := run(ctx, "revoke", "--grant", first)
+		Expect(err).To(MatchError(ContainSubstring("no such grant")))
+
+		admins["ada"] = true
+		seen := func(args ...string) (ids []string) {
+			GinkgoHelper()
+			out, _, err := run(ctx, append([]string{"status"}, args...)...)
+			Expect(err).NotTo(HaveOccurred())
+			var held []api.Held
+			Expect(json.Unmarshal([]byte(out), &held)).To(Succeed())
+			for _, grant := range held {
+				Expect(grant.Person).To(Equal("alan@example.com"))
+				ids = append(ids, grant.ID)
+			}
+			return ids
+		}
+		Expect(seen("--all")).To(ConsistOf(first, second, third))
+		Expect(seen("--person", "alan@example.com")).To(HaveLen(3))
+		_, notes, err := run(ctx, "revoke", "--grant", first)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(notes).To(Equal("Ended " + first + "\n"))
+		_, notes, err = run(ctx, "revoke", "--device", "laptop")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(notes).To(Equal("Ended logs of alan@example.com (" + second + ")\nEnded 1 grants and requests, and 0 sign-ins\n"))
+		Expect(seen("--device", "desktop")).To(ConsistOf(third))
+		_, _, err = run(ctx, "revoke", "--person", "alan")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(grants.Held(ctx, alan)).To(BeEmpty())
+		_, _, err = run(ctx, "revoke", "--device", "lapt…")
+		Expect(err).To(MatchError(ContainSubstring("check the person or the device")))
+	})
+
+	DescribeTable("need one thing to end, and a value for whose", func(problem string, args ...string) {
+		_, _, err := run(ctx, args...)
+		Expect(err).To(MatchError(ContainSubstring(problem)))
+	},
+		Entry("nothing", "say what to end", "revoke"),
+		Entry("a role and a person", "say what to end", "revoke", "logs", "--person", "ada"),
+		Entry("a person without a name", "need a value", "revoke", "--person", ""),
+		Entry("a person of everybody", "none of the others can be", "status", "--all", "--person", "ada"),
+	)
 
 	DescribeTable("say how a request ended without a grant", func(end func(id string) error, state string) {
 		login()
@@ -324,7 +464,7 @@ var _ = Describe("access commands", func() {
 
 	It("give no credential of a request that waits", func() {
 		login()
-		_, err := grants.Request(ctx, ada, broker.Wish{Policy: "staging", Role: "admin", Reason: "x", Duration: time.Minute, Device: "d"})
+		_, err := grants.Request(ctx, ada, broker.Wish{Policy: "staging", Role: "admin", Reason: "x", Duration: time.Minute, Device: wire.device})
 		Expect(err).NotTo(HaveOccurred())
 		_, _, err = run(ctx, "exec", "admin", "--", "true")
 		Expect(err).To(MatchError(ContainSubstring("is not approved yet")))

@@ -23,18 +23,18 @@ Validation prints the policy. Compare these fields from the role summary.
 | Role | Target | Callers | Approval | Access | Longest |
 | --- | --- | --- | --- | --- | --- |
 | `inventory-proxy` | `aws` | `people` | `self-2fa` | `local-proxy, remote-proxy` | `30m` |
-| `inventory-cli` | `aws` | `people` | `self-2fa` | `install, install-auto` | `30m` |
+| `inventory-cli` | `aws` | `people` | `self` | `install, install-auto` | `30m` |
 
 ### Use the role
 
 ```sh
-telltale access request inventory-proxy --duration 20m --reason "OPS-417 compare running instances with the deployment list"
-aws ec2 describe-instances --region eu-west-1
+telltale access request inventory-cli --duration 20m --reason "OPS-417 compare running instances with the deployment list"
+telltale access exec inventory-cli -- aws ec2 describe-instances
 ```
 
-1. **Inspect through a proxy.** The AWS CLI signs with placeholder keys. The local proxy checks the request, then signs it again with the credentials of `staging-inventory`. The gateway is an alternative. The session policy allows only `ec2:DescribeInstances`, so AWS itself refuses `ec2:TerminateInstances`.
-2. **Run a single inventory command.** Ask for `inventory-cli`, then run `telltale access exec inventory-cli -- aws ec2 describe-instances`. Only that command gets the credential. For several commands that use a credential helper, add `--access install-auto` to the request. Both options put requests outside the proxy.
-3. **Compare limits.** Both roles require a second factor and allow 20 minutes. A 35-minute request exceeds both limits. Only the first role has a session policy. To keep the second equally narrow, copy the same `sessionPolicy` block into its `aws` section and revalidate.
+1. **Run a single inventory command.** The request starts at once, and only the command after `--` gets the credential. For several commands that use a credential helper, add `--access install-auto` to the request, which is [not available yet](/access-proxy/concepts#what-works-today). Both options put requests outside the proxy.
+2. **Inspect through a proxy.** Not available yet: `inventory-proxy` needs a second factor and a proxy. Once both are there, ask for `inventory-proxy` and run `aws ec2 describe-instances --region eu-west-1` as it is. The AWS CLI signs with placeholder keys. The local proxy checks the request, then signs it again with the credentials of `staging-inventory`. The gateway is an alternative. The session policy allows only `ec2:DescribeInstances`, so AWS itself refuses `ec2:TerminateInstances`.
+3. **Compare limits.** Only the first role requires a second factor. Both allow 20 minutes. A 35-minute request exceeds both limits. Only the first role has a session policy. To keep the second equally narrow, copy the same `sessionPolicy` block into its `aws` section and revalidate.
 
 The role summary omits the session policy. Inspect that JSON in the validated document before concluding that both roles have the same permissions.
 
@@ -70,7 +70,7 @@ The broker assumes the role itself, so that nobody can leave out the session pol
 | Field | Meaning |
 | --- | --- |
 | `aws.role` | Required IAM role ARN with a 12-digit account ID and a role path or name. |
-| `aws.region` | Required region name. |
-| `aws.sessionPolicy` | Optional JSON string that narrows the session. Use a YAML block scalar to keep JSON intact. |
+| `aws.region` | Required region name, such as `eu-west-1`. |
+| `aws.sessionPolicy` | Optional JSON string that narrows the session. Each statement needs an `Effect`, an `Action` and a `Resource`, or the `Not` form of the last two. Use a YAML block scalar to keep JSON intact. |
 
-All four [delivery modes](/access-proxy/modes) are valid. The CLI checks JSON syntax and ARN format locally. It does not assume the role or confirm the trust relationship. For recording calls from a command, see [Record AWS calls](/proxies/aws).
+All four [delivery modes](/access-proxy/modes) are valid. The CLI checks the form of the ARN, the region and the statements of the session policy locally. It does not assume the role or confirm the trust relationship. For recording calls from a command, see [Record AWS calls](/proxies/aws).

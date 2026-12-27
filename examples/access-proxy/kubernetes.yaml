@@ -14,7 +14,7 @@ spec:
         namespaces: [orders, payments]
       approval: self
       maxDuration: 1h
-      access: [local-proxy]
+      access: [local-proxy, install]
     - name: incident-admin
       kubernetes:
         cluster: staging

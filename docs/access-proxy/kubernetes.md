@@ -22,24 +22,26 @@ Validation prints the policy. Compare these fields from the role summary.
 
 | Role | Target | Callers | Approval | Access | Longest |
 | --- | --- | --- | --- | --- | --- |
-| `inspect-orders` | `k8s` | `people` | `self` | `local-proxy` | `1h` |
+| `inspect-orders` | `k8s` | `people` | `self` | `local-proxy, install` | `1h` |
 | `incident-admin` | `k8s` | `people` | `two-man` | `local-proxy` | `30m` |
 
 ### Use the role
 
 ```sh
-telltale access request inspect-orders --duration 20m --reason "Trace order 1042"
-kubectl logs deployment/checkout -n orders
+telltale access request inspect-orders --access install --duration 20m --reason "Trace order 1042"
+telltale access exec inspect-orders -- kubectl logs deployment/checkout -n orders
 ```
 
-1. **Read logs.** The request starts at once. Telltale writes a kubeconfig for the local proxy, which adds the credential to each call. The role covers `orders` and `payments`, so the same command in `inventory` is forbidden.
+1. **Read logs.** The request starts at once. `exec` gives `kubectl` a kubeconfig that is gone when it ends. The role covers `orders` and `payments`, so the same command in `inventory` is forbidden.
 2. **Escalate.** Ask for `incident-admin` for 15 minutes. The role is privileged, so the shared Cedar rule applies. It refuses the reason “Repair checkout”. “OPS-417 repair checkout” names the incident, so the request goes to the approvers.
-3. **Get it approved.** A different person in `platform@example.com` approves it with a passkey, and the engineer confirms with theirs. A 45-minute request would exceed the 30-minute limit.
+3. **Get it approved.** Not available yet: a request for `incident-admin` ends after 30 minutes without a grant. A different person in `platform@example.com` approves it with a passkey, and the engineer confirms with theirs. A 45-minute request would exceed the 30-minute limit.
 
 ```sh
 telltale access request incident-admin --duration 15m --reason "OPS-417 repair checkout"
 kubectl rollout restart deployment/checkout -n orders
 ```
+
+The second command needs the local proxy, which is [not available yet](/access-proxy/concepts#what-works-today) either. With it, Telltale writes a kubeconfig for the proxy, which adds the credential to each call, and plain `kubectl` works for both roles. Leave `--access install` out then: `local-proxy` is the default of `inspect-orders`.
 
 In the output of `explain`, look for `k8s` on both rows. The `privileged` flag marks the row that the ticket rule applies to.
 

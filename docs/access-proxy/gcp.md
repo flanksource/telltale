@@ -33,6 +33,8 @@ Validation prints the policy. Compare these fields from the role summary.
 telltale access request reporting --duration 40m --reason "Prepare the weekly usage report"
 ```
 
+This step is not available yet: `request` records the grant, or waits for a passkey, but nothing can be opened with it. See [what works today](/access-proxy/concepts#what-works-today).
+
 1. **Export a report.** The tool's helper gets short-lived tokens of `reporting@example-prod.iam.gserviceaccount.com` with the BigQuery read-only scope, and renews them until the grant ends. The 40-minute request fits the one-hour limit. The service account still needs the relevant dataset permissions.
 2. **Repair a project.** For a 20-minute cluster repair in `example-prod`, ask for `project-admin`. A different person in `platform@example.com` must approve. The engineer's own account then has `roles/container.admin`, and `gcloud` works as usual. A 40-minute request would exceed the 30-minute maximum.
 3. **Read folder logs.** For a one-hour investigation, `folder-logs` names folder `123456789012` and `roles/logging.viewer`. Supply a reason. The engineer's own account gets the role.

@@ -27,10 +27,11 @@ const (
 	maxAnswer = 64 << 10
 	// maxSessionName is AWS's.
 	maxSessionName = 64
+	// timeout is as for Google's groups: somebody waits for the answer.
+	timeout = 8 * time.Second
 )
 
 var (
-	regionName = regexp.MustCompile(`^[a-z0-9-]+$`)
 	// unnameable is what AWS takes no part of in the name of a session.
 	unnameable = regexp.MustCompile(`[^\w+=,.@-]+`)
 	// domains are those of the partitions on the internet.
@@ -38,16 +39,16 @@ var (
 )
 
 // assume makes a session of an IAM role that ends with the token.
-func (d *Delivery) assume(ctx context.Context, role access.AWS, token issuer.Token, session string) (*api.AWS, error) {
+func (d *Delivery) assume(ctx context.Context, role access.AWS, token issuer.Token, name string) (*api.AWS, error) {
 	partition := strings.SplitN(role.Role, ":", 3)[1]
 	domain, known := domains[partition]
-	switch {
-	case !known:
+	if !known {
 		return nil, fmt.Errorf("aws: the partition %s is not one that this broker can reach", partition)
-	case !regionName.MatchString(role.Region):
-		return nil, fmt.Errorf("aws: %q is not a region", role.Region)
 	}
-	policy, err := ending(role.SessionPolicy, token.Until)
+	if err := role.Assumable(); err != nil {
+		return nil, fmt.Errorf("aws: %w", err)
+	}
+	policy, err := ending(role, token.Until)
 	if err != nil {
 		return nil, fmt.Errorf("aws: the session policy: %w", err)
 	}
@@ -55,18 +56,24 @@ func (d *Delivery) assume(ctx context.Context, role access.AWS, token issuer.Tok
 	if err != nil {
 		return nil, err
 	}
-	form := url.Values{"Action": {"AssumeRoleWithWebIdentity"}, "Version": {"2011-06-15"}, "RoleArn": {role.Role}, "RoleSessionName": {session},
+	form := url.Values{"Action": {"AssumeRoleWithWebIdentity"}, "Version": {"2011-06-15"}, "RoleArn": {role.Role}, "RoleSessionName": {name},
 		"WebIdentityToken": {signed}, "DurationSeconds": {shortest}, "Policy": {policy}}
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://sts."+role.Region+"."+domain+"/", strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	answer, err := d.Transport.RoundTrip(r)
+	client := http.Client{Transport: d.Transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	answer, err := client.Do(r)
 	if err != nil {
 		return nil, fmt.Errorf("ask AWS for a session: %w", err)
 	}
 	defer func() { _ = answer.Body.Close() }()
+	return session(answer, role)
+}
+
+// session is what AWS answered.
+func session(answer *http.Response, role access.AWS) (*api.AWS, error) {
 	var told struct {
 		ID      string `xml:"AssumeRoleWithWebIdentityResult>Credentials>AccessKeyId"`
 		Secret  string `xml:"AssumeRoleWithWebIdentityResult>Credentials>SecretAccessKey"`
@@ -90,24 +97,13 @@ func (d *Delivery) assume(ctx context.Context, role access.AWS, token issuer.Tok
 
 // ending adds to a session policy that nothing is allowed after a moment. AWS
 // has no session shorter than 15 minutes, and a grant can have less left.
-func ending(policy string, until time.Time) (string, error) {
-	if policy == "" {
-		policy = `{"Version":"2012-10-17","Statement":{"Effect":"Allow","Action":"*","Resource":"*"}}`
+func ending(role access.AWS, until time.Time) (string, error) {
+	if role.SessionPolicy == "" {
+		role.SessionPolicy = `{"Version":"2012-10-17","Statement":{"Effect":"Allow","Action":"*","Resource":"*"}}`
 	}
-	var document map[string]jsontext.Value
-	if err := json.Unmarshal([]byte(policy), &document); err != nil {
+	document, statements, err := role.Session()
+	if err != nil {
 		return "", err
-	}
-	var statements []jsontext.Value
-	switch written := document["Statement"]; written.Kind() {
-	case '[':
-		if err := json.Unmarshal(written, &statements); err != nil {
-			return "", err
-		}
-	case '{':
-		statements = []jsontext.Value{written}
-	default:
-		return "", errors.New("it has no Statement")
 	}
 	over := `{"Effect":"Deny","Action":"*","Resource":"*","Condition":{"DateGreaterThanEquals":{"aws:CurrentTime":"` + until.UTC().Format(time.RFC3339) + `"}}}`
 	joined, err := json.Marshal(append(statements, jsontext.Value(over)))

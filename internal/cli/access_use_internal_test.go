@@ -25,7 +25,7 @@ import (
 // The specs of access_session_internal_test.go have the broker; these have what
 // is done with its answer.
 var _ = Describe("access exec", func() {
-	aws := &api.Credential{Role: "inventory", AWS: &api.AWS{AccessKeyID: "ASIA", SecretAccessKey: "it's/secret", SessionToken: "session", Region: "eu-west-1"}}
+	aws := &api.Credential{Role: "inventory", Expires: time.Date(2030, 1, 1, 0, 15, 0, 0, time.UTC), AWS: &api.AWS{AccessKeyID: "ASIA", SecretAccessKey: "it's/secret", SessionToken: "session", Region: "eu-west-1"}}
 	cluster := &api.Credential{Role: "logs", Kubernetes: &api.Kubernetes{Cluster: "staging", Server: "https://staging.example.com", Token: "the-token"}}
 
 	run := func(ctx context.Context, made *api.Credential, script string) (string, error) {
@@ -42,9 +42,11 @@ var _ = Describe("access exec", func() {
 	It("gives a command the credential, its input, and no other way to sign in to AWS", func() {
 		GinkgoT().Setenv("AWS_PROFILE", "admin")
 		GinkgoT().Setenv("AWS_ACCESS_KEY_ID", "AKIA")
+		GinkgoT().Setenv("AWS_CREDENTIAL_EXPIRATION", "2020-01-01T00:00:00Z")
+		GinkgoT().Setenv("AWS_ACCOUNT_ID", "999999999999")
 		GinkgoT().Setenv("KEPT", "kept")
-		Expect(run(context.Background(), aws, `echo "$AWS_ACCESS_KEY_ID $AWS_SECRET_ACCESS_KEY $AWS_SESSION_TOKEN $AWS_REGION $AWS_DEFAULT_REGION ${AWS_PROFILE-none} $KEPT"; cat`)).
-			To(Equal("ASIA it's/secret session eu-west-1 eu-west-1 none kept\ntyped"))
+		Expect(run(context.Background(), aws, `echo "$AWS_ACCESS_KEY_ID $AWS_SECRET_ACCESS_KEY $AWS_SESSION_TOKEN $AWS_REGION $AWS_DEFAULT_REGION ${AWS_PROFILE-none} $AWS_CREDENTIAL_EXPIRATION ${AWS_ACCOUNT_ID-none} $KEPT"; cat`)).
+			To(Equal("ASIA it's/secret session eu-west-1 eu-west-1 none 2030-01-01T00:15:00Z none kept\ntyped"))
 	})
 
 	It("gives a command a kubeconfig that only its user can read, and removes it", func() {
@@ -74,18 +76,23 @@ var _ = Describe("access exec", func() {
 		Expect(ran).To(BeFalse())
 	})
 
-	It("leaves Ctrl+C to the command, and passes on a request to end", func() {
+	It("leaves Ctrl+C and Ctrl+\\ to the command, passes on a request to end, and removes the kubeconfig", func() {
 		started := filepath.Join(GinkgoT().TempDir(), "started")
 		ended := make(chan error, 1)
 		go func() {
-			_, err := run(context.Background(), aws, `trap 'exit 7' TERM; touch "`+started+`"; while :; do sleep 0.05; done`)
+			_, err := run(context.Background(), cluster, `trap 'exit 7' TERM; echo "$KUBECONFIG" > "`+started+`.new"; mv "`+started+`.new" "`+started+`"; while :; do sleep 0.05; done`)
 			ended <- err
 		}()
 		Eventually(started, "10s").Should(BeAnExistingFile())
-		Expect(syscall.Kill(os.Getpid(), syscall.SIGINT)).To(Succeed())
-		Consistently(ended, "300ms").ShouldNot(Receive())
+		for _, key := range []syscall.Signal{syscall.SIGINT, syscall.SIGQUIT} {
+			Expect(syscall.Kill(os.Getpid(), key)).To(Succeed())
+			Consistently(ended, "300ms").ShouldNot(Receive())
+		}
 		Expect(syscall.Kill(os.Getpid(), syscall.SIGTERM)).To(Succeed())
 		Eventually(ended, "10s").Should(Receive(MatchError(&ExitError{Code: 7})))
+		at, err := os.ReadFile(started)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(strings.TrimSpace(string(at))).NotTo(BeAnExistingFile())
 	})
 
 	It("ends the command with its context", func() {
@@ -117,11 +124,11 @@ var _ = Describe("access exec", func() {
 		Entry("exec", "exec", "logs", "--", "true"), Entry("env", "env", "logs"))
 
 	It("prints variables that a shell reads as they are", func() {
-		script := awsScript(aws.AWS)
-		command := exec.Command("/bin/sh", "-c", script+"\n"+`echo "$AWS_SECRET_ACCESS_KEY ${AWS_PROFILE-none}"`)
-		command.Env = []string{"AWS_PROFILE=admin"}
+		script := awsScript(aws)
+		command := exec.Command("/bin/sh", "-c", script+"\n"+`echo "$AWS_SECRET_ACCESS_KEY ${AWS_PROFILE-none} $AWS_CREDENTIAL_EXPIRATION ${AWS_ACCOUNT_ID-none}"`)
+		command.Env = []string{"AWS_PROFILE=admin", "AWS_CREDENTIAL_EXPIRATION=2020-01-01T00:00:00Z", "AWS_ACCOUNT_ID=999999999999"}
 		out, err := command.CombinedOutput()
 		Expect(err).NotTo(HaveOccurred(), string(out))
-		Expect(string(out)).To(Equal("it's/secret none\n"))
+		Expect(string(out)).To(Equal("it's/secret none 2030-01-01T00:15:00Z none\n"))
 	})
 })

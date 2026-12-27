@@ -280,9 +280,11 @@ Give people, AI agents and CI jobs access to GitHub, clouds, clusters and APIs f
 
 ```sh
 telltale access login
-telltale access request inspect-orders --duration 20m --reason "Trace order 1042"
-kubectl logs deployment/checkout -n orders
+telltale access request inspect-orders --access install --duration 20m --reason "Trace order 1042"
+telltale access exec inspect-orders -- kubectl logs deployment/checkout -n orders
 ```
+
+So far, one command at a time gets a credential for AWS or Kubernetes. The proxies and passkeys are not available yet: see [what works today](docs/access-proxy/concepts.md#what-works-today).
 
 An [AccessPolicy](docs/access-policies.md) says who can ask for a role, who approves it and how tools get access. See the [Access Proxy guide](docs/access-proxy/index.md), [field reference](docs/access-proxy/reference.md) and [Cedar and CEL reference](docs/access-proxy/rules.md).
 
