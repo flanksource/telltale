@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,6 +23,8 @@ type served struct {
 	*books
 	keepers map[string]*vault.Keeper
 	logs    map[string]*ledger.Log
+	// away is a ledger that does not answer.
+	away    atomic.Value
 	servers map[string]*httptest.Server
 	ahead   time.Duration
 }
@@ -34,7 +37,13 @@ func serve(ctx context.Context, organizations ...string) *served {
 	seeds, handlers := map[string][]byte{}, map[string]*ledger.Handler{}
 	for i, name := range organizations {
 		seeds[name], handlers[name] = ledger.NewSeed(), &ledger.Handler{}
-		s.servers[name] = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handlers[name].ServeHTTP(w, r) }))
+		s.servers[name] = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if s.away.Load() == name {
+				http.Error(w, "away", http.StatusBadGateway)
+				return
+			}
+			handlers[name].ServeHTTP(w, r)
+		}))
 		DeferCleanup(s.servers[name].Close)
 		genesis := vault.Genesis{Organization: name, Need: 2}
 		for _, admin := range admins(name) {
@@ -120,6 +129,15 @@ var _ = Describe("who may read a ledger", func() {
 		s.ahead += 6 * time.Minute
 		Expect(reads(node, "acme")).To(MatchError(ContainSubstring("nobody knows who is suspended")))
 		Expect(reads(alice, "acme")).To(Succeed(), "its own members need no other ledger")
+	})
+
+	It("is somebody at once when a ledger that was never read answers", func() {
+		carol := s.node("partner/carol-iphone", s.join(ctx, s.member("partner/carol-iphone", "carol")))
+		s.away.Store("partner")
+		Expect(s.keepers["acme"].Follow(ctx)).NotTo(Succeed())
+		Expect(reads(carol, "acme")).To(MatchError(ContainSubstring("the ledger of partner cannot be read")))
+		s.away.Store("")
+		Expect(reads(carol, "acme")).To(Succeed())
 	})
 
 	It("takes an enrolment that was replaced for no other", func() {
