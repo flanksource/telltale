@@ -15,7 +15,7 @@ export const fetchTrace = (value: SearchValues, id: string) => fetchJSON<Trace>(
 const modeFilters = new Set(["services", "operations", "statuses", "attributes"]);
 const searchKeys = new Set([
   ...modeFilters, "and", "source", "run", "index", "format", "minSpans", "traceId",
-  "lookback", "from", "until", "minDuration", "maxDuration", "limit", "offset",
+  "lookback", "from", "until", "minDuration", "maxDuration", "limit",
 ]);
 
 export function readLocation(search: string, defaults: SearchValues): SearchValues {

@@ -1,13 +1,26 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RouterProvider, useBrowserRouter, useMemoryRouter } from "@flanksource/clicky-ui/rpc";
 import OtelPage from "./OtelPage";
 import { matchRoute } from "../routes";
 import { inBody, inSlot, SlotHost } from "../top/testSlots";
 import type { SearchResult } from "./api";
 
+// The table draws the rows that its height has room for, and asks for more once its
+// end is in view. jsdom has no layout, so everything is in view here.
+beforeEach(() => {
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(640);
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private readonly seen: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe() { queueMicrotask(() => this.seen([{ isIntersecting: true }])); }
+    unobserve() {}
+    disconnect() {}
+  });
+});
+
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
@@ -120,6 +133,22 @@ describe("trace search", () => {
     expect(screen.getByRole("checkbox", { name: "Hide single-span traces" })).toBeChecked();
     expect(screen.getByText("1 error")).toBeInTheDocument();
     expect(screen.getByRole("figure", { name: "Duration over time" })).toBeInTheDocument();
+  });
+
+  it("lists the traces after the first ones by the token of the search, and keeps it out of the URL", async () => {
+    const next = { ...summary, traceId: "11111111111111112222222222222222", operation: "GET /stock" };
+    const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+    const fetchMock = serve(url => {
+      if (url.includes("continuationToken=")) return json({ traces: [next], total: 2 });
+      const body = respond(url);
+      return json(body === searched ? { ...searched, total: 2, nextToken: "opaque" } : body);
+    });
+    renderPage();
+
+    expect(await screen.findByRole("link", { name: /GET \/stock/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /POST \/orders/ })).toBeInTheDocument();
+    expect(Object.fromEntries(lastSearch(fetchMock))).toEqual({ source: "records", continuationToken: "opaque" });
+    expect(screen.getByRole("link", { name: /GET \/stock/ }).getAttribute("href")).not.toContain("opaque");
   });
 
   it("asks for the operations of the window when the Operation filter opens", async () => {
