@@ -10,6 +10,7 @@ Go CLI and HTTP server with a React/Vite frontend. Keep command handlers thin an
 - `make binary`: compile Go using existing assets without running frontend tooling.
 - `make lint`: check Go, TypeScript, frontend code, workflows, and release script syntax.
 - `make test`: build and run Go, Vitest, and live HTTP integration tests.
+- `task e2e`: run the proxies of the built program (`make build` first) against curl, psql, kubectl, a PostgreSQL and a Kubernetes API server. Run one with `gavel fixtures e2e/proxies/<name>.fixture.yaml`.
 
 ## Assets and releases
 

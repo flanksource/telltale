@@ -1,0 +1,36 @@
+# The proxy of kubernetes.fixture.yaml, which puts a free port in listen. Its rules
+# are those of docs/proxies/kubernetes.md.
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: TraceDefinition
+metadata: {name: cluster}
+spec:
+  proxy:
+    http:
+      - name: egress
+        mode: mitm
+        listen: 127.0.0.1:18080
+        ca: {cert: ./ca.pem, key: ./ca-key.pem}
+        auth:
+          mode: oidc
+          oidc:
+            - {name: k8s, issuer: "https://issuer.example.com", audience: telltale, jwks: ./jwks.json}
+        endpoints:
+          - {name: cluster, connection: "connection://cluster", placeholder: cluster_placeholder}
+---
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata: {name: shop}
+spec:
+  definitionRef: cluster
+  endpoints: [cluster]
+  policy: |
+    @id("discover")
+    permit (principal, action == Action::"http:GET", resource)
+    when {
+      [Path::"/api", Path::"/apis", Path::"/api/v1"].contains(resource) ||
+      (context.path like "/apis/*/*" && !(context.path like "/apis/*/*/*"))
+    };
+
+    @id("read-pods-in-shop")
+    permit (principal, action == Action::"http:GET", resource)
+    when { resource == Path::"/api/v1/namespaces/shop/pods" || context.path like "/api/v1/namespaces/shop/pods/*" };

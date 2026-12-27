@@ -1,0 +1,82 @@
+kind: Fixture
+name: A proxy that gives access to Kubernetes without its credentials
+# docs/proxies/kubernetes.md, with the real program, kubectl and an API server of
+# kubebuilder's envtest. Run after make build:
+#   gavel fixtures e2e/proxies/kubernetes.fixture.yaml
+defaults:
+  timeout: 1m
+steps:
+  - id: outside
+    kind: services
+    timeout: 6m
+    services:
+      cluster:
+        cwd: ../..
+        exec: exec go run ./e2e/proxies --cluster --listen 127.0.0.1:{{.port}} --definition e2e/proxies/cluster.yaml
+        ready: {http: 'http://127.0.0.1:{{.port}}/'}
+        wait: {timeout: 5m}
+
+  - id: world
+    exec: curl
+    args: [-sSf, '{{.steps.outside.cluster.url}}']
+    export:
+      DIR: '{{.outputs.json.dir}}'
+      TELLTALE: '{{.outputs.json.telltale}}'
+      KUBECTL: '{{.outputs.json.kubectl}}'
+      KUBECONFIG: '{{.outputs.json.kubeconfig}}'
+
+  - id: running
+    kind: services
+    services:
+      proxy:
+        cwd: '{{.steps.world.json.dir}}'
+        exec: exec "$TELLTALE" run --definition ./cluster.yaml --data-dir data
+        env: {XDG_CONFIG_HOME: '{{.steps.world.json.dir}}/config'}
+        ready: {tcp: '{{.steps.world.json.listen}}'}
+
+  - id: reads
+    exec: $KUBECTL
+    args: [get, pods, -n, shop, -o, name]
+    stdout: "pod/checkout\n"
+
+  - id: refusesAnotherNamespace
+    exec: $KUBECTL
+    args: [get, pods, -n, other]
+    exitCode: 1
+    cel: stderr.contains("telltale-proxy:") && stderr.contains("/api/v1/namespaces/other/pods is not permitted")
+
+  - id: refusesAChange
+    exec: $KUBECTL
+    args: [delete, pod, checkout, -n, shop, --wait=false]
+    exitCode: 1
+    cel: stderr.contains("http:DELETE on /api/v1/namespaces/shop/pods/checkout is not permitted")
+
+  - id: isStillThere
+    exec: $KUBECTL
+    args: [get, pod, checkout, -n, shop, -o, name]
+    stdout: "pod/checkout\n"
+
+  # The proxy writes a record after it has answered, so the last may take a moment.
+  # The timeout of the wait goes on while Gavel queues, and that of the step does not.
+  - id: recordings
+    exec: $TELLTALE
+    args: [records, http, --all, --json, --data-dir, $DIR/data]
+    wait: {until: 'json.exists(r, r.url.endsWith("/namespaces/shop/pods/checkout") && r.method == "GET")', interval: 200ms, timeout: 10m}
+    cel: json.exists(r, r.url.endsWith("/namespaces/shop/pods/checkout") && r.method == "GET") && !stdout.contains("PRIVATE KEY")
+
+  # What was decided about each request for pods. kubectl also asks what there is.
+  - id: recordsEveryDecision
+    eval: |
+      let decided = {}
+      for record in recordings.json {
+        if !record.url.contains("/pods") { continue }
+        let rule = "none"
+        if record.comment.contains("permitted by shop/read-pods-in-shop") { rule = "read-pods-in-shop" }
+        decided[record.method + " " + record.url.split("/namespaces/")[1].split("?")[0]] = string(int(record.status)) + " " + rule
+      }
+      return decided
+    cel: >-
+      value == {
+        "GET shop/pods": "200 read-pods-in-shop", "GET other/pods": "403 none",
+        "DELETE shop/pods/checkout": "403 none", "GET shop/pods/checkout": "200 read-pods-in-shop"
+      }

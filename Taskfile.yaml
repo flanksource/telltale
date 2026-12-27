@@ -103,6 +103,11 @@ tasks:
         dir: sdk
       - pnpm test
 
+  e2e:
+    desc: Run the built program's proxies against curl, psql, kubectl and real servers
+    cmds:
+      - gavel fixtures 'e2e/proxies/*.fixture.yaml'
+
   # The JFR fixture of pkg/tracing/jfr: the decode specs expect the counts of
   # the committed fixture, so a new recording replaces jdk-profile.jfr.gz only
   # along with those expectations.
