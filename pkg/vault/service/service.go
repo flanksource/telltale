@@ -1,0 +1,411 @@
+// Package service runs the parts of a vault network, each from one file of
+// settings: a ledger, a witness, a vault and an observer.
+package service
+
+import (
+	"context"
+	"crypto"
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/config"
+	"sigs.k8s.io/yaml"
+
+	"github.com/flanksource/telltale/pkg/vault"
+	"github.com/flanksource/telltale/pkg/vault/attest"
+	"github.com/flanksource/telltale/pkg/vault/enclave"
+	"github.com/flanksource/telltale/pkg/vault/executor"
+	"github.com/flanksource/telltale/pkg/vault/ledger"
+	"github.com/flanksource/telltale/pkg/vault/observe"
+)
+
+// Load reads settings, refusing those that nobody knows.
+func Load[T any](path string) (*T, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var settings T
+	if err := yaml.UnmarshalStrict(data, &settings); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &settings, nil
+}
+
+// Identity is who a service is.
+type Identity struct {
+	// Name is organization/name.
+	Name string `json:"name"`
+	// Key is a file with a P-256 private key in PEM.
+	Key string `json:"key"`
+	// Member is a file with the statement that enrolled it. Administrators need
+	// none.
+	Member  string `json:"member,omitempty"`
+	Network string `json:"network"`
+	// Directory keeps the copies of the ledgers.
+	Directory string `json:"directory"`
+}
+
+// ReadKey reads a P-256 private key in PEM.
+func ReadKey(path string) (*ecdsa.PrivateKey, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, fmt.Errorf("%s has no key in PEM", path)
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	key, ok := parsed.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("%s has a %T, not a P-256 key", path, parsed)
+	}
+	return key, nil
+}
+
+// ReadSigned reads a statement from a file.
+func ReadSigned(path string) (*vault.Signed, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var signed vault.Signed
+	if err := json.Unmarshal(data, &signed); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &signed, nil
+}
+
+// Person are the settings of an administrator, a job or a device.
+type Person struct {
+	Identity `json:",inline"`
+	// Share is a file with the key that opens shares, for a device.
+	Share string `json:"share,omitempty"`
+	// Enclave is a file with keys of this Mac, in place of Key and Share.
+	Enclave string `json:"enclave,omitempty"`
+}
+
+// Open makes the node of a person, and the key for their shares if they have
+// one. Reason is what a Mac shows when it asks for a finger.
+func (p Person) Open(reason string) (*vault.Node, ecdh.KeyExchanger, error) {
+	if p.Enclave != "" {
+		return p.openEnclave(reason)
+	}
+	node, err := p.Identity.Open()
+	if err != nil || p.Share == "" {
+		return node, nil, err
+	}
+	key, err := ReadKey(p.Share)
+	if err != nil {
+		return nil, nil, err
+	}
+	share, err := key.ECDH()
+	return node, share, err
+}
+
+func (p Person) openEnclave(reason string) (*vault.Node, ecdh.KeyExchanger, error) {
+	data, err := os.ReadFile(p.Enclave)
+	if err != nil {
+		return nil, nil, err
+	}
+	var pair enclave.Pair
+	if err := json.Unmarshal(data, &pair); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", p.Enclave, err)
+	}
+	pair.Sign.Reason, pair.Share.Reason = reason, reason
+	signer, err := enclave.NewSigner(pair.Sign)
+	if err != nil {
+		return nil, nil, err
+	}
+	share, err := enclave.NewExchanger(pair.Share)
+	if err != nil {
+		return nil, nil, err
+	}
+	node, err := p.open(signer)
+	return node, share, err
+}
+
+// Open makes the node of an identity.
+func (i Identity) Open() (*vault.Node, error) {
+	key, err := ReadKey(i.Key)
+	if err != nil {
+		return nil, err
+	}
+	return i.open(key)
+}
+
+func (i Identity) open(key crypto.Signer) (*vault.Node, error) {
+	network, err := vault.LoadNetwork(i.Network)
+	if err != nil {
+		return nil, err
+	}
+	options := vault.NodeOptions{Network: network, Signer: vault.Signer{Name: i.Name, Key: key}, Directory: i.Directory}
+	if i.Member != "" {
+		if options.Member, err = ReadSigned(i.Member); err != nil {
+			return nil, err
+		}
+	}
+	return vault.NewNode(options)
+}
+
+// Vault are the settings of a cloud vault.
+type Vault struct {
+	Identity `json:",inline"`
+	Listen   string `json:"listen"`
+	// Interval is how often it looks for something to do.
+	Interval string `json:"interval,omitempty"`
+	// Attest is the program that gets attestation documents.
+	Attest string `json:"attest,omitempty"`
+}
+
+// Observer are the settings of an observer.
+type Observer struct {
+	Identity  `json:",inline"`
+	Interval  string `json:"interval,omitempty"`
+	ProbeWait string `json:"probeWait,omitempty"`
+}
+
+func duration(value string, usual time.Duration) (time.Duration, error) {
+	if value == "" {
+		return usual, nil
+	}
+	d, err := time.ParseDuration(value)
+	if err == nil && d <= 0 {
+		err = fmt.Errorf("%s is not positive", value)
+	}
+	return d, err
+}
+
+// Outside is for what operations call. It also trusts a test network's web
+// root.
+func Outside(network *vault.Network) (*http.Client, error) {
+	roots, err := network.Web()
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}}, nil
+}
+
+// Run serves a vault until the context ends.
+func (s *Vault) Run(ctx context.Context, log *slog.Logger) error {
+	interval, err := duration(s.Interval, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	node, err := s.Open()
+	if err != nil {
+		return err
+	}
+	v := &executor.Vault{Node: node, Machine: attest.NitroTPM, HTTP: &http.Client{Timeout: 30 * time.Second}, Log: log}
+	if s.Attest != "" {
+		v.Machine = attest.Command(s.Attest)
+	}
+	if v.Config, err = config.LoadDefaultConfig(ctx); err != nil {
+		return err
+	}
+	if v.Outside, err = Outside(node.Network); err != nil {
+		return err
+	}
+	return serve(ctx, s.Listen, v, func(ctx context.Context) {
+		every(ctx, interval, func() {
+			if err := v.Step(ctx); err != nil && ctx.Err() == nil {
+				log.Error("step", "error", err)
+			}
+		})
+	})
+}
+
+// Run observes until the context ends.
+func (s *Observer) Run(ctx context.Context, log *slog.Logger) error {
+	interval, err := duration(s.Interval, 2*time.Minute)
+	if err != nil {
+		return err
+	}
+	wait, err := duration(s.ProbeWait, 15*time.Minute)
+	if err != nil {
+		return err
+	}
+	node, err := s.Open()
+	if err != nil {
+		return err
+	}
+	o := &observe.Observer{Node: node, HTTP: &http.Client{Timeout: 30 * time.Second}, ProbeWait: wait}
+	every(ctx, interval, func() {
+		state, err := node.Sync(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Error("read the ledgers", "error", err)
+			}
+			return
+		}
+		for _, task := range observe.Tasks(state) {
+			seen, err := o.Observe(ctx, state, task)
+			if err != nil {
+				if ctx.Err() == nil {
+					log.Error("observe", "vault", task.Vault, "error", err)
+				}
+				continue
+			}
+			for check, problem := range seen.Checks {
+				if problem != "" {
+					log.Warn("failed", "vault", task.Vault, "check", check, "reason", problem)
+				}
+			}
+		}
+	})
+	return nil
+}
+
+func every(ctx context.Context, interval time.Duration, do func()) {
+	for {
+		do()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(interval):
+		}
+	}
+}
+
+func serve(ctx context.Context, address string, handler http.Handler, work func(context.Context)) error {
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	failed := make(chan error, 1)
+	go func() { failed <- server.Serve(listener) }()
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	if work != nil {
+		go work(ctx)
+	}
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	ending, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := server.Shutdown(ending); err != nil {
+		return err
+	}
+	if err := <-failed; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// ReadSeed reads the seed of an Ed25519 key, in base64.
+func ReadSeed(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(data)))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return seed, nil
+}
+
+// Ledger are the settings of an organization's ledger.
+type Ledger struct {
+	Organization string `json:"organization"`
+	Network      string `json:"network"`
+	Seed         string `json:"seed"`
+	Directory    string `json:"directory"`
+	Listen       string `json:"listen"`
+	// Witnesses are the addresses of those that cosign it, by name.
+	Witnesses map[string]string `json:"witnesses"`
+	Refresh   string            `json:"refresh,omitempty"`
+}
+
+// Run serves a ledger until the context ends. It begins one that is empty with
+// the first entry that the network trusts.
+func (s *Ledger) Run(ctx context.Context, logger *slog.Logger) error {
+	network, err := vault.LoadNetwork(s.Network)
+	if err != nil {
+		return err
+	}
+	o := network.Find(s.Organization)
+	if o == nil {
+		return fmt.Errorf("the network has no organization %s", s.Organization)
+	}
+	seed, err := ReadSeed(s.Seed)
+	if err != nil {
+		return err
+	}
+	refresh, err := duration(s.Refresh, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	options := ledger.Options{Environment: network.Environment(), Organization: s.Organization, Directory: s.Directory, Seed: seed, Keys: o.Ledger.Witnesses, Need: o.Ledger.Need, Refresh: refresh, Witnesses: map[string]ledger.Submit{}}
+	for name, address := range s.Witnesses {
+		options.Witnesses[name] = ledger.SubmitTo(&http.Client{Timeout: 10 * time.Second}, address)
+	}
+	log, err := ledger.OpenLog(options)
+	if err != nil {
+		return err
+	}
+	if log.Key() != o.Ledger.Key {
+		return fmt.Errorf("the seed %s is not of the ledger that the network trusts", s.Seed)
+	}
+	handler := ledger.Handler{Log: log, Admit: network.Admit(log, s.Organization), Reader: network.Reader(o.Ledger.Origin, time.Now)}
+	return serve(ctx, s.Listen, handler, func(ctx context.Context) {
+		// Its witnesses may start later than it does.
+		begun, stop := context.WithCancel(ctx)
+		defer stop()
+		every(begun, time.Second, func() {
+			if _, err := log.Append(ctx, o.First); err != nil {
+				logger.Warn("begin the ledger", "error", err)
+				return
+			}
+			stop()
+		})
+	})
+}
+
+// Witness are the settings of a witness.
+type Witness struct {
+	Name string `json:"name"`
+	Seed string `json:"seed"`
+	// Ledgers are the keys of those that it cosigns.
+	Ledgers []string `json:"ledgers"`
+	File    string   `json:"file"`
+	Listen  string   `json:"listen"`
+}
+
+// Run serves a witness until the context ends.
+func (s *Witness) Run(ctx context.Context) error {
+	seed, err := ReadSeed(s.Seed)
+	if err != nil {
+		return err
+	}
+	cosigner, err := ledger.NewCosigner(s.Name, seed, time.Now)
+	if err != nil {
+		return err
+	}
+	witness, err := ledger.NewWitness(cosigner, s.Ledgers, s.File)
+	if err != nil {
+		return err
+	}
+	return serve(ctx, s.Listen, witness, nil)
+}

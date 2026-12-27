@@ -9,6 +9,7 @@ import (
 	"github.com/flanksource/clicky/rpc"
 	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
+	vaultpolicy "github.com/flanksource/telltale/pkg/vault/policy"
 	"sigs.k8s.io/yaml"
 )
 
@@ -149,6 +150,15 @@ func AccessPolicyCRD() ([]byte, error) {
 		return nil, err
 	}
 	return CRDOf(access.Kind, access.Plural, "pkg/access", schema)
+}
+
+// VaultPolicyCRD is the VaultPolicy CustomResourceDefinition.
+func VaultPolicyCRD() ([]byte, error) {
+	schema, err := SchemaOf(vaultpolicy.VaultPolicy{})
+	if err != nil {
+		return nil, err
+	}
+	return CRDOf(vaultpolicy.Kind, vaultpolicy.Plural, "pkg/vault/policy", schema)
 }
 
 // CRDOf is the CustomResourceDefinition of kind in this group with schema,

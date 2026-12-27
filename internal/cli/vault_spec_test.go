@@ -1,0 +1,131 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"os"
+	"path/filepath"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"sigs.k8s.io/yaml"
+
+	"github.com/flanksource/telltale/pkg/vault"
+	"github.com/flanksource/telltale/pkg/vault/service"
+	"github.com/flanksource/telltale/pkg/vault/vaulttest/network"
+)
+
+var _ = Describe("telltale vault", func() {
+	ctx := context.Background()
+	var (
+		directory string
+		o         *network.Organization
+	)
+	write := func(name string, value any) string {
+		GinkgoHelper()
+		data, isRaw := value.([]byte)
+		if !isRaw {
+			var err error
+			data, err = yaml.Marshal(value)
+			Expect(err).NotTo(HaveOccurred())
+		}
+		path := filepath.Join(directory, name)
+		Expect(os.WriteFile(path, data, 0o600)).To(Succeed())
+		return path
+	}
+	try := func(identity, input string, args ...string) (string, error) {
+		var output bytes.Buffer
+		cmd := newVaultCommand()
+		cmd.SetArgs(append([]string{"--identity", filepath.Join(directory, identity)}, args...))
+		cmd.SetIn(strings.NewReader(input))
+		cmd.SetOut(&output)
+		cmd.SetErr(GinkgoWriter)
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		err := cmd.ExecuteContext(ctx)
+		return output.String(), err
+	}
+	run := func(identity, input string, args ...string) string {
+		GinkgoHelper()
+		output, err := try(identity, input, args...)
+		Expect(err).NotTo(HaveOccurred(), strings.Join(args, " "))
+		return output
+	}
+
+	BeforeEach(func() {
+		directory = GinkgoT().TempDir()
+		o = network.Start(ctx, "acme")
+		der, err := x509.MarshalPKCS8PrivateKey(o.Key)
+		Expect(err).NotTo(HaveOccurred())
+		write("admin.yaml", service.Person{Identity: service.Identity{Name: "acme/admin", Key: write("admin.pem", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), Network: write("network.yaml", o.Network), Directory: filepath.Join(directory, "admin")}})
+	})
+
+	It("begins an organization that others can add", func() {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		point, err := vault.Point(key.Public())
+		Expect(err).NotTo(HaveOccurred())
+		genesis := write("genesis.yaml", vault.Genesis{Organization: "partner", Need: 1, Admins: []vault.Admin{{Name: "root", Key: point}}})
+		seed := filepath.Join(directory, "partner.seed")
+		args := []string{"init", genesis, "--url", "https://ledger.example", "--seed", seed, "--witness", o.Organizations[0].Ledger.Witnesses[0]}
+		path := write("partner.yaml", []byte(run("admin.yaml", "", args...)))
+		begun, err := vault.LoadNetwork(path)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(begun.Everybody()).To(Equal([]string{"partner"}))
+		again := write("again.yaml", []byte(run("admin.yaml", "", args...)))
+		second, err := vault.LoadNetwork(again)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(second.Organizations[0].Ledger.Key).To(Equal(begun.Organizations[0].Ledger.Key), "the seed is kept")
+	})
+
+	It("enrols a device whose keys it made, shares a secret and asks for its use", func() {
+		var made service.Made
+		Expect(yaml.Unmarshal([]byte(run("admin.yaml", "", "keys", filepath.Join(directory, "alice"))), &made)).To(Succeed())
+		_, err := try("admin.yaml", "", "keys", filepath.Join(directory, "alice"))
+		Expect(err).To(MatchError(os.ErrExist), "keys are never replaced")
+
+		alice := vault.Member{Organization: "acme", Name: "alice-iphone", Role: vault.RoleDevice, Person: "alice", SignKey: made.SignKey, ShareKey: made.ShareKey}
+		alice.Device = o.Attest(alice, vault.Simulated)
+		share, err := ecdh.P256().GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		arn := func(service, rest string) string { return "arn:aws:" + service + ":us-east-1:111111111111:" + rest }
+		cloud := vault.Member{Organization: "acme", Name: "acme-aws-1", Role: vault.RoleVault, URL: "http://127.0.0.1:1", SignKey: made.ShareKey, ShareKey: share.PublicKey().Bytes(), AWS: &vault.AWS{Account: "111111111111", Region: "us-east-1", Issuer: "https://issuer.example",
+			Role: arn("iam", "role/vault"), ObserverRole: arn("iam", "role/observer"), Key: arn("kms", "key/1"), Trail: arn("cloudtrail", "trail/vault"), Bucket: "logs", Canaries: []string{arn("secretsmanager", "secret:a")}, Probe: arn("secretsmanager", "secret:b")}}
+		for _, member := range []vault.Member{alice, cloud} {
+			draft := write("draft.json", []byte(run("admin.yaml", "", "enrol", write("member.yaml", member))))
+			run("admin.yaml", "", "record", draft)
+			_, err := try("admin.yaml", "", "sign", draft)
+			Expect(err).NotTo(HaveOccurred())
+		}
+
+		text, err := os.ReadFile("../../examples/vault/partner-deploy.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		document := strings.NewReplacer("[acme, partner]", "[acme]", "    - {name: partner-people, need: 1, members: [carol-iphone, dan-mac]}\n", "", "[alice-iphone, alice-mac, bob-iphone]", "[alice-iphone]",
+			"need: 2, members: [acme-aws-1, acme-aws-2, partner-aws]", "need: 1, members: [acme-aws-1]", "[acme-aws-1, partner-aws]", "[acme-aws-1]", "{need: 2, independent: 1}", "{need: 1, independent: 0}").Replace(string(text))
+		path := write("policy.yaml", []byte(document))
+		run("admin.yaml", "", "policy", "validate", path)
+		run("admin.yaml", "", "record", write("policy.json", []byte(run("admin.yaml", "", "policy", "apply", path))))
+		run("admin.yaml", "the key", "put", "github-app-key")
+		_, err = try("admin.yaml", "", "put", "github-app-key")
+		Expect(err).To(MatchError(ContainSubstring("there is no secret on stdin")))
+
+		_, err = try("admin.yaml", "", "request", "github-app-key", "github-token", "--input", "repository=deploy", "--reason", "deploy v1.4.0", "--wait", "10ms")
+		Expect(err).To(MatchError(ContainSubstring("there is no result yet")))
+		overview := run("admin.yaml", "", "log")
+		Expect(overview).To(And(ContainSubstring("github-app-key: 1"), ContainSubstring("reason: deploy v1.4.0"), Not(ContainSubstring("ignored"))))
+		var state struct{ Open []struct{ ID string } }
+		Expect(yaml.Unmarshal([]byte(overview), &state)).To(Succeed())
+		Expect(run("admin.yaml", "", "show", state.Open[0].ID)).To(ContainSubstring("problem: the executor has not offered to do it"))
+		_, err = try("admin.yaml", "", "approve", state.Open[0].ID)
+		Expect(err).To(MatchError("acme/admin has no key for shares"))
+		run("admin.yaml", "", "refuse", state.Open[0].ID, "--reason", "not today")
+		Expect(run("admin.yaml", "", "show", state.Open[0].ID)).To(ContainSubstring("acme/admin: not today"))
+		run("admin.yaml", "", "suspend", "acme/alice-iphone", "--reason", "lost")
+	})
+})

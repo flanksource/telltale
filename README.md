@@ -394,8 +394,9 @@ The other Go packages are importable too:
 | `pkg/access/broker` | Grants of those roles: request, second factor, approval, renewal and revocation, with a record of each step, on SQLite or D1 |
 | `pkg/access/broker/api` | The broker over HTTP, and its Go client |
 | `pkg/access/proof` | Proof that a request comes from the device that holds a key (DPoP) |
+| `pkg/vault`, `cmd/telltale-vault`, `clients/apple` | [Secrets that several organizations share](docs/vault.md) and use without seeing them: split between devices and cloud vaults, checked by observers and recorded in cosigned ledgers |
 | `pkg/proxy/{credproxy,kubeproxy,mcpproxy,proxylog}` | Credential-injecting egress proxy, Kubernetes and MCP reverse proxies, JSONL request log |
-| `pkg/credentials` (vault), `pkg/credentials/{agentcreds,credsync,apitoken}` | Provider key vault, agent CLI logins, credential publishing, bearer tokens |
+| `pkg/credentials` (file), `pkg/credentials/{agentcreds,credsync,apitoken}` | Provider keys on this machine, agent CLI logins, credential publishing, bearer tokens |
 
 ## Receive OpenTelemetry traces
 

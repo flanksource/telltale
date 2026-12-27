@@ -1,0 +1,123 @@
+# Share secrets that nobody can open alone
+
+A Telltale vault splits a secret between phones, Macs and cloud vaults of several organizations. Enough of them must agree before it is used, and it is only ever *used*: a vault does one approved operation, returns the result and forgets the secret.
+
+> **Don't put real secrets in it yet.** Everything here is tested against an imitation of AWS. It has not run on real Nitro hardware, and nobody outside has reviewed it. See [what is not proven](#what-is-not-proven).
+
+## Who does what
+
+| Part | Command | Does |
+| --- | --- | --- |
+| Vault | `telltale-vault serve` | Holds shares in the cloud, and does approved operations |
+| Observer | `telltale-vault observe` | Checks vaults against AWS's own answers, and signs what it saw |
+| Ledger | `telltale-vault ledger` | Keeps one organization's signed statements, in an append-only log |
+| Witness | `telltale-vault witness` | Cosigns another organization's ledger, so that it can't show two versions |
+| Person or job | `telltale vault` | Enrols, asks, approves and refuses |
+
+Each holder reads the ledgers and decides for itself. No server can approve on its behalf.
+
+## Write a policy
+
+A `VaultPolicy` says who holds shares, what proof is needed and which operations exist. [The example](https://github.com/flanksource/telltale/blob/main/examples/vault/partner-deploy.yaml) lets two organizations deploy together.
+
+```sh
+telltale vault policy validate examples/vault/partner-deploy.yaml
+```
+
+`validate` prints the groups that have to agree.
+
+- **Every group in `groups` is required**, with `need` of its members. The mathematics enforces this, not only the software.
+- **A policy is refused if one organization or one person could satisfy every group.** If all its vaults are on one cloud provider, it must say `acceptSingleProvider: true`.
+- **`trust`** lists the checks that a vault must pass, how many observers must agree and how old their word may be.
+- **`operations`** are `sign`, `issue`, `call` and `reshare`. There is none that reveals a secret. Each has Cedar rules.
+- **`settle`** delays a dangerous operation, because cloud logs arrive late. It runs only after a check that covers the time of the request.
+
+`telltale vault policy crd` prints the CustomResourceDefinition.
+
+## What an observer checks
+
+| Check | Passes when |
+| --- | --- |
+| `identity` | AWS's identity token and the attestation document name the same account, role and machine, for this challenge |
+| `measurements` | The machine runs a release that the policy lists |
+| `key-policy` | KMS uses the vault's key only for those measurements |
+| `worm` | The log bucket has Object Lock in compliance mode for long enough |
+| `log-integrity` | The trail runs, covers all regions, leaves nothing out and has an unbroken chain of digests |
+| `canaries` | No canary was used, and a deliberate probe did show up in the log |
+
+An answer of "access denied" fails the check. A change to the key policy, trail or bucket fails its check even after somebody changes it back, until administrators enrol the vault again. A used canary blocks its vault until every affected organization signs that it is cleared.
+
+## Set up an organization
+
+Settings are in `~/.config/telltale/vault-identity.yaml`, or the file given with `--identity`:
+
+```yaml
+name: acme/alice-mac
+enclave: /Users/alice/.config/telltale/keys/enclave.json
+member: /Users/alice/.config/telltale/member.json
+network: /Users/alice/.config/telltale/network.yaml
+directory: /Users/alice/.config/telltale/ledgers
+```
+
+Use `key` and `share` with PEM files in place of `enclave` for a job or an administrator without a Mac.
+
+1. **Make keys.** On a Mac, build the helper with `swift build --package-path clients/apple -c release`, then run `telltale vault keys <directory> --enclave <path of telltale-enclave>`. The keys can't leave the Secure Enclave, and each use needs Touch ID.
+2. **Begin the ledger** with `telltale vault init genesis.yaml`. It prints what the other organizations add to their `network.yaml`. A ledger is `test` or `production` for good.
+3. **Start** the ledger, the witnesses, the observers and the vaults, each with its own settings file.
+4. **Enrol members** and apply the policy. Both print a draft. Administrators check and sign it, and one records it:
+
+   ```sh
+   telltale vault enrol alice-mac.yaml > draft.json
+   telltale vault sign draft.json > signed.json
+   telltale vault record signed.json
+   ```
+
+5. **Put the secret in** from stdin, so that it is in no shell history: `telltale vault put github-app-key < key.pem`.
+
+## Use a secret
+
+```sh
+telltale vault request github-app-key github-token --input repository=deploy --reason "deploy v1.4.0"
+```
+
+It prints the request's ID, and then waits for the result. It stops at once if the vault that should do it refuses. Holders look at it and decide:
+
+```sh
+telltale vault show <request>
+telltale vault approve <request>
+telltale vault refuse <request> --reason "not during the freeze"
+```
+
+`show` says what will be done and why it can't be approved yet, if so. A device can't approve a request that it made. That person's other device can, and counts as the same person.
+
+## When something goes wrong
+
+| Problem | Do |
+| --- | --- |
+| Lost phone or Mac | `telltale vault suspend acme/alice-iphone --reason lost`. One administrator is enough. Then change the policy, and ask for the `reshare` operation |
+| Canary used | Find out why. Then `telltale vault clear <trip>`, signed by every affected organization |
+| Secret may have leaked | Replace it at its source, and `put` the new one. Resharing doesn't undo a leak |
+| Too few holders left in a group | The secret is lost. Keep spare members in every group |
+| Anything else | `telltale vault log` checks every ledger, and shows open requests, tripped canaries and statements that were ignored |
+
+## Use a device as the access broker's second factor
+
+`pkg/vault/accessgrants` has the broker's two hooks. `Verify` accepts an answer that an enrolled device signed for exactly this action and grant, at most five minutes ago. `Alert` tells a push service the grant's ID, and nothing else.
+
+## What is not proven
+
+| Not proven | Why |
+| --- | --- |
+| Nitro attestation and KMS enforcement | The tests imitate both, from AWS's documentation |
+| How late CloudTrail is | The imitation has the delay that a test chooses |
+| iPhones | There is no app yet. Tests simulate one with the same protocol |
+| Macs in production | Their keys are real, but App Attest needs macOS 27. A production ledger accepts only iPhones for now, so it refuses every Mac |
+| GCP and Azure | Not built |
+
+## Run the whole network
+
+```sh
+gavel test --framework ginkgo --recursive=false ./cmd/telltale-vault
+```
+
+This starts two organizations with their ledgers, witnesses, observers and three vaults as separate processes, against [MiniStack](https://github.com/ministackorg/ministack) in Docker. It then goes through a normal deployment and the attacks. Docker is required. On a Mac it also uses a key in the Secure Enclave, without Touch ID, so the screen has to be unlocked. Set `TELLTALE_VAULT_SOFTWARE_KEYS=1` to leave the Secure Enclave out.

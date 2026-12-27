@@ -1,0 +1,226 @@
+// Package policy implements the VaultPolicy custom resource: which holders have
+// to agree before a secret is used, what they must be able to prove, and what it
+// can be used for.
+package policy
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/yaml"
+
+	egress "github.com/flanksource/telltale/pkg/proxy/policy"
+)
+
+// The resource's kind, in the group and version of EgressPolicy.
+const (
+	Kind    = "VaultPolicy"
+	Plural  = "vaultpolicies"
+	CRDFile = "crds/" + egress.Group + "_" + Plural + ".yaml"
+)
+
+// VaultPolicy says who has to agree to the use of Secrets.
+type VaultPolicy struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              Spec `json:"spec"`
+}
+
+type Spec struct {
+	Description string `json:"description,omitempty" clicky:"title=Description"`
+	// Revision orders the versions of a policy. A higher one replaces a lower.
+	Revision int `json:"revision" clicky:"required,title=Revision,desc=Counts up with every change; the highest that every organization signed is in force"`
+	// Organizations share the secrets. Administrators of each sign the policy.
+	Organizations []string `json:"organizations" clicky:"required,title=Organizations,desc=Those who share the secrets and have to sign this policy"`
+	Secrets       []string `json:"secrets" clicky:"required,title=Secrets,desc=Names of the secrets that this policy is for"`
+	// Groups are all required. In each, Need of its Members have to agree.
+	Groups []Group `json:"groups" clicky:"required,title=Groups,desc=Holders of shares; every group is required"`
+	// AcceptSingleProvider accepts that one cloud provider could satisfy every
+	// group of vaults.
+	AcceptSingleProvider bool    `json:"acceptSingleProvider,omitempty" clicky:"title=Accept a single provider,desc=Accept that one cloud provider could satisfy every group of cloud vaults"`
+	Trust                []Trust `json:"trust" clicky:"required,title=Trust,desc=What cloud vaults must have been seen to be"`
+	// Vaults names the Trust that holders in the cloud need.
+	Vaults     string      `json:"vaults,omitempty" clicky:"title=Vaults,desc=The trust that cloud holders need"`
+	Executors  Executors   `json:"executors" clicky:"required,title=Executors,desc=Cloud vaults that may use the secret"`
+	Operations []Operation `json:"operations" clicky:"required,title=Operations,desc=What the secret can be used for"`
+}
+
+// Group is holders, of whom Need have to agree.
+type Group struct {
+	Name    string   `json:"name" clicky:"required,title=Name"`
+	Need    int      `json:"need" clicky:"required,title=Need,desc=How many of the members have to agree"`
+	Members []string `json:"members" clicky:"required,title=Members,desc=Names of enrolled devices or vaults"`
+}
+
+// The checks that observers make of a cloud vault.
+const (
+	CheckIdentity     = "identity"
+	CheckMeasurements = "measurements"
+	CheckKeyPolicy    = "key-policy"
+	CheckWORM         = "worm"
+	CheckLogs         = "log-integrity"
+	CheckCanaries     = "canaries"
+)
+
+// Checks are all of them.
+var Checks = []string{CheckIdentity, CheckMeasurements, CheckKeyPolicy, CheckWORM, CheckLogs, CheckCanaries}
+
+// Trust is what a cloud vault must have been seen to be, by whom and how
+// recently.
+type Trust struct {
+	Name   string   `json:"name" clicky:"required,title=Name"`
+	Checks []string `json:"checks" clicky:"required,title=Checks,desc=identity and measurements and key-policy and worm and log-integrity and canaries"`
+	// Measurements are the releases that are accepted: for each, its PCRs in
+	// hexadecimal by their number.
+	Measurements []Measurement `json:"measurements" clicky:"required,title=Measurements,desc=Accepted releases by their PCR values"`
+	// MinRetention is how long logs must be kept where nobody can delete them.
+	MinRetention string    `json:"minRetention,omitempty" clicky:"title=Minimum retention,desc=How long logs are kept in compliance mode such as 8760h"`
+	Observers    Observers `json:"observers" clicky:"required,title=Observers,desc=Who must have seen it"`
+	MaxAge       string    `json:"maxAge" clicky:"required,title=Maximum age,desc=How old an observation can be such as 10m"`
+}
+
+// Measurement is one release of the vault.
+type Measurement struct {
+	Release string            `json:"release" clicky:"required,title=Release"`
+	PCRs    map[string]string `json:"pcrs" clicky:"required,title=PCRs,desc=Values in hexadecimal by register number"`
+}
+
+// Observers says how many have to agree on what they saw. Independent of them
+// must be of an organization other than the vault's own.
+type Observers struct {
+	Need        int `json:"need" clicky:"required,title=Need"`
+	Independent int `json:"independent" clicky:"required,title=Independent,desc=How many must be of another organization than the vault"`
+}
+
+type Executors struct {
+	Trust   string   `json:"trust" clicky:"required,title=Trust"`
+	Members []string `json:"members" clicky:"required,title=Members,desc=Names of enrolled cloud vaults"`
+}
+
+// OperationKind is what a vault does with a secret. None returns it.
+type OperationKind string
+
+const (
+	// Sign signs a digest with a private key.
+	Sign OperationKind = "sign"
+	// Issue gets a short-lived GitHub App token with the app's key.
+	Issue OperationKind = "issue"
+	// Call makes one HTTP request with the secret added to it.
+	Call OperationKind = "call"
+	// Reshare splits the secret again for the policy in force.
+	Reshare OperationKind = "reshare"
+)
+
+func (OperationKind) JSONSchema() map[string]any {
+	return map[string]any{"type": "string", "enum": []any{string(Sign), string(Issue), string(Call), string(Reshare)}}
+}
+
+// Operation is one use of the secret.
+type Operation struct {
+	Name string        `json:"name" clicky:"required,title=Name"`
+	Kind OperationKind `json:"kind" clicky:"required,title=Kind,desc=sign or issue or call or reshare"`
+	// Settle is how long a request must have been in the ledger, and seen by an
+	// observation, before anybody acts on it.
+	Settle string `json:"settle,omitempty" clicky:"title=Settle,desc=How long a request stays in the ledger before anybody acts on it such as 20m"`
+	// Policy are Cedar rules on who can ask for it, with what input. Without one
+	// that permits, a request is refused. Only administrators can ask to reshare.
+	Policy string `json:"policy,omitempty" clicky:"title=Policy,desc=Cedar policies on requests; the input is the context"`
+	// GitHub is for issue.
+	GitHub *GitHub `json:"github,omitempty" clicky:"title=GitHub"`
+	// HTTP is for call.
+	HTTP *HTTP `json:"http,omitempty" clicky:"title=HTTP"`
+}
+
+// GitHub is an app whose private key is the secret.
+type GitHub struct {
+	API            string            `json:"api,omitempty" clicky:"title=API,desc=https://api.github.com by default"`
+	AppID          string            `json:"appId" clicky:"required,title=App ID"`
+	InstallationID string            `json:"installationId" clicky:"required,title=Installation ID"`
+	Permissions    map[string]string `json:"permissions" clicky:"required,title=Permissions,desc=What a token can do such as contents: read"`
+}
+
+// HTTP is where the secret can be sent, in one header.
+type HTTP struct {
+	URL    string `json:"url" clicky:"required,title=URL,desc=The https address that requests go below"`
+	Header string `json:"header" clicky:"required,title=Header"`
+	Prefix string `json:"prefix,omitempty" clicky:"title=Prefix,desc=What comes before the secret in the header such as Bearer"`
+}
+
+func duration(value string) time.Duration {
+	d, _ := time.ParseDuration(value)
+	return d
+}
+
+func (t *Trust) Age() time.Duration           { return duration(t.MaxAge) }
+func (t *Trust) Retention() time.Duration     { return duration(t.MinRetention) }
+func (o *Operation) Settling() time.Duration  { return duration(o.Settle) }
+func (p *VaultPolicy) Has(secret string) bool { return slices.Contains(p.Spec.Secrets, secret) }
+
+// FindTrust is the trust with a name.
+func (p *VaultPolicy) FindTrust(name string) *Trust {
+	for i := range p.Spec.Trust {
+		if p.Spec.Trust[i].Name == name {
+			return &p.Spec.Trust[i]
+		}
+	}
+	return nil
+}
+
+// FindOperation is the operation with a name.
+func (p *VaultPolicy) FindOperation(name string) *Operation {
+	for i := range p.Spec.Operations {
+		if p.Spec.Operations[i].Name == name {
+			return &p.Spec.Operations[i]
+		}
+	}
+	return nil
+}
+
+// Members are every holder and executor, each once.
+func (p *VaultPolicy) Members() []string {
+	names := slices.Clone(p.Spec.Executors.Members)
+	for _, g := range p.Spec.Groups {
+		names = append(names, g.Members...)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// Digest is what everything about a policy is bound to.
+func (p *VaultPolicy) Digest() (string, error) {
+	text, err := json.Marshal([]any{p.Name, p.Spec})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(text)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// Decode reads one VaultPolicy from YAML or JSON, refusing unknown fields.
+func Decode(data []byte) (*VaultPolicy, error) {
+	raw, err := yaml.YAMLToJSONStrict(data)
+	if err != nil {
+		return nil, fmt.Errorf("decode vault policy: %w", err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var decoded VaultPolicy
+	if err := decoder.Decode(&decoded); err != nil {
+		return nil, fmt.Errorf("decode vault policy: %w", err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("decode vault policy: more than one document")
+	}
+	if decoded.APIVersion != egress.APIVersion || decoded.Kind != Kind {
+		return nil, fmt.Errorf("decode vault policy: want apiVersion %s and kind %s, got %q and %q", egress.APIVersion, Kind, decoded.APIVersion, decoded.Kind)
+	}
+	return &decoded, nil
+}

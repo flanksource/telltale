@@ -1,0 +1,371 @@
+package policy
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	cedargo "github.com/cedar-policy/cedar-go"
+
+	"github.com/flanksource/telltale/pkg/proxy/cedar"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/proxy/principal"
+)
+
+// Party is what a policy has to know of an enrolled holder or vault.
+type Party struct {
+	Organization string
+	// Provider is the cloud that a vault is in. A device has none.
+	Provider string
+	// Person is whose device it is. A vault has none.
+	Person string
+}
+
+// Validate checks the policy on its own.
+func (p *VaultPolicy) Validate() error {
+	var errs []error
+	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	if p.Name == "" {
+		fail("metadata.name is required")
+	}
+	if p.Spec.Revision < 1 {
+		fail("spec.revision starts at 1")
+	}
+	for field, names := range map[string][]string{"organizations": p.Spec.Organizations, "secrets": p.Spec.Secrets, "executors.members": p.Spec.Executors.Members} {
+		if len(names) == 0 {
+			fail("spec.%s is empty", field)
+		}
+		if name := repeated(names); name != "" {
+			fail("spec.%s has %q twice", field, name)
+		}
+	}
+	errs = append(errs, p.validateGroups(), p.validateTrust())
+	if len(p.Spec.Operations) == 0 {
+		fail("spec.operations is empty")
+	}
+	names := map[string]bool{}
+	for i := range p.Spec.Operations {
+		o := &p.Spec.Operations[i]
+		if names[o.Name] || o.Name == "" {
+			fail("operation %q needs a name of its own", o.Name)
+		}
+		names[o.Name] = true
+		if err := o.validate(); err != nil {
+			fail("operation %s: %w", o.Name, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func repeated(names []string) string {
+	seen := map[string]bool{}
+	for _, name := range names {
+		if seen[name] || name == "" {
+			return name
+		}
+		seen[name] = true
+	}
+	return ""
+}
+
+func (p *VaultPolicy) validateGroups() error {
+	if len(p.Spec.Groups) == 0 {
+		return errors.New("spec.groups is empty")
+	}
+	var errs []error
+	names, members := map[string]bool{}, map[string]string{}
+	for _, g := range p.Spec.Groups {
+		if names[g.Name] || g.Name == "" {
+			errs = append(errs, fmt.Errorf("group %q needs a name of its own", g.Name))
+		}
+		names[g.Name] = true
+		if g.Need < 1 || g.Need > len(g.Members) {
+			errs = append(errs, fmt.Errorf("group %s needs %d of %d members", g.Name, g.Need, len(g.Members)))
+		}
+		for _, member := range g.Members {
+			if other, there := members[member]; there {
+				errs = append(errs, fmt.Errorf("%s is in group %s and in %s: one share cannot count twice", member, other, g.Name))
+			}
+			members[member] = g.Name
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (p *VaultPolicy) validateTrust() error {
+	var errs []error
+	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	for field, name := range map[string]string{"vaults": p.Spec.Vaults, "executors.trust": p.Spec.Executors.Trust} {
+		if name == "" && field == "vaults" {
+			continue
+		}
+		if p.FindTrust(name) == nil {
+			fail("spec.%s is %q, which spec.trust does not have", field, name)
+		}
+	}
+	for i := range p.Spec.Trust {
+		t := &p.Spec.Trust[i]
+		for _, check := range t.Checks {
+			if !slices.Contains(Checks, check) {
+				fail("trust %s: there is no check %q: use one of %s", t.Name, check, strings.Join(Checks, ", "))
+			}
+		}
+		// Who a vault is and what it runs is what every other check rests on.
+		for _, check := range []string{CheckIdentity, CheckMeasurements} {
+			if !slices.Contains(t.Checks, check) {
+				fail("trust %s needs the check %s, which the others rest on", t.Name, check)
+			}
+		}
+		if err := positive(t.MaxAge); err != nil {
+			fail("trust %s: maxAge: %w", t.Name, err)
+		}
+		if slices.Contains(t.Checks, CheckWORM) {
+			if err := positive(t.MinRetention); err != nil {
+				fail("trust %s: minRetention: %w", t.Name, err)
+			}
+		}
+		if len(t.Measurements) == 0 {
+			fail("trust %s accepts no measurements", t.Name)
+		}
+		for _, m := range t.Measurements {
+			if err := m.validate(); err != nil {
+				fail("trust %s: release %s: %w", t.Name, m.Release, err)
+			}
+		}
+		if t.Observers.Need < 1 || t.Observers.Independent < 0 || t.Observers.Independent > t.Observers.Need {
+			fail("trust %s needs %d observers and %d independent ones", t.Name, t.Observers.Need, t.Observers.Independent)
+		}
+		if t.Observers.Independent > 0 && len(p.Spec.Organizations) < 2 {
+			fail("trust %s needs an independent observer, and there is one organization", t.Name)
+		}
+		if t.Observers.Independent == 0 && len(p.Spec.Organizations) > 1 {
+			fail("trust %s needs no independent observer, so an organization could vouch for itself", t.Name)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (m Measurement) validate() error {
+	// PCR4 is the boot code of an EC2 instance, PCR7 its Secure Boot policy, and
+	// PCR0 the image of an enclave.
+	if m.PCRs["0"] == "" && m.PCRs["4"] == "" && m.PCRs["7"] == "" {
+		return errors.New("it says nothing of what runs: give PCR 4 and 12, or 7, or an enclave's 0")
+	}
+	if m.PCRs["4"] != "" && m.PCRs["12"] == "" {
+		return errors.New("PCR 4 needs PCR 12, or the boot command line could be changed")
+	}
+	for index, value := range m.PCRs {
+		if raw, err := hex.DecodeString(value); err != nil || len(raw) != 48 {
+			return fmt.Errorf("PCR %s is not 48 bytes in hexadecimal", index)
+		}
+		// Debug enclaves have only zeros, and so has a register that nothing used.
+		if strings.Trim(value, "0") == "" {
+			return fmt.Errorf("PCR %s is all zeros, as when debugging", index)
+		}
+	}
+	return nil
+}
+
+func positive(value string) error {
+	if d, err := time.ParseDuration(value); err != nil {
+		return err
+	} else if d <= 0 {
+		return fmt.Errorf("%s is not positive", value)
+	}
+	return nil
+}
+
+func (o *Operation) validate() error {
+	var errs []error
+	if o.Settle != "" {
+		if d, err := time.ParseDuration(o.Settle); err != nil || d < 0 {
+			errs = append(errs, fmt.Errorf("settle %q is not a duration", o.Settle))
+		}
+	}
+	if (o.GitHub != nil) != (o.Kind == Issue) {
+		errs = append(errs, errors.New("github is for the kind issue, which needs it"))
+	}
+	if (o.HTTP != nil) != (o.Kind == Call) {
+		errs = append(errs, errors.New("http is for the kind call, which needs it"))
+	}
+	switch o.Kind {
+	case Sign:
+	case Issue:
+		if o.GitHub != nil {
+			errs = append(errs, o.GitHub.validate())
+		}
+	case Call:
+		if o.HTTP != nil && (!isHTTPS(o.HTTP.URL) || o.HTTP.Header == "") {
+			errs = append(errs, errors.New("http needs an https url and a header"))
+		}
+	case Reshare:
+		if o.Policy != "" {
+			errs = append(errs, errors.New("a reshare is for administrators alone, and takes no policy"))
+		}
+		return errors.Join(errs...)
+	default:
+		return fmt.Errorf("there is no kind %q", o.Kind)
+	}
+	return errors.Join(append(errs, o.validateRules())...)
+}
+
+func (g *GitHub) validate() error {
+	if g.API != "" && !isHTTPS(g.API) {
+		return fmt.Errorf("github.api %q is not an https URL", g.API)
+	}
+	if g.AppID == "" || g.InstallationID == "" || len(g.Permissions) == 0 {
+		return errors.New("github needs an appId, an installationId and permissions")
+	}
+	return nil
+}
+
+func isHTTPS(value string) bool {
+	u, err := url.Parse(value)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == ""
+}
+
+// Action is the Cedar action of an operation.
+func (o *Operation) Action() string { return "vault:" + o.Name }
+
+func (o *Operation) validateRules() error {
+	if strings.TrimSpace(o.Policy) == "" {
+		return errors.New("without a policy nobody could ask for it")
+	}
+	rules, err := cedar.Load("policy", []byte(o.Policy))
+	if err != nil {
+		return err
+	}
+	scopes, err := rules.Scopes()
+	if err != nil {
+		return err
+	}
+	permits := false
+	for _, scope := range scopes {
+		permits = permits || scope.Permit
+		for _, action := range scope.Actions {
+			if action != o.Action() {
+				return fmt.Errorf("@id %q is for action %q, which never happens here: it is %q", scope.ID, action, o.Action())
+			}
+		}
+	}
+	if !permits {
+		return errors.New("no rule permits anything")
+	}
+	return nil
+}
+
+// Authorize has the operation's rules decide on a request, and gives the ids of
+// those that did. Input's strings are the context.
+func (o *Operation) Authorize(caller *identity.Caller, secret string, input map[string]any) ([]string, error) {
+	rules, err := cedar.Load("policy", []byte(o.Policy))
+	if err != nil {
+		return nil, err
+	}
+	context := cedargo.RecordMap{}
+	for name, value := range input {
+		if text, ok := value.(string); ok {
+			context[cedargo.String(name)] = cedargo.String(text)
+		}
+	}
+	who, entities := principal.Of(caller)
+	decision := rules.Decide(entities, cedargo.Request{
+		Principal: who, Action: cedargo.NewEntityUID("Action", cedargo.String(o.Action())),
+		Resource: cedargo.NewEntityUID("Secret", cedargo.String(secret)), Context: cedargo.NewRecord(context),
+	})
+	switch {
+	case !decision.Allow && len(decision.Rules) == 0:
+		return nil, fmt.Errorf("no rule of operation %s permits it", o.Name)
+	case !decision.Allow:
+		return nil, fmt.Errorf("operation %s: refused by %s", o.Name, strings.Join(decision.Rules, ", "))
+	}
+	return decision.Rules, nil
+}
+
+// ValidateParties checks who the members are: that no one organization, cloud
+// provider or person could use the secret without another.
+func (p *VaultPolicy) ValidateParties(find func(name string) (Party, bool)) error {
+	parties := map[string]Party{}
+	for _, name := range p.Members() {
+		party, found := find(name)
+		if !found {
+			return fmt.Errorf("%s is not enrolled", name)
+		}
+		if !slices.Contains(p.Spec.Organizations, party.Organization) {
+			return fmt.Errorf("%s is of %s, which does not take part", name, party.Organization)
+		}
+		parties[name] = party
+	}
+	for _, name := range p.Spec.Executors.Members {
+		if parties[name].Provider == "" {
+			return fmt.Errorf("%s is a device, and only a cloud vault can be an executor", name)
+		}
+	}
+	var errs []error
+	if len(p.Spec.Organizations) > 1 {
+		if name := p.alone(p.Spec.Groups, parties, func(party Party) string { return party.Organization }); name != "" {
+			errs = append(errs, fmt.Errorf("organization %s could satisfy every group alone", name))
+		}
+	}
+	var clouds []Group
+	for _, g := range p.Spec.Groups {
+		if !slices.ContainsFunc(g.Members, func(name string) bool { return parties[name].Provider == "" }) {
+			clouds = append(clouds, g)
+		}
+		if name := p.alone([]Group{g}, parties, func(party Party) string { return party.Person }); name != "" && g.Need > 1 {
+			errs = append(errs, fmt.Errorf("%s could satisfy group %s alone, with several devices", name, g.Name))
+		}
+	}
+	provider := func(party Party) string { return party.Provider }
+	if name := p.alone(p.Spec.Groups, parties, provider); name != "" {
+		errs = append(errs, fmt.Errorf("provider %s could satisfy every group alone: add a group of devices", name))
+	} else if name := p.alone(clouds, parties, provider); name != "" && !p.Spec.AcceptSingleProvider {
+		errs = append(errs, fmt.Errorf("provider %s could satisfy every group of vaults alone: set acceptSingleProvider to accept that", name))
+	}
+	if p.Spec.Vaults == "" && slices.ContainsFunc(p.holders(), func(name string) bool { return parties[name].Provider != "" }) {
+		errs = append(errs, errors.New("spec.vaults is required, since a cloud vault holds a share"))
+	}
+	return errors.Join(errs...)
+}
+
+func (p *VaultPolicy) holders() (names []string) {
+	for _, g := range p.Spec.Groups {
+		names = append(names, g.Members...)
+	}
+	return names
+}
+
+// alone finds a side that has enough members in each of groups.
+func (p *VaultPolicy) alone(groups []Group, parties map[string]Party, side func(Party) string) string {
+	if len(groups) == 0 {
+		return ""
+	}
+	satisfied := map[string]int{}
+	for _, g := range groups {
+		counts := map[string]int{}
+		for _, name := range g.Members {
+			if s := side(parties[name]); s != "" {
+				counts[s]++
+			}
+		}
+		for s, count := range counts {
+			if count >= g.Need {
+				satisfied[s]++
+			}
+		}
+	}
+	var names []string
+	for s, count := range satisfied {
+		if count == len(groups) {
+			names = append(names, s)
+		}
+	}
+	slices.Sort(names)
+	if len(names) == 0 {
+		return ""
+	}
+	return names[0]
+}

@@ -73,6 +73,7 @@ export default defineConfig({
             { text: 'Concepts', link: '/access-proxy/concepts' },
             { text: 'Setup', link: '/access-proxy/setup' },
             { text: 'Review a policy', link: '/access-policies' },
+            { text: 'Share secrets between organizations', link: '/vault' },
             { text: 'Approval and delivery modes', link: '/access-proxy/modes' },
             { text: 'AccessPolicy and CLI reference', link: '/access-proxy/reference' },
             { text: 'Cedar and CEL reference', link: '/access-proxy/rules' },
