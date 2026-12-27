@@ -94,7 +94,7 @@ Nothing changes until you add `--apply` and the `--account` that you mean. Give 
 
 It also lets the account's roles get identity tokens, if that is off. This is a setting of the whole account, so it is not in the stack.
 
-`--apply` ends with the vault's `member.yaml`. Add its `signKey` and `url`, and [enrol it](#set-up-an-organization). Start its machine with the instance profile that the command prints, IMDSv2, no SSH key and no user data. There is no image for that machine yet.
+`--apply` ends with the vault's `member.yaml`. Add its `signKey` and `url`, and [enrol it](#set-up-an-organization) an hour or two after `--apply`: observers need a digest of the log from before that, and AWS writes one an hour. Start its machine with the instance profile that the command prints, IMDSv2, no SSH key and no user data. There is no image for that machine yet.
 
 Run without `--apply` later, it compares the template and not what is really there. Observers find what somebody changed.
 

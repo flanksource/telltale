@@ -46,9 +46,9 @@ Resources:
           # It also gives user data, which can have secrets of other instances.
           - {Effect: Allow, Action: ec2:DescribeInstanceAttribute, Resource: "*", Condition: {ArnEquals: {"ec2:InstanceProfile": !GetAtt InstanceProfile.Arn}}}
           - {Effect: Allow, Action: ["cloudtrail:GetTrail", "cloudtrail:GetTrailStatus", "cloudtrail:GetEventSelectors"], Resource: !Sub "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/${AWS::StackName}"}
-          - {Effect: Allow, Action: ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:ListGrants"], Resource: !GetAtt Key.Arn}
+          - {Effect: Allow, Action: ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetPublicKey", "kms:ListGrants"], Resource: !GetAtt Key.Arn}
           - {Effect: Allow, Action: ["s3:GetBucketObjectLockConfiguration", "s3:ListBucket"], Resource: !GetAtt Logs.Arn}
-          - {Effect: Allow, Action: s3:GetObject, Resource: !Sub "${Logs.Arn}/AWSLogs/${AWS::AccountId}/CloudTrail-Digest/*"}
+          - {Effect: Allow, Action: s3:GetObject, Resource: [!Sub "${Logs.Arn}/AWSLogs/${AWS::AccountId}/CloudTrail/*", !Sub "${Logs.Arn}/AWSLogs/${AWS::AccountId}/CloudTrail-Digest/*"]}
           - {Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref Probe}
 
   Key:

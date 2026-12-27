@@ -138,9 +138,9 @@ var _ = Describe("what a vault needs", func() {
 			"Allow [ec2:DescribeInstances cloudtrail:LookupEvents cloudtrail:ListPublicKeys]":    "* <nil>",
 			"Allow ec2:DescribeInstanceAttribute":                                                "* map[ArnEquals:map[ec2:InstanceProfile:InstanceProfile.Arn]]",
 			"Allow [cloudtrail:GetTrail cloudtrail:GetTrailStatus cloudtrail:GetEventSelectors]": trailARN + " <nil>",
-			"Allow [kms:DescribeKey kms:GetKeyPolicy kms:ListGrants]":                            "Key.Arn <nil>",
+			"Allow [kms:DescribeKey kms:GetKeyPolicy kms:GetPublicKey kms:ListGrants]":           "Key.Arn <nil>",
 			"Allow [s3:GetBucketObjectLockConfiguration s3:ListBucket]":                          "Logs.Arn <nil>",
-			"Allow s3:GetObject":                  "${Logs.Arn}/AWSLogs/${AWS::AccountId}/CloudTrail-Digest/* <nil>",
+			"Allow s3:GetObject":                  "[${Logs.Arn}/AWSLogs/${AWS::AccountId}/CloudTrail/* ${Logs.Arn}/AWSLogs/${AWS::AccountId}/CloudTrail-Digest/*] <nil>",
 			"Allow secretsmanager:GetSecretValue": "Probe <nil>",
 		}))
 		Expect(allowed("LogsPolicy")).To(Equal(map[string]string{
