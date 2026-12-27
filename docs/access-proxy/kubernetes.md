@@ -59,7 +59,7 @@ Restore the two explicit namespace names. Use a separate role if another namespa
 
 ## Trust the broker
 
-Add the broker to the API server's [authentication configuration](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#using-authentication-configuration) as a JWT issuer. The audience is `telltale:` and the name that the cluster has in your policies, so that a token for one cluster opens no other:
+Add the broker to the API server's [authentication configuration](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#using-authentication-configuration) as a JWT issuer. The audience is `telltale:` and the name that the cluster has in your policies, so that a token for one cluster opens no other. This needs Kubernetes 1.34 or later:
 
 ```yaml
 apiVersion: apiserver.config.k8s.io/v1
@@ -84,7 +84,7 @@ subjects:
 roleRef: {kind: Role, name: log-reader, apiGroup: rbac.authorization.k8s.io}
 ```
 
-The cluster enforces these limits too, whatever the proxy allows. On a managed cluster that accepts no other issuer, grant a cloud role instead, such as [`roles/container.admin`](/access-proxy/gcp).
+The cluster enforces these limits too, whatever the proxy allows. An API server remembers a token that it has accepted, so it can go on taking one for some seconds after its end. On a managed cluster that accepts no other issuer, grant a cloud role instead, such as [`roles/container.admin`](/access-proxy/gcp).
 
 ## Kubernetes fields
 
