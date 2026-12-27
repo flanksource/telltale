@@ -250,6 +250,35 @@ spec:
                 description: The trust that cloud holders need
                 title: Vaults
                 type: string
+              witnesses:
+                description: Cloud vaults that have to have cosigned the ledgers;
+                  without them whoever runs a ledger could show two versions of it
+                nullable: true
+                properties:
+                  independent:
+                    description: How many must be of another organization than the
+                      ledger
+                    format: int32
+                    title: Independent
+                    type: integer
+                  members:
+                    description: Names of enrolled cloud vaults
+                    items:
+                      type: string
+                    title: Members
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  need:
+                    description: How many have to have cosigned; more than half
+                    format: int32
+                    title: Need
+                    type: integer
+                required:
+                - need
+                - independent
+                - members
+                title: Witnesses
+                type: object
             required:
             - revision
             - organizations

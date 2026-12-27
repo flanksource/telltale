@@ -230,11 +230,9 @@ func (w *world) write(name string, value any) string {
 func (w *world) startLedgers() {
 	GinkgoHelper()
 	organizations := []string{"acme", "partner"}
-	seeds, addresses, witnesses, keys := map[string][]byte{}, map[string]string{}, map[string]string{}, []string{}
+	seeds, addresses := map[string][]byte{}, map[string]string{}
 	for _, name := range organizations {
-		seeds[name], addresses[name], witnesses["witness-"+name] = ledger.NewSeed(), address(), address()
-		seeds["witness-"+name] = ledger.NewSeed()
-		keys = append(keys, must(ledger.NewCosigner("witness-"+name, seeds["witness-"+name], time.Now)).VerifierKey())
+		seeds[name], addresses[name] = ledger.NewSeed(), address()
 	}
 	apple, web := string(w.apple.PEM()), string(w.front.WebRoot())+string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: w.github.Certificate().Raw}))
 	w.network = &vault.Network{Apps: []string{appID}, Emulated: &vault.Emulated{Nitro: string(w.front.Nitro.PEM()), Apple: apple, Web: web}}
@@ -245,20 +243,14 @@ func (w *world) startLedgers() {
 			w.people[name+"/"+admin] = &person{sign: key}
 			genesis.Admins = append(genesis.Admins, vault.Admin{Name: admin, Key: must(vault.Point(key.Public()))})
 		}
-		w.network.Organizations = append(w.network.Organizations, *must(client.Begin{Environment: ledger.Test, Genesis: genesis, Seed: seeds[name], URL: "http://" + addresses[name], Witnesses: keys, Need: 2, Now: time.Now()}.Make()))
+		w.network.Organizations = append(w.network.Organizations, *must(client.Begin{Environment: ledger.Test, Genesis: genesis, Seed: seeds[name], URL: "http://" + addresses[name], Now: time.Now()}.Make()))
 	}
 	w.write("network.yaml", w.network)
 	encode := func(name string) string {
 		return w.write(name+".seed", []byte(base64.StdEncoding.EncodeToString(seeds[name])))
 	}
-	urls := map[string]string{}
 	for _, name := range organizations {
-		witness := "witness-" + name
-		w.start("witness", witness, service.Witness{Name: witness, Seed: encode(witness), Ledgers: []string{w.network.Organizations[0].Ledger.Key, w.network.Organizations[1].Ledger.Key}, File: filepath.Join(w.directory, witness+".jsonl"), Listener: service.Listener{Listen: witnesses[witness]}})
-		urls[witness] = "http://" + witnesses[witness]
-	}
-	for _, name := range organizations {
-		w.start("ledger", "ledger-"+name, service.Ledger{Organization: name, Network: w.path("network.yaml"), Seed: encode(name), Directory: filepath.Join(w.directory, "ledger-"+name), Listener: service.Listener{Listen: addresses[name]}, Witnesses: urls, Refresh: "1s"})
+		w.start("ledger", "ledger-"+name, service.Ledger{Organization: name, Network: w.path("network.yaml"), Seed: encode(name), Directory: filepath.Join(w.directory, "ledger-"+name), Listener: service.Listener{Listen: addresses[name]}, Refresh: "1s"})
 	}
 	for name, p := range w.people {
 		p.node = w.node(name, p.sign, nil)
@@ -457,6 +449,16 @@ func (w *world) put(ctx context.Context, name string, secret []byte) {
 
 func (w *world) apply(ctx context.Context, p *policy.VaultPolicy) {
 	GinkgoHelper()
+	for name := range w.clouds {
+		// They have to witness the policy.
+		Eventually(func() error {
+			connection, err := net.Dial("tcp", strings.TrimPrefix(w.people[name].member.URL, "http://"))
+			if err == nil {
+				err = connection.Close()
+			}
+			return err
+		}, patience, "100ms").Should(Succeed(), name)
+	}
 	admin := w.people["acme/admin-1"].node
 	d := must(client.Apply(ctx, admin, p))
 	w.countersign(d, "acme/admin-2", "partner/admin-1")

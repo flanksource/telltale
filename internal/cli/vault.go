@@ -75,22 +75,17 @@ func printYAML(cmd *cobra.Command, value any) error {
 
 func (v *vaultCommands) init() *cobra.Command {
 	var environment, url, seed string
-	var witnesses []string
-	var need int
 	cmd := &cobra.Command{Use: "init <genesis.yaml>", Short: "Begin an organization's ledger, and print what others add to their network", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			genesis, err := service.Load[vault.Genesis](args[0])
 			if err != nil {
 				return err
 			}
-			if need == 0 {
-				need = ledger.Majority(len(witnesses))
-			}
 			key, err := service.EnsureSeed(seed)
 			if err != nil {
 				return err
 			}
-			organization, err := client.Begin{Environment: ledger.Environment(environment), Genesis: *genesis, Seed: key, URL: url, Witnesses: witnesses, Need: need, Now: time.Now()}.Make()
+			organization, err := client.Begin{Environment: ledger.Environment(environment), Genesis: *genesis, Seed: key, URL: url, Now: time.Now()}.Make()
 			if err != nil {
 				return err
 			}
@@ -99,8 +94,6 @@ func (v *vaultCommands) init() *cobra.Command {
 	cmd.Flags().StringVar(&environment, "environment", string(ledger.Test), "test or production, for good")
 	cmd.Flags().StringVar(&url, "url", "", "Address of the ledger")
 	cmd.Flags().StringVar(&seed, "seed", "ledger.seed", "File with the seed of the ledger's key, made if it is not there")
-	cmd.Flags().StringSliceVar(&witnesses, "witness", nil, "Keys of the witnesses that cosign the ledger")
-	cmd.Flags().IntVar(&need, "need", 0, "How many of the witnesses have to, which is more than half (default: just over half)")
 	return cmd
 }
 
@@ -145,6 +138,11 @@ func (v *vaultCommands) policy() *cobra.Command {
 			decoded, err := read(args[0])
 			if err != nil {
 				return err
+			}
+			if decoded.Spec.Witnesses == nil {
+				if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "The policy needs no witnesses: whoever runs a ledger could show a different version of it to somebody, unseen."); err != nil {
+					return err
+				}
 			}
 			return printRecords(cmd, decoded.Spec.Groups)
 		}},

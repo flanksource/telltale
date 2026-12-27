@@ -47,6 +47,9 @@ type Spec struct {
 	// group of vaults.
 	AcceptSingleProvider bool    `json:"acceptSingleProvider,omitempty" clicky:"title=Accept a single provider,desc=Accept that one cloud provider could satisfy every group of cloud vaults"`
 	Trust                []Trust `json:"trust" clicky:"required,title=Trust,desc=What cloud vaults must have been seen to be"`
+	// Witnesses are vaults that have to have seen what the ledgers say. Without
+	// them, everybody relies on whoever runs a ledger.
+	Witnesses *Witnesses `json:"witnesses,omitempty" clicky:"title=Witnesses,desc=Cloud vaults that have to have cosigned the ledgers; without them whoever runs a ledger could show two versions of it"`
 	// Vaults names the Trust that holders in the cloud need.
 	Vaults     string      `json:"vaults,omitempty" clicky:"title=Vaults,desc=The trust that cloud holders need"`
 	Executors  Executors   `json:"executors" clicky:"required,title=Executors,desc=Cloud vaults that may use the secret"`
@@ -98,6 +101,15 @@ type Measurement struct {
 type Observers struct {
 	Need        int `json:"need" clicky:"required,title=Need"`
 	Independent int `json:"independent" clicky:"required,title=Independent,desc=How many must be of another organization than the vault"`
+}
+
+// Witnesses says how many of its Members have to have cosigned each ledger of the
+// policy's organizations. Independent of them must be of another organization
+// than that ledger's.
+type Witnesses struct {
+	Need        int      `json:"need" clicky:"required,title=Need,desc=How many have to have cosigned; more than half"`
+	Independent int      `json:"independent" clicky:"required,title=Independent,desc=How many must be of another organization than the ledger"`
+	Members     []string `json:"members" clicky:"required,title=Members,desc=Names of enrolled cloud vaults"`
 }
 
 type Executors struct {
@@ -184,11 +196,14 @@ func (p *VaultPolicy) FindOperation(name string) *Operation {
 	return nil
 }
 
-// Members are every holder and executor, each once.
+// Members are every holder, executor and witness, each once.
 func (p *VaultPolicy) Members() []string {
 	names := slices.Clone(p.Spec.Executors.Members)
 	for _, g := range p.Spec.Groups {
 		names = append(names, g.Members...)
+	}
+	if p.Spec.Witnesses != nil {
+		names = append(names, p.Spec.Witnesses.Members...)
 	}
 	slices.Sort(names)
 	return slices.Compact(names)

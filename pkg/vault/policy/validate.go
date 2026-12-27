@@ -43,7 +43,7 @@ func (p *VaultPolicy) Validate() error {
 			fail("spec.%s has %q twice", field, name)
 		}
 	}
-	errs = append(errs, p.validateGroups(), p.validateTrust())
+	errs = append(errs, p.validateGroups(), p.validateTrust(), p.validateWitnesses())
 	if len(p.Spec.Operations) == 0 {
 		fail("spec.operations is empty")
 	}
@@ -102,6 +102,58 @@ func (p *VaultPolicy) validateGroups() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (p *VaultPolicy) validateWitnesses() error {
+	w := p.Spec.Witnesses
+	if w == nil {
+		return nil
+	}
+	var errs []error
+	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf("spec.witnesses "+format, args...)) }
+	if name := repeated(w.Members); name != "" {
+		fail("has %q twice", name)
+	}
+	// Any two groups of more than half have a witness in common, which signs only
+	// one version.
+	if least := len(w.Members)/2 + 1; w.Need < least || w.Need > len(w.Members) {
+		fail("needs %d of %d members: it has to be at least %d, or a ledger could show two versions to two halves", w.Need, len(w.Members), least)
+	}
+	switch {
+	case w.Independent < 0 || w.Independent > w.Need:
+		fail("needs %d members and %d independent ones", w.Need, w.Independent)
+	case w.Independent > 0 && len(p.Spec.Organizations) < 2:
+		fail("needs an independent member, and there is one organization")
+	case w.Independent == 0 && len(p.Spec.Organizations) > 1:
+		fail("needs no independent member, so an organization could vouch for its own ledger")
+	}
+	return errors.Join(errs...)
+}
+
+// validateWitnessParties checks that the witnesses are vaults, and that every
+// ledger can have enough of them.
+func (p *VaultPolicy) validateWitnessParties(parties map[string]Party) error {
+	w := p.Spec.Witnesses
+	if w == nil {
+		return nil
+	}
+	others := map[string]int{}
+	for _, name := range w.Members {
+		if parties[name].Provider == "" {
+			return fmt.Errorf("%s is a device, and only a cloud vault can be a witness", name)
+		}
+		for _, organization := range p.Spec.Organizations {
+			if parties[name].Organization != organization {
+				others[organization]++
+			}
+		}
+	}
+	for _, organization := range p.Spec.Organizations {
+		if others[organization] < w.Independent {
+			return fmt.Errorf("the ledger of %s needs %d independent witnesses, and the policy names %d", organization, w.Independent, others[organization])
+		}
+	}
+	return nil
 }
 
 func (p *VaultPolicy) validateTrust() error {
@@ -318,7 +370,7 @@ func (p *VaultPolicy) ValidateParties(find func(name string) (Party, bool)) erro
 			errs = append(errs, fmt.Errorf("organization %s could satisfy every group alone", name))
 		}
 	}
-	errs = append(errs, p.validatePeople(parties), p.validateProviders(parties))
+	errs = append(errs, p.validatePeople(parties), p.validateProviders(parties), p.validateWitnessParties(parties))
 	if p.Spec.Vaults == "" && slices.ContainsFunc(p.holders(), func(name string) bool { return parties[name].Provider != "" }) {
 		errs = append(errs, errors.New("spec.vaults is required, since a cloud vault holds a share"))
 	}

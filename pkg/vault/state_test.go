@@ -41,7 +41,9 @@ type books struct {
 	signers map[string]vault.Signer
 	entries map[string][]ledger.Entry
 	times   map[string][]time.Time
-	now     time.Time
+	// witnessed is by when witnesses had seen an entry, if they did.
+	witnessed func(where vault.Where, quorum ledger.Quorum) (time.Time, error)
+	now       time.Time
 }
 
 func newBooks(organizations ...string) *books {
@@ -49,13 +51,12 @@ func newBooks(organizations ...string) *books {
 	b := &books{apple: must(authority.New("apple")), signers: map[string]vault.Signer{}, entries: map[string][]ledger.Entry{}, times: map[string][]time.Time{}, now: time.Now().UTC().Truncate(time.Second)}
 	pem := string(b.apple.PEM())
 	b.network = &vault.Network{Apps: []string{network.AppID}, Emulated: &vault.Emulated{Nitro: pem, Apple: pem, Web: pem}}
-	witness := must(ledger.NewCosigner("witness", ledger.NewSeed(), time.Now)).VerifierKey()
 	for _, name := range organizations {
 		genesis := vault.Genesis{Organization: name, Need: 2}
 		for _, admin := range []string{"admin-1", "admin-2"} {
 			genesis.Admins = append(genesis.Admins, vault.Admin{Name: admin, Key: must(vault.Point(b.key(name + "/" + admin).Public()))})
 		}
-		o := must(client.Begin{Environment: ledger.Test, Genesis: genesis, Seed: ledger.NewSeed(), Witnesses: []string{witness}, Need: 1, Now: b.now}.Make())
+		o := must(client.Begin{Environment: ledger.Test, Genesis: genesis, Seed: ledger.NewSeed(), Now: b.now}.Make())
 		b.network.Organizations = append(b.network.Organizations, *o)
 		b.entries[name], b.times[name] = []ledger.Entry{o.First}, []time.Time{b.now}
 	}
@@ -100,7 +101,9 @@ func (b *books) state() *vault.State {
 	copies := map[string]vault.Books{}
 	for name, entries := range b.entries {
 		times := b.times[name]
-		copies[name] = vault.Books{Entries: entries, Fresh: b.now, Recorded: func(index int64) (time.Time, error) { return times[index], nil }}
+		copies[name] = vault.Books{Entries: entries, Fresh: b.now, Recorded: func(index int64) (time.Time, error) { return times[index], nil }, Witnessed: func(index int64, quorum ledger.Quorum) (time.Time, error) {
+			return b.witnessed(vault.Where{Organization: name, Index: index}, quorum)
+		}}
 	}
 	return must(vault.NewState(b.network, copies))
 }
@@ -148,7 +151,9 @@ func (b *books) everybody() {
 
 func example() policy.VaultPolicy {
 	GinkgoHelper()
-	return *must(policy.Decode(must(os.ReadFile("../../examples/vault/partner-deploy.yaml"))))
+	p := must(policy.Decode(must(os.ReadFile("../../examples/vault/partner-deploy.yaml"))))
+	p.Spec.Witnesses = nil
+	return *p
 }
 
 func (b *books) pinned(p policy.VaultPolicy) vault.Policy {

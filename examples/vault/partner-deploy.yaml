@@ -24,6 +24,7 @@ spec:
       maxAge: 10m
   vaults: hardened-cloud
   executors: {trust: hardened-cloud, members: [acme-aws-1, partner-aws]}
+  witnesses: {need: 2, independent: 1, members: [acme-aws-1, acme-aws-2, partner-aws]}
   operations:
     - name: github-token
       kind: issue

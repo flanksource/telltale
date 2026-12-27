@@ -26,12 +26,11 @@ func main() {
 
 func newCommand() *cobra.Command {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	root := &cobra.Command{Use: "telltale-vault", Short: "Run a vault, an observer, a ledger or a witness", SilenceUsage: true, SilenceErrors: true}
+	root := &cobra.Command{Use: "telltale-vault", Short: "Run a vault, an observer or a ledger", SilenceUsage: true, SilenceErrors: true}
 	root.AddCommand(
 		command("serve", "Run a cloud vault, which holds shares and does operations", func(ctx context.Context, s *service.Vault) error { return s.Run(ctx, log) }),
 		command("observe", "Check the vaults that the policies name, again and again", func(ctx context.Context, s *service.Observer) error { return s.Run(ctx, log) }),
 		command("ledger", "Keep an organization's ledger", func(ctx context.Context, s *service.Ledger) error { return s.Run(ctx, log) }),
-		command("witness", "Cosign the ledgers of other organizations", func(ctx context.Context, s *service.Witness) error { return s.Run(ctx) }),
 	)
 	return root
 }

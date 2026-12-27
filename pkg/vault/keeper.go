@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/flanksource/telltale/pkg/vault/ledger"
@@ -57,6 +58,8 @@ type neighbour struct {
 	size  int
 	tried time.Time
 	err   error
+	// last is the state, for who may not wait for another ledger.
+	last atomic.Pointer[State]
 }
 
 // NewKeeper opens the copies. It reads them once somebody asks.
@@ -99,6 +102,10 @@ func (k *Keeper) membership() (*State, error) {
 	if err != nil {
 		return nil, err
 	}
+	return k.from(entries)
+}
+
+func (k *Keeper) from(entries []ledger.Entry) (*State, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.own == nil || k.size != len(entries) {
@@ -109,6 +116,17 @@ func (k *Keeper) membership() (*State, error) {
 		k.own, k.size = state, len(entries)
 	}
 	return k.own.at(k.name, k.options.Now()), nil
+}
+
+// Follow looks at every other ledger, whose policies can name witnesses for this
+// one.
+func (k *Keeper) Follow(ctx context.Context) error {
+	var errs []error
+	for organization := range k.others {
+		_, err := k.of(ctx, organization, false)
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 // of is who takes part by an organization's ledger. Again looks at another one
@@ -130,8 +148,8 @@ func (k *Keeper) of(ctx context.Context, organization string, again bool) (*Stat
 	if other.state == nil {
 		return nil, fmt.Errorf("the ledger of %s cannot be read, so nobody knows who is suspended: %w", organization, other.err)
 	}
-	_, fresh := other.replica.Entries()
-	state := other.state.at(organization, fresh)
+	_, latest := other.replica.Entries()
+	state := other.state.at(organization, latest.At)
 	if err := state.Current(organization, now); err != nil {
 		return nil, errors.Join(fmt.Errorf("nobody knows who is suspended: %w", err), other.err)
 	}
@@ -142,13 +160,14 @@ func (o *neighbour) follow(ctx context.Context, network *Network) error {
 	if err := o.replica.Sync(ctx); err != nil {
 		return err
 	}
-	entries, fresh := o.replica.Entries()
+	entries, latest := o.replica.Entries()
 	if o.state == nil || o.size != len(entries) {
-		state, err := newMembership(network, map[string]Books{o.name: {Entries: entries, Fresh: fresh}})
+		state, err := newMembership(network, map[string]Books{o.name: {Entries: entries, Fresh: latest.At}})
 		if err != nil {
 			return err
 		}
 		o.state, o.size = state, len(entries)
+		o.last.Store(state)
 	}
 	return nil
 }

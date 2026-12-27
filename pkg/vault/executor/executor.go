@@ -39,6 +39,8 @@ type Vault struct {
 	// HTTP is for other vaults, and Outside for what operations call.
 	HTTP    *http.Client
 	Outside *http.Client
+	// Witness cosigns ledgers, for the policies that name this vault.
+	Witness http.Handler
 	Log     *slog.Logger
 
 	mu sync.Mutex
@@ -330,6 +332,12 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	case "POST /add-checkpoint":
+		if v.Witness == nil {
+			http.NotFound(w, r)
+			return
+		}
+		v.Witness.ServeHTTP(w, r)
 	case "POST /v1/prove":
 		var signed vault.Signed
 		if err := read(w, r, &signed, 1<<20); err != nil {

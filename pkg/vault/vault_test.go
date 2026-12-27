@@ -31,9 +31,7 @@ var _ = Describe("a vault network", func() {
 		Expect(err).NotTo(HaveOccurred())
 		point, err := vault.Point(key.Public())
 		Expect(err).NotTo(HaveOccurred())
-		witness, err := ledger.NewCosigner("witness", ledger.NewSeed(), time.Now)
-		Expect(err).NotTo(HaveOccurred())
-		o, err := client.Begin{Environment: environment, Genesis: vault.Genesis{Organization: name, Need: 1, Admins: []vault.Admin{{Name: "admin", Key: point}}}, Seed: ledger.NewSeed(), Witnesses: []string{witness.VerifierKey()}, Need: 1, Now: time.Now()}.Make()
+		o, err := client.Begin{Environment: environment, Genesis: vault.Genesis{Organization: name, Need: 1, Admins: []vault.Admin{{Name: "admin", Key: point}}}, Seed: ledger.NewSeed(), Now: time.Now()}.Make()
 		Expect(err).NotTo(HaveOccurred())
 		return *o
 	}

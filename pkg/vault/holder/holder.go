@@ -51,6 +51,8 @@ func Window(o *policy.Operation) time.Duration {
 type Evidence interface {
 	// Recorded is a time by which an entry was there.
 	Recorded(ctx context.Context, where vault.Where) (time.Time, error)
+	// Witnessed is a time by which enough witnesses had seen it.
+	Witnessed(ctx context.Context, where vault.Where, quorum ledger.Quorum) (time.Time, error)
 	// Agrees checks heads that somebody else saw.
 	Agrees(heads []ledger.Head) error
 }
@@ -70,7 +72,8 @@ type Case struct {
 	// secret has to be split again.
 	Quorum *vault.Policy
 	Policy *vault.Policy
-	// Recorded is when witnesses had seen the request.
+	// Recorded is when the request was there, by the ledger and the policy's
+	// witnesses.
 	Recorded time.Time
 }
 
@@ -94,10 +97,16 @@ func Open(ctx context.Context, state *vault.State, evidence Evidence, network *v
 	r := c.Request.Body
 	inForce := state.InForce[r.Secret]
 	c.Envelope = state.Envelopes[r.Secret]
+	if waiting := state.Waiting[r.Secret]; waiting != nil {
+		return nil, wait("revision %d of the policy of %s has to be seen by its witnesses: %w", waiting.Revision, r.Secret, waiting.Reason)
+	}
 	if inForce == nil || c.Envelope == nil {
 		return nil, fmt.Errorf("there is no secret %s", r.Secret)
 	}
 	c.Policy, c.Quorum = &inForce.Body, &state.Policies[c.Envelope.Body.Policy].Body
+	if err := state.Witnessed(c.Policy, now); err != nil {
+		return nil, wait("%w", err)
+	}
 	if digest, err := c.Policy.Policy.Digest(); err != nil || digest != r.Policy {
 		return c, errors.New("the request is of a policy that is not in force")
 	}
@@ -158,6 +167,15 @@ func (c *Case) time(ctx context.Context) error {
 	}
 	if late := c.Recorded.Sub(r.At); late < -clocks || late > clocks {
 		return errors.New("the request was not recorded when it says")
+	}
+	if quorum, needed := c.State.Quorum(c.Policy, false); needed {
+		seen, err := c.Evidence.Witnessed(ctx, r.Where, quorum)
+		if err != nil {
+			return wait("the witnesses of the policy have not seen the request: %w", err)
+		}
+		if seen.After(c.Recorded) {
+			c.Recorded = seen
+		}
 	}
 	if settled := c.Recorded.Add(c.Operation.Settling()); c.Now.Before(settled) {
 		return wait("the request settles at %s", settled.UTC().Format(time.RFC3339))
