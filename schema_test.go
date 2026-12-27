@@ -3,7 +3,9 @@ package telltale_test
 import (
 	"encoding/json"
 
+	"github.com/flanksource/commons-db/connection/crd"
 	"github.com/flanksource/commons-db/connection/store"
+	"github.com/flanksource/commons-db/models"
 	"github.com/flanksource/telltale"
 	"github.com/flanksource/telltale/pkg/definition"
 	"github.com/flanksource/telltale/pkg/traces"
@@ -13,9 +15,52 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 var _ = Describe("the start form", func() {
+	DescribeTable("validates target-specific arguments in the exported schema", func(raw string, valid bool) {
+		schema, _, err := telltale.StartSchema()
+		Expect(err).NotTo(HaveOccurred())
+		encoded, err := json.Marshal(schema)
+		Expect(err).NotTo(HaveOccurred())
+		var document, value any
+		Expect(json.Unmarshal(encoded, &document)).To(Succeed())
+		Expect(json.Unmarshal([]byte(raw), &value)).To(Succeed())
+		compiler := jsonschema.NewCompiler()
+		const location = "https://example.test/start.json"
+		Expect(compiler.AddResource(location, document)).To(Succeed())
+		compiled, err := compiler.Compile(location)
+		Expect(err).NotTo(HaveOccurred())
+		if valid {
+			Expect(compiled.Validate(value)).To(Succeed())
+		} else {
+			Expect(compiled.Validate(value)).To(HaveOccurred())
+		}
+	},
+		Entry("HTTP proxy deduplication", `{"traces":{"http_proxy":{"enabled":true,"mode":"connect","dedupWindow":"10s"}}}`, true),
+		Entry("HTTP proxy direction", `{"traces":{"http_proxy":{"enabled":true,"direction":"incoming"}}}`, false),
+		Entry("HTTP agent direction", `{"traces":{"http":{"enabled":true,"target":{"seam":"agent","agent":"example"},"direction":"incoming"}}}`, true),
+		Entry("agent ID on the HTTP proxy target", `{"traces":{"http":{"enabled":true,"target":{"seam":"proxy","agent":"example"}}}}`, false),
+		Entry("agent target on the fixed HTTP proxy preset", `{"traces":{"http_proxy":{"enabled":true,"target":{"seam":"agent","agent":"example"}}}}`, false),
+		Entry("explicit proxy target on the fixed HTTP proxy preset", `{"traces":{"http_proxy":{"enabled":true,"target":{"seam":"proxy"}}}}`, true),
+		Entry("waiting for an agent selector", `{"traces":{"http":{"enabled":true,"target":{"seam":"agent","selector":{"service.name":"example"},"wait":true}}}}`, true),
+		Entry("agent target without an ID or selector", `{"traces":{"http":{"enabled":true,"target":{"seam":"agent"}}}}`, false),
+		Entry("waiting for an individual agent ID", `{"traces":{"http":{"enabled":true,"target":{"seam":"agent","agent":"example","wait":true}}}}`, false),
+		Entry("agent ID and selector together", `{"traces":{"http":{"enabled":true,"target":{"seam":"agent","agent":"example","selector":{"service.name":"example"}}}}}`, false),
+		Entry("HTTP agent selected without an explicit seam", `{"traces":{"http":{"enabled":true,"target":{"agent":"example"},"mode":"connect"}}}`, false),
+		Entry("HTTP CONNECT with a MITM-only CA", `{"traces":{"http_proxy":{"enabled":true,"mode":"connect","export":{"ca":"EXAMPLE_CA"}}}}`, false),
+		Entry("HTTP MITM with a CA variable", `{"traces":{"http_proxy":{"enabled":true,"mode":"mitm","export":{"ca":"EXAMPLE_CA"}}}}`, true),
+		Entry("Postgres proxy direct DSN", `{"traces":{"pg_proxy":{"enabled":true,"dsn":"postgres://localhost/example"}}}`, true),
+		Entry("Postgres proxy with an agent SQL option", `{"traces":{"pg_proxy":{"enabled":true,"connections":["example"]}}}`, false),
+		Entry("agent SQL with a proxy limit", `{"traces":{"sql":{"enabled":true,"target":{"seam":"agent","agent":"example"},"maxStatements":20}}}`, false),
+		Entry("SQL Top on a saved connection", `{"traces":{"sql_top":{"enabled":true,"connection":"connection://example-db","idle":true}}}`, true),
+		Entry("SQL Top missing a saved connection", `{"traces":{"sql_top":{"enabled":true}}}`, false),
+		Entry("agent SQL Top with database-only options", `{"traces":{"sql_top":{"enabled":true,"target":{"seam":"agent","agent":"example"},"idle":true}}}`, false),
+		Entry("Kubernetes logs using a saved kubeconfig", `{"traces":{"logs":{"enabled":true,"target":{"seam":"host"},"source":"kubernetes","namespace":"example","podSelector":"app=example","connection":"connection://example-cluster"}}}`, true),
+	)
+
 	It("describes a single capture and a nonempty list using the same item schema", func() {
 		schema, _, err := telltale.StartSchema()
 		Expect(err).NotTo(HaveOccurred())
@@ -52,13 +97,13 @@ var _ = Describe("the start form", func() {
 		Expect(fields["target"]).To(HaveKeyWithValue("properties", Not(HaveKey("pid"))))
 		Expect(captures[httpproxy.Kind]).To(HaveKeyWithValue("title", "HTTP"))
 		Expect(proxy["properties"]).To(HaveKeyWithValue("enabled", HaveKeyWithValue("type", "boolean")))
-		Expect(proxy["allOf"]).To(ConsistOf(And(
+		Expect(proxy["allOf"].([]any)[0]).To(And(
 			HaveKeyWithValue("if", map[string]any{"required": []any{"enabled"}, "properties": map[string]any{"enabled": map[string]any{"const": true}}}),
 			HaveKeyWithValue("then", HaveKeyWithValue("properties", HaveKeyWithValue("mode", And(
 				HaveKeyWithValue("enum", ConsistOf("connect", "mitm")),
-				HaveKeyWithValue("default", "connect"),
+				Not(HaveKey("default")),
 			)))),
-		)))
+		))
 
 		captureDefaults := defaults["traces"].(map[string]any)
 		Expect(captureDefaults[httpproxy.Kind]).To(And(HaveKeyWithValue("enabled", true), HaveKeyWithValue("mode", "connect"), HaveKeyWithValue("target", map[string]any{"seam": target.Proxy})))
@@ -113,6 +158,63 @@ var _ = Describe("a start request", func() {
 		base = telltale.StartOptions{DataDir: "/cache/telltale", Connections: connections}
 		definitions, err = definition.NewService(definition.NewStore(nil), connections)
 		Expect(err).ToNot(HaveOccurred())
+	})
+
+	It("refuses an agent selector on a proxy target instead of ignoring it", func() {
+		_, err := telltale.StartRequest{Command: "true", Traces: map[string]json.RawMessage{
+			"http": json.RawMessage(`{"enabled":true,"target":{"seam":"proxy","selector":{"service.name":"example"}}}`),
+		}}.Options(base, definitions)
+		Expect(err).To(MatchError(ContainSubstring("agent and selector are only supported for an agent target")))
+	})
+
+	DescribeTable("compiles the proxy forms with their applicable options",
+		func(kind, params, compiledKind, compiledParams string) {
+			options, err := telltale.StartRequest{
+				Command: "true", Traces: map[string]json.RawMessage{kind: json.RawMessage(params)},
+			}.Options(base, definitions)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(options.Traces).To(HaveExactElements(And(
+				HaveField("Kind", compiledKind), HaveField("Params", MatchJSON(compiledParams)),
+			)))
+		},
+		Entry("HTTP proxy preset with deduplication",
+			"http_proxy", `{"enabled":true,"mode":"connect","dedupWindow":"10s"}`,
+			"http", `{"target":{"seam":"proxy"},"mode":"connect","dedupWindow":"10s"}`),
+		Entry("SQL proxy preset with a direct DSN",
+			"pg_proxy", `{"enabled":true,"dsn":"postgres://localhost/example"}`,
+			"sql", `{"target":{"seam":"proxy"},"dsn":"postgres://localhost/example"}`),
+		Entry("SQL proxy target with a direct DSN",
+			"sql", `{"enabled":true,"target":{"seam":"proxy"},"dsn":"postgres://localhost/example"}`,
+			"sql", `{"target":{"seam":"proxy"},"dsn":"postgres://localhost/example"}`),
+	)
+
+	DescribeTable("selects the SQL Top definition by the saved connection type",
+		func(connType, entry string) {
+			Expect(base.Connections.Save(store.LayerCWD, &crd.Connection{
+				ObjectMeta: metav1.ObjectMeta{Name: "example-db"},
+				Spec:       crd.ConnectionSpec{Type: connType},
+			})).To(Succeed())
+			options, err := telltale.StartRequest{Traces: map[string]json.RawMessage{
+				"sql_top": json.RawMessage(`{"enabled":true,"connection":"connection://example-db","idle":true}`),
+			}}.Options(base, definitions)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(options.Traces).To(HaveExactElements(And(
+				HaveField("Labels", HaveKeyWithValue(definition.LabelEntry, entry)),
+				HaveField("Params", MatchJSON(`{"target":{"seam":"connection"},"connection":"connection://example-db","idle":true}`)),
+			)))
+		},
+		Entry("PostgreSQL", models.ConnectionTypePostgres, "adhoc-collect-postgres-top"),
+		Entry("SQL Server", models.ConnectionTypeSQLServer, "adhoc-collect-sqlserver-top"),
+	)
+
+	It("preserves the saved kubeconfig selected for Kubernetes logs", func() {
+		options, err := telltale.StartRequest{Traces: map[string]json.RawMessage{
+			"logs": json.RawMessage(`{"enabled":true,"target":{"seam":"host"},"source":"kubernetes","namespace":"example","podSelector":"app=example","connection":"connection://example-cluster"}`),
+		}}.Options(base, definitions)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(options.Traces).To(HaveExactElements(HaveField("Params", MatchJSON(`{
+			"target":{"seam":"host"},"source":"kubernetes","namespace":"example","podSelector":"app=example","connection":"connection://example-cluster"
+		}`))))
 	})
 
 	It("runs its command with sh -c, arming its enabled kinds as the entries of an inline definition", func() {

@@ -1,7 +1,6 @@
 package definition
 
 import (
-	"errors"
 	"net"
 	"slices"
 	"strconv"
@@ -32,30 +31,26 @@ func (p *ProxyHTTP) exports() []string { return p.ExportNames() }
 
 func (p *ProxyHTTP) listen() string { return p.Listen }
 
-// ProxyPostgres is a Postgres proxy in front of the DSN the command reads
-// from Env, exporting the proxied DSN under Env alone.
+// ProxyPostgres routes the command's SQL through a recording proxy.
 type ProxyPostgres struct {
 	Named
 	pgproxy.Options
 }
 
-// options export the proxied DSN under Env and the variables Export names,
-// never the standard ones, so several postgres proxies each keep their own.
+// Naming Env limits exports to that variable and the explicitly named exports.
 func (p *ProxyPostgres) options(Located) (any, any, error) {
-	if p.Env == "" {
-		return nil, nil, errors.New("env is required: the variable the command reads its DSN from, and the proxied DSN is exported under")
-	}
-	options := p.Options
-	options.Export = p.exports()
-	return options, nil, nil
+	return p.proxyOptions(), nil, nil
 }
 
-func (p *ProxyPostgres) exports() []string {
-	if slices.Contains(p.Export, p.Env) {
-		return slices.Clone(p.Export)
+func (p *ProxyPostgres) proxyOptions() pgproxy.Options {
+	options := p.Options
+	if p.Env != "" && !slices.Contains(p.Export, p.Env) {
+		options.Export = append(slices.Clone(p.Export), p.Env)
 	}
-	return append(slices.Clone(p.Export), p.Env)
+	return options
 }
+
+func (p *ProxyPostgres) exports() []string { return p.proxyOptions().ExportNames() }
 
 func (p *ProxyPostgres) listen() string { return p.Listen }
 

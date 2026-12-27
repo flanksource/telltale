@@ -16,6 +16,10 @@ const (
 	Workload cedargo.EntityType = "Workload"
 )
 
+// Schema declares them in Cedar's schema language, as Of makes them.
+const Schema = `entity User = { issuer: String, subject: String, email?: String, email_verified?: Bool, groups?: Set<String> } tags String;
+entity Workload = { issuer: String, subject: String, groups?: Set<String> } tags String;`
+
 // Person reports whether a caller is somebody who signed in: only they come
 // through a client.
 func Person(caller *identity.Caller) bool { return caller.Client != "" }

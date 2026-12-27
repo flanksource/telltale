@@ -62,6 +62,16 @@ For service accounts, add the broker as a provider in workload identity federati
 
 For roles on a person's own account, the broker needs permission to change IAM policies. Limit it to the roles in your policies with a condition on `modifiedGrantsByRole`. Give that conditional role to a group that contains the broker, since a principal that holds it directly could remove the condition. Never list a role that can change IAM.
 
+## Look up people's groups
+
+A policy that names a Google group needs the broker to know who is in it. Google's sign-in does not say, so the broker asks as a service account that can only read groups. It asks at each sign-in and each time a person's token is used, so leaving a group counts at once. If Google does not answer, nobody gets access.
+
+1. Enable the Cloud Identity API in a project, and create a service account there. Give it no IAM role and no key.
+2. As a super administrator, open **Account > Admin roles > Groups Reader** in the Google Admin console and assign the role to the service account. It needs no domain-wide delegation.
+3. Add the broker as a provider in workload identity federation, and give its subject `roles/iam.workloadIdentityUser` on this service account alone.
+
+Only direct membership counts. A person in `oncall@example.com` is not in `engineering@example.com` because one group contains the other.
+
 ## Google Cloud fields
 
 ### Service account

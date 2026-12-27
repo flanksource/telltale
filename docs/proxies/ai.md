@@ -57,13 +57,14 @@ spec:
 Then a policy limits which models the agent can use:
 
 ```yaml
-rules:
-  - name: small-models
-    endpoints: [claude]
-    actions: ["model/claude-haiku-*:call"]
+endpoints: [claude]
+policy: |
+  @id("small-models")
+  permit (principal, action == Action::"anthropic:call", resource is Model)
+  when { principal.issuer == "k8s" && resource.name like "claude-haiku-*" };
 ```
 
-The agent sets `ANTHROPIC_API_KEY=sk-ant-placeholder-for-agents`. It must send that as an API key, not as a subscription sign-in. For OpenAI, use an `openai` connection in the same way. Any other service that takes its key as `Authorization: Bearer` can use an `http` connection, but its rules match paths, not models.
+The agent sets `ANTHROPIC_API_KEY=sk-ant-placeholder-for-agents`. It must send that as an API key, not as a subscription sign-in. For OpenAI, use an `openai` connection in the same way. Any other service that takes its key as `Authorization: Bearer` can use an `http` connection, but its rules see paths, not models.
 
 A policy can't limit tokens or spending.
 

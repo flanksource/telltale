@@ -9,6 +9,7 @@
     },
     "dedupWindow": {
       "type": "string",
+      "format": "duration",
       "title": "Dedup window",
       "description": "Store identical exchanges only once within this duration"
     },

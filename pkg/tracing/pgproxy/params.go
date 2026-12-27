@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/flanksource/commons-db/query"
@@ -32,7 +33,7 @@ const defaultListen = "127.0.0.1:0"
 type Options struct {
 	// DSN is the upstream postgres://, with $VAR references expanded. Empty
 	// falls back to GAVEL_DB_DSN, then DATABASE_URL.
-	DSN string `json:"dsn,omitempty" clicky:"title=Upstream DSN,desc=The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL" seams:"proxy"`
+	DSN string `json:"dsn,omitempty" clicky:"title=Upstream DSN,desc=The postgres:// URL to proxy with $VAR references expanded; empty reads the named DSN variable or GAVEL_DB_DSN then DATABASE_URL" seams:"proxy"`
 	// Env names the variable a process reads its DSN from, such as FIN_DB_URL.
 	// When DSN is unset the upstream is read from it, and the proxied DSN is
 	// exported under it so a process that reads only that variable is observed.
@@ -47,7 +48,7 @@ type Options struct {
 	MaxStatements int `json:"maxStatements,omitempty" clicky:"title=Maximum statements,desc=Most statements one capture stores before it is marked truncated" seams:"proxy"`
 	// MinDuration, a duration such as 100ms, records only statements that ran
 	// at least that long. Every seam reads it.
-	MinDuration string `json:"minDuration,omitempty" clicky:"title=Minimum duration,desc=Record statements that ran at least this long"`
+	MinDuration string `json:"minDuration,omitempty" clicky:"title=Minimum duration,format=duration,desc=Record statements that ran at least this long"`
 	// Listen is the host:port the proxy binds; empty is a free loopback port.
 	// A port another process holds fails the start.
 	Listen string `json:"listen,omitempty" clicky:"title=Listen,desc=host:port the proxy listens on such as 127.0.0.1:15432; empty takes a free loopback port" seams:"proxy"`
@@ -56,6 +57,18 @@ type Options struct {
 	// so several proxies in one run each point the command at their own
 	// database. Env is exported either way.
 	Export []string `json:"export,omitempty" clicky:"title=Export,desc=The only variables the proxied DSN is exported under instead of GAVEL_DB_DSN DATABASE_URL and the PG* variables" seams:"proxy"`
+}
+
+// ExportNames lists the environment variables the proxy may set on the command.
+func (p Options) ExportNames() []string {
+	names := slices.Clone(p.Export)
+	if len(names) == 0 {
+		names = append(slices.Clone(dsnEnvKeys), "PGHOST", "PGPORT", "PGSSLMODE", "PGDATABASE", "PGUSER")
+	}
+	if p.Env != "" && !slices.Contains(names, p.Env) {
+		names = append(names, p.Env)
+	}
+	return names
 }
 
 // Params are a capture's Options on the seam it is armed through.

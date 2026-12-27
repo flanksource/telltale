@@ -55,19 +55,51 @@ func Settings(names ...string) (map[string]string, error) {
 	return settings, nil
 }
 
+// reference is how a secret in 1Password is written: op://vault/item/field.
+const reference = "op://"
+
 // Secret is what a binding holds: a Secrets Store secret, read each time so
-// that a new one needs no deployment, or a secret of the Worker's own.
+// that a new one needs no deployment, or a secret of the Worker's own. What
+// the binding holds, or name itself, may be a reference to 1Password.
 func Secret(name string) (string, error) {
+	if strings.HasPrefix(name, reference) {
+		return onePassword(name)
+	}
 	binding := cloudflare.GetBinding(name)
 	if binding.IsUndefined() {
 		return "", fmt.Errorf("%s is not bound", name)
 	}
 	if binding.Type() == js.TypeString {
-		return binding.String(), nil
+		return Value(binding.String())
 	}
 	value, err := Await(binding.Call("get"))
 	if err != nil {
 		return "", fmt.Errorf("read %s: %w", name, err)
+	}
+	return Value(value.String())
+}
+
+// Value is raw, or what it refers to in 1Password.
+func Value(raw string) (string, error) {
+	if strings.HasPrefix(raw, reference) {
+		return onePassword(raw)
+	}
+	return raw, nil
+}
+
+// onePassword asks the Worker bound as ONEPASSWORD, which keeps values for a
+// while: gateway/src/onepassword.mjs.
+func onePassword(reference string) (string, error) {
+	binding := cloudflare.GetBinding("ONEPASSWORD")
+	if binding.IsUndefined() {
+		return "", fmt.Errorf("%s: ONEPASSWORD is not bound", reference)
+	}
+	value, err := Await(binding.Call("read", reference))
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", reference, err)
+	}
+	if value.Type() != js.TypeString || value.String() == "" {
+		return "", fmt.Errorf("%s is empty", reference)
 	}
 	return value.String(), nil
 }

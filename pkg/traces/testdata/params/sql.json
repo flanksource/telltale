@@ -6,27 +6,23 @@
       "description": "Label the statements are recorded under",
       "title": "Connection label",
       "type": "string",
-      "x-clicky-lookup": {
-        "filter": "connection",
-        "searchParam": "__lookup_q",
-        "url": "/api/v1/connection"
-      },
       "x-telltale-seams": [
         "proxy"
       ]
     },
     "connections": {
       "type": "array",
-      "title": "Connections",
-      "description": "Connections to observe; left out: self in telltale and every connection (* and self) of an attached process",
+      "title": "Connection name filter",
+      "description": "Enter connection names used by the observed application to limit SQL capture. Leave blank for all connections on a Go agent or for Telltale's own database when tracing Telltale. Use * to capture all JVM connections.",
       "items": {
         "type": "string"
-      }
+      },
+      "x-telltale-seams": ["self", "agent"]
     },
     "dsn": {
       "type": "string",
       "title": "Upstream DSN",
-      "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL",
+      "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads the named DSN variable or GAVEL_DB_DSN then DATABASE_URL",
       "x-telltale-seams": [
         "proxy"
       ]
@@ -52,6 +48,7 @@
     "minDuration": {
       "type": "string",
       "title": "Minimum duration",
+      "format": "duration",
       "description": "Record statements that ran at least this long"
     },
     "params": {
@@ -61,6 +58,13 @@
       "x-telltale-seams": [
         "proxy"
       ]
+    },
+    "tables": {
+      "type": "array",
+      "title": "Tables",
+      "description": "Keep statements that name any of these tables. Use unqualified names such as orders. Matching is case insensitive.",
+      "items": { "type": "string" },
+      "x-telltale-seams": ["self", "agent"]
     },
     "target": {
       "properties": {
@@ -111,6 +115,13 @@
         "agent",
         "proxy"
       ]
+    },
+    "types": {
+      "type": "array",
+      "title": "Statement types",
+      "description": "Keep statements of any selected type",
+      "items": { "type": "string", "enum": ["SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "EXEC", "DDL", "OTHER"] },
+      "x-telltale-seams": ["self", "agent"]
     }
   }
 }

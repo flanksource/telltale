@@ -1,4 +1,4 @@
--- Sign-in of the MCP gateway. Times are Unix seconds. Of tokens, codes and IDs only a SHA-256 hash is kept.
+-- Sign-in of people. Times are Unix seconds. Of tokens, codes and IDs only a SHA-256 hash is kept.
 CREATE TABLE IF NOT EXISTS sign_ins (
   id TEXT PRIMARY KEY,
   client TEXT NOT NULL,
@@ -36,3 +36,11 @@ CREATE TABLE IF NOT EXISTS tokens (
   expires INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS tokens_expires ON tokens (expires);
+
+-- The thumbprint of the device key that a sign-in or a grant is for, by its ID, on a server that binds tokens to keys.
+CREATE TABLE IF NOT EXISTS device_keys (
+  id TEXT PRIMARY KEY,
+  key TEXT NOT NULL,
+  expires INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS device_keys_expires ON device_keys (expires);

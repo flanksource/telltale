@@ -1797,6 +1797,14 @@
                     "type": "string",
                     "title": "Description"
                   },
+                  "endpoints": {
+                    "type": "array",
+                    "title": "Endpoints",
+                    "description": "Named proxy endpoints this policy is for; required without mcp",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "mcp": {
                     "type": "object",
                     "title": "MCP server",
@@ -1821,85 +1829,12 @@
                   "policy": {
                     "type": "string",
                     "title": "Policy",
-                    "description": "Cedar policies that say who may use the MCP server and which of its tools"
-                  },
-                  "principals": {
-                    "type": "array",
-                    "title": "Principals",
-                    "description": "Callers this policy applies to (OR across entries; AND within an entry); required without mcp",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "anyAuthenticated": {
-                          "type": "boolean",
-                          "title": "Any authenticated",
-                          "description": "Explicitly match any caller authenticated by auth.oidc"
-                        },
-                        "claims": {
-                          "type": "object",
-                          "title": "Claims",
-                          "description": "JWT claim values (exact or glob) the caller's token must carry",
-                          "additionalProperties": {
-                            "type": "string"
-                          }
-                        },
-                        "provider": {
-                          "type": "string",
-                          "title": "Provider",
-                          "description": "OIDC provider name or issuer from spec.proxy.http[].auth.oidc"
-                        },
-                        "subject": {
-                          "type": "string",
-                          "title": "Subject",
-                          "description": "Subject exact value or glob"
-                        }
-                      }
-                    }
-                  },
-                  "rules": {
-                    "type": "array",
-                    "title": "Rules",
-                    "description": "Permit and forbid rules over named endpoints (default deny; forbid wins); required without mcp",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "actions": {
-                          "type": "array",
-                          "title": "Actions",
-                          "description": "\u003ctarget\u003e:\u003cverb\u003e actions in each endpoint connection type's grammar",
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "effect": {
-                          "type": "string",
-                          "title": "Effect",
-                          "description": "permit (default) or forbid"
-                        },
-                        "endpoints": {
-                          "type": "array",
-                          "title": "Endpoints",
-                          "description": "Named proxy endpoints this rule applies to",
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "name": {
-                          "type": "string",
-                          "title": "Name",
-                          "description": "Optional rule name recorded on decisions; defaults to \u003cpolicy\u003e#\u003cindex\u003e"
-                        }
-                      },
-                      "required": [
-                        "endpoints",
-                        "actions"
-                      ]
-                    }
+                    "description": "Cedar policies that say who may do what through the endpoints or with the MCP server"
                   },
                   "transform": {
                     "type": "object",
                     "title": "Transform",
-                    "description": "CEL expressions that change what passes between these callers and the MCP server or the rules' endpoints",
+                    "description": "CEL expressions that change what passes between callers and the MCP server or the endpoints",
                     "properties": {
                       "request": {
                         "type": "string",
@@ -1919,7 +1854,10 @@
                     },
                     "nullable": true
                   }
-                }
+                },
+                "required": [
+                  "policy"
+                ]
               }
             },
             "required": [
@@ -3090,6 +3028,14 @@
                     "type": "string",
                     "title": "Description"
                   },
+                  "endpoints": {
+                    "type": "array",
+                    "title": "Endpoints",
+                    "description": "Named proxy endpoints this policy is for; required without mcp",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "mcp": {
                     "type": "object",
                     "title": "MCP server",
@@ -3114,85 +3060,12 @@
                   "policy": {
                     "type": "string",
                     "title": "Policy",
-                    "description": "Cedar policies that say who may use the MCP server and which of its tools"
-                  },
-                  "principals": {
-                    "type": "array",
-                    "title": "Principals",
-                    "description": "Callers this policy applies to (OR across entries; AND within an entry); required without mcp",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "anyAuthenticated": {
-                          "type": "boolean",
-                          "title": "Any authenticated",
-                          "description": "Explicitly match any caller authenticated by auth.oidc"
-                        },
-                        "claims": {
-                          "type": "object",
-                          "title": "Claims",
-                          "description": "JWT claim values (exact or glob) the caller's token must carry",
-                          "additionalProperties": {
-                            "type": "string"
-                          }
-                        },
-                        "provider": {
-                          "type": "string",
-                          "title": "Provider",
-                          "description": "OIDC provider name or issuer from spec.proxy.http[].auth.oidc"
-                        },
-                        "subject": {
-                          "type": "string",
-                          "title": "Subject",
-                          "description": "Subject exact value or glob"
-                        }
-                      }
-                    }
-                  },
-                  "rules": {
-                    "type": "array",
-                    "title": "Rules",
-                    "description": "Permit and forbid rules over named endpoints (default deny; forbid wins); required without mcp",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "actions": {
-                          "type": "array",
-                          "title": "Actions",
-                          "description": "\u003ctarget\u003e:\u003cverb\u003e actions in each endpoint connection type's grammar",
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "effect": {
-                          "type": "string",
-                          "title": "Effect",
-                          "description": "permit (default) or forbid"
-                        },
-                        "endpoints": {
-                          "type": "array",
-                          "title": "Endpoints",
-                          "description": "Named proxy endpoints this rule applies to",
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "name": {
-                          "type": "string",
-                          "title": "Name",
-                          "description": "Optional rule name recorded on decisions; defaults to \u003cpolicy\u003e#\u003cindex\u003e"
-                        }
-                      },
-                      "required": [
-                        "endpoints",
-                        "actions"
-                      ]
-                    }
+                    "description": "Cedar policies that say who may do what through the endpoints or with the MCP server"
                   },
                   "transform": {
                     "type": "object",
                     "title": "Transform",
-                    "description": "CEL expressions that change what passes between these callers and the MCP server or the rules' endpoints",
+                    "description": "CEL expressions that change what passes between callers and the MCP server or the endpoints",
                     "properties": {
                       "request": {
                         "type": "string",
@@ -3212,7 +3085,10 @@
                     },
                     "nullable": true
                   }
-                }
+                },
+                "required": [
+                  "policy"
+                ]
               }
             },
             "required": [

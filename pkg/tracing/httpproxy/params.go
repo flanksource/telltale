@@ -51,7 +51,8 @@ const defaultListen = "127.0.0.1:0"
 // Options configure the recording proxy a capture's processes are pointed at.
 // Plain (non-TLS) exchanges are recorded in full in either mode.
 type Options struct {
-	Mode Mode `json:"mode,omitempty" clicky:"title=Mode,desc=connect records HTTPS tunnels by host; mitm decrypts and records each exchange" seams:"proxy"`
+	Mode        Mode   `json:"mode,omitempty" clicky:"title=Mode,desc=connect records HTTPS tunnels by host; mitm decrypts and records each exchange" seams:"proxy"`
+	DedupWindow string `json:"dedupWindow,omitempty" clicky:"title=Dedup window,format=duration,desc=Store identical exchanges only once within this duration"`
 	// Hosts are host globs (path.Match), without a port, limiting what is
 	// recorded and, under mitm, what is decrypted; empty records every host.
 	Hosts []string `json:"hosts,omitempty" clicky:"title=Hosts,desc=Host globs without a port to record and decrypt; empty records every host"`
@@ -267,11 +268,18 @@ func (p Params) validatePolicies() error {
 		errs = append(errs, fmt.Errorf("policies apply only to mode %q with auth.mode %q: they authorize the callers it verifies", ModeMITM, AuthOIDC))
 	}
 	for _, pol := range p.Policies {
-		if err := errors.Join(pol.Validate(), pol.CheckTransform(transform.Check)); err != nil {
+		if err := check(&pol); err != nil {
 			errs = append(errs, fmt.Errorf("egress policy %s: %w", pol.Name, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func check(pol *egresspolicy.EgressPolicy) error {
+	if err := pol.Validate(); err != nil {
+		return err
+	}
+	return errors.Join(egress.CheckPolicy(pol), pol.CheckTransform(transform.Check))
 }
 
 // bodyLimit is how many bytes of each body the capture keeps.

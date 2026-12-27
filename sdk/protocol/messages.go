@@ -83,18 +83,20 @@ type Limits struct {
 	Rate       float64 `json:"rate,omitempty"`
 }
 type Hello struct {
-	Warnings   []string          `json:"warnings,omitempty"`
-	AgentID    string            `json:"agentId"`
-	Service    string            `json:"service"`
-	Version    string            `json:"version"`
-	SDKVersion string            `json:"sdkVersion"`
-	Protocol   int               `json:"protocol"`
-	Started    time.Time         `json:"started"`
-	Runtime    Runtime           `json:"runtime"`
-	Resource   map[string]string `json:"resource"`
-	Labels     map[string]string `json:"labels"`
-	Probes     []ProbeSpec       `json:"probes"`
-	Ops        []OpSpec          `json:"ops"`
+	// AllowMutation is absent when an older agent does not report its startup policy.
+	AllowMutation *bool             `json:"allowMutation,omitempty"`
+	Warnings      []string          `json:"warnings,omitempty"`
+	AgentID       string            `json:"agentId"`
+	Service       string            `json:"service"`
+	Version       string            `json:"version"`
+	SDKVersion    string            `json:"sdkVersion"`
+	Protocol      int               `json:"protocol"`
+	Started       time.Time         `json:"started"`
+	Runtime       Runtime           `json:"runtime"`
+	Resource      map[string]string `json:"resource"`
+	Labels        map[string]string `json:"labels"`
+	Probes        []ProbeSpec       `json:"probes"`
+	Ops           []OpSpec          `json:"ops"`
 }
 type Welcome struct {
 	ServerID string `json:"serverId"`

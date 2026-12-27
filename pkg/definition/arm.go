@@ -29,7 +29,7 @@ func (s *Service) Arm(request telltale.StartRequest, options telltale.StartOptio
 		return applied, nil
 	}
 	captures, fields := request.Captures()
-	def, pointers, placed := Inline(captures)
+	def, pointers, placed := Inline(captures, s.options())
 	fields = append(fields, placed...)
 	applied, err := Apply(def, options)
 	if err != nil {

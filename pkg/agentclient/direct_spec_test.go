@@ -42,6 +42,7 @@ func (r *recordingTokens) Token(_ context.Context, audience, scope string) (stri
 // bearer carries its scope.
 type fakeAgent struct {
 	apiVersion    int
+	allowMutation *bool
 	completeAfter int
 	resource      map[string]string
 	// report, when set, rides every dump and the final reading as X-Telltale-Report.
@@ -66,9 +67,10 @@ func (f *fakeAgent) handler() http.Handler {
 	}
 	mux.HandleFunc("GET /hello", scoped("jvm:read", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"apiVersion": f.apiVersion, "protocol": 1, "started": "2026-01-02T03:04:05Z", "runtime": map[string]string{"lang": "java"},
-			"resource": f.resource,
-			"probes":   []map[string]any{{"name": "jvm_trace", "checkpoints": true, "mutates": true, "reverts": true, "scope": "jvm:trace"}},
-			"ops":      []map[string]any{{"name": "jvm.groovy.eval", "mutates": true, "scope": "jvm:eval"}}})
+			"allowMutation": f.allowMutation,
+			"resource":      f.resource,
+			"probes":        []map[string]any{{"name": "jvm_trace", "checkpoints": true, "mutates": true, "reverts": true, "scope": "jvm:trace"}},
+			"ops":           []map[string]any{{"name": "jvm.groovy.eval", "mutates": true, "scope": "jvm:eval"}}})
 	}))
 	mux.HandleFunc("GET /catalog", scoped("jvm:read", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `[{"name":"jvm.groovy.eval","mutates":true,"scope":"jvm:eval"}]`)
@@ -158,6 +160,17 @@ var _ = Describe("Direct HTTP agents", func() {
 	It("refuses an agent speaking another agent API", func() {
 		_, err := dialFake(&fakeAgent{apiVersion: agentclient.AgentAPIVersion + 1}, &recordingTokens{})
 		Expect(err).To(MatchError(ContainSubstring("agent API")))
+	})
+
+	It("refuses a mutating capture locally when the HTTP agent advertises mutation disabled", func() {
+		allowed := false
+		tokens := &recordingTokens{}
+		agent, err := dialFake(&fakeAgent{apiVersion: agentclient.AgentAPIVersion, allowMutation: &allowed}, tokens)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(agent.Close)
+		_, err = agent.Arm(context.Background(), agentclient.ArmRequest{Probe: "jvm_trace", Mutates: true, AllowMutation: true})
+		Expect(err).To(MatchError("probe jvm_trace: agent mutation disabled"))
+		Expect(tokens.grants).To(ConsistOf(grant{directTarget, "jvm:read"}))
 	})
 
 	It("streams a capture's dumps as blobs and ends it complete when the agent says so", func() {

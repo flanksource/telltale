@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Loading } from "@flanksource/clicky-ui/components";
+import { FlanksourceIcon } from "@flanksource/clicky-ui/connections";
 import { Callout } from "@flanksource/clicky-ui/data";
+import { UiCode2 } from "@flanksource/clicky-ui/icons";
 import { InlineError, useRouter } from "@flanksource/clicky-ui/rpc";
-import { isConnectedAgent, useAgents, useDeployedTargets } from "../agents/api";
+import { isConnectedAgent, useAgents, useDeployedTargets, type AgentInfo } from "../agents/api";
 import { ArmWizard } from "../arm/ArmWizard";
 import { scopeToAgent, type ArmCatalog } from "../arm/catalog";
 import { EMPTY_DRAFT, agentCapturesDraft, agentProbeDraft, readKinds } from "../arm/model";
@@ -14,9 +16,29 @@ import { fetchStartForm } from "../traces/api";
 
 const INTRO = "Choose what to record and where each capture runs: a connected agent, a saved connection, a local proxy or process. Deploy an agent from any agent picker when none is connected.";
 
-function Chrome({ agent }: { agent: string | undefined }) {
+function Chrome({ agent, probe, info, deployedPod }: { agent?: string; probe?: string; info?: AgentInfo; deployedPod?: string }) {
+  const { renderLink } = useRouter();
+  const heading = <h1 className="whitespace-nowrap text-sm font-semibold" aria-current={agent ? "page" : undefined}>Arm captures</h1>;
+  const service = info?.connected ? info.service : info?.known.names?.[0];
+  const name = info?.resource["process.executable.name"] || service || info?.resource["service.name"] || deployedPod || agent;
+  const runtime = (info?.connected ? info.runtime.lang : info?.known.runtime) || (deployedPod ? "java" : undefined);
+  const runtimeLabel = runtime === "go" ? "Go SDK" : runtime === "java" ? "Java agent" : runtime;
+  const agentCrumb = <>
+    {runtimeLabel && <span role="img" aria-label={runtimeLabel} title={runtimeLabel} className="inline-flex shrink-0">
+      {runtime === "go" || runtime === "java" ? <FlanksourceIcon name={runtime} size={16} /> : <UiCode2 className="size-4" />}
+    </span>}
+    <span className="truncate">{name}</span>
+  </>;
   return <>
-    <PageSlot name="nav"><h1 className="whitespace-nowrap text-sm font-semibold">Arm captures</h1></PageSlot>
+    <PageSlot name="nav">{agent ? <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
+      {renderLink({ to: "/agents", className: "shrink-0 text-primary underline", children: "Agents" })}
+      <span aria-hidden className="text-muted-foreground">›</span>
+      {probe
+        ? renderLink({ to: `/arm/${encodeURIComponent(agent)}`, className: "inline-flex min-w-0 items-center gap-1.5 text-primary underline", title: name, children: agentCrumb })
+        : <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground" title={name}>{agentCrumb}</span>}
+      <span aria-hidden className="text-muted-foreground">›</span>
+      {heading}
+    </nav> : heading}</PageSlot>
     <PageSlot name="actions"><p className="min-w-0 break-all text-sm text-muted-foreground">{agent ? `Every capture added here runs on ${agent}.` : INTRO}</p></PageSlot>
   </>;
 }
@@ -72,7 +94,7 @@ export default function ArmPage({ agent, probe }: { agent?: string; probe?: stri
     ? { kinds, connections: connections.data ?? [], definitions: definitions.data ?? [], agents: (agents.data ?? []).filter(isConnectedAgent), deployed: deployed.data ?? [] }
     : undefined;
   return <div className="flex h-full min-h-0 flex-col gap-3">
-    <Chrome agent={agent} />
+    <Chrome agent={agent} probe={probe} info={agents.data?.find(info => info.agentId === agent)} deployedPod={deployed.data?.find(target => target.target === agent)?.pod} />
     {failed?.error && <InlineError title="Could not load the arming form" error={failed.error} retrying={failed.isFetching} onRetry={() => void failed.refetch()} />}
     {!failed && !catalog && <Loading variant="centered" label="Loading the arming form…" />}
     {!failed && background && <InlineError title="Could not refresh the arming form's data" error={background.error} retrying={background.isFetching} onRetry={() => void background.refetch()} />}

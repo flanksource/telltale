@@ -20,6 +20,7 @@ public final class Agent {
   private static Agent instance;
   final JsonObject config;
   final RuntimeClient diagnostics;
+  private final boolean allowMutation;
   final String pid = ManagementFactory.getRuntimeMXBean().getName().split("@")[0];
   final String started = Instant.now().toString();
   final String remoteID = "java/" + UUID.randomUUID();
@@ -36,7 +37,9 @@ public final class Agent {
     config = options;
     if (!config.has("token") || config.get("token").getAsString().length() < 16)
       throw new IllegalArgumentException("Agent token is required");
-    diagnostics = new RuntimeClient(JSON.fromJson(options, java.util.Map.class));
+    java.util.Map<String, Object> runtimeConfig = JSON.fromJson(options, java.util.Map.class);
+    allowMutation = Boolean.TRUE.equals(runtimeConfig.get("allowMutation"));
+    diagnostics = new RuntimeClient(runtimeConfig);
     com.flanksource.telltale.observer.ObserverRuntime.install(com.flanksource.telltale.diag.hotpatch.InstrumentationService.instrumentation());
     listener = new ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"));
     try {
@@ -211,6 +214,7 @@ public final class Agent {
     JsonObject hello = new JsonObject();
     hello.addProperty("agentId", remote ? remoteID : pid);
     hello.addProperty("protocol", 1);
+    hello.addProperty("allowMutation", allowMutation);
     hello.addProperty("started", started);
     hello.addProperty("service", Recording.value(config, "service", "java"));
     hello.addProperty("sdkVersion", Agent.class.getPackage().getImplementationVersion());

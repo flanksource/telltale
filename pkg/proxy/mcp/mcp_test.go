@@ -169,6 +169,14 @@ var _ = Describe("Gateway", func() {
 		}))
 	})
 
+	It("counts every tool as a call, as those of other targets are", func() {
+		loaded, err := cedar.Load("policy.cedar", []byte(`@id("no-calls") forbid (principal, action in Action::"call", resource);`))
+		Expect(err).NotTo(HaveOccurred())
+		options.Policies = loaded
+		Expect(refusal(answer(request("job", run))).Error.Message).To(ContainSubstring("run_session"))
+		Expect(log[0].Rules).To(Equal([]string{"no-calls"}))
+	})
+
 	Describe("a person who signed in", func() {
 		const claude = "https://claude.ai/oauth/client.json"
 		person := func(claims jwt.MapClaims) *identity.Caller {

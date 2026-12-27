@@ -221,12 +221,15 @@ type LogsProbe struct {
 	Agent
 	MinLevel string            `json:"minLevel,omitempty" clicky:"title=Minimum level"`
 	Match    string            `json:"match,omitempty" clicky:"title=Match"`
-	Levels   map[string]string `json:"levels,omitempty" clicky:"title=Levels,desc=Refused: setting log levels changes the agent"`
+	Levels   map[string]string `json:"levels,omitempty" clicky:"title=Temporary log levels,desc=Logger names and the levels to apply in instrument.go.logs"`
 }
 
 func (p *LogsProbe) options(at Located) (any, any, error) {
 	if len(p.Levels) > 0 && at.Section == SectionCollect {
 		return nil, nil, errors.New("levels sets the agent's log levels, which changes its runtime: collect entries only read")
+	}
+	if len(p.Levels) == 0 && at.Section == SectionInstrument {
+		return nil, nil, errors.New("levels is required to change the agent's log levels")
 	}
 	return logs.Options{MinLevel: p.MinLevel, Match: p.Match, Levels: p.Levels}, nil, nil
 }

@@ -25,6 +25,9 @@ type Provider struct {
 	Issuer string
 	// ClientID and Secret are what it knows the gateway by.
 	ClientID, Secret string
+	// Client, in place of both, gives them when somebody signs in, so that
+	// everything else goes on while wherever they are kept is out of reach.
+	Client func(ctx context.Context) (id, secret string, err error)
 	// Require are claims that a person's token must have, such as the hd of a
 	// Google Workspace. Without any, everybody with an account gets as far as
 	// the policies.
@@ -36,10 +39,28 @@ type Provider struct {
 }
 
 func (p Provider) validate() error {
+	if p.Client != nil && p.ClientID == "" {
+		p.ClientID, p.Secret = "later", "later"
+	}
 	if p.Name == "" || p.ClientID == "" || p.Secret == "" || p.Documents == nil || p.Transport == nil {
 		return errors.New("a sign-in provider needs a name, a client ID, its secret and a way to reach it")
 	}
 	return p.identity("").Validate()
+}
+
+// known is the provider with its client's ID and secret.
+func (p Provider) known(ctx context.Context) (Provider, error) {
+	if p.Client == nil {
+		return p, nil
+	}
+	var err error
+	if p.ClientID, p.Secret, err = p.Client(ctx); err != nil {
+		return p, fmt.Errorf("the client of %s: %w", p.Name, err)
+	}
+	if p.ClientID == "" || p.Secret == "" {
+		return p, fmt.Errorf("the client of %s has no ID or secret", p.Name)
+	}
+	return p, nil
 }
 
 func (p Provider) identity(keys string) identity.Config {
@@ -62,7 +83,7 @@ func (p Provider) discover(ctx context.Context) (endpoints, error) {
 	if err != nil {
 		return found, err
 	}
-	if err := p.read(p.Documents, r, &found); err != nil {
+	if err := read(p.Documents, r, &found); err != nil {
 		return found, fmt.Errorf("the documents of %s: %w", p.Name, err)
 	}
 	if found.Issuer != p.Issuer {
@@ -113,7 +134,7 @@ func (p Provider) finish(ctx context.Context, redirect, code, nonce, verifier st
 	var given struct {
 		IDToken string `json:"id_token"`
 	}
-	if err := p.read(p.Transport, r, &given); err != nil {
+	if err := read(p.Transport, r, &given); err != nil {
 		return nil, fmt.Errorf("%s did not take the code: %w", p.Name, err)
 	}
 	keys, err := identity.New(p.identity(at.Keys), p.Documents)
@@ -132,7 +153,7 @@ func (p Provider) finish(ctx context.Context, redirect, code, nonce, verifier st
 
 // read does r and decodes the answer. The error has the provider's own code at
 // most, and nothing that was sent.
-func (p Provider) read(transport http.RoundTripper, r *http.Request, into any) error {
+func read(transport http.RoundTripper, r *http.Request, into any) error {
 	client := http.Client{Transport: transport, Timeout: providerTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(r)
 	if err != nil {

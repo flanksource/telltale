@@ -75,7 +75,7 @@ func applicablePolicies(defName string, policies []policy.EgressPolicy) []policy
 
 // checkPolicies refuses a policy that names a provider no proxy's auth.oidc
 // lists or an endpoint no auth.mode oidc proxy has, and an endpoint name two
-// proxies share, since a rule names endpoints alone. It returns the policies it accepts, so
+// proxies share, since a policy names endpoints alone. It returns the policies it accepts, so
 // the proxies do not refuse the others a second time.
 func checkPolicies(def *TraceDefinition, policies []policy.EgressPolicy, refusals *ValidationError) []policy.EgressPolicy {
 	declared, endpoints, providers := map[string]bool{}, map[string]struct{}{}, map[string]struct{}{}

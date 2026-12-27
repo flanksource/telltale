@@ -81,7 +81,7 @@ func (r *route) judge(caller *identity.Caller, request *http.Request) Decision {
 		decision.Access, decision.Cause, decision.Status = &access, err, http.StatusBadGateway
 		return decision
 	}
-	judged, err := r.cloudflare.Policies.Authorize(textClaims(caller), access)
+	judged, err := r.cloudflare.Policies.Authorize(caller, access)
 	if err != nil {
 		return refuse(name, "%s", err)
 	}
@@ -113,15 +113,4 @@ func (c *Cloudflare) nameDatabases(ctx context.Context, access *cloudflare.Acces
 		}
 	}
 	return nil
-}
-
-func textClaims(caller *identity.Caller) map[string]string {
-	claims := map[string]string{}
-	for name, value := range caller.Claims {
-		if text, ok := value.(string); ok {
-			claims[name] = text
-		}
-	}
-	claims["sub"] = caller.Subject
-	return claims
 }

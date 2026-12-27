@@ -37,6 +37,8 @@ About 3,400 requests of Cloudflare's API, each with a name for policies, and Clo
 - **A permission to write is broad.** `d1:write` also covers exporting and deleting a database, and `workers:scripts:write` deleting a Worker. Pin the resource, and name single requests where that is too much.
 - **A permission to read holds only `GET` requests.** Cloudflare puts database queries in D1 Read, because it stops a token that can only read from writing. The gateway's token can write, so here they need `d1:write` or `d1:query`.
 - **A `permit` must say which actions it is for.** The gateway does not start with one that leaves them open.
+- **Every action is also in `read`, `write` or `delete`**, by the request's method. Use them to forbid: `forbid (principal, action in Action::"delete", resource);`. They hold too much for a `permit`, which the gateway refuses.
+- `principal` is `Workload::"github/<sub>"`, with the job's claims as tags. They are in `context` too.
 - `resource` is a `Worker`, `Bucket`, `D1Database` or `Zone`, or the `Account` for everything else. `context.path` is the address after the account or zone, such as `access/ai-controls/mcp/portals/p1`.
 - `context.body` and `context.query` hold what the request says, and `context.fields` the names at the top of its body:
 
@@ -100,7 +102,7 @@ A release holds `gateway.js`, `gateway.wasm` and `SHA256SUMS`, and `check.js` wi
 | `AUDIENCE` | What jobs request a GitHub token for: the gateway's own address |
 | `OWNER_ID` | The numeric ID of the GitHub organization it serves. Anybody can get a GitHub token for any audience, so others are refused before their request is read |
 | `WORKER` | Optional. The name of the gateway's own Worker, which no request may then change |
-| `CLOUDFLARE_TOKEN` | A Secrets Store secret holding the real token, with no more access than all jobs together need |
+| `CLOUDFLARE_TOKEN` | A Secrets Store secret holding the real token, with no more access than all jobs together need. It may hold a reference to [1Password](MCP.md#secrets-from-1password), with `ONEPASSWORD` bound, and each deployment then depends on 1Password too |
 | `BUCKETS` | Optional. An object with the R2 binding for each bucket jobs may upload to, such as `{"my-files": "MY_FILES"}` |
 | `TRANSFORM` | Optional. [Expressions that change requests and responses](#transforms) |
 | `TRANSFORMS` | Needed with `TRANSFORM`. A service binding to the [transform Worker](MCP.md#deploying), with the entrypoint `Transforms` |
@@ -137,4 +139,4 @@ It validates the policy against the schema, then decides each request in `cases.
 
 `task generate` writes the table of requests and the schema. To take a newer description from Cloudflare, change `commit` in `hack/cloudflareops/main.go` first. It prints which permissions now cover more, for the pull request: a policy that names one allows that from the next release on. A request keeps its name.
 
-`task gateway:build` builds everything into `dist`, which the specs in `test` run against. `test/runtime.test.ts`, `test/transform.test.ts` and `test/mcp.test.ts` run it in Cloudflare's own runtime, and `test/worker.test.ts` in Node, where more can be made to go wrong. The gateway itself has its specs in Go.
+`task gateway:build` builds everything into `dist`, which the specs in `test` run against. `test/runtime.test.ts`, `test/transform.test.ts`, `test/mcp.test.ts`, `test/signin.test.ts` and `test/onepassword.test.ts` run it in Cloudflare's own runtime, and `test/worker.test.ts` in Node, where more can be made to go wrong. The gateway itself has its specs in Go.

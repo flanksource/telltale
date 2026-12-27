@@ -6,9 +6,11 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
+	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 )
 
 // MCP is an MCP server that a gateway answers for at /<policy name>/mcp for as
@@ -35,11 +37,14 @@ func (p *EgressPolicy) validateMCP() error {
 	if !ValidMCPName(p.Name) {
 		errs = append(errs, fmt.Errorf("metadata.name %q names an MCP server: use lowercase letters, digits and hyphens", p.Name))
 	}
+	if slices.Contains(endpoint.Groups, p.Name) {
+		errs = append(errs, fmt.Errorf("metadata.name %q is a group of actions of every server: use another name", p.Name))
+	}
 	if err := PublicAddress(p.Spec.MCP.URL); err != nil {
 		errs = append(errs, fmt.Errorf("spec.mcp.url: %w", err))
 	}
-	if len(p.Spec.Principals) > 0 || len(p.Spec.Rules) > 0 || p.Spec.DefinitionRef != "" {
-		errs = append(errs, errors.New("spec.mcp is decided by spec.policy alone: leave out principals, rules and definitionRef"))
+	if len(p.Spec.Endpoints) > 0 || p.Spec.DefinitionRef != "" {
+		errs = append(errs, errors.New("spec.mcp is a server of its own: leave out endpoints and definitionRef"))
 	}
 	if p.Spec.Transform != nil && *p.Spec.Transform == (Transform{}) {
 		errs = append(errs, errors.New("spec.transform has neither tools, request nor response"))

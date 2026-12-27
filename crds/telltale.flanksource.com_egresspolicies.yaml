@@ -32,6 +32,14 @@ spec:
               description:
                 title: Description
                 type: string
+              endpoints:
+                description: Named proxy endpoints this policy is for; required without
+                  mcp
+                items:
+                  type: string
+                title: Endpoints
+                type: array
+                x-kubernetes-list-type: atomic
               mcp:
                 description: An MCP server the gateway answers for under the policy's
                   name
@@ -51,77 +59,13 @@ spec:
                 title: MCP server
                 type: object
               policy:
-                description: Cedar policies that say who may use the MCP server and
-                  which of its tools
+                description: Cedar policies that say who may do what through the endpoints
+                  or with the MCP server
                 title: Policy
                 type: string
-              principals:
-                description: Callers this policy applies to (OR across entries; AND
-                  within an entry); required without mcp
-                items:
-                  properties:
-                    anyAuthenticated:
-                      description: Explicitly match any caller authenticated by auth.oidc
-                      title: Any authenticated
-                      type: boolean
-                    claims:
-                      additionalProperties:
-                        type: string
-                      description: JWT claim values (exact or glob) the caller's token
-                        must carry
-                      title: Claims
-                      type: object
-                    provider:
-                      description: OIDC provider name or issuer from spec.proxy.http[].auth.oidc
-                      title: Provider
-                      type: string
-                    subject:
-                      description: Subject exact value or glob
-                      title: Subject
-                      type: string
-                  type: object
-                title: Principals
-                type: array
-                x-kubernetes-list-type: atomic
-              rules:
-                description: Permit and forbid rules over named endpoints (default
-                  deny; forbid wins); required without mcp
-                items:
-                  properties:
-                    actions:
-                      description: <target>:<verb> actions in each endpoint connection
-                        type's grammar
-                      items:
-                        type: string
-                      title: Actions
-                      type: array
-                      x-kubernetes-list-type: atomic
-                    effect:
-                      description: permit (default) or forbid
-                      title: Effect
-                      type: string
-                    endpoints:
-                      description: Named proxy endpoints this rule applies to
-                      items:
-                        type: string
-                      title: Endpoints
-                      type: array
-                      x-kubernetes-list-type: atomic
-                    name:
-                      description: Optional rule name recorded on decisions; defaults
-                        to <policy>#<index>
-                      title: Name
-                      type: string
-                  required:
-                  - endpoints
-                  - actions
-                  type: object
-                title: Rules
-                type: array
-                x-kubernetes-list-type: atomic
               transform:
-                description: CEL expressions that change what passes between these
-                  callers and the MCP server or the rules' endpoints
+                description: CEL expressions that change what passes between callers
+                  and the MCP server or the endpoints
                 nullable: true
                 properties:
                   request:
@@ -140,6 +84,8 @@ spec:
                     type: string
                 title: Transform
                 type: object
+            required:
+            - policy
             type: object
         required:
         - apiVersion

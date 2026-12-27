@@ -22,6 +22,7 @@ import (
 	cedargo "github.com/cedar-policy/cedar-go"
 
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
+	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
 	"github.com/flanksource/telltale/pkg/proxy/principal"
@@ -283,13 +284,14 @@ func (u upstream) asks(entry *Entry) asking {
 }
 
 // permit asks whether the caller may do action. Each tool is an action of its
-// own, in a group with the server's name: a rule on the group permits also the
-// tools a server adds later, and one that names tools does not. The log names
+// own, in a group with the server's name and in "call", as calls of any target
+// are: a rule on a group permits also the tools a server adds later, and one
+// that names tools does not. The log names
 // the rules that refused, or all that together permitted.
 func (a asking) permit(action string) bool {
 	uid := cedargo.NewEntityUID("Action", cedargo.String(action))
 	if strings.HasPrefix(action, a.to.name+"/") {
-		a.entities[uid] = cedargo.Entity{UID: uid, Parents: cedargo.NewEntityUIDSet(cedargo.NewEntityUID("Action", cedargo.String(a.to.name)))}
+		a.entities[uid] = cedargo.Entity{UID: uid, Parents: cedargo.NewEntityUIDSet(cedargo.NewEntityUID("Action", cedargo.String(a.to.name)), cedargo.NewEntityUID("Action", endpoint.Call))}
 	}
 	decision := a.to.policies.Decide(a.entities, cedargo.Request{Principal: a.principal, Action: uid, Resource: cedargo.NewEntityUID("Server", cedargo.String(a.to.name)), Context: a.context})
 	if !decision.Allow {

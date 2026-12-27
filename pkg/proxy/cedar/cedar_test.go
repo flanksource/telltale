@@ -2,7 +2,6 @@ package cedar_test
 
 import (
 	"encoding/json"
-	"maps"
 	"os"
 	"testing"
 
@@ -11,6 +10,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/cloudflare"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
 )
 
 func TestCedar(t *testing.T) {
@@ -23,14 +23,16 @@ const (
 	database = "8dd73741-d5a8-491d-b9ab-7dd272b89cb8"
 )
 
-func claims(changes map[string]string) map[string]string {
-	job := map[string]string{
-		"sub": "repo:acme/app:environment:production", "repository_owner_id": "1", "repository_id": "10",
+func job(changes map[string]string) *identity.Caller {
+	claims := map[string]any{
+		"repository_owner_id": "1", "repository_id": "10",
 		"ref": "refs/heads/main", "environment": "production", "event_name": "workflow_dispatch",
 		"workflow_ref": "acme/app/.github/workflows/deploy.yml@refs/heads/main",
 	}
-	maps.Copy(job, changes)
-	return job
+	for name, value := range changes {
+		claims[name] = value
+	}
+	return &identity.Caller{Provider: "github", Subject: "repo:acme/app:environment:production", Claims: claims}
 }
 
 func upload(attachments ...string) cloudflare.Access {
@@ -56,11 +58,11 @@ var _ = Describe("Policies", func() {
 		for _, request := range requests {
 			access, err := cloudflare.Decode(account, request)
 			Expect(err).NotTo(HaveOccurred(), request.Method+" "+request.Target)
-			decision, err := policies.Authorize(claims(nil), access)
+			decision, err := policies.Authorize(job(nil), access)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(decision.Allow).To(BeTrue(), request.Method+" "+request.Target)
 
-			decision, err = policies.Authorize(claims(map[string]string{"repository_id": "11"}), access)
+			decision, err = policies.Authorize(job(map[string]string{"repository_id": "11"}), access)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(decision.Allow).To(BeFalse(), "another repository: "+request.Method+" "+request.Target)
 		}
@@ -68,7 +70,7 @@ var _ = Describe("Policies", func() {
 
 	DescribeTable("refuses",
 		func(changes map[string]string, access cloudflare.Access) {
-			decision, err := policies.Authorize(claims(changes), access)
+			decision, err := policies.Authorize(job(changes), access)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(decision.Allow).To(BeFalse())
 		},
@@ -87,14 +89,41 @@ var _ = Describe("Policies", func() {
 			cloudflare.Access{Operation: "r2:put", Resource: cloudflare.Resource{Type: "Bucket", ID: "files"}, Key: "private/a"}),
 	)
 
+	DescribeTable("lets the gateway be opened only by name", func(rule string, expected string) {
+		loaded, err := cedar.Load("policy.cedar", []byte(`@id("a") `+rule))
+		Expect(err).NotTo(HaveOccurred())
+		if expected == "" {
+			Expect(loaded.RequireActions()).To(Succeed())
+			return
+		}
+		Expect(loaded.RequireActions()).To(MatchError(ContainSubstring(expected)))
+	},
+		Entry("not to everything", `permit (principal, action, resource);`, "permits every action"),
+		Entry("not to every change", `permit (principal, action in [Action::"d1:read", Action::"write"], resource);`, "permits a group of every target's actions"),
+		Entry("though every change can be forbidden", `forbid (principal, action in Action::"delete", resource);`, ""),
+	)
+
+	It("knows the job as a workload, and what deletes", func() {
+		loaded, err := cedar.Load("policy.cedar", []byte(`@id("all") permit (principal is Workload, action, resource);
+@id("no") forbid (principal == Workload::"github/repo:acme/app:environment:production", action in Action::"delete", resource);`))
+		Expect(err).NotTo(HaveOccurred())
+		for method, allow := range map[string]bool{"GET": true, "DELETE": false} {
+			access, err := cloudflare.Decode(account, cloudflare.Request{Method: method, Target: "/client/v4/accounts/" + account + "/d1/database/" + database})
+			Expect(err).NotTo(HaveOccurred())
+			decision, err := loaded.Authorize(job(nil), access)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(decision.Allow).To(Equal(allow), method)
+		}
+	})
+
 	It("names the rule that allowed a request", func() {
-		Expect(policies.Authorize(claims(nil), upload())).To(Equal(cedar.Decision{Allow: true, Rules: []string{"app-deploys"}}))
+		Expect(policies.Authorize(job(nil), upload())).To(Equal(cedar.Decision{Allow: true, Rules: []string{"app-deploys"}}))
 	})
 
 	It("refuses when a forbid rule cannot be evaluated", func() {
-		job := claims(nil)
-		delete(job, "event_name")
-		Expect(policies.Authorize(job, upload())).To(Equal(cedar.Decision{Rules: []string{"no-pull-requests"}}))
+		caller := job(nil)
+		delete(caller.Claims, "event_name")
+		Expect(policies.Authorize(caller, upload())).To(Equal(cedar.Decision{Rules: []string{"no-pull-requests"}}))
 	})
 
 	Describe("with Cloudflare's permissions", func() {
@@ -125,7 +154,7 @@ unless { context.query.hasTag("name") || context.path like "d1/insights/*" };`
 			if access.Databases == nil {
 				access.Databases = databases
 			}
-			decision, err := policies.Authorize(claims(nil), access)
+			decision, err := policies.Authorize(job(nil), access)
 			Expect(err).NotTo(HaveOccurred())
 			return decision
 		}
@@ -186,7 +215,7 @@ unless { context.query.hasTag("name") || context.path like "d1/insights/*" };`
 	})
 
 	It("refuses a caller without a subject", func() {
-		_, err := policies.Authorize(map[string]string{}, upload())
+		_, err := policies.Authorize(&identity.Caller{}, upload())
 		Expect(err).To(MatchError(ContainSubstring("subject")))
 	})
 

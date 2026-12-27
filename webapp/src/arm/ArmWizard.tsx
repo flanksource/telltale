@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@flanksource/clicky-ui/components";
 import { UiArrowLeft, UiArrowRight } from "@flanksource/clicky-ui/icons";
+import { PageSlot } from "../layout/PageSlot";
 import type { RunTraces } from "../traces/api";
 import { captureBackend } from "./backends";
 import type { ArmCatalog } from "./catalog";
@@ -43,10 +44,14 @@ export function ArmWizard({ catalog, initial, initialStep, onStarted }: { catalo
     setDraftState(next);
     setRefused([]);
   };
-  const errors = [...validate(draft, catalog.kinds), ...refused];
+  const localErrors = validate(draft, catalog.kinds, catalog.agents);
+  const errors = [...localErrors, ...refused];
   const errorsFor = (id: StepId) => errors.filter(error => error.instancePath !== "" && stepForError(error) === id);
 
-  const ids: StepId[] = draft.source?.kind === "definition" ? ["source", "process", "window", "review"] : ["source", "captures", "process", "window", "review"];
+  const ids: StepId[] = ["source"];
+  if (draft.source?.kind !== "definition") ids.push("captures");
+  if (!catalog.scope) ids.push("process");
+  ids.push("window", "review");
   const steps: Step<StepId>[] = ids.map(id => {
     const summary = stepSummary(id, draft);
     return { id, label: COPY[id].label, description: COPY[id].description, ...(summary ? { summary } : {}) };
@@ -101,24 +106,24 @@ export function ArmWizard({ catalog, initial, initialStep, onStarted }: { catalo
             <ReviewStep
               catalog={catalog}
               draft={draft}
+              steps={ids}
               onStarted={onStarted}
               onFix={(step, errors) => {
-                setRefused(errors.filter(error => !validate(draft, catalog.kinds).some(local => local.instancePath === error.instancePath)));
+                setRefused(errors.filter(error => !localErrors.some(local => local.instancePath === error.instancePath)));
                 setShown(previous => new Set([...previous, ...errors.flatMap(error => stepForError(error) ?? [])]));
                 stepper.goTo(step);
               }}
             />
           )}
-          {current !== "source" && current !== "review" && (
-            <footer className="flex items-center justify-between border-t border-border pt-3">
-              <Button variant="outline" size="sm" onClick={stepper.back}><UiArrowLeft className="mr-1" /> Back</Button>
-              <div className="flex items-center gap-3">
+          {current !== "source" && (
+            <PageSlot name="actions">
+              <div className="ml-auto flex shrink-0 items-center gap-2">
                 {stepErrors.length > 0 && <span role="status" className="text-xs text-destructive">{stepErrors.length === 1 ? "1 thing to fix" : `${stepErrors.length} things to fix`}</span>}
-                <Button size="sm" onClick={next}>Next <UiArrowRight className="ml-1" /></Button>
+                <Button variant="outline" size="sm" onClick={stepper.back}><UiArrowLeft className="mr-1" /> Back</Button>
+                {current !== "review" && <Button size="sm" onClick={next}>Next <UiArrowRight className="ml-1" /></Button>}
               </div>
-            </footer>
+            </PageSlot>
           )}
-          {current === "review" && <Button variant="outline" size="sm" onClick={stepper.back}><UiArrowLeft className="mr-1" /> Back</Button>}
         </section>
       </div>
     </div>

@@ -24,15 +24,23 @@
     },
     "levels": {
       "type": "object",
+      "title": "Temporary log levels",
+      "description": "Set logger levels for the duration of the capture.",
+      "format": "telltale-log-levels",
       "additionalProperties": {
         "type": "string"
-      }
+      },
+      "x-col-span": "full",
+      "x-telltale-log-level-options": ["debug", "info", "warn", "error"],
+      "x-telltale-requires-mutation": true
     },
     "match": {
       "type": "string"
     },
     "minLevel": {
-      "type": "string"
+      "type": "string",
+      "title": "Minimum level",
+      "description": "Record logs at this severity or higher."
     },
     "namespace": {
       "type": "string"

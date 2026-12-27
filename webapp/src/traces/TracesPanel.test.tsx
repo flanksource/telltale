@@ -42,6 +42,29 @@ function renderPanel() {
 }
 
 describe("run trace layout", () => {
+  it("shows SQL statements with typed columns and a connection lookup even when only one connection is present", async () => {
+    const kind = "sql";
+    const stream = "sql-1";
+    const statement = { seq: 1, startedAt: observedAt, sql: "SELECT id FROM orders", op: "SELECT", tables: ["orders"], connection: "orders-db", driver: "sqlserver", durationMs: 12, rows: 1 };
+    window.history.replaceState(null, "", "/?runView=events&feedView=capture%3Asql");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const { pathname } = new URL(url, window.location.origin);
+      if (pathname.endsWith("/kinds")) return Response.json([{ name: kind, title: "SQL statements" }]);
+      if (pathname.endsWith("/records")) return Response.json({ rows: [{ kind, stream, seq: 1, timestamp: observedAt, record: statement }], nextCursor: "" });
+      return new Response("Unexpected request", { status: 404 });
+    }));
+    const recorded: RunTraces = { runId: run.runId, mount: run.mount, dir: run.dir, status: "succeeded", captures: [{ kind, ref: { kind, stream } }] };
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TracesPanel run={recorded} /></QueryClientProvider>);
+    const capture = within(await screen.findByRole("region", { name: `${kind} ${stream}` }));
+    expect(capture.getByRole("columnheader", { name: /^SQL statement/ })).toBeInTheDocument();
+    expect(capture.getByRole("columnheader", { name: /^Duration/ })).toBeInTheDocument();
+    fireEvent.click(capture.getByRole("button", { name: "Open Connection column filter" }));
+    fireEvent.click(within(capture.getByRole("dialog", { name: "Connection column filter" })).getByRole("combobox", { name: "Connection" }));
+    const option = await screen.findByRole("option", { name: "orders-db" });
+    fireEvent.mouseDown(option);
+    expect(new URLSearchParams(window.location.search).get(`sqlFilter.${stream}.connection`)).toBe("orders-db");
+  });
+
   it("shows a capture-catalog error and lets the user recover the Top tab", async () => {
     let catalog = 0;
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -118,8 +141,8 @@ describe("run trace layout", () => {
     expect(row).toHaveTextContent("demo --record");
     expect(row.compareDocumentPosition(events) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("img", { name: "CPU % over 2 samples" })).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: "CPU for pid 9508" })).toHaveAttribute("aria-valuenow", "1.6");
-    expect(screen.getByRole("progressbar", { name: "RAM for pid 9508" })).toHaveAttribute("aria-valuenow", "8");
+    expect(within(row).getByLabelText("CPU for pid 9508: 1.6%")).toBeInTheDocument();
+    expect(within(row).getByLabelText("RAM for pid 9508: 4 KB")).toBeInTheDocument();
     expect(screen.queryByText("Select a process to view its trace")).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("demo"));
     expect(screen.getByRole("tab", { name: "Process details" })).toHaveAttribute("aria-selected", "true");
