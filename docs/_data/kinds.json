@@ -1384,7 +1384,55 @@
       "live": true
     },
     "params": {
-      "type": "object",
+      "allOf": [
+        {
+          "else": {
+            "properties": {
+              "export": {
+                "type": "object",
+                "title": "Export",
+                "description": "Variable names the proxy and its CA are exported under",
+                "properties": {
+                  "ca": {
+                    "const": "",
+                    "description": "Variable the mitm CA file is exported under instead of SSL_CERT_FILE and the other trust variables",
+                    "title": "CA variable",
+                    "type": "string",
+                    "x-hidden": true
+                  },
+                  "noProxy": {
+                    "type": "string",
+                    "title": "No-proxy variable",
+                    "description": "Variable the bypass list is exported under instead of NO_PROXY"
+                  },
+                  "proxy": {
+                    "type": "string",
+                    "title": "Proxy variable",
+                    "description": "Variable the proxy URL is exported under instead of HTTP(S)_PROXY"
+                  }
+                }
+              },
+              "upstreamCA": {
+                "const": "",
+                "description": "PEM file of authorities the proxy trusts beside the system roots under mitm",
+                "title": "Upstream CA file",
+                "type": "string",
+                "x-hidden": true
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "mitm"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          }
+        }
+      ],
       "properties": {
         "auth": {
           "description": "How the proxy identifies its callers",
@@ -1466,6 +1514,7 @@
         "dedupWindow": {
           "type": "string",
           "title": "Dedup window",
+          "format": "duration",
           "description": "Store identical exchanges only once within this duration"
         },
         "direction": {
@@ -1477,7 +1526,11 @@
             "both"
           ],
           "title": "Direction",
-          "type": "string"
+          "type": "string",
+          "x-telltale-seams": [
+            "self",
+            "agent"
+          ]
         },
         "endpoints": {
           "description": "Routes to connections that authenticate the requests they forward",
@@ -1965,7 +2018,8 @@
             "proxy"
           ]
         }
-      }
+      },
+      "type": "object"
     },
     "columns": [
       {
@@ -2618,7 +2672,55 @@
       "live": true
     },
     "params": {
-      "type": "object",
+      "allOf": [
+        {
+          "else": {
+            "properties": {
+              "export": {
+                "type": "object",
+                "title": "Export",
+                "description": "Variable names the proxy and its CA are exported under",
+                "properties": {
+                  "ca": {
+                    "const": "",
+                    "description": "Variable the mitm CA file is exported under instead of SSL_CERT_FILE and the other trust variables",
+                    "title": "CA variable",
+                    "type": "string",
+                    "x-hidden": true
+                  },
+                  "noProxy": {
+                    "type": "string",
+                    "title": "No-proxy variable",
+                    "description": "Variable the bypass list is exported under instead of NO_PROXY"
+                  },
+                  "proxy": {
+                    "type": "string",
+                    "title": "Proxy variable",
+                    "description": "Variable the proxy URL is exported under instead of HTTP(S)_PROXY"
+                  }
+                }
+              },
+              "upstreamCA": {
+                "const": "",
+                "description": "PEM file of authorities the proxy trusts beside the system roots under mitm",
+                "title": "Upstream CA file",
+                "type": "string",
+                "x-hidden": true
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "mitm"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          }
+        }
+      ],
       "properties": {
         "auth": {
           "description": "How the proxy identifies its callers",
@@ -2700,6 +2802,7 @@
         "dedupWindow": {
           "type": "string",
           "title": "Dedup window",
+          "format": "duration",
           "description": "Store identical exchanges only once within this duration"
         },
         "direction": {
@@ -2711,7 +2814,11 @@
             "both"
           ],
           "title": "Direction",
-          "type": "string"
+          "type": "string",
+          "x-telltale-seams": [
+            "self",
+            "agent"
+          ]
         },
         "endpoints": {
           "description": "Routes to connections that authenticate the requests they forward",
@@ -3192,7 +3299,8 @@
             "proxy"
           ]
         }
-      }
+      },
+      "type": "object"
     },
     "columns": [
       {
@@ -8354,10 +8462,6 @@
                 "type": "string",
                 "x-hidden": true
               },
-              "minLevel": {
-                "type": "string",
-                "x-hidden": true
-              },
               "namespace": {
                 "title": "Namespace",
                 "type": "string",
@@ -8449,10 +8553,15 @@
                 "additionalProperties": {
                   "type": "string"
                 },
+                "description": "Set logger levels for the duration of the capture.",
+                "format": "telltale-log-levels",
+                "title": "Temporary log levels",
                 "type": "object",
                 "x-hidden": true
               },
               "minLevel": {
+                "description": "Record logs at this severity or higher.",
+                "title": "Minimum level",
                 "type": "string",
                 "x-hidden": true
               },
@@ -8636,7 +8745,9 @@
                 }
               },
               "minLevel": {
-                "type": "string"
+                "type": "string",
+                "title": "Minimum level",
+                "description": "Record logs at this severity or higher."
               },
               "query": {
                 "type": "string",
@@ -8655,6 +8766,45 @@
               "backend",
               "connection"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "levels": {
+                "minProperties": 1
+              },
+              "target": {
+                "properties": {
+                  "seam": {
+                    "enum": [
+                      "agent"
+                    ]
+                  }
+                },
+                "required": [
+                  "seam"
+                ]
+              }
+            },
+            "required": [
+              "target",
+              "levels"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "properties": {
+                  "allowMutation": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "allowMutation"
+                ]
+              }
+            }
           }
         },
         {
@@ -10206,16 +10356,29 @@
           ]
         },
         "levels": {
-          "type": "object",
           "additionalProperties": {
             "type": "string"
-          }
+          },
+          "description": "Set logger levels for the duration of the capture.",
+          "format": "telltale-log-levels",
+          "title": "Temporary log levels",
+          "type": "object",
+          "x-col-span": "full",
+          "x-telltale-log-level-options": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ],
+          "x-telltale-requires-mutation": true
         },
         "match": {
           "type": "string"
         },
         "minLevel": {
-          "type": "string"
+          "type": "string",
+          "title": "Minimum level",
+          "description": "Record logs at this severity or higher."
         },
         "namespace": {
           "title": "Namespace",
@@ -11747,7 +11910,7 @@
       {
         "name": "levels",
         "type": "stringSlice",
-        "description": " (key=value pairs)",
+        "description": "Set logger levels for the duration of the capture. (key=value pairs)",
         "default": "[]",
         "required": false
       },
@@ -11803,7 +11966,7 @@
       {
         "name": "min-level",
         "type": "string",
-        "description": "",
+        "description": "Record logs at this severity or higher.",
         "default": "",
         "required": false
       },
@@ -12720,25 +12883,24 @@
           "description": "Label the statements are recorded under",
           "title": "Connection label",
           "type": "string",
-          "x-clicky-lookup": {
-            "filter": "connection",
-            "searchParam": "__lookup_q",
-            "url": "/api/v1/connection"
-          },
           "x-telltale-seams": [
             "proxy"
           ]
         },
         "connections": {
-          "type": "array",
-          "title": "Connections",
-          "description": "Connections to observe; left out: self in telltale and every connection (* and self) of an attached process",
+          "description": "Enter connection names used by the observed application to limit SQL capture. Leave blank for all connections on a Go agent or for Telltale's own database when tracing Telltale. Use * to capture all JVM connections.",
           "items": {
             "type": "string"
-          }
+          },
+          "title": "Connection name filter",
+          "type": "array",
+          "x-telltale-seams": [
+            "self",
+            "agent"
+          ]
         },
         "dsn": {
-          "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL",
+          "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads the named DSN variable or GAVEL_DB_DSN then DATABASE_URL",
           "title": "Upstream DSN",
           "type": "string",
           "x-telltale-seams": [
@@ -12785,6 +12947,7 @@
         "minDuration": {
           "type": "string",
           "title": "Minimum duration",
+          "format": "duration",
           "description": "Record statements that ran at least this long"
         },
         "params": {
@@ -12793,6 +12956,18 @@
           "type": "boolean",
           "x-telltale-seams": [
             "proxy"
+          ]
+        },
+        "tables": {
+          "description": "Keep statements that name any of these tables. Use unqualified names such as orders. Matching is case insensitive.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Tables",
+          "type": "array",
+          "x-telltale-seams": [
+            "self",
+            "agent"
           ]
         },
         "target": {
@@ -12839,6 +13014,28 @@
           "type": "object",
           "x-telltale-seams": [
             "proxy"
+          ]
+        },
+        "types": {
+          "description": "Keep statements of any selected type",
+          "items": {
+            "enum": [
+              "SELECT",
+              "INSERT",
+              "UPDATE",
+              "DELETE",
+              "MERGE",
+              "EXEC",
+              "DDL",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          "title": "Statement types",
+          "type": "array",
+          "x-telltale-seams": [
+            "self",
+            "agent"
           ]
         }
       }
@@ -13026,7 +13223,7 @@
       {
         "name": "connections",
         "type": "stringSlice",
-        "description": "Connections to observe; left out: self in telltale and every connection (* and self) of an attached process",
+        "description": "Enter connection names used by the observed application to limit SQL capture. Leave blank for all connections on a Go agent or for Telltale's own database when tracing Telltale. Use * to capture all JVM connections.",
         "default": "[]",
         "required": false
       },
@@ -13047,7 +13244,7 @@
       {
         "name": "dsn",
         "type": "string",
-        "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL",
+        "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads the named DSN variable or GAVEL_DB_DSN then DATABASE_URL",
         "default": "",
         "required": false
       },
@@ -13255,6 +13452,13 @@
         "required": false
       },
       {
+        "name": "tables",
+        "type": "stringSlice",
+        "description": "Keep statements that name any of these tables. Use unqualified names such as orders. Matching is case insensitive.",
+        "default": "[]",
+        "required": false
+      },
+      {
         "name": "timings",
         "type": "string",
         "description": "Report the command's timings (wall, process and subprocess CPU, peak RSS, block IO, and git/SQL/cache counters): a bare --timings prints a Server-Timing line to stderr, --timings=\u003cpath\u003e writes JSON",
@@ -13273,6 +13477,13 @@
         "type": "bool",
         "description": "Follow records in an interactive terminal",
         "default": "false",
+        "required": false
+      },
+      {
+        "name": "types",
+        "type": "stringSlice",
+        "description": "Keep statements of any selected type",
+        "default": "[]",
         "required": false
       },
       {
@@ -17408,25 +17619,24 @@
           "description": "Label the statements are recorded under",
           "title": "Connection label",
           "type": "string",
-          "x-clicky-lookup": {
-            "filter": "connection",
-            "searchParam": "__lookup_q",
-            "url": "/api/v1/connection"
-          },
           "x-telltale-seams": [
             "proxy"
           ]
         },
         "connections": {
-          "type": "array",
-          "title": "Connections",
-          "description": "Connections to observe; left out: self in telltale and every connection (* and self) of an attached process",
+          "description": "Enter connection names used by the observed application to limit SQL capture. Leave blank for all connections on a Go agent or for Telltale's own database when tracing Telltale. Use * to capture all JVM connections.",
           "items": {
             "type": "string"
-          }
+          },
+          "title": "Connection name filter",
+          "type": "array",
+          "x-telltale-seams": [
+            "self",
+            "agent"
+          ]
         },
         "dsn": {
-          "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL",
+          "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads the named DSN variable or GAVEL_DB_DSN then DATABASE_URL",
           "title": "Upstream DSN",
           "type": "string",
           "x-telltale-seams": [
@@ -17473,6 +17683,7 @@
         "minDuration": {
           "type": "string",
           "title": "Minimum duration",
+          "format": "duration",
           "description": "Record statements that ran at least this long"
         },
         "params": {
@@ -17481,6 +17692,18 @@
           "type": "boolean",
           "x-telltale-seams": [
             "proxy"
+          ]
+        },
+        "tables": {
+          "description": "Keep statements that name any of these tables. Use unqualified names such as orders. Matching is case insensitive.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Tables",
+          "type": "array",
+          "x-telltale-seams": [
+            "self",
+            "agent"
           ]
         },
         "target": {
@@ -17531,6 +17754,28 @@
             "self",
             "agent",
             "proxy"
+          ]
+        },
+        "types": {
+          "description": "Keep statements of any selected type",
+          "items": {
+            "enum": [
+              "SELECT",
+              "INSERT",
+              "UPDATE",
+              "DELETE",
+              "MERGE",
+              "EXEC",
+              "DDL",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          "title": "Statement types",
+          "type": "array",
+          "x-telltale-seams": [
+            "self",
+            "agent"
           ]
         }
       }
@@ -17732,7 +17977,7 @@
       {
         "name": "connections",
         "type": "stringSlice",
-        "description": "Connections to observe; left out: self in telltale and every connection (* and self) of an attached process",
+        "description": "Enter connection names used by the observed application to limit SQL capture. Leave blank for all connections on a Go agent or for Telltale's own database when tracing Telltale. Use * to capture all JVM connections.",
         "default": "[]",
         "required": false
       },
@@ -17753,7 +17998,7 @@
       {
         "name": "dsn",
         "type": "string",
-        "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads GAVEL_DB_DSN then DATABASE_URL",
+        "description": "The postgres:// URL to proxy with $VAR references expanded; empty reads the named DSN variable or GAVEL_DB_DSN then DATABASE_URL",
         "default": "",
         "required": false
       },
@@ -17968,6 +18213,13 @@
         "required": false
       },
       {
+        "name": "tables",
+        "type": "stringSlice",
+        "description": "Keep statements that name any of these tables. Use unqualified names such as orders. Matching is case insensitive.",
+        "default": "[]",
+        "required": false
+      },
+      {
         "name": "timings",
         "type": "string",
         "description": "Report the command's timings (wall, process and subprocess CPU, peak RSS, block IO, and git/SQL/cache counters): a bare --timings prints a Server-Timing line to stderr, --timings=\u003cpath\u003e writes JSON",
@@ -17986,6 +18238,13 @@
         "type": "bool",
         "description": "Follow records in an interactive terminal",
         "default": "false",
+        "required": false
+      },
+      {
+        "name": "types",
+        "type": "stringSlice",
+        "description": "Keep statements of any selected type",
+        "default": "[]",
         "required": false
       },
       {
