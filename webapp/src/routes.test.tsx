@@ -61,7 +61,7 @@ function serve() {
     if (url === "/health") return Promise.resolve(json({ status: "healthy", version: "test" }));
     if (url === "/api/otel/form") return Promise.resolve(json({ schema: {}, defaults: { source: "records", lookback: "1h", limit: 100, minSpans: 2 } }));
     if (url === "/api/otel/sources") return Promise.resolve(json([{ id: "records", name: "Recorded traces", type: "records" }]));
-    if (url.startsWith("/api/otel?")) return Promise.resolve(json({ traces: [], total: 0, services: [], rootOperations: [], attributes: [] }));
+    if (url.startsWith("/api/otel?")) return Promise.resolve(json({ traces: [], total: 0 }));
     if (url === "/api/traces/definitions") return Promise.resolve(json([]));
     if (url.startsWith("/api/traces")) return Promise.resolve(json({ runs: [] }));
     return Promise.resolve(new Response("", { status: 404 }));

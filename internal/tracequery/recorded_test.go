@@ -61,6 +61,28 @@ var _ = Describe("recorded trace search", func() {
 		Expect(detail.Spans).To(HaveLen(2))
 		Expect(detail.Spans[1].Attributes).To(HaveKeyWithValue("order.id", "example"))
 	})
+	It("holds every filter to one span, takes others for another span, and offers what the spans have", func() {
+		ctx := context.Background()
+		dir := GinkgoT().TempDir()
+		at := time.Now().UTC().Add(-time.Minute)
+		writeRun(ctx, dir, "run-a", "a-spans", at, []sdk.Span{
+			recordedSpan(sdk.Span{TraceID: "trace-a", SpanID: "root", Service: "store", Operation: "checkout", StartedAt: at, DurationMs: 100, Status: "ok"}),
+			recordedSpan(sdk.Span{TraceID: "trace-a", SpanID: "child", ParentID: "root", Service: "payments", Operation: "charge", StartedAt: at, DurationMs: 40, Status: "error"}),
+		})
+		service := Service{DataDir: dir}
+		request := Request{Source: "records", Lookback: "1h", Operations: Modes{"checkout": Include}, Statuses: Modes{"error": Include}}
+		apart, err := service.Search(ctx, request)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(apart.Total).To(BeZero(), "the span that failed is another one")
+		request.Statuses, request.And = nil, []SpanFilter{{Statuses: Modes{"error": Include}}}
+		together, err := service.Search(ctx, request)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(together.Traces).To(HaveExactElements(HaveField("TraceID", "trace-a")))
+
+		offered, err := service.Lookup(ctx, request, Lookup{Filter: "operations"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(offered.Filters["operations"].Options).To(And(HaveLen(2), HaveKey("checkout"), HaveKey("charge")))
+	})
 	It("pushes the window down as fixed-width UTC bounds and names a bound that is not RFC 3339", func() {
 		query, err := windowView(Request{From: "2026-10-05T11:00:00+02:00", Until: "2026-10-05T10:00:00.5Z"}, spans.WindowTraceIDsView)
 		Expect(err).NotTo(HaveOccurred())

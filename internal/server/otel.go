@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -30,7 +29,7 @@ func otelHandler(service tracequery.Service) http.Handler {
 		connectionResponse(w, map[string]any{"schema": rpc.SchemaForStruct(tracequery.Request{}), "defaults": tracequery.Request{Source: "records", Lookback: "1h", Limit: 100, MinSpans: 2}}, nil, 200)
 	})
 	serve := func(w http.ResponseWriter, r *http.Request) {
-		request, err := traceRequest(r)
+		request, lookup, err := traceRequest(r)
 		if err != nil {
 			http.Error(w, err.Error(), 400)
 			return
@@ -48,59 +47,60 @@ func otelHandler(service tracequery.Service) http.Handler {
 				return
 			}
 			connectionResponse(w, detail, nil, 200)
-		} else {
-			result, err := service.Search(ctx, request)
-			if err != nil {
-				http.Error(w, err.Error(), 400)
-				return
-			}
-			connectionResponse(w, result, nil, 200)
+			return
 		}
+		var result any
+		if lookup != nil {
+			result, err = service.Lookup(ctx, request, *lookup)
+		} else {
+			result, err = service.Search(ctx, request)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		connectionResponse(w, result, nil, 200)
 	}
 	mux.HandleFunc("GET "+otelPath, serve)
 	mux.HandleFunc("GET "+otelPath+"/trace/{id}", serve)
 	return mux
 }
 
-func traceRequest(r *http.Request) (tracequery.Request, error) {
+// traceLookup takes what asks for a filter's values out of a search's parameters.
+func traceLookup(values url.Values) (*tracequery.Lookup, error) {
+	asked := values.Get("__lookup")
+	lookup := &tracequery.Lookup{Filter: values.Get("__lookup_filter"), Query: values.Get("__lookup_q")}
+	group := values.Get("__group")
+	for _, name := range []string{"__lookup", "__lookup_filter", "__lookup_q", "__group"} {
+		values.Del(name)
+	}
+	if asked == "" {
+		return nil, nil
+	}
+	if asked != "filters" {
+		return nil, fmt.Errorf("__lookup must be filters, not %q", asked)
+	}
+	if group != "" {
+		var err error
+		if lookup.Group, err = strconv.Atoi(group); err != nil {
+			return nil, fmt.Errorf("__group: %w", err)
+		}
+	}
+	return lookup, nil
+}
+
+func traceRequest(r *http.Request) (tracequery.Request, *tracequery.Lookup, error) {
 	values, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return tracequery.Request{}, err
+		return tracequery.Request{}, nil, err
 	}
-	schema := rpc.SchemaForStruct(tracequery.Request{})
-	body := map[string]any{}
-	for key, values := range values {
-		property, ok := schema.Properties[key]
-		if !ok || len(values) != 1 {
-			return tracequery.Request{}, fmt.Errorf("unknown or repeated trace parameter %q", key)
-		}
-		switch property.Type {
-		case "integer":
-			value, err := strconv.Atoi(values[0])
-			if err != nil {
-				return tracequery.Request{}, fmt.Errorf("%s must be an integer", key)
-			}
-			body[key] = value
-		case "object":
-			var value map[string]string
-			if err := json.Unmarshal([]byte(values[0]), &value); err != nil {
-				return tracequery.Request{}, fmt.Errorf("%s must be a JSON object of string values", key)
-			}
-			body[key] = value
-		default:
-			body[key] = values[0]
-		}
-	}
-	data, err := json.Marshal(body)
+	lookup, err := traceLookup(values)
 	if err != nil {
-		return tracequery.Request{}, err
+		return tracequery.Request{}, nil, err
 	}
-	var request tracequery.Request
-	if err := json.Unmarshal(data, &request); err != nil {
-		return request, err
+	request, err := tracequery.ParseRequest(values)
+	if err == nil && request.Source == "" {
+		err = errors.New("source is required")
 	}
-	if request.Source == "" {
-		return request, fmt.Errorf("source is required")
-	}
-	return request, nil
+	return request, lookup, err
 }
