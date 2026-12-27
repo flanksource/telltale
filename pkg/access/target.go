@@ -1,6 +1,8 @@
 package access
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"path"
@@ -208,14 +210,82 @@ type AWS struct {
 	SessionPolicy string `json:"sessionPolicy,omitempty" clicky:"title=Session policy,desc=IAM policy as JSON that limits the session further"`
 }
 
-var roleARN = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/[\w+=,.@/-]+$`)
+var (
+	roleARN    = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/[\w+=,.@/-]+$`)
+	regionName = regexp.MustCompile(`^[a-z]+(-[a-z]+)+-[0-9]+$`)
+)
 
 func (a *AWS) validate() error {
-	errs := []error{blank("region", a.Region)}
+	var errs []error
 	if !roleARN.MatchString(a.Role) {
 		errs = append(errs, fmt.Errorf("role %q is not the ARN of an IAM role", a.Role))
 	}
-	return errors.Join(append(errs, isJSON("sessionPolicy", a.SessionPolicy))...)
+	return errors.Join(append(errs, a.Assumable())...)
+}
+
+// Assumable refuses a role that no session can be made of: its region is part of
+// the address that is asked for one.
+func (a *AWS) Assumable() error {
+	var errs []error
+	if err := blank("region", a.Region); err != nil {
+		errs = append(errs, err)
+	} else if !regionName.MatchString(a.Region) {
+		errs = append(errs, fmt.Errorf("region %q is not one of AWS, such as eu-west-1", a.Region))
+	}
+	if a.SessionPolicy != "" {
+		_, _, err := a.Session()
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// Session is the session policy, and the statements in it.
+func (a *AWS) Session() (document map[string]jsontext.Value, statements []jsontext.Value, err error) {
+	written := jsontext.Value(a.SessionPolicy)
+	if !written.IsValid() {
+		return nil, nil, errors.New("sessionPolicy is not JSON")
+	}
+	if err := json.Unmarshal(written, &document); err != nil || document == nil {
+		return nil, nil, errors.New("sessionPolicy must be an object")
+	}
+	switch statement := document["Statement"]; statement.Kind() {
+	case '[':
+		if err := json.Unmarshal(statement, &statements); err != nil {
+			return nil, nil, fmt.Errorf("sessionPolicy: %w", err)
+		}
+	case '{':
+		statements = []jsontext.Value{statement}
+	}
+	if len(statements) == 0 {
+		return nil, nil, errors.New("sessionPolicy has no Statement")
+	}
+	for i, statement := range statements {
+		if err := checkStatement(statement); err != nil {
+			return nil, nil, fmt.Errorf("sessionPolicy: Statement[%d] %w", i, err)
+		}
+	}
+	return document, statements, nil
+}
+
+// checkStatement refuses what AWS would, once somebody has their grant.
+func checkStatement(text jsontext.Value) error {
+	var statement map[string]jsontext.Value
+	if err := json.Unmarshal(text, &statement); err != nil || statement == nil {
+		return errors.New("must be an object")
+	}
+	var effect string
+	if err := json.Unmarshal(statement["Effect"], &effect); err != nil || effect != "Allow" && effect != "Deny" {
+		return errors.New("is not usable: its Effect must be Allow or Deny")
+	}
+	for _, name := range []string{"Action", "Resource"} {
+		if count(statement[name] != nil, statement["Not"+name] != nil) != 1 {
+			return fmt.Errorf("is not usable: it needs either %s or Not%s", name, name)
+		}
+	}
+	if statement["Principal"] != nil || statement["NotPrincipal"] != nil {
+		return errors.New("is not usable: a session policy cannot have a Principal")
+	}
+	return nil
 }
 
 func (a *AWS) access() []Access { return anyAccess }

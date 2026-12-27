@@ -47,6 +47,17 @@ CREATE TABLE IF NOT EXISTS access_events (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS access_events_grant ON access_events (grant_id);
 
+-- Who ended all that a person or a device had, sign-ins too. Each grant that it ended has a row in access_events as well.
+CREATE TABLE IF NOT EXISTS access_revocations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  person TEXT NOT NULL,
+  device TEXT NOT NULL,
+  CHECK (person <> '' OR device <> '')
+) STRICT;
+
 -- A trigger is part of the statement that sets it off, so a change that cannot be recorded does not happen. D1 has no
 -- transactions that a program could use for that.
 CREATE TRIGGER IF NOT EXISTS access_grants_requested AFTER INSERT ON access_grants BEGIN
@@ -65,6 +76,13 @@ CREATE TRIGGER IF NOT EXISTS access_events_fixed BEFORE UPDATE ON access_events 
 END;
 CREATE TRIGGER IF NOT EXISTS access_events_kept BEFORE DELETE ON access_events BEGIN
   SELECT RAISE(ABORT, 'access_events is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS access_revocations_fixed BEFORE UPDATE ON access_revocations BEGIN
+  SELECT RAISE(ABORT, 'access_revocations is append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS access_revocations_kept BEFORE DELETE ON access_revocations BEGIN
+  SELECT RAISE(ABORT, 'access_revocations is append-only');
 END;
 
 -- Proofs that a device has used, until they are too old to be used again.

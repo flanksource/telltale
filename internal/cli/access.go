@@ -12,8 +12,8 @@ import (
 )
 
 // newAccessCommand is `access policies validate|explain|crd` over AccessPolicy
-// files.
-func newAccessCommand() *cobra.Command {
+// files, and what a person does with the broker that they sign in to.
+func newAccessCommand(signIn accessSignIn) *cobra.Command {
 	policies := &cobra.Command{Use: "policies", Short: "Check and explain access policies"}
 	policies.AddCommand(
 		&cobra.Command{
@@ -58,6 +58,7 @@ func newAccessCommand() *cobra.Command {
 	)
 	root := &cobra.Command{Use: "access", Short: "Time-limited access to clouds, clusters and APIs"}
 	root.AddCommand(policies)
+	root.AddCommand(signIn.commands()...)
 	return root
 }
 
@@ -66,10 +67,11 @@ func loadAccessPolicies(path string) ([]access.AccessPolicy, error) {
 	if err != nil {
 		return nil, err
 	}
+	errs := []error{access.Validate(loaded)}
 	for i := range loaded {
-		if err := errors.Join(loaded[i].Validate(), loaded[i].CheckTransforms(transform.Check)); err != nil {
-			return nil, fmt.Errorf("access policy %s: %w", loaded[i].Name, err)
+		if err := loaded[i].CheckTransforms(transform.Check); err != nil {
+			errs = append(errs, fmt.Errorf("access policy %s: %w", loaded[i].Name, err))
 		}
 	}
-	return loaded, nil
+	return loaded, errors.Join(errs...)
 }

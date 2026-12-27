@@ -49,7 +49,7 @@ var sample = map[string]struct {
 	"github.app":         {`github: {app: {credential: a, repositories: [b], permissions: {contents: read}}}`, all},
 	"github.team":        {`github: {team: {org: a, team: b}}`, nil},
 	"github.orgRole":     {`github: {orgRole: {org: a, role: admin}}`, nil},
-	"aws":                {`aws: {role: "arn:aws:iam::123456789012:role/a", region: b}`, all},
+	"aws":                {`aws: {role: "arn:aws:iam::123456789012:role/a", region: eu-west-1}`, all},
 	"gcp":                {`gcp: {project: example, roles: [roles/container.admin]}`, nil},
 	"gcp.serviceAccount": {`gcp: {serviceAccount: {email: a@b.iam.gserviceaccount.com, scopes: ["https://a.example/b"]}}`, all},
 	"kubernetes":         {`kubernetes: {cluster: a, clusterRole: view}`, []access.Access{access.LocalProxy, access.Install, access.InstallAuto}},
@@ -102,6 +102,43 @@ var _ = Describe("an access policy", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(loaded).To(HaveExactElements(HaveField("Name", "aws"), HaveField("Name", "github")))
 	})
+
+	It("tells apart policies and roles by name alone, whatever file they are in", func() {
+		named := func(policy string, roles ...string) access.AccessPolicy {
+			named := access.AccessPolicy{}
+			named.Name = policy
+			for _, role := range roles {
+				named.Spec.Roles = append(named.Spec.Roles, access.Role{Name: role})
+			}
+			return named
+		}
+		Expect(access.CheckNames([]access.AccessPolicy{named("a", "read", "admin"), named("b", "logs")})).To(Succeed())
+		Expect(access.CheckNames([]access.AccessPolicy{named("a", "admin"), named("b", "logs"), named("c", "admin")})).To(MatchError(`role "admin" is in the policies a and c: a credential says only the name of its role`))
+		Expect(access.CheckNames([]access.AccessPolicy{named("a", "read"), named("a", "logs")})).To(MatchError(`two policies are named "a"`))
+	})
+
+	DescribeTable("takes no AWS role that no session could be made of", func(field, value, why string) {
+		aws := map[string]string{"region": "eu-west-1", "sessionPolicy": `{"Statement":{"Effect":"Allow","NotAction":["iam:*"],"Resource":"*"}}`}
+		role := func() *access.AccessPolicy {
+			return decode(one(fmt.Sprintf(`aws: {role: "arn:aws:iam::123456789012:role/a", region: %q, sessionPolicy: %q}, approval: self, maxDuration: 1h, access: [install]`, aws["region"], aws["sessionPolicy"]), ""))
+		}
+		Expect(role().Validate()).To(Succeed())
+		aws[field] = value
+		Expect(role().Validate()).To(MatchError(ContainSubstring(why)))
+	},
+		Entry("a region that is another host", "region", "evil.example.com/x", `region "evil.example.com/x" is not one of AWS`),
+		Entry("a zone", "region", "eu-west-1a", "is not one of AWS"),
+		Entry("a policy that is not JSON", "sessionPolicy", `{`, "sessionPolicy is not JSON"),
+		Entry("a list", "sessionPolicy", `[]`, "sessionPolicy must be an object"),
+		Entry("null", "sessionPolicy", `null`, "sessionPolicy must be an object"),
+		Entry("no statement", "sessionPolicy", `{"Version":"2012-10-17"}`, "sessionPolicy has no Statement"),
+		Entry("an empty list of them", "sessionPolicy", `{"Statement":[]}`, "sessionPolicy has no Statement"),
+		Entry("a statement that is text", "sessionPolicy", `{"Statement":["Allow"]}`, "Statement[0] must be an object"),
+		Entry("no effect", "sessionPolicy", `{"Statement":{"Action":"*","Resource":"*"}}`, "Effect must be Allow or Deny"),
+		Entry("no action", "sessionPolicy", `{"Statement":[{"Effect":"Allow","Resource":"*"}]}`, "needs either Action or NotAction"),
+		Entry("no resource", "sessionPolicy", `{"Statement":[{"Effect":"Allow","Action":"*"}]}`, "needs either Resource or NotResource"),
+		Entry("a principal, which only the policy of a resource has", "sessionPolicy", `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"*","Resource":"*"}]}`, "Principal"),
+	)
 
 	It("combines each target with each approval and access that it can have, and no other", func() {
 		for name, target := range sample {

@@ -1,7 +1,6 @@
 package access
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -152,13 +151,6 @@ func knownAction(action, only string) error {
 	}
 	if only != "" && prefix != only {
 		return fmt.Errorf("action %q never happens in a role on %s", action, only)
-	}
-	return nil
-}
-
-func isJSON(field, value string) error {
-	if value != "" && !json.Valid([]byte(value)) {
-		return fmt.Errorf("%s is not JSON", field)
 	}
 	return nil
 }

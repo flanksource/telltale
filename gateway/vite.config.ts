@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { defineConfig, type Plugin } from "vite";
 
 // Each mode is a Worker. Its program and policy stay imports: a deployment supplies both beside the script.
-const workers: Record<string, string> = { gateway: "src/worker.mjs", mcp: "src/mcp.mjs", transform: "src/transform.mjs", onepassword: "src/onepassword.mjs" };
+const workers: Record<string, string> = { gateway: "src/worker.mjs", mcp: "src/mcp.mjs", access: "src/access.mjs", transform: "src/transform.mjs", onepassword: "src/onepassword.mjs" };
 
 // 1Password publishes its library for Node, which reads its program from a file. A Worker may only import one. The
 // rest of what it takes from Node is the name of the system, and a way to the desktop app that is never used here.
@@ -42,7 +42,7 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       makeAbsoluteExternalsRelative: false,
       output: { banner: mode === "onepassword" ? licence : "" },
-      external: ["./gateway.wasm", "./mcp.wasm", "./transform.wasm", "./onepassword.wasm", "./policy.cedar", "cloudflare:workers"],
+      external: ["./gateway.wasm", "./mcp.wasm", "./access.wasm", "./policies.yaml", "./transform.wasm", "./onepassword.wasm", "./policy.cedar", "cloudflare:workers"],
     },
   },
 }));

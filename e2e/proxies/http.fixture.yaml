@@ -1,0 +1,94 @@
+kind: Fixture
+name: A proxy that records HTTP
+# docs/proxies/http.md, with the real program and curl. Run after make build:
+#   gavel fixtures e2e/proxies/http.fixture.yaml
+defaults:
+  timeout: 1m
+steps:
+  - id: outside
+    kind: services
+    timeout: 6m
+    services:
+      upstreams:
+        cwd: ../..
+        exec: exec go run ./e2e/proxies --listen 127.0.0.1:{{.port}}
+        ready: {http: 'http://127.0.0.1:{{.port}}/'}
+        wait: {timeout: 5m}
+
+  - id: world
+    exec: curl
+    args: [-sSf, '{{.steps.outside.upstreams.url}}']
+    export:
+      DIR: '{{.outputs.json.dir}}'
+      TELLTALE: '{{.outputs.json.telltale}}'
+      ORDERS: '{{.outputs.json.urls.orders}}'
+
+  # By default the proxy sees where a command connects, and nothing of what it says.
+  - id: connects
+    exec: $TELLTALE
+    args: [run, http_proxy, --data-dir, $DIR/connect, --, curl, -K, curl.conf, --cacert, $DIR/upstream-ca.pem, -H, 'Authorization: Bearer mine', $ORDERS/v1/orders]
+    cel: stdout.contains('"credential":"own"')
+
+  - id: recordsTheConnection
+    exec: $TELLTALE
+    args: [records, http_proxy, --all, --json, --data-dir, $DIR/connect]
+    cel: size(json) == 1 && json[0].method == "CONNECT" && json[0].url == env.ORDERS && !stdout.contains("/v1/orders")
+
+  - id: decrypts
+    exec: $TELLTALE
+    args: [run, http_proxy, --mode, mitm, --upstream-ca, $DIR/upstream-ca.pem, --redact, X-Tenant, --data-dir, $DIR/mitm, --,
+      curl, -K, curl.conf, -H, 'Authorization: Bearer blank-this', -H, 'X-Tenant: and-this', --json, '{"order":7}', $ORDERS/v1/orders]
+    cel: stdout.contains('"credential":"own"') && stdout.contains('"x-tenant":"and-this"')
+
+  - id: recordsTheRequest
+    exec: $TELLTALE
+    args: [records, http_proxy, --all, --json, --data-dir, $DIR/mitm]
+    cel: size(json) == 1 && json[0].method == "POST" && json[0].url == env.ORDERS + "/v1/orders" && json[0].status == 200
+
+  - id: blanksCredentialHeaders
+    eval: |
+      let blanked = {}
+      for header in recordsTheRequest.json[0].request.headers {
+        if header.name in ["Authorization", "X-Tenant"] {
+          blanked[header.name] = !header.value.contains("this") && header.value.endsWith("****")
+        }
+      }
+      return blanked
+    cel: 'value == {"Authorization": true, "X-Tenant": true}'
+
+  # Limits are on what is recorded. Everything still goes through.
+  - id: passesWhatItDoesNotRecord
+    exec: $TELLTALE
+    args: [run, http_proxy, --mode, mitm, --upstream-ca, $DIR/upstream-ca.pem, --paths, '/v1/*', --bodies, '0', --data-dir, $DIR/limits, --,
+      curl, -K, curl.conf, --json, '{"marker":"unkept"}', $ORDERS/v1/wanted, $ORDERS/other/unwanted]
+    cel: stdout.contains('"path":"/v1/wanted"') && stdout.contains('"path":"/other/unwanted"')
+
+  - id: limitsWhatItRecords
+    exec: $TELLTALE
+    args: [records, http_proxy, --all, --json, --data-dir, $DIR/limits]
+    cel: json.map(r, r.url) == [env.ORDERS + "/v1/wanted"] && !stdout.contains("unkept")
+
+  - id: changesRequests
+    exec: $TELLTALE
+    args: [run, http_proxy, --mode, mitm, --upstream-ca, $DIR/upstream-ca.pem, --data-dir, $DIR/transforms,
+      --transform-request, 'request.merge({"headers": request.headers.merge({"x-team": "platform"})})', --,
+      curl, -K, curl.conf, $ORDERS/v1/orders]
+    cel: stdout.contains('"x-team":"platform"')
+
+  # An upstream that the proxy cannot verify is not talked to.
+  - id: verifiesTheUpstream
+    exec: $TELLTALE
+    args: [run, http_proxy, --mode, mitm, --data-dir, $DIR/unverified, --, curl, -K, curl.conf, $ORDERS/never]
+    cel: stdout.contains("http proxy:")
+
+  - id: sentNothingToIt
+    exec: curl
+    args: [-sSf, '{{.steps.outside.upstreams.url}}/requests']
+    cel: json.map(r, r.path) == ["/v1/orders", "/v1/orders", "/v1/wanted", "/other/unwanted", "/v1/orders"]
+
+  # curl exits with 2 for an option that it does not have.
+  - id: passesOnTheExitCode
+    exec: $TELLTALE
+    args: [run, http_proxy, --data-dir, $DIR/failing, --, curl, --no-such-option]
+    exitCode: 1
+    cel: stderr.contains("exited with code 2")

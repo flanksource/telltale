@@ -4,9 +4,11 @@ Access Proxy gives people, AI agents and CI jobs access for a limited time. They
 
 ```sh
 telltale access login
-telltale access request inspect-orders --duration 20m --reason "Trace order 1042"
-kubectl logs deployment/checkout -n orders
+telltale access request inspect-orders --access install --duration 20m --reason "Trace order 1042"
+telltale access exec inspect-orders -- kubectl logs deployment/checkout -n orders
 ```
+
+So far, this works for AWS and Kubernetes with the access `install`, for roles that need nobody else and no second factor. The guides describe the whole design, and [what works today](/access-proxy/concepts#what-works-today) says which parts are not available yet.
 
 An `AccessPolicy` says who can ask for a role, who has to approve it and how the access reaches their tools. Start with [setup](/access-proxy/setup) to use a role, or [concepts](/access-proxy/concepts) to see how the parts fit together.
 

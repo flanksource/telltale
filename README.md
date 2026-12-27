@@ -280,9 +280,11 @@ Give people, AI agents and CI jobs access to GitHub, clouds, clusters and APIs f
 
 ```sh
 telltale access login
-telltale access request inspect-orders --duration 20m --reason "Trace order 1042"
-kubectl logs deployment/checkout -n orders
+telltale access request inspect-orders --access install --duration 20m --reason "Trace order 1042"
+telltale access exec inspect-orders -- kubectl logs deployment/checkout -n orders
 ```
+
+So far, one command at a time gets a credential for AWS or Kubernetes. The proxies and passkeys are not available yet: see [what works today](docs/access-proxy/concepts.md#what-works-today).
 
 An [AccessPolicy](docs/access-policies.md) says who can ask for a role, who approves it and how tools get access. See the [Access Proxy guide](docs/access-proxy/index.md), [field reference](docs/access-proxy/reference.md) and [Cedar and CEL reference](docs/access-proxy/rules.md).
 
@@ -393,6 +395,10 @@ The other Go packages are importable too:
 | `pkg/access` | [AccessPolicy](docs/access-policies.md) validation, role summaries and grant decisions |
 | `pkg/access/broker` | Grants of those roles: request, second factor, approval, renewal and revocation, with a record of each step, on SQLite or D1 |
 | `pkg/access/broker/api` | The broker over HTTP, and its Go client |
+| `cmd/access-worker`, `gateway` | The [Worker](gateway/ACCESS.md) that runs the broker and signs people in |
+| `pkg/access/session` | A person's sign-in to a broker on their device: its key and tokens, in the macOS keychain or a private file |
+| `pkg/access/delivery` | The credential that a grant opens its target with: AWS sessions and Kubernetes tokens |
+| `pkg/access/issuer` | Tokens for who holds a grant, signed as an OpenID Connect issuer that clouds and clusters trust |
 | `pkg/access/proof` | Proof that a request comes from the device that holds a key (DPoP) |
 | `pkg/vault`, `cmd/telltale-vault`, `clients/apple` | [Secrets that several organizations share](docs/vault.md) and use without seeing them: split between devices and cloud vaults, checked by observers and recorded in cosigned ledgers |
 | `pkg/proxy/{credproxy,kubeproxy,mcpproxy,proxylog}` | Credential-injecting egress proxy, Kubernetes and MCP reverse proxies, JSONL request log |
@@ -451,6 +457,8 @@ make test
 make clean
 ```
 
+`task e2e` runs the proxies of the built program from Gavel fixtures: [`e2e/proxies`](e2e/proxies) has one for credentials, recorded HTTP, PostgreSQL and Kubernetes. They need curl, `psql` and `kubectl`, and download PostgreSQL and a Kubernetes API server the first time.
+
 `make test` builds first, runs Ginkgo through Gavel, and runs Vitest unit and live API tests. The Go binary is written to `.bin/telltale`; frontend bundles go to `webapp/dist`. Both are ignored. `make binary` compiles existing assets without Node or pnpm. `VERSION=v0.0.1 make build` sets the binary version explicitly.
 
 Vite 8 uses Rolldown for bundling. The app keeps the React runtime in a shared chunk, loads each page through a dynamic import, and retains automatic dependency and CSS splitting. HTML is revalidated; hashed assets use immutable caching.
@@ -467,7 +475,7 @@ main:        A --- B --- C
 
 Versions start at `v0.0.1` and advance the patch version past stable versions already used by root or SDK tags. SDK module tags and the root tag point to the same release commit. Checksums are calculated from the tracked release tree before that commit is created, so the SDK tags can be pushed first and the root build can resolve them with `GOWORK=off` before the root tag is published. A retry reuses the release commit only when its parent matches the verified source and its changes are limited to assets and module files. Tags are never force-moved. Release preparation is covered by disposable Git-repository tests and is not a command to run in a developer checkout.
 
-Then every download is built and started on its own system, and the release is installed with `go install`. Only after all of that is the GitHub release published, with the CLI (`checksums.txt`) and the Cloudflare and MCP gateways (`SHA256SUMS`).
+Then every download is built and started on its own system, and the release is installed with `go install`. Only after all of that is the GitHub release published, with the CLI (`checksums.txt`) and the Cloudflare gateway, the MCP gateway and the access broker (`SHA256SUMS`).
 
 Go refuses to install a command whose `go.mod` has `replace` directives. Release preparation removes the SDK's, and fails on any other.
 

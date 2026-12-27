@@ -1,0 +1,110 @@
+kind: Fixture
+name: A proxy that records PostgreSQL
+# docs/proxies/postgres.md, with the real program, psql and a database. Run after make build:
+#   gavel fixtures e2e/proxies/postgres.fixture.yaml
+defaults:
+  timeout: 1m
+steps:
+  - id: outside
+    kind: services
+    timeout: 6m
+    services:
+      files:
+        cwd: ../..
+        exec: exec go run ./e2e/proxies --listen 127.0.0.1:{{.port}}
+        ready: {http: 'http://127.0.0.1:{{.port}}/'}
+        wait: {timeout: 5m}
+      orders:
+        deps: postgres
+        version: '17'
+        runtime: binary
+
+  - id: world
+    exec: curl
+    args: [-sSf, '{{.steps.outside.files.url}}']
+    export:
+      DIR: '{{.outputs.json.dir}}'
+      TELLTALE: '{{.outputs.json.telltale}}'
+
+  # psql finds the proxy with the PGHOST and PGPORT that telltale gives it.
+  - id: runs
+    exec: $TELLTALE
+    args: [run, pg_proxy, --dsn, $ORDERS_URL, --data-dir, $DIR/statements, --, psql, -XqAt, -v, ON_ERROR_STOP=1,
+      -c, CREATE TABLE orders (id int), -c, 'INSERT INTO orders SELECT generate_series(1, 7)', -c, SELECT count(*) FROM orders]
+    env: &login
+      PGUSER: '{{.steps.outside.orders.username}}'
+      PGPASSWORD: '{{.steps.outside.orders.password}}'
+      PGDATABASE: postgres
+    cel: stdout.startsWith("7\n")
+
+  - id: recordsStatements
+    exec: $TELLTALE
+    args: [records, pg_proxy, --all, --json, --data-dir, $DIR/statements]
+    cel: size(json) == 3
+
+  - id: countsRows
+    eval: |
+      let rows = {}
+      for record in recordsStatements.json {
+        rows[record.sql] = int(record.rows)
+      }
+      return rows
+    cel: >-
+      value["INSERT INTO orders SELECT generate_series(1, 7)"] == 7 && value["SELECT count(*) FROM orders"] == 1
+      && "CREATE TABLE orders (id int)" in value
+
+  - id: fails
+    exec: $TELLTALE
+    args: [run, pg_proxy, --dsn, $ORDERS_URL, --data-dir, $DIR/errors, --, psql, -XqAt, -c, SELECT * FROM missing]
+    env: *login
+    exitCode: 1
+    cel: stderr.contains('relation "missing" does not exist')
+
+  - id: recordsErrors
+    exec: $TELLTALE
+    args: [records, pg_proxy, --all, --json, --data-dir, $DIR/errors]
+    cel: size(json) == 1 && json[0].sql == "SELECT * FROM missing" && json[0].error.contains('relation "missing" does not exist')
+
+  # Values are data, and are recorded only when asked for.
+  - id: bindsAValue
+    exec: $TELLTALE
+    args: [run, pg_proxy, --dsn, $ORDERS_URL, --data-dir, $DIR/without, --, psql, -XqAt, -f, bind.sql]
+    env: *login
+    cel: stdout.startsWith("private-value\n")
+
+  - id: hidesValues
+    exec: $TELLTALE
+    args: [records, pg_proxy, --all, --json, --data-dir, $DIR/without]
+    cel: size(json) == 1 && json[0].sql.startsWith("SELECT $1::text") && !stdout.contains("private-value")
+
+  - id: bindsAValueToKeep
+    exec: $TELLTALE
+    args: [run, pg_proxy, --dsn, $ORDERS_URL, --params, --data-dir, $DIR/with, --, psql, -XqAt, -f, bind.sql]
+    env: *login
+    cel: stdout.startsWith("private-value\n")
+
+  - id: keepsValues
+    exec: $TELLTALE
+    args: [records, pg_proxy, --all, --json, --data-dir, $DIR/with]
+    cel: size(json) == 1 && stdout.contains("private-value")
+
+  - id: runsSlowly
+    exec: $TELLTALE
+    args: [run, pg_proxy, --dsn, $ORDERS_URL, --min-duration, 200ms, --data-dir, $DIR/slow, --, psql, -XqAt, -c, SELECT 1, -c, SELECT pg_sleep(0.3)]
+    env: *login
+
+  - id: recordsOnlySlowStatements
+    exec: $TELLTALE
+    args: [records, pg_proxy, --all, --json, --data-dir, $DIR/slow]
+    cel: json.map(r, r.sql) == ["SELECT pg_sleep(0.3)"]
+
+  - id: replacesAVariable
+    exec: $TELLTALE
+    args: [run, pg_proxy, --env, ORDERS_URL, --data-dir, $DIR/variable, --, printenv, ORDERS_URL]
+    cel: stdout.startsWith("postgres") && stdout.contains("@127.0.0.1:") && !stdout.contains(env.ORDERS_URL)
+
+  - id: refusesAnUnsetVariable
+    exec: $TELLTALE
+    args: [run, pg_proxy, --env, NOT_SET_URL, --data-dir, $DIR/unset, --, echo, the command ran]
+    exitCode: 1
+    cel: stderr.contains("$NOT_SET_URL is not set") && !stdout.contains("the command ran")

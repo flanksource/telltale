@@ -55,15 +55,21 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?, ?,
 	return err
 }
 
-// update makes a change, and says of how many grants. D1 may count the rows
-// that a trigger adds, so for one grant more than none means that it was made.
-func (b *Broker) update(ctx context.Context, c change) (int64, error) {
+// statement is the UPDATE of a change, and its values.
+func (b *Broker) statement(c change) (string, []any) {
 	set := "event = ?, event_at = ?, event_issuer = ?, event_subject = ?, event_rules = ?"
 	values := []any{c.event, b.Now().Unix(), c.by.Provider, c.by.Subject, strings.Join(c.rules, " ")}
 	if c.set != "" {
 		set += ", " + c.set
 	}
-	result, err := b.Database.ExecContext(ctx, `UPDATE access_grants SET `+set+` WHERE `+c.where, append(values, c.values...)...)
+	return `UPDATE access_grants SET ` + set + ` WHERE ` + c.where, append(values, c.values...)
+}
+
+// update makes a change, and says of how many grants. D1 may count the rows
+// that a trigger adds, so for one grant more than none means that it was made.
+func (b *Broker) update(ctx context.Context, c change) (int64, error) {
+	statement, values := b.statement(c)
+	result, err := b.Database.ExecContext(ctx, statement, values...)
 	if err != nil {
 		return 0, err
 	}
@@ -101,23 +107,42 @@ func (b *Broker) find(ctx context.Context, id string) (*Grant, error) {
 	return g, err
 }
 
+// Ready reads the tables.
+func (b *Broker) Ready(ctx context.Context) error {
+	for _, table := range []string{"access_grants", "access_events", "access_revocations", "access_proofs"} {
+		var rows int
+		if err := b.Database.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT 1 FROM "+table+" LIMIT 1)").Scan(&rows); err != nil {
+			return fmt.Errorf("the table %s: %w", table, err)
+		}
+	}
+	return nil
+}
+
 // Held are the open grants and requests of a caller, the newest first.
 func (b *Broker) Held(ctx context.Context, caller *identity.Caller) ([]Grant, error) {
-	rows, err := b.Database.QueryContext(ctx, `SELECT `+columns+` FROM access_grants
-WHERE issuer = ? AND subject = ? AND state IN (`+openStates+`) AND ends > ? ORDER BY created DESC, id`, caller.Provider, caller.Subject, b.Now().Unix())
+	return b.opened(ctx, `issuer = ? AND subject = ?`, caller.Provider, caller.Subject)
+}
+
+func (b *Broker) opened(ctx context.Context, where string, values ...any) ([]Grant, error) {
+	return b.read(ctx, `SELECT `+columns+` FROM access_grants WHERE `+where+` AND state IN (`+openStates+`) AND ends > ? ORDER BY created DESC, id`, append(values, b.Now().Unix())...)
+}
+
+// read is every grant that a statement gives the columns of.
+func (b *Broker) read(ctx context.Context, statement string, values ...any) ([]Grant, error) {
+	rows, err := b.Database.QueryContext(ctx, statement, values...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var held []Grant
+	var grants []Grant
 	for rows.Next() {
 		g, err := b.scan(rows)
 		if err != nil {
 			return nil, err
 		}
-		held = append(held, *g)
+		grants = append(grants, *g)
 	}
-	return held, rows.Err()
+	return grants, rows.Err()
 }
 
 // Event is one line of the record: who did what to a grant, and the ids of the

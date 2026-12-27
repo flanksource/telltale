@@ -1,0 +1,27 @@
+# What is in the cluster of kubernetes.fixture.yaml: the same pod in two namespaces.
+# A pod needs an account, which only a controller would create by itself.
+apiVersion: v1
+kind: Namespace
+metadata: {name: shop}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: default, namespace: shop}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: checkout, namespace: shop}
+spec: {containers: [{name: main, image: none}]}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: other}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: default, namespace: other}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: checkout, namespace: other}
+spec: {containers: [{name: main, image: none}]}

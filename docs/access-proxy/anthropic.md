@@ -30,6 +30,8 @@ Validation prints the policy. Compare these fields from the role summary.
 telltale access request writing-assistant --duration 45m --reason "Compare release notes for the staging release"
 ```
 
+This step is not available yet: `request` records the grant, or waits for a passkey, but nothing can be opened with it. See [what works today](/access-proxy/concepts#what-works-today).
+
 1. **Choose the key.** The writer's client sends its requests to the gateway, which adds the API key stored as `writing-key`. The policy contains only that name, and the key never reaches the laptop.
 2. **Choose a model.** The gateway refuses a model that the role does not list. The pattern `claude-sonnet-*` matches the illustrative ID `claude-sonnet-example`. It excludes `claude-haiku-example` and the bare name `claude-sonnet`, which lacks the trailing hyphen. These examples illustrate string matching, independent of model availability.
 3. **Pin one version.** To restrict the comparison to a single approved version, replace the glob with the exact ID from your account. Validate again. The role summary remains the same because model IDs only appear in the policy document.

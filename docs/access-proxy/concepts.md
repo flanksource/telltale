@@ -2,6 +2,8 @@
 
 Consider an engineer investigating a failed order. They need to read logs in two namespaces for 30 minutes. They sign in, ask for the role and keep using `kubectl`. They never hold a credential for the cluster.
 
+This page describes the whole design. Not all of it is available yet: see [what works today](#what-works-today).
+
 ## The parts
 
 ```text
@@ -25,6 +27,16 @@ CI job ── OIDC token ──────┤
 | Laptop agent | Runs the local proxy and keeps its credentials in memory, never on disk |
 
 The broker is an OpenID Connect issuer. AWS, Google Cloud and Kubernetes trust its signature, so it stores no cloud keys. Upstreams that need a stored secret, such as an AI service's API key, are reached only through a remote proxy.
+
+## What works today
+
+| | Available | Not available yet |
+| --- | --- | --- |
+| Approval | `auto` and `self` | `self-2fa`, `two-man` and emergencies. They need passkeys, the approval page and its notices. A request for such a role waits until it ends after 30 minutes |
+| Delivery | `install`, with `telltale access exec` and `telltale access env` | `remote-proxy`, `local-proxy`, `install-auto`, and changes to a person's own account. Such a grant is recorded, but opens nothing, and `telltale access request` warns of it |
+| Upstreams | AWS and Kubernetes | The others |
+
+The broker, its policies, the record of grants and revocation work as described here.
 
 ## From a caller to a request
 
@@ -54,7 +66,7 @@ Nothing falls back to a weaker mode.
 | The broker is down | No new grants. Live credentials end within their lifetime, and Google Cloud roles expire by themselves |
 | A gateway or the laptop agent is down | Requests fail |
 | A grant cannot be recorded | It is refused |
-| A laptop is lost | Revoke the device. Its tokens and renewals stop |
-| Somebody leaves | Their next sign-in or privileged request fails |
+| A laptop is lost | An administrator [revokes the device](/access-proxy/setup#end-what-somebody-else-has). Its tokens and renewals stop at once, and credentials that it has within 15 minutes |
+| Somebody leaves | Once their Google account is suspended, they cannot sign in again. An administrator [revokes the person](/access-proxy/setup#end-what-somebody-else-has) to end what they have now |
 
 [Use your first role](/access-proxy/setup) or compare [approval and delivery modes](/access-proxy/modes).

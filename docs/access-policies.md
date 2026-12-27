@@ -45,7 +45,7 @@ Both commands accept multi-document YAML files. To inspect the Kubernetes Custom
 
 Set `spec.callers` to `people` (the default) or `workloads`. Use separate policies for the two groups. A caller must match every condition in at least one `spec.principals` entry. In the example, both the Google provider and the engineering group must match.
 
-Give each role a unique name and one approval mode. Every mode except `auto` requires a reason for the request and a `maxDuration` in the policy. Durations range from `1m` to `12h`.
+Give each role one approval mode and a name that no other role has, in any policy of the same broker. Credentials name only the role, so AWS and Kubernetes could not tell two apart. Every mode except `auto` requires a reason for the request and a `maxDuration` in the policy. Durations range from `1m` to `12h`.
 
 | Approval | Who must agree |
 | --- | --- |

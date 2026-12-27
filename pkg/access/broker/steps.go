@@ -121,7 +121,9 @@ func (b *Broker) Deny(ctx context.Context, approver *identity.Caller, id string)
 // Lease is a grant that a credential may now be issued for, until Until.
 type Lease struct {
 	Grant Grant
-	Until time.Time
+	// Target is what the role opened as this was decided.
+	Target access.Target
+	Until  time.Time
 }
 
 // Redeem starts to use a grant, once and on the device that it is for.
@@ -145,7 +147,7 @@ func (b *Broker) lease(ctx context.Context, caller *identity.Caller, id, device,
 	if err := g.in(from); err != nil {
 		return nil, err
 	}
-	policy, _, err := b.current(ctx, g)
+	policy, role, err := b.current(ctx, g)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +165,7 @@ func (b *Broker) lease(ctx context.Context, caller *identity.Caller, id, device,
 	if until.After(g.Ends) {
 		until = g.Ends
 	}
-	return &Lease{Grant: *g, Until: until}, nil
+	return &Lease{Grant: *g, Target: role.Target, Until: until}, nil
 }
 
 // Revoke ends a grant or a request. Its holder can, who approved it, and who
@@ -185,28 +187,6 @@ func (b *Broker) Revoke(ctx context.Context, by *identity.Caller, id string) err
 		return g.in(Active)
 	}
 	_, err = b.step(ctx, g, "", change{event: "revoked", by: by, set: `state = 'revoked'`, where: `id = ? AND state IN (` + openStates + `)`, values: []any{id}})
-	return err
-}
-
-// RevokeAll ends all that somebody holds: their own, or anybody's for who
-// administers the policies.
-func (b *Broker) RevokeAll(ctx context.Context, by *identity.Caller, whose Holder) error {
-	if whose.Issuer == "" || whose.Subject == "" {
-		return refuse("say whose grants to end")
-	}
-	if !whose.is(by) {
-		if administers, err := b.administers(ctx, by); err != nil {
-			return err
-		} else if !administers {
-			return refuse("only an administrator of the policies can end the grants of others")
-		}
-	}
-	// One statement, so that none asked for meanwhile is left out.
-	where, values := `issuer = ? AND subject = ? AND state IN (`+openStates+`)`, []any{whose.Issuer, whose.Subject}
-	if whose.Device != "" {
-		where, values = where+` AND device = ?`, append(values, whose.Device)
-	}
-	_, err := b.update(ctx, change{event: "revoked", by: by, set: `state = 'revoked'`, where: where, values: values})
 	return err
 }
 

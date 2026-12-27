@@ -1,0 +1,62 @@
+# The proxy of credentials.fixture.yaml, which puts a free port in listen.
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: TraceDefinition
+metadata: {name: egress}
+spec:
+  proxy:
+    http:
+      - name: egress
+        mode: mitm
+        listen: 127.0.0.1:18080
+        ca: {cert: ./ca.pem, key: ./ca-key.pem}
+        upstreamCA: ./upstream-ca.pem
+        auth:
+          mode: oidc
+          oidc:
+            - {name: k8s, issuer: "https://issuer.example.com", audience: telltale, jwks: ./jwks.json}
+        endpoints:
+          - {name: orders, connection: "connection://orders", placeholder: orders_placeholder}
+          - {name: github, connection: "connection://github", placeholder: ghp_placeholder_for_agents}
+          - {name: claude, connection: "connection://anthropic", placeholder: sk-ant-placeholder-for-agents}
+          - {name: openai, connection: "connection://openai", placeholder: sk-openai-placeholder-for-agents}
+---
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata: {name: coder}
+spec:
+  definitionRef: egress
+  endpoints: [orders, github, claude, openai]
+  policy: |
+    @id("read-orders")
+    permit (principal == Workload::"k8s/system:serviceaccount:agents:coder", action == Action::"http:GET", resource)
+    when { context.path like "/v1/orders*" };
+
+    @id("pull-requests")
+    permit (
+      principal == Workload::"k8s/system:serviceaccount:agents:coder",
+      action in [Action::"read", Action::"github:pulls/create", Action::"github:repos/delete"],
+      resource is Repository in Organization::"example-org"
+    );
+
+    @id("small-models")
+    permit (principal == Workload::"k8s/system:serviceaccount:agents:coder", action in Action::"call", resource is Model)
+    when { resource.name like "*-small" };
+
+    @id("no-deleting")
+    forbid (principal, action in Action::"delete", resource);
+---
+# Whatever model is asked for, the small one is used, and the answer says who asked.
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata: {name: thrifty}
+spec:
+  definitionRef: egress
+  endpoints: [openai]
+  policy: |
+    @id("nothing-more")
+    forbid (principal, action in Action::"write", resource);
+  transform:
+    request: |
+      has(request.body) ? request.merge({"body": request.body.merge({"model": "gpt-small"})}) : request
+    response: |
+      response.merge({"headers": response.headers.merge({"x-asked-by": caller.subject})})

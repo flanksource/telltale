@@ -190,20 +190,31 @@ func LoadPath(path string) ([]AccessPolicy, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read access policies: %w", err)
 		}
-		documents, err := policy.SplitYAMLDocuments(data)
+		policies, err := Load(data)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
-		for i, document := range documents {
-			decoded, err := Decode(document)
-			if err != nil {
-				return nil, fmt.Errorf("%s (document %d): %w", file, i+1, err)
-			}
-			loaded = append(loaded, *decoded)
-		}
+		loaded = append(loaded, policies...)
 	}
 	if len(loaded) == 0 {
 		return nil, fmt.Errorf("%s has no access policies", path)
+	}
+	return loaded, nil
+}
+
+// Load reads every AccessPolicy document in YAML.
+func Load(data []byte) ([]AccessPolicy, error) {
+	documents, err := policy.SplitYAMLDocuments(data)
+	if err != nil {
+		return nil, err
+	}
+	var loaded []AccessPolicy
+	for i, document := range documents {
+		decoded, err := Decode(document)
+		if err != nil {
+			return nil, fmt.Errorf("document %d: %w", i+1, err)
+		}
+		loaded = append(loaded, *decoded)
 	}
 	return loaded, nil
 }
