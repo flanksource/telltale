@@ -34,5 +34,5 @@ func CRD() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return definition.CRDOf(Kind, Plural, "pkg/deploy", schema)
+	return definition.CRDOf(definition.Resource{Kind: Kind, Plural: Plural, Source: "pkg/deploy", Schema: schema})
 }

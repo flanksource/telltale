@@ -1,0 +1,40 @@
+# An access broker for example.com, which the operator in operator.yaml runs.
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessBroker
+metadata:
+  name: telltale-access
+  namespace: telltale-access
+spec:
+  address: https://access.example.com
+  signIn:
+    name: google
+    issuer: https://accounts.google.com
+    clientID: 1234.apps.googleusercontent.com
+    clientSecret: GOOGLE_CLIENT_SECRET
+    require:
+      hd: example.com
+  administrators:
+    - provider: google
+      claims:
+        email: ada@example.com
+  issuers:
+    - name: github
+      issuer: https://token.actions.githubusercontent.com
+      audience: https://access.example.com
+      require:
+        repository_owner_id: "1234567"
+  clusters:
+    staging:
+      server: https://staging.example.com:6443
+  gcpProvider: projects/123456789012/locations/global/workloadIdentityPools/telltale/providers/broker
+  googleGroups:
+    account: group-reader@example-prod.iam.gserviceaccount.com
+    provider: projects/123456789012/locations/global/workloadIdentityPools/telltale/providers/broker
+  # A Secret with the keys SIGNING_KEY and GOOGLE_CLIENT_SECRET.
+  secretName: telltale-access
+  storage:
+    size: 1Gi
+  route:
+    gatewayClassName: envoy
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt
