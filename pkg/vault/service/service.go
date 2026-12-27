@@ -1,5 +1,5 @@
 // Package service runs the parts of a vault network, each from one file of
-// settings: a ledger, a witness, a vault and an observer.
+// settings: a ledger, a vault and an observer.
 package service
 
 import (
@@ -237,6 +237,9 @@ func (s *Vault) Run(ctx context.Context, log *slog.Logger) error {
 	if v.Outside, err = Outside(node.Network); err != nil {
 		return err
 	}
+	if v.Witness, err = node.Witness(s.Directory); err != nil {
+		return err
+	}
 	return s.serve(ctx, v, func(ctx context.Context) {
 		every(ctx, interval, func() {
 			step, stop := finishing(ctx, grace)
@@ -393,9 +396,7 @@ type Ledger struct {
 	Seed         string `json:"seed"`
 	Directory    string `json:"directory"`
 	Listener     `json:",inline"`
-	// Witnesses are the addresses of those that cosign it, by name.
-	Witnesses map[string]string `json:"witnesses"`
-	Refresh   string            `json:"refresh,omitempty"`
+	Refresh      string `json:"refresh,omitempty"`
 }
 
 // Run serves a ledger until the context ends. It begins one that is empty with
@@ -417,58 +418,27 @@ func (s *Ledger) Run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	options := ledger.Options{Environment: network.Environment(), Organization: s.Organization, Directory: s.Directory, Seed: seed, Keys: o.Ledger.Witnesses, Need: o.Ledger.Need, Refresh: refresh, Witnesses: map[string]ledger.Submit{}}
-	for name, address := range s.Witnesses {
-		options.Witnesses[name] = ledger.SubmitTo(&http.Client{Timeout: 10 * time.Second}, address)
-	}
-	log, err := ledger.OpenLog(options)
+	var keeper *vault.Keeper
+	log, err := ledger.OpenLog(ledger.Options{Environment: network.Environment(), Organization: s.Organization, Directory: s.Directory, Seed: seed, Refresh: refresh,
+		Witnesses: func(entries []ledger.Entry) map[string]ledger.Asked { return keeper.Witnesses(entries) }})
 	if err != nil {
 		return err
 	}
 	if log.Key() != o.Ledger.Key {
 		return fmt.Errorf("the seed %s is not of the ledger that the network trusts", s.Seed)
 	}
-	keeper, err := vault.NewKeeper(vault.KeeperOptions{Network: network, Log: log, Organization: s.Organization, Seed: seed, Directory: filepath.Join(s.Directory, "others")})
+	keeper, err = vault.NewKeeper(vault.KeeperOptions{Network: network, Log: log, Organization: s.Organization, Seed: seed, Directory: filepath.Join(s.Directory, "others")})
 	if err != nil {
 		return err
+	}
+	if _, err := log.Append(ctx, o.First); err != nil {
+		return fmt.Errorf("begin the ledger: %w", err)
 	}
 	return s.serve(ctx, ledger.Handler{Log: log, Admit: keeper.Admit, Reader: keeper.Reader}, func(ctx context.Context) {
-		// Its witnesses may start later than it does.
-		begun, stop := context.WithCancel(ctx)
-		defer stop()
-		every(begun, time.Second, func() {
-			if _, err := log.Append(ctx, o.First); err != nil {
-				logger.Warn("begin the ledger", "error", err)
-				return
+		every(ctx, 5*time.Second, func() {
+			if err := keeper.Follow(ctx); err != nil && ctx.Err() == nil {
+				logger.Warn("read the other ledgers", "error", err)
 			}
-			stop()
 		})
 	})
-}
-
-// Witness are the settings of a witness.
-type Witness struct {
-	Name string `json:"name"`
-	Seed string `json:"seed"`
-	// Ledgers are the keys of those that it cosigns.
-	Ledgers  []string `json:"ledgers"`
-	File     string   `json:"file"`
-	Listener `json:",inline"`
-}
-
-// Run serves a witness until the context ends.
-func (s *Witness) Run(ctx context.Context) error {
-	seed, err := ReadSeed(s.Seed)
-	if err != nil {
-		return err
-	}
-	cosigner, err := ledger.NewCosigner(s.Name, seed, time.Now)
-	if err != nil {
-		return err
-	}
-	witness, err := ledger.NewWitness(cosigner, s.Ledgers, s.File)
-	if err != nil {
-		return err
-	}
-	return s.serve(ctx, witness, nil)
 }

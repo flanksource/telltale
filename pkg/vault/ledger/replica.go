@@ -3,8 +3,6 @@ package ledger
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,33 +21,20 @@ import (
 type Trust struct {
 	Origin string `json:"origin"`
 	Key    string `json:"key"`
-	// Witnesses are the keys of those who cosign it, of whom Need must.
-	Witnesses []string `json:"witnesses"`
-	Need      int      `json:"need"`
 	// Genesis is the digest of its first entry, which says who administers it.
 	Genesis string `json:"genesis"`
 }
 
 type verifiers struct {
-	trust     Trust
-	list      note.Verifiers
-	log       note.Verifier
-	witnesses []*cosignerVerifier
+	trust Trust
+	list  note.Verifiers
+	log   note.Verifier
+	clock note.Verifier
 }
-
-// Majority is how many witnesses have to sign so that any two groups of them
-// have one in common, which signs only one version.
-func Majority(witnesses int) int { return witnesses/2 + 1 }
 
 func newVerifiers(trust Trust) (*verifiers, error) {
 	if _, _, err := ParseOrigin(trust.Origin); err != nil {
 		return nil, err
-	}
-	if trust.Need < 1 || trust.Need > len(trust.Witnesses) {
-		return nil, fmt.Errorf("ledger %s needs %d of %d witnesses", trust.Origin, trust.Need, len(trust.Witnesses))
-	}
-	if trust.Need < Majority(len(trust.Witnesses)) {
-		return nil, fmt.Errorf("ledger %s needs %d of %d witnesses, and it could show two versions to two halves: it needs at least %d", trust.Origin, trust.Need, len(trust.Witnesses), Majority(len(trust.Witnesses)))
 	}
 	v := &verifiers{trust: trust}
 	var err error
@@ -59,31 +44,20 @@ func newVerifiers(trust Trust) (*verifiers, error) {
 	if v.log.Name() != trust.Origin {
 		return nil, fmt.Errorf("the key of ledger %s is one of %s", trust.Origin, v.log.Name())
 	}
-	for _, encoded := range trust.Witnesses {
-		witness, err := newWitnessVerifier(encoded)
-		if err != nil {
-			return nil, err
-		}
-		if slices.ContainsFunc(v.witnesses, func(other *cosignerVerifier) bool { return other.key.Equal(witness.key) }) {
-			return nil, fmt.Errorf("witness %s is there twice", witness.Name())
-		}
-		v.witnesses = append(v.witnesses, witness)
+	if v.clock, err = clockOf(trust.Origin, trust.Key); err != nil {
+		return nil, err
 	}
-	all := []note.Verifier{v.log}
-	for _, witness := range v.witnesses {
-		all = append(all, witness)
-	}
-	v.list = note.VerifierList(all...)
+	v.list = note.VerifierList(v.log, v.clock)
 	return v, nil
 }
 
-// seen is a checkpoint and when its witnesses signed it.
+// seen is a checkpoint and when its ledger says that it signed it.
 type seen struct {
 	checkpoint
-	Earliest, Latest time.Time
+	At time.Time
 }
 
-// open reads a checkpoint that the log and enough witnesses signed.
+// open reads a checkpoint that the ledger signed and dated.
 func (v *verifiers) open(signed []byte) (*seen, error) {
 	opened, err := note.Open(signed, v.list)
 	if err != nil {
@@ -96,31 +70,18 @@ func (v *verifiers) open(signed []byte) (*seen, error) {
 	if c.Origin != v.trust.Origin {
 		return nil, fmt.Errorf("the checkpoint is of %s, not %s", c.Origin, v.trust.Origin)
 	}
-	s := &seen{checkpoint: c}
-	logged, witnessed := false, map[uint32]bool{}
+	s, logged := &seen{checkpoint: c}, false
 	for _, signature := range opened.Sigs {
-		if signature.Hash == v.log.KeyHash() && signature.Name == v.log.Name() {
+		if signature.Hash == v.log.KeyHash() {
 			logged = true
 			continue
 		}
-		raw, err := base64.StdEncoding.DecodeString(signature.Base64)
-		if err != nil || len(raw) != 4+signatureSize || witnessed[signature.Hash] {
-			continue
-		}
-		witnessed[signature.Hash] = true
-		at := time.Unix(int64(binary.BigEndian.Uint64(raw[4:])), 0)
-		if s.Earliest.IsZero() || at.Before(s.Earliest) {
-			s.Earliest = at
-		}
-		if at.After(s.Latest) {
-			s.Latest = at
+		if s.At, err = signedAt(signature); err != nil {
+			return nil, err
 		}
 	}
-	if !logged {
-		return nil, fmt.Errorf("the checkpoint of %s is not signed by it", v.trust.Origin)
-	}
-	if len(witnessed) < v.trust.Need {
-		return nil, fmt.Errorf("the checkpoint of %s has %d of the %d witnesses that it needs", v.trust.Origin, len(witnessed), v.trust.Need)
+	if !logged || s.At.IsZero() {
+		return nil, fmt.Errorf("%s did not sign and date its checkpoint", v.trust.Origin)
 	}
 	return s, nil
 }
@@ -142,7 +103,7 @@ func (t *tree) has(signed tlog.Tree) error {
 
 // Source is where a replica gets a ledger from, which it does not trust.
 type Source interface {
-	Checkpoint(ctx context.Context, covering *int64) ([]byte, error)
+	Checkpoint(ctx context.Context, covering *Covering) ([]byte, error)
 	Entries(ctx context.Context, from int64) ([]Entry, error)
 }
 
@@ -157,7 +118,7 @@ type Replica struct {
 	mu      sync.Mutex
 	tree    tree
 	entries []Entry
-	fresh   time.Time
+	latest  Latest
 	// kept is how much of the file this has read or written.
 	kept int64
 }
@@ -314,16 +275,23 @@ func (r *Replica) sync(ctx context.Context) error {
 	if err := r.keep(added); err != nil {
 		return undo(err)
 	}
-	r.fresh = latest.Earliest
+	r.latest = Latest{At: latest.At, Signed: signed}
 	return nil
 }
 
-// Entries is the whole copy, and when its witnesses last vouched that there is
-// nothing more.
-func (r *Replica) Entries() (entries []Entry, fresh time.Time) {
+// Latest is the checkpoint that a copy is of.
+type Latest struct {
+	// At is when the ledger says that there was nothing more.
+	At time.Time
+	// Signed is the checkpoint itself, with what witnesses added.
+	Signed []byte
+}
+
+// Entries is the whole copy, and the checkpoint that it is of.
+func (r *Replica) Entries() ([]Entry, Latest) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.Clone(r.entries), r.fresh
+	return slices.Clone(r.entries), r.latest
 }
 
 // Head is the size and root of the copy.
@@ -355,24 +323,42 @@ func (r *Replica) Has(h Head) error {
 	return r.tree.has(tlog.Tree{N: h.Size, Hash: root})
 }
 
-// Recorded is a time by which every witness says that an entry was there. The
-// real one may be earlier.
+// Recorded is when the ledger says that an entry was there. The real time may be
+// earlier.
 func (r *Replica) Recorded(ctx context.Context, index int64) (time.Time, error) {
-	signed, err := r.source.Checkpoint(ctx, &index)
+	_, first, err := r.covering(ctx, Covering{Index: index})
 	if err != nil {
 		return time.Time{}, err
+	}
+	return first.At, nil
+}
+
+// Witnessed is a time by which enough witnesses had seen an entry.
+func (r *Replica) Witnessed(ctx context.Context, index int64, quorum Quorum) (time.Time, error) {
+	signed, _, err := r.covering(ctx, quorum.covering(index))
+	if err != nil {
+		return time.Time{}, err
+	}
+	return quorum.cosigned(r.trust.trust.Origin, signed, func(time.Time) bool { return true })
+}
+
+// covering is a checkpoint that has an entry, and is of this copy.
+func (r *Replica) covering(ctx context.Context, c Covering) ([]byte, *seen, error) {
+	signed, err := r.source.Checkpoint(ctx, &c)
+	if err != nil {
+		return nil, nil, err
 	}
 	first, err := r.trust.open(signed)
 	if err != nil {
-		return time.Time{}, err
+		return nil, nil, err
 	}
-	if first.N <= index {
-		return time.Time{}, fmt.Errorf("the checkpoint does not have entry %d", index)
+	if first.N <= c.Index {
+		return nil, nil, fmt.Errorf("the checkpoint does not have entry %d", c.Index)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.tree.has(first.Tree); err != nil {
-		return time.Time{}, fmt.Errorf("the checkpoint of entry %d: %w", index, err)
+		return nil, nil, fmt.Errorf("the checkpoint of entry %d: %w", c.Index, err)
 	}
-	return first.Latest, nil
+	return signed, first, nil
 }

@@ -25,7 +25,7 @@ type Node struct {
 	replicas map[string]*ledger.Replica
 
 	mu       sync.Mutex
-	recorded map[Where]time.Time
+	recorded map[string]time.Time
 }
 
 // NodeOptions are what a node is made of.
@@ -49,7 +49,7 @@ func NewNode(options NodeOptions) (*Node, error) {
 	if options.Client == nil {
 		options.Client = &http.Client{Timeout: 30 * time.Second}
 	}
-	n := &Node{Network: options.Network, Signer: options.Signer, Now: options.Now, client: options.Client, member: options.Member, replicas: map[string]*ledger.Replica{}, recorded: map[Where]time.Time{}}
+	n := &Node{Network: options.Network, Signer: options.Signer, Now: options.Now, client: options.Client, member: options.Member, replicas: map[string]*ledger.Replica{}, recorded: map[string]time.Time{}}
 	for i := range n.Network.Organizations {
 		o := &n.Network.Organizations[i]
 		_, name, err := ledger.ParseOrigin(o.Ledger.Origin)
@@ -97,9 +97,11 @@ func (n *Node) Sync(ctx context.Context) (*State, error) {
 		if err := replica.Sync(ctx); err != nil {
 			return nil, err
 		}
-		entries, fresh := replica.Entries()
-		books[name] = Books{Entries: entries, Fresh: fresh, Recorded: func(index int64) (time.Time, error) {
+		entries, latest := replica.Entries()
+		books[name] = Books{Entries: entries, Fresh: latest.At, Signed: latest.Signed, Recorded: func(index int64) (time.Time, error) {
 			return n.Recorded(ctx, Where{Organization: name, Index: index})
+		}, Witnessed: func(index int64, quorum ledger.Quorum) (time.Time, error) {
+			return n.Witnessed(ctx, Where{Organization: name, Index: index}, quorum)
 		}}
 	}
 	return NewState(n.Network, books)
@@ -142,10 +144,23 @@ func (n *Node) Agrees(heads []ledger.Head) error {
 	return nil
 }
 
-// Recorded is a time by which witnesses say that an entry was there.
+// Recorded is when the ledger says that an entry was there.
 func (n *Node) Recorded(ctx context.Context, where Where) (time.Time, error) {
+	return n.once(where, "", func(replica *ledger.Replica) (time.Time, error) { return replica.Recorded(ctx, where.Index) })
+}
+
+// Witnessed is a time by which enough witnesses had seen an entry.
+func (n *Node) Witnessed(ctx context.Context, where Where, quorum ledger.Quorum) (time.Time, error) {
+	return n.once(where, fmt.Sprintf("%x", quorum), func(replica *ledger.Replica) (time.Time, error) {
+		return replica.Witnessed(ctx, where.Index, quorum)
+	})
+}
+
+// once remembers what never changes: the first time that somebody saw an entry.
+func (n *Node) once(where Where, who string, ask func(*ledger.Replica) (time.Time, error)) (time.Time, error) {
+	key := fmt.Sprintf("%s %d %s", where.Organization, where.Index, who)
 	n.mu.Lock()
-	at, known := n.recorded[where]
+	at, known := n.recorded[key]
 	n.mu.Unlock()
 	if known {
 		return at, nil
@@ -154,10 +169,10 @@ func (n *Node) Recorded(ctx context.Context, where Where) (time.Time, error) {
 	if replica == nil {
 		return at, fmt.Errorf("there is no ledger of %s", where.Organization)
 	}
-	at, err := replica.Recorded(ctx, where.Index)
+	at, err := ask(replica)
 	if err == nil {
 		n.mu.Lock()
-		n.recorded[where] = at
+		n.recorded[key] = at
 		n.mu.Unlock()
 	}
 	return at, err
@@ -181,7 +196,7 @@ func (n *Node) State(ctx context.Context, kind Kind, audience []string, body any
 }
 
 // Record adds a statement that is signed already. When it returns without an
-// error, enough witnesses have seen it.
+// error, the ledger has it.
 func (n *Node) Record(ctx context.Context, signed *Signed, audience []string) error {
 	content, err := json.Marshal(signed)
 	if err != nil {

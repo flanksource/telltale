@@ -8,10 +8,9 @@ A Telltale vault splits a secret between phones, Macs and cloud vaults of severa
 
 | Part | Command | Does |
 | --- | --- | --- |
-| Vault | `telltale-vault serve` | Holds shares in the cloud, and does approved operations |
+| Vault | `telltale-vault serve` | Holds shares in the cloud, does approved operations, and [witnesses](#have-vaults-witness-the-ledgers) ledgers for the policies that name it |
 | Observer | `telltale-vault observe` | Checks vaults against AWS's own answers, and signs what it saw |
 | Ledger | `telltale-vault ledger` | Keeps one organization's signed statements, in an append-only log |
-| Witness | `telltale-vault witness` | Cosigns another organization's ledger. More than half of a ledger's witnesses have to, so that it can't show two versions |
 | Person or job | `telltale vault` | Enrols, asks, approves and refuses |
 
 Each holder reads the ledgers and decides for itself. No server can approve on its behalf.
@@ -30,11 +29,38 @@ telltale vault policy validate examples/vault/partner-deploy.yaml
 - **A policy is refused if one person could satisfy every group**, or one organization where several share the secret. The devices of a person count once. If all its vaults are on one cloud provider, it must say `acceptSingleProvider: true`.
 - **Whoever shares a secret now has to agree to a change.** A new revision needs the administrators of the organizations that it lists, and of those that the revision in force lists.
 - **`trust`** lists the checks that a vault must pass, how many observers must agree and how old their word may be.
+- **`witnesses`** are the vaults that must have seen the ledgers, and how many of them. [They are optional](#have-vaults-witness-the-ledgers).
 - **`operations`** are `sign`, `issue`, `call` and `reshare`. There is none that reveals a secret. Each has Cedar rules. A policy can't have both `sign` and `issue`: a signature can be the one that a token is made with. Give a key that signs a policy of its own, like [this one](https://github.com/flanksource/telltale/blob/main/examples/vault/partner-release.yaml).
 - **A canary is a whole secret ARN**, with the six characters at its end.
 - **`settle`** is the least time that a dangerous operation waits, because cloud logs arrive late. It runs only after a check that covers the time of the request. CloudTrail signs its logs once an hour, so expect more than an hour on AWS.
 
 `telltale vault policy crd` prints the CustomResourceDefinition.
+
+### Have vaults witness the ledgers
+
+Whoever runs a ledger could show one version of it to some and another to the rest. A witness prevents that: it signs each new state of a ledger, and only if it continues the last state that it signed. It learns nothing of what the entries say.
+
+Every vault can be a witness, with no key or service of its own. A policy says which are, and how many it needs:
+
+```yaml
+witnesses: {need: 1, members: [acme-aws-1, partner-aws]}
+```
+
+- **A vault doesn't count for its own organization's ledger**, since whoever runs that ledger may have the vault's key too. Here Acme's ledger needs `partner-aws`, and the partner's needs `acme-aws-1`. It counts where one organization uses a policy alone, and then protects only from a ledger that somebody else got into.
+- **`need` is more than half of those that count, for every ledger.** Otherwise a ledger could show one version to some of them and another to the rest. A policy where that can't be is refused.
+- **The count is per policy, and for the ledger of each of its organizations.** Every holder checks it before it gives its share, so whoever runs a ledger can't lower it.
+- **If too few answer, requests of that policy wait.** Nothing is lost, and other policies go on. A new revision also waits, and until its witnesses see it the older one can't be used either. In the example every witness has to be there. For one of them to be away, each organization needs three, and `need: 2`.
+- **If they are gone for good**, the organizations that share the secret sign a revision with other witnesses, or with none.
+
+**Without `witnesses`, everybody relies on whoever runs each ledger** to show all of them the same. `validate` says so. That is also so for everything that no such policy covers, such as who is enrolled before the first policy, and who may read a ledger.
+
+Witnesses don't prevent everything yet:
+
+- **One organization acting alone can't show two versions, but two together can**, unless `need` is all of those that count.
+- **Whoever runs a ledger can still record an entry as closed to an organization that it was meant for.** That organization sees that there is an entry, and not what it says, even if it is the suspension of a lost phone.
+- **It can also give two holders different times for one entry**, by which they may put entries of different ledgers in another order.
+
+Vaults need to be reachable at their `url` from every organization's ledger. Keep a vault's `directory`: `witnessed.jsonl` in it is what stops it from signing a second version.
 
 ## What an observer checks
 
@@ -166,6 +192,7 @@ telltale vault refuse <request> --reason "not during the freeze"
 | Canary used | Find out why. Then `telltale vault clear <trip>`, signed by every affected organization |
 | Secret may have leaked | Replace it at its source, and `put` the new one. Resharing doesn't undo a leak |
 | A ledger of another organization is away | Its members can't read yours after five minutes, since nobody knows who is suspended. Yours still can |
+| A request waits for witnesses | Its policy names vaults that are away or suspended. Bring them back, or sign a revision with others |
 | Too few holders left in a group | The secret is lost. Keep spare members in every group |
 | Anything else | `telltale vault log` checks every ledger, and shows open requests, tripped canaries and statements that were ignored |
 
@@ -190,4 +217,4 @@ telltale vault refuse <request> --reason "not during the freeze"
 gavel test --framework ginkgo --recursive=false ./cmd/telltale-vault
 ```
 
-This starts two organizations with their ledgers, witnesses, observers and three vaults as separate processes, against [MiniStack](https://github.com/ministackorg/ministack) in Docker. It then goes through a normal deployment and the attacks. Docker is required. On a Mac it also uses a key in the Secure Enclave, without Touch ID, so the screen has to be unlocked. Set `TELLTALE_VAULT_SOFTWARE_KEYS=1` to leave the Secure Enclave out.
+This starts two organizations with their ledgers, observers and three vaults as separate processes, against [MiniStack](https://github.com/ministackorg/ministack) in Docker. It then goes through a normal deployment and the attacks. Docker is required. On a Mac it also uses a key in the Secure Enclave, without Touch ID, so the screen has to be unlocked. Set `TELLTALE_VAULT_SOFTWARE_KEYS=1` to leave the Secure Enclave out.

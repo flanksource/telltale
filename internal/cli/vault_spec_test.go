@@ -74,7 +74,7 @@ var _ = Describe("telltale vault", func() {
 		Expect(err).NotTo(HaveOccurred())
 		genesis := write("genesis.yaml", vault.Genesis{Organization: "partner", Need: 1, Admins: []vault.Admin{{Name: "root", Key: point}}})
 		seed := filepath.Join(directory, "partner.seed")
-		args := []string{"init", genesis, "--url", "https://ledger.example", "--seed", seed, "--witness", o.Organizations[0].Ledger.Witnesses[0]}
+		args := []string{"init", genesis, "--url", "https://ledger.example", "--seed", seed}
 		path := write("partner.yaml", []byte(run("admin.yaml", "", args...)))
 		begun, err := vault.LoadNetwork(path)
 		Expect(err).NotTo(HaveOccurred())
@@ -108,7 +108,7 @@ var _ = Describe("telltale vault", func() {
 		text, err := os.ReadFile("../../examples/vault/partner-deploy.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		document := strings.NewReplacer("[acme, partner]", "[acme]", "    - {name: partner-people, need: 1, members: [carol-iphone, dan-mac]}\n", "", "[alice-iphone, alice-mac, bob-iphone]", "[alice-iphone]",
-			"need: 2, members: [acme-aws-1, acme-aws-2, partner-aws]", "need: 1, members: [acme-aws-1]", "[acme-aws-1, partner-aws]", "[acme-aws-1]", "{need: 2, independent: 1}", "{need: 1, independent: 0}").Replace(string(text))
+			"need: 2, members: [acme-aws-1, acme-aws-2, partner-aws]", "need: 1, members: [acme-aws-1]", "  witnesses: {need: 1, members: [acme-aws-1, partner-aws]}\n", "", "[acme-aws-1, partner-aws]", "[acme-aws-1]", "{need: 2, independent: 1}", "{need: 1, independent: 0}").Replace(string(text))
 		path := write("policy.yaml", []byte(document))
 		run("admin.yaml", "", "policy", "validate", path)
 		run("admin.yaml", "", "record", write("policy.json", []byte(run("admin.yaml", "", "policy", "apply", path))))

@@ -1,4 +1,4 @@
-// Package network runs one organization's ledger and witness inside a test,
+// Package network runs one organization's ledger inside a test,
 // for what needs no cloud.
 package network
 
@@ -9,7 +9,6 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"net/http/httptest"
-	"path/filepath"
 	"time"
 
 	"github.com/onsi/ginkgo/v2"
@@ -44,16 +43,15 @@ func must[T any](value T, err error) T {
 func Start(ctx context.Context, name string) *Organization {
 	ginkgo.GinkgoHelper()
 	o := &Organization{Name: name, Apple: must(authority.New("apple")), Key: must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))}
-	seed, cosigner := ledger.NewSeed(), must(ledger.NewCosigner("witness", ledger.NewSeed(), time.Now))
-	witness := httptest.NewServer(must(ledger.NewWitness(cosigner, []string{must(ledger.Key(ledger.Origin(ledger.Test, name), seed))}, filepath.Join(ginkgo.GinkgoT().TempDir(), "witness"))))
-	ginkgo.DeferCleanup(witness.Close)
+	seed := ledger.NewSeed()
 	server := httptest.NewUnstartedServer(nil)
 	genesis := vault.Genesis{Organization: name, Need: 1, Admins: []vault.Admin{{Name: "admin", Key: must(vault.Point(o.Key.Public()))}}}
-	made := must(client.Begin{Environment: ledger.Test, Genesis: genesis, Seed: seed, URL: "http://" + server.Listener.Addr().String(), Witnesses: []string{cosigner.VerifierKey()}, Need: 1, Now: time.Now()}.Make())
+	made := must(client.Begin{Environment: ledger.Test, Genesis: genesis, Seed: seed, URL: "http://" + server.Listener.Addr().String(), Now: time.Now()}.Make())
 	o.Network = &vault.Network{Apps: []string{AppID}, Organizations: []vault.Organization{*made}, Emulated: &vault.Emulated{Nitro: string(o.Apple.PEM()), Apple: string(o.Apple.PEM()), Web: string(o.Apple.PEM())}}
-	log := must(ledger.OpenLog(ledger.Options{Environment: ledger.Test, Organization: name, Directory: ginkgo.GinkgoT().TempDir(), Seed: seed, Keys: made.Ledger.Witnesses, Need: 1, Refresh: time.Millisecond, Witnesses: map[string]ledger.Submit{"witness": ledger.SubmitTo(nil, witness.URL)}}))
+	var keeper *vault.Keeper
+	log := must(ledger.OpenLog(ledger.Options{Environment: ledger.Test, Organization: name, Directory: ginkgo.GinkgoT().TempDir(), Seed: seed, Refresh: time.Millisecond, Witnesses: func(entries []ledger.Entry) map[string]ledger.Asked { return keeper.Witnesses(entries) }}))
+	keeper = must(vault.NewKeeper(vault.KeeperOptions{Network: o.Network, Log: log, Organization: name, Seed: seed, Directory: ginkgo.GinkgoT().TempDir()}))
 	must(log.Append(ctx, made.First))
-	keeper := must(vault.NewKeeper(vault.KeeperOptions{Network: o.Network, Log: log, Organization: name, Seed: seed, Directory: ginkgo.GinkgoT().TempDir()}))
 	server.Config.Handler = ledger.Handler{Log: log, Admit: keeper.Admit, Reader: keeper.Reader}
 	server.Start()
 	ginkgo.DeferCleanup(server.Close)

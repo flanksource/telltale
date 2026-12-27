@@ -251,13 +251,14 @@ func attackSpecs(ctx context.Context, world func() *world) {
 	})
 
 	Describe("a ledger", func() {
-		It("stops everything while a witness is away", func() {
+		It("goes on without the witnesses of a policy, and has its requests wait for them", func() {
 			w := world()
-			w.stop("witness-partner")
-			_, err := client.Ask(ctx, w.people["acme/deploy-job"].node, tokenWish)
-			Expect(err).To(MatchError(ContainSubstring("too few witnesses")))
-			w.restart("witness-partner")
-			Eventually(func() error { _, err := client.Ask(ctx, w.people["acme/deploy-job"].node, tokenWish); return err }, patience, "500ms").Should(Succeed())
+			address := "partner/partner-aws"
+			w.stop(address)
+			asked := w.ask(ctx, "acme/deploy-job", tokenWish)
+			Expect(w.approve(ctx, "acme/alice-iphone", asked.ID)).To(MatchError(ContainSubstring("too few witnesses cosigned the ledger: telltale-vault/test/acme has 0 of 1")))
+			w.restart(address)
+			w.allow(ctx, "acme/deploy-job", asked, "acme/alice-iphone", "partner/carol-iphone")
 		})
 
 		It("takes nothing from who is not enrolled, or for another ledger", func() {

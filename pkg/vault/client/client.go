@@ -29,8 +29,6 @@ type Begin struct {
 	Genesis     vault.Genesis
 	Seed        []byte
 	URL         string
-	Witnesses   []string
-	Need        int
 	Now         time.Time
 }
 
@@ -50,7 +48,7 @@ func (b Begin) Make() (*vault.Organization, error) {
 		return nil, err
 	}
 	first := ledger.NewEntry([]string{b.Genesis.Organization}, content)
-	o := &vault.Organization{Ledger: ledger.Trust{Origin: origin, Key: key, Witnesses: b.Witnesses, Need: b.Need, Genesis: first.Digest}, URL: b.URL, First: first}
+	o := &vault.Organization{Ledger: ledger.Trust{Origin: origin, Key: key, Genesis: first.Digest}, URL: b.URL, First: first}
 	return o, (&vault.Network{Organizations: []vault.Organization{*o}}).Validate()
 }
 
@@ -71,12 +69,21 @@ func draft(node *vault.Node, kind vault.Kind, audience []string, body any) (*Dra
 }
 
 // Record adds a draft to the ledger of who runs the node, once enough signed. It
-// fails if the statement does not count there, and says why.
+// fails if the statement does not count there, and says why. Witnesses get a
+// while to see it, since a ledger does not hear of a new one at once.
 func (d *Draft) Record(ctx context.Context, node *vault.Node) error {
 	if err := node.Record(ctx, &d.Signed, d.Audience); err != nil {
 		return err
 	}
 	state, err := node.Sync(ctx)
+	for tries := 0; err == nil && state.Unseen[d.Signed.ID()] && tries < 15; tries++ {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+		state, err = node.Sync(ctx)
+	}
 	if err != nil {
 		return fmt.Errorf("it was recorded, but whether it counts is unknown: %w", err)
 	}
@@ -97,7 +104,19 @@ func Suspend(ctx context.Context, node *vault.Node, member, reason string) error
 	if err != nil {
 		return err
 	}
-	return d.Record(ctx, node)
+	if err := d.Record(ctx, node); err != nil {
+		return err
+	}
+	state, err := node.Sync(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range state.InForce {
+		if err := state.Witnessed(&p.Body, node.Now()); err != nil && slices.Contains(p.Body.Policy.Spec.Organizations, node.Signer.Organization()) {
+			return fmt.Errorf("%s is suspended, but the witnesses of policy %s have not seen that yet, and do not keep others from being shown a ledger without it: %w", member, p.Body.Policy.Name, err)
+		}
+	}
+	return nil
 }
 
 // Apply drafts a policy with its members as they are now. Administrators of each

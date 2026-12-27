@@ -2,16 +2,22 @@ package ledger_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"golang.org/x/mod/sumdb/tlog"
 
 	"github.com/flanksource/telltale/pkg/vault/ledger"
 )
@@ -27,7 +33,9 @@ var _ = Describe("a ledger", func() {
 		now       time.Time
 		seed      []byte
 		options   ledger.Options
-		witnesses []*httptest.Server
+		witnesses map[string]*httptest.Server
+		asked     map[string]ledger.Asked
+		quorum    ledger.Quorum
 		log       *ledger.Log
 		server    *httptest.Server
 		reader    string
@@ -61,30 +69,47 @@ var _ = Describe("a ledger", func() {
 	}
 
 	BeforeEach(func() {
-		now, seed, reader, witnesses = time.Unix(1_800_000_000, 0), ledger.NewSeed(), "acme", nil
-		options = ledger.Options{Environment: ledger.Test, Organization: "acme", Directory: GinkgoT().TempDir(), Seed: seed, Need: 2, Witnesses: map[string]ledger.Submit{}, Now: clock}
-		// The key of a log depends only on its seed and origin.
-		probe, err := ledger.OpenLog(ledger.Options{Environment: ledger.Test, Organization: "acme", Directory: GinkgoT().TempDir(), Seed: seed, Need: 1, Keys: []string{witnessKey(clock)}})
-		Expect(err).NotTo(HaveOccurred())
-		for i := range 2 {
-			cosigner, err := ledger.NewCosigner(fmt.Sprintf("witness-%d", i), ledger.NewSeed(), clock)
-			Expect(err).NotTo(HaveOccurred())
-			w, err := ledger.NewWitness(cosigner, []string{probe.Key()}, filepath.Join(GinkgoT().TempDir(), "witness.jsonl"))
-			Expect(err).NotTo(HaveOccurred())
-			s := httptest.NewServer(w)
-			DeferCleanup(s.Close)
-			witnesses = append(witnesses, s)
-			options.Keys = append(options.Keys, cosigner.VerifierKey())
-			options.Witnesses[cosigner.Name()] = ledger.SubmitTo(nil, s.URL)
-		}
+		now, seed, reader, witnesses, asked, quorum = time.Unix(1_800_000_000, 0), ledger.NewSeed(), "acme", map[string]*httptest.Server{}, map[string]ledger.Asked{}, ledger.Quorum{Need: 2}
+		options = ledger.Options{Environment: ledger.Test, Organization: "acme", Directory: GinkgoT().TempDir(), Seed: seed, Now: clock, Witnesses: func([]ledger.Entry) map[string]ledger.Asked { return asked }}
+		var err error
 		log, err = ledger.OpenLog(options)
 		Expect(err).NotTo(HaveOccurred())
+		for _, name := range []string{"acme/cloud", "partner/cloud"} {
+			key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			Expect(err).NotTo(HaveOccurred())
+			point, err := key.PublicKey.Bytes()
+			Expect(err).NotTo(HaveOccurred())
+			cosigner, err := ledger.NewCosigner(name, key, clock)
+			Expect(err).NotTo(HaveOccurred())
+			w, err := ledger.NewWitness(cosigner, []string{log.Key()}, filepath.Join(GinkgoT().TempDir(), "witnessed.jsonl"))
+			Expect(err).NotTo(HaveOccurred())
+			witnesses[name] = httptest.NewServer(w)
+			DeferCleanup(witnesses[name].Close)
+			quorum.Keys = append(quorum.Keys, ledger.WitnessKey{Name: name, Point: point})
+		}
 		server = serve(log)
 		genesis := ledger.NewEntry([]string{"acme", "partner"}, []byte("genesis"))
 		_, err = log.Append(ctx, genesis)
 		Expect(err).NotTo(HaveOccurred())
-		trust = ledger.Trust{Origin: ledger.Origin(ledger.Test, "acme"), Key: log.Key(), Witnesses: options.Keys, Need: 2, Genesis: genesis.Digest}
+		trust = ledger.Trust{Origin: ledger.Origin(ledger.Test, "acme"), Key: log.Key(), Genesis: genesis.Digest}
 	})
+
+	// witnessed has the ledger ask both.
+	witnessed := func() {
+		for name, s := range witnesses {
+			for _, key := range quorum.Keys {
+				if key.Name == name {
+					asked[name] = ledger.Asked{Point: key.Point, Submit: ledger.SubmitTo(nil, s.URL)}
+				}
+			}
+		}
+	}
+	current := func(r *ledger.Replica) error {
+		GinkgoHelper()
+		Expect(r.Sync(ctx)).To(Succeed())
+		_, latest := r.Entries()
+		return quorum.Current(trust.Origin, latest.Signed, now, time.Minute)
+	}
 
 	It("copies every entry, and shows contents only to their audience", func() {
 		add(log, "for both", "acme", "partner")
@@ -118,45 +143,122 @@ var _ = Describe("a ledger", func() {
 
 		old := options
 		old.Directory = GinkgoT().TempDir()
-		// Witnesses that forgot are the worst case.
-		old.Need, old.Witnesses, old.Keys = 1, map[string]ledger.Submit{}, nil
-		forged, err := ledger.NewCosigner("forgetful", ledger.NewSeed(), clock)
-		Expect(err).NotTo(HaveOccurred())
-		w, err := ledger.NewWitness(forged, []string{log.Key()}, filepath.Join(GinkgoT().TempDir(), "w"))
-		Expect(err).NotTo(HaveOccurred())
-		s := httptest.NewServer(w)
-		DeferCleanup(s.Close)
-		old.Keys, old.Witnesses["forgetful"] = []string{forged.VerifierKey()}, ledger.SubmitTo(nil, s.URL)
 		shorter, err := ledger.OpenLog(old)
 		Expect(err).NotTo(HaveOccurred())
 		add(shorter, "another beginning", "acme")
 		server = serve(shorter)
-		trust.Witnesses, trust.Need = old.Keys, 1
 		Expect(replica(directory).Sync(ctx)).To(MatchError(ContainSubstring("went back from 2 entries to 1")))
 		add(shorter, "two", "acme")
 		add(shorter, "three", "acme")
 		Expect(replica(directory).Sync(ctx)).To(MatchError(ContainSubstring("shows another version")))
 	})
 
-	It("cannot show two versions, because witnesses refuse the second", func() {
+	It("needs no witness, and can then show two versions unseen", func() {
+		index := add(log, "one", "acme")
+		mine := replica(GinkgoT().TempDir())
+		Expect(mine.Sync(ctx)).To(Succeed())
+		Expect(contents(mine)).To(Equal([]string{"genesis", "one"}))
+		Expect(current(mine)).To(MatchError(ledger.ErrUnwitnessed))
+		_, err := mine.Witnessed(ctx, index, quorum)
+		Expect(err).To(MatchError(ContainSubstring("too few witnesses")))
+	})
+
+	It("cannot show a second version to who relies on witnesses", func() {
+		witnessed()
 		add(log, "one", "acme")
+		Expect(current(replica(GinkgoT().TempDir()))).To(Succeed())
 		split := options
 		split.Directory = GinkgoT().TempDir()
 		other, err := ledger.OpenLog(split)
 		Expect(err).NotTo(HaveOccurred())
+		genesis, err := log.Entries(ctx, "acme", 0)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = other.Append(ctx, genesis[0])
+		Expect(err).NotTo(HaveOccurred())
+		server = serve(other)
 		for _, text := range []string{"a", "b", "c"} {
-			_, err = other.Append(ctx, ledger.NewEntry([]string{"acme"}, []byte(text)))
-			Expect(err).To(MatchError(ledger.ErrUnwitnessed))
+			add(other, text, "acme")
+			now = now.Add(time.Minute)
+			Expect(current(replica(GinkgoT().TempDir()))).To(MatchError(ledger.ErrUnwitnessed))
 		}
 	})
 
-	It("does not count an entry until enough witnesses cosign", func() {
-		witnesses[1].Close()
-		_, err := log.Append(ctx, ledger.NewEntry([]string{"acme"}, []byte("unseen")))
-		Expect(err).To(MatchError(ledger.ErrUnwitnessed))
+	It("counts for who relies on witnesses only once enough of them saw it", func() {
+		witnessed()
+		address := witnesses["partner/cloud"].Listener.Addr().String()
+		witnesses["partner/cloud"].Close()
+		index := add(log, "unseen", "acme")
 		mine := replica(GinkgoT().TempDir())
-		Expect(mine.Sync(ctx)).NotTo(Succeed())
-		Expect(contents(mine)).To(BeEmpty())
+		Expect(current(mine)).To(MatchError(ContainSubstring("has 1 of 2")))
+
+		handler := witnesses["partner/cloud"].Config.Handler
+		listener, err := net.Listen("tcp", address)
+		Expect(err).NotTo(HaveOccurred())
+		again := &httptest.Server{Listener: listener, Config: &http.Server{Handler: handler}} //nolint:gosec // a test on this computer
+		again.Start()
+		DeferCleanup(again.Close)
+		now = now.Add(time.Minute)
+		Expect(current(mine)).To(Succeed())
+		Expect(mine.Witnessed(ctx, index, quorum)).To(BeTemporally("==", now))
+		Expect(mine.Recorded(ctx, index)).To(BeTemporally("==", now.Add(-time.Minute)), "that is only what the ledger says")
+	})
+
+	It("goes on when a witness answers nonsense", func() {
+		witnessed()
+		honest := asked["acme/cloud"]
+		mine := replica(GinkgoT().TempDir())
+		for _, line := range []string{"nonsense\n", "\u2014 acme/cloud AAAAAAAAAAAAAAAAAAAAAAAA\n"} {
+			asked["acme/cloud"] = ledger.Asked{Point: honest.Point, Submit: func(context.Context, int64, tlog.TreeProof, []byte) ([]byte, error) { return []byte(line), nil }}
+			index := add(log, line, "acme")
+			Expect(current(mine)).To(MatchError(ContainSubstring("has 1 of 2")))
+			asked["acme/cloud"] = honest
+			now = now.Add(time.Minute)
+			Expect(current(mine)).To(Succeed())
+			Expect(mine.Witnessed(ctx, index, quorum)).To(BeTemporally("==", now), "it is not stuck")
+			now = now.Add(time.Minute)
+		}
+	})
+
+	It("does not take the time of one witness that lies, as long as enough others signed", func() {
+		for name, off := range map[string]time.Duration{"partner/ahead": 1000 * time.Hour, "partner/behind": -1000 * time.Hour} {
+			key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			Expect(err).NotTo(HaveOccurred())
+			point, err := key.PublicKey.Bytes()
+			Expect(err).NotTo(HaveOccurred())
+			cosigner, err := ledger.NewCosigner(name, key, func() time.Time { return now.Add(off) })
+			Expect(err).NotTo(HaveOccurred())
+			w, err := ledger.NewWitness(cosigner, []string{log.Key()}, filepath.Join(GinkgoT().TempDir(), "witnessed.jsonl"))
+			Expect(err).NotTo(HaveOccurred())
+			s := httptest.NewServer(w)
+			DeferCleanup(s.Close)
+			witnessed()
+			asked[name] = ledger.Asked{Point: point, Submit: ledger.SubmitTo(nil, s.URL)}
+			index := add(log, name, "acme")
+			mine := replica(GinkgoT().TempDir())
+			Expect(mine.Sync(ctx)).To(Succeed())
+			with := quorum
+			with.Keys = append(slices.Clone(quorum.Keys), ledger.WitnessKey{Name: name, Point: point})
+			Expect(mine.Witnessed(ctx, index, with)).To(BeTemporally("==", now), name)
+			delete(asked, name)
+		}
+	})
+
+	It("does not count a key twice, or an old signature", func() {
+		witnessed()
+		add(log, "one", "acme")
+		mine := replica(GinkgoT().TempDir())
+		Expect(current(mine)).To(Succeed())
+		_, latest := mine.Entries()
+		at := func(q ledger.Quorum, later time.Duration) error {
+			return q.Current(trust.Origin, latest.Signed, now.Add(later), time.Minute)
+		}
+		Expect(at(quorum, time.Hour)).To(MatchError(ledger.ErrUnwitnessed))
+		twice := quorum
+		twice.Keys = []ledger.WitnessKey{quorum.Keys[1], quorum.Keys[1]}
+		Expect(at(twice, 0)).To(MatchError(ContainSubstring("has 1 of 2")))
+		other := quorum
+		other.Keys = []ledger.WitnessKey{{Name: "acme/cloud", Point: quorum.Keys[1].Point}, quorum.Keys[1]}
+		Expect(at(other, 0)).To(MatchError(ContainSubstring("has 1 of 2")), "the name goes with the key")
 	})
 
 	It("says when an entry was there, and when there was nothing more", func() {
@@ -168,23 +270,8 @@ var _ = Describe("a ledger", func() {
 		mine := replica(GinkgoT().TempDir())
 		Expect(mine.Sync(ctx)).To(Succeed())
 		Expect(mine.Recorded(ctx, index)).To(BeTemporally("==", asked))
-		_, fresh := mine.Entries()
-		Expect(fresh).To(BeTemporally("==", now))
-	})
-
-	It("needs more than half of its witnesses, each with a key of its own", func() {
-		trust.Need = 1
-		_, err := ledger.OpenReplica(trust, nil, "acme", GinkgoT().TempDir())
-		Expect(err).To(MatchError(ContainSubstring("it needs at least 2")))
-		key := ledger.NewSeed()
-		trust.Need, trust.Witnesses = 2, nil
-		for _, name := range []string{"one", "two"} {
-			same, err := ledger.NewCosigner(name, key, clock)
-			Expect(err).NotTo(HaveOccurred())
-			trust.Witnesses = append(trust.Witnesses, same.VerifierKey())
-		}
-		_, err = ledger.OpenReplica(trust, nil, "acme", GinkgoT().TempDir())
-		Expect(err).To(MatchError(ContainSubstring("witness two is there twice")))
+		_, latest := mine.Entries()
+		Expect(latest.At).To(BeTemporally("==", now))
 	})
 
 	It("can be followed by several processes with one copy", func() {
@@ -250,10 +337,3 @@ var _ = Describe("a ledger", func() {
 		Expect(replica(GinkgoT().TempDir()).Sync(ctx)).To(MatchError(ContainSubstring("does not begin with the entry that is trusted")))
 	})
 })
-
-func witnessKey(clock func() time.Time) string {
-	GinkgoHelper()
-	cosigner, err := ledger.NewCosigner("probe", ledger.NewSeed(), clock)
-	Expect(err).NotTo(HaveOccurred())
-	return cosigner.VerifierKey()
-}

@@ -43,7 +43,7 @@ func (p *VaultPolicy) Validate() error {
 			fail("spec.%s has %q twice", field, name)
 		}
 	}
-	errs = append(errs, p.validateGroups(), p.validateTrust())
+	errs = append(errs, p.validateGroups(), p.validateTrust(), p.validateWitnesses())
 	if len(p.Spec.Operations) == 0 {
 		fail("spec.operations is empty")
 	}
@@ -102,6 +102,54 @@ func (p *VaultPolicy) validateGroups() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (p *VaultPolicy) validateWitnesses() error {
+	w := p.Spec.Witnesses
+	if w == nil {
+		return nil
+	}
+	if len(w.Members) == 0 || w.Need < 1 {
+		return fmt.Errorf("spec.witnesses needs %d of %d members: leave it out to need none", w.Need, len(w.Members))
+	}
+	if name := repeated(w.Members); name != "" {
+		return fmt.Errorf("spec.witnesses has %q twice", name)
+	}
+	return nil
+}
+
+// validateWitnessParties checks that the witnesses are vaults, and that none of the
+// ledgers can show two versions: any two groups of more than half have a witness in
+// common, and it is not one that whoever runs the ledger has the key of.
+func (p *VaultPolicy) validateWitnessParties(parties map[string]Party) error {
+	w := p.Spec.Witnesses
+	if w == nil {
+		return nil
+	}
+	for _, name := range w.Members {
+		if parties[name].Provider == "" {
+			return fmt.Errorf("%s is a device, and only a cloud vault can be a witness", name)
+		}
+	}
+	var errs []error
+	for _, organization := range p.Spec.Organizations {
+		count := 0
+		for _, name := range w.Members {
+			if p.Witnesses(parties[name].Organization, organization) {
+				count++
+			}
+		}
+		if least := count/2 + 1; w.Need < least || w.Need > count {
+			errs = append(errs, fmt.Errorf("spec.witnesses needs %d for the ledger of %s, and has %d that count for it: it has to be more than half of them, so that no ledger can show two versions", w.Need, organization, count))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Witnesses reports whether a vault of one organization counts as a witness of
+// another's ledger. Its own count only where nobody else takes part.
+func (p *VaultPolicy) Witnesses(vault, ledger string) bool {
+	return vault != ledger || len(p.Spec.Organizations) == 1
 }
 
 func (p *VaultPolicy) validateTrust() error {
@@ -318,7 +366,7 @@ func (p *VaultPolicy) ValidateParties(find func(name string) (Party, bool)) erro
 			errs = append(errs, fmt.Errorf("organization %s could satisfy every group alone", name))
 		}
 	}
-	errs = append(errs, p.validatePeople(parties), p.validateProviders(parties))
+	errs = append(errs, p.validatePeople(parties), p.validateProviders(parties), p.validateWitnessParties(parties))
 	if p.Spec.Vaults == "" && slices.ContainsFunc(p.holders(), func(name string) bool { return parties[name].Provider != "" }) {
 		errs = append(errs, errors.New("spec.vaults is required, since a cloud vault holds a share"))
 	}

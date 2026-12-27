@@ -1,5 +1,5 @@
 // Package ledger is an append-only Merkle log of what an organization's vaults,
-// observers and devices state. Other organizations' witnesses cosign it, so it
+// observers and devices state. Vaults can cosign it as witnesses, so it
 // cannot show two versions. Whoever relies on it keeps a Replica, which refuses
 // to go back.
 package ledger
@@ -13,9 +13,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -51,10 +53,6 @@ func ParseOrigin(origin string) (environment Environment, organization string, e
 	}
 	return environment, parts[2], nil
 }
-
-// ErrUnwitnessed is when too few witnesses cosign. Nothing may rely on an entry
-// until they do.
-var ErrUnwitnessed = errors.New("too few witnesses cosigned the ledger")
 
 // Entry is a line of the ledger. What the log commits to is its Audience and
 // Digest. The rest goes only to organizations of the audience.
@@ -144,6 +142,12 @@ func (t *tree) cut(size int64) {
 // and gives its signature lines.
 type Submit func(ctx context.Context, old int64, proof tlog.TreeProof, signed []byte) ([]byte, error)
 
+// Asked is a witness that a ledger asks, with its key.
+type Asked struct {
+	Point  []byte
+	Submit Submit
+}
+
 // Options are what a log is made of.
 type Options struct {
 	Environment  Environment
@@ -152,10 +156,9 @@ type Options struct {
 	Directory string
 	// Seed is of the log's Ed25519 key.
 	Seed []byte
-	// Witnesses cosign, of which Need must for an entry to count.
-	Witnesses map[string]Submit
-	Keys      []string
-	Need      int
+	// Witnesses are those to ask for their signature, by name, when the ledger has
+	// some entries. It needs none of them: whoever relies on them checks.
+	Witnesses func(entries []Entry) map[string]Asked
 	// Refresh is how old a checkpoint may be before it is cosigned again.
 	Refresh time.Duration
 	Now     func() time.Time
@@ -166,6 +169,7 @@ type Log struct {
 	options Options
 	origin  string
 	signer  note.Signer
+	clock   *Cosigner
 	key     string
 	trust   *verifiers
 
@@ -175,12 +179,18 @@ type Log struct {
 	signed  []signedCheckpoint
 	// cosigned is the size that each witness signed last.
 	cosigned map[string]int64
+	// asked are the witnesses of the last checkpoint, and resting is until when
+	// one that did not answer is left alone.
+	asked   []string
+	resting map[string]time.Time
 }
 
 type signedCheckpoint struct {
 	Size int64  `json:"size"`
 	At   int64  `json:"at"`
 	Note string `json:"note"`
+	// by are who signed it.
+	by []string
 }
 
 // OpenLog reads a log, or starts it.
@@ -191,7 +201,10 @@ func OpenLog(options Options) (*Log, error) {
 	if options.Refresh == 0 {
 		options.Refresh = 30 * time.Second
 	}
-	l := &Log{options: options, origin: Origin(options.Environment, options.Organization), cosigned: map[string]int64{}}
+	if options.Witnesses == nil {
+		options.Witnesses = func([]Entry) map[string]Asked { return nil }
+	}
+	l := &Log{options: options, origin: Origin(options.Environment, options.Organization), cosigned: map[string]int64{}, resting: map[string]time.Time{}}
 	if _, _, err := ParseOrigin(l.origin); err != nil {
 		return nil, err
 	}
@@ -202,8 +215,8 @@ func OpenLog(options Options) (*Log, error) {
 	if l.signer, err = note.NewSigner(private); err != nil {
 		return nil, err
 	}
-	l.key = public
-	if l.trust, err = newVerifiers(Trust{Origin: l.origin, Key: public, Witnesses: options.Keys, Need: options.Need}); err != nil {
+	l.key, l.clock = public, newClock(l.origin, options.Seed, options.Now)
+	if l.trust, err = newVerifiers(Trust{Origin: l.origin, Key: public}); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(options.Directory, 0o700); err != nil {
@@ -216,6 +229,7 @@ func OpenLog(options Options) (*Log, error) {
 		return nil, err
 	}
 	if err := readLines(l.path("checkpoints"), func(c signedCheckpoint) error {
+		c.by = signers(c.Note)
 		l.signed = append(l.signed, c)
 		return nil
 	}); err != nil {
@@ -251,8 +265,8 @@ func (l *Log) path(name string) string {
 	return filepath.Join(l.options.Directory, name+".jsonl")
 }
 
-// Append adds an entry, and has the log cosigned with it. After ErrUnwitnessed
-// the entry stays, and counts once a later checkpoint is cosigned.
+// Append adds an entry, and has the log cosigned with it by those witnesses that
+// answer.
 func (l *Log) Append(ctx context.Context, e Entry) (index int64, err error) {
 	if e.Hidden() {
 		return 0, errors.New("an entry needs its content")
@@ -278,30 +292,25 @@ func (l *Log) Append(ctx context.Context, e Entry) (index int64, err error) {
 	return l.tree.size - 1, l.publish(ctx)
 }
 
-// publish has the current tree cosigned.
+// answers is how long a ledger waits for its witnesses.
+const answers = 5 * time.Second
+
+// publish signs the current tree, and adds what witnesses say to it.
 func (l *Log) publish(ctx context.Context) error {
 	root, err := tlog.TreeHash(l.tree.size, &l.tree)
 	if err != nil {
 		return err
 	}
-	signed, err := note.Sign(&note.Note{Text: checkpoint{Origin: l.origin, Tree: tlog.Tree{N: l.tree.size, Hash: root}}.text()}, l.signer)
+	signed, err := note.Sign(&note.Note{Text: checkpoint{Origin: l.origin, Tree: tlog.Tree{N: l.tree.size, Hash: root}}.text()}, l.signer, l.clock)
 	if err != nil {
 		return err
 	}
-	var problems []error
-	collected := signed
-	for name, submit := range l.options.Witnesses {
-		lines, err := l.submit(ctx, name, submit, signed)
-		if err != nil {
-			problems = append(problems, fmt.Errorf("witness %s: %w", name, err))
-			continue
-		}
-		collected = append(collected, lines...)
-	}
+	now := l.options.Now()
+	collected := l.ask(ctx, signed, now)
 	if _, err := l.trust.open(collected); err != nil {
-		return errors.Join(append([]error{ErrUnwitnessed, err}, problems...)...)
+		return err
 	}
-	c := signedCheckpoint{Size: l.tree.size, At: l.options.Now().Unix(), Note: string(collected)}
+	c := signedCheckpoint{Size: l.tree.size, At: now.Unix(), Note: string(collected), by: signers(string(collected))}
 	if err := appendLine(l.path("checkpoints"), c); err != nil {
 		return err
 	}
@@ -309,45 +318,89 @@ func (l *Log) publish(ctx context.Context) error {
 	return nil
 }
 
-func (l *Log) submit(ctx context.Context, name string, submit Submit, signed []byte) ([]byte, error) {
+// ask has every witness cosign at once. One that does not is left alone for a
+// while, so that it does not hold up everybody.
+func (l *Log) ask(ctx context.Context, signed []byte, now time.Time) []byte {
+	ctx, cancel := context.WithTimeout(ctx, answers)
+	defer cancel()
+	witnesses := l.options.Witnesses(l.entries)
+	l.asked = slices.Sorted(maps.Keys(witnesses))
+	type answer struct {
+		line []byte
+		size int64
+		err  error
+	}
+	got := make([]answer, len(l.asked))
+	var all sync.WaitGroup
+	for i, name := range l.asked {
+		if now.Before(l.resting[name]) {
+			got[i].err = errors.New("it rests")
+			continue
+		}
+		size := l.cosigned[name]
+		all.Go(func() {
+			line, size, err := l.submit(ctx, size, witnesses[name].Submit, signed)
+			got[i] = answer{line: line, size: size, err: err}
+		})
+	}
+	all.Wait()
+	collected := slices.Clone(signed)
+	for i, name := range l.asked {
+		if now.Before(l.resting[name]) {
+			continue
+		}
+		l.cosigned[name] = got[i].size
+		with := slices.Concat(collected, got[i].line)
+		// Nobody could tell later that a wrong signature is why an entry is stuck.
+		_, did := WitnessKey{Name: name, Point: witnesses[name].Point}.cosigned(with)
+		if got[i].err != nil || !did || bytes.Count(got[i].line, []byte("\n")) != 1 {
+			l.resting[name] = now.Add(l.options.Refresh)
+			continue
+		}
+		collected = with
+	}
+	return collected
+}
+
+// submit gives a witness's signature, and the size that it is at.
+func (l *Log) submit(ctx context.Context, old int64, submit Submit, signed []byte) ([]byte, int64, error) {
 	// The witness says if it is at another size, as after a restart.
 	for range 2 {
-		old := l.cosigned[name]
 		var proof tlog.TreeProof
 		if old > 0 && old < l.tree.size {
 			var err error
 			if proof, err = tlog.ProveTree(l.tree.size, old, &l.tree); err != nil {
-				return nil, err
+				return nil, old, err
 			}
 		}
-		lines, err := submit(ctx, old, proof, signed)
+		line, err := submit(ctx, old, proof, signed)
 		var conflict *ConflictError
 		if errors.As(err, &conflict) && conflict.Size != old && conflict.Size <= l.tree.size {
-			l.cosigned[name] = conflict.Size
+			old = conflict.Size
 			continue
 		}
 		if err == nil {
-			l.cosigned[name] = l.tree.size
+			old = l.tree.size
 		}
-		return lines, err
+		return line, old, err
 	}
-	return nil, errors.New("it keeps changing its size")
+	return nil, old, errors.New("it keeps changing its size")
 }
 
-// Checkpoint is the latest cosigned checkpoint, or for an index the first that
-// has that entry, whose cosignatures say when it was there.
-func (l *Log) Checkpoint(ctx context.Context, covering *int64) ([]byte, error) {
+// Checkpoint is the latest checkpoint, or the first that is as somebody asks.
+func (l *Log) Checkpoint(ctx context.Context, covering *Covering) ([]byte, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if covering != nil {
-		for _, c := range l.signed {
-			if c.Size > *covering {
+		first := sort.Search(len(l.signed), func(i int) bool { return l.signed[i].Size > covering.Index })
+		for _, c := range l.signed[first:] {
+			if covering.by(c) {
 				return []byte(c.Note), nil
 			}
 		}
-		return nil, fmt.Errorf("no cosigned checkpoint has entry %d", *covering)
+		return nil, fmt.Errorf("%w: none of its checkpoints has entry %d with enough of them", ErrUnwitnessed, covering.Index)
 	}
-	if n := len(l.signed); n == 0 || l.signed[n-1].Size < l.tree.size || l.options.Now().Sub(time.Unix(l.signed[n-1].At, 0)) >= l.options.Refresh {
+	if n := len(l.signed); n == 0 || l.signed[n-1].Size < l.tree.size || l.options.Now().Sub(time.Unix(l.signed[n-1].At, 0)) >= l.options.Refresh || !slices.Equal(l.asked, slices.Sorted(maps.Keys(l.options.Witnesses(l.entries)))) {
 		if err := l.publish(ctx); err != nil {
 			return nil, err
 		}

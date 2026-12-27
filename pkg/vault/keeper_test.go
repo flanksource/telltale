@@ -17,9 +17,11 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/ledger"
 )
 
-// served are the ledgers of books behind real servers, with one witness.
+// served are the ledgers of books behind real servers.
 type served struct {
 	*books
+	keepers map[string]*vault.Keeper
+	logs    map[string]*ledger.Log
 	servers map[string]*httptest.Server
 	ahead   time.Duration
 }
@@ -28,9 +30,7 @@ func (s *served) clock() time.Time { return time.Now().Add(s.ahead) }
 
 func serve(ctx context.Context, organizations ...string) *served {
 	GinkgoHelper()
-	s := &served{books: newBooks(organizations...), servers: map[string]*httptest.Server{}}
-	cosigner := must(ledger.NewCosigner("witness", ledger.NewSeed(), s.clock))
-	var keys []string
+	s := &served{books: newBooks(organizations...), servers: map[string]*httptest.Server{}, keepers: map[string]*vault.Keeper{}, logs: map[string]*ledger.Log{}}
 	seeds, handlers := map[string][]byte{}, map[string]*ledger.Handler{}
 	for i, name := range organizations {
 		seeds[name], handlers[name] = ledger.NewSeed(), &ledger.Handler{}
@@ -40,17 +40,16 @@ func serve(ctx context.Context, organizations ...string) *served {
 		for _, admin := range admins(name) {
 			genesis.Admins = append(genesis.Admins, vault.Admin{Name: filepath.Base(admin), Key: must(vault.Point(s.signers[admin].Key.Public()))})
 		}
-		o := must(client.Begin{Environment: ledger.Test, Genesis: genesis, Seed: seeds[name], URL: s.servers[name].URL, Witnesses: []string{cosigner.VerifierKey()}, Need: 1, Now: s.now}.Make())
+		o := must(client.Begin{Environment: ledger.Test, Genesis: genesis, Seed: seeds[name], URL: s.servers[name].URL, Now: s.now}.Make())
 		s.network.Organizations[i] = *o
-		keys = append(keys, o.Ledger.Key)
 	}
-	witness := httptest.NewServer(must(ledger.NewWitness(cosigner, keys, filepath.Join(GinkgoT().TempDir(), "witness"))))
-	DeferCleanup(witness.Close)
 	for i, name := range organizations {
 		o := s.network.Organizations[i]
-		log := must(ledger.OpenLog(ledger.Options{Environment: ledger.Test, Organization: name, Directory: GinkgoT().TempDir(), Seed: seeds[name], Keys: o.Ledger.Witnesses, Need: 1, Refresh: time.Millisecond, Now: s.clock, Witnesses: map[string]ledger.Submit{"witness": ledger.SubmitTo(nil, witness.URL)}}))
-		must(log.Append(ctx, o.First))
+		log := must(ledger.OpenLog(ledger.Options{Environment: ledger.Test, Organization: name, Directory: GinkgoT().TempDir(), Seed: seeds[name], Refresh: time.Millisecond, Now: s.clock,
+			Witnesses: func(entries []ledger.Entry) map[string]ledger.Asked { return s.keepers[name].Witnesses(entries) }}))
 		keeper := must(vault.NewKeeper(vault.KeeperOptions{Network: s.network, Log: log, Organization: name, Seed: seeds[name], Directory: GinkgoT().TempDir(), Now: s.clock}))
+		s.keepers[name], s.logs[name] = keeper, log
+		must(log.Append(ctx, o.First))
 		*handlers[name] = ledger.Handler{Log: log, Admit: keeper.Admit, Reader: keeper.Reader}
 	}
 	return s

@@ -1,13 +1,17 @@
 package ledger
 
 import (
+	"crypto"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,28 +20,15 @@ import (
 	"golang.org/x/mod/sumdb/tlog"
 )
 
-// cosignature is the type of an Ed25519 witness key in C2SP's tlog-cosignature.
-const cosignature = 0x04
+// The types of keys that cosign, of which the first is that of an Ed25519 key in
+// C2SP's tlog-cosignature. The other is for keys that it has no type for.
+const (
+	cosignature = 0x04
+	ownType     = 0xff
+)
 
-const signatureSize = 8 + ed25519.SignatureSize
-
-// Cosigner signs checkpoints as a witness, with the time at which it did.
-type Cosigner struct {
-	name string
-	key  ed25519.PrivateKey
-	now  func() time.Time
-}
-
-// NewCosigner makes a witness's signer from the seed of its key.
-func NewCosigner(name string, seed []byte, now func() time.Time) (*Cosigner, error) {
-	if len(seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("a witness key has %d bytes, not %d", ed25519.SeedSize, len(seed))
-	}
-	if name == "" || strings.ContainsAny(name, "+ \n") {
-		return nil, fmt.Errorf("%q cannot be the name of a witness", name)
-	}
-	return &Cosigner{name: name, key: ed25519.NewKeyFromSeed(seed), now: now}, nil
-}
+// ownKind says which of those a P-256 key of a vault is.
+const ownKind = "telltale-vault-p256-cosignature/v1"
 
 // NewSeed is a random seed for a key.
 func NewSeed() []byte {
@@ -46,26 +37,61 @@ func NewSeed() []byte {
 	return seed
 }
 
-func (c *Cosigner) Name() string { return c.name }
-
-func (c *Cosigner) KeyHash() uint32 {
-	return cosignerHash(c.name, c.key.Public().(ed25519.PublicKey))
+// Cosigner signs checkpoints with the time at which it did: as the ledger
+// itself, or as a witness.
+type Cosigner struct {
+	name string
+	hash uint32
+	sign func(message []byte) ([]byte, error)
+	now  func() time.Time
 }
+
+// NewCosigner makes a witness's signer from the key that it signs its statements
+// with. No signature for one of these counts as the other.
+func NewCosigner(name string, key crypto.Signer, now func() time.Time) (*Cosigner, error) {
+	public, ok := key.Public().(*ecdsa.PublicKey)
+	if !ok || public.Curve != elliptic.P256() {
+		return nil, fmt.Errorf("witness %s needs a P-256 key, not a %T", name, key.Public())
+	}
+	point, err := public.Bytes()
+	if err != nil {
+		return nil, err
+	}
+	if err := (WitnessKey{Name: name, Point: point}).validate(); err != nil {
+		return nil, err
+	}
+	return &Cosigner{name: name, hash: WitnessKey{Name: name, Point: point}.hash(), now: now, sign: func(message []byte) ([]byte, error) {
+		return key.Sign(rand.Reader, witnessHash(message), crypto.SHA256)
+	}}, nil
+}
+
+// newClock has a ledger date its own checkpoints.
+func newClock(origin string, seed []byte, now func() time.Time) *Cosigner {
+	key := ed25519.NewKeyFromSeed(seed)
+	return &Cosigner{name: origin, hash: clockHash(origin, key.Public().(ed25519.PublicKey)), now: now, sign: func(message []byte) ([]byte, error) {
+		return ed25519.Sign(key, message), nil
+	}}
+}
+
+func (c *Cosigner) Name() string    { return c.name }
+func (c *Cosigner) KeyHash() uint32 { return c.hash }
 
 func (c *Cosigner) Sign(text []byte) ([]byte, error) {
 	at := uint64(c.now().Unix())
-	return append(binary.BigEndian.AppendUint64(nil, at), ed25519.Sign(c.key, cosigned(at, text))...), nil
+	signature, err := c.sign(cosigned(at, text))
+	return append(binary.BigEndian.AppendUint64(nil, at), signature...), err
 }
 
-// VerifierKey is what others know the witness by.
-func (c *Cosigner) VerifierKey() string {
-	public := append([]byte{cosignature}, c.key.Public().(ed25519.PublicKey)...)
-	return fmt.Sprintf("%s+%08x+%s", c.name, c.KeyHash(), base64.StdEncoding.EncodeToString(public))
-}
-
-func cosignerHash(name string, key ed25519.PublicKey) uint32 {
-	sum := sha256.Sum256(append([]byte(name+"\n"+string(rune(cosignature))), key...))
+func keyHash(name string, kind byte, key []byte) uint32 {
+	sum := sha256.Sum256(slices.Concat([]byte(name+"\n"), []byte{kind}, key))
 	return binary.BigEndian.Uint32(sum[:])
+}
+
+func clockHash(origin string, key ed25519.PublicKey) uint32 { return keyHash(origin, cosignature, key) }
+
+func witnessHash(message []byte) []byte {
+	sum := sha256.Sum256(append([]byte("telltale vault cosignature v1\n"), message...))
+	return sum[:]
 }
 
 func cosigned(at uint64, text []byte) []byte {
@@ -73,29 +99,37 @@ func cosigned(at uint64, text []byte) []byte {
 }
 
 type cosignerVerifier struct {
-	name string
-	key  ed25519.PublicKey
+	name   string
+	hash   uint32
+	verify func(message, signature []byte) bool
 }
 
 func (v *cosignerVerifier) Name() string    { return v.name }
-func (v *cosignerVerifier) KeyHash() uint32 { return cosignerHash(v.name, v.key) }
+func (v *cosignerVerifier) KeyHash() uint32 { return v.hash }
 func (v *cosignerVerifier) Verify(text, signature []byte) bool {
-	return len(signature) == signatureSize && ed25519.Verify(v.key, cosigned(binary.BigEndian.Uint64(signature), text), signature[8:])
+	return len(signature) > 8 && v.verify(cosigned(binary.BigEndian.Uint64(signature), text), signature[8:])
 }
 
-// newWitnessVerifier reads what VerifierKey wrote.
-func newWitnessVerifier(encoded string) (*cosignerVerifier, error) {
-	name, rest, _ := strings.Cut(encoded, "+")
-	hash, data, _ := strings.Cut(rest, "+")
-	key, err := base64.StdEncoding.DecodeString(data)
-	if err != nil || len(key) != 1+ed25519.PublicKeySize || key[0] != cosignature {
-		return nil, fmt.Errorf("%q is not the key of a witness", encoded)
+// clockOf verifies the dates of the ledger with a verifier key.
+func clockOf(origin, key string) (*cosignerVerifier, error) {
+	parts := strings.SplitN(key, "+", 3)
+	raw, err := base64.StdEncoding.DecodeString(parts[len(parts)-1])
+	if err != nil || len(raw) != 1+ed25519.PublicKeySize {
+		return nil, fmt.Errorf("the key of ledger %s is not an Ed25519 key", origin)
 	}
-	v := &cosignerVerifier{name: name, key: key[1:]}
-	if fmt.Sprintf("%08x", v.KeyHash()) != hash {
-		return nil, fmt.Errorf("the key of witness %s does not match its hash", name)
+	public := ed25519.PublicKey(raw[1:])
+	return &cosignerVerifier{name: origin, hash: clockHash(origin, public), verify: func(message, signature []byte) bool {
+		return ed25519.Verify(public, message, signature)
+	}}, nil
+}
+
+// signedAt is the time in a cosignature.
+func signedAt(signature note.Signature) (time.Time, error) {
+	raw, err := base64.StdEncoding.DecodeString(signature.Base64)
+	if err != nil || len(raw) < 12 {
+		return time.Time{}, fmt.Errorf("the signature of %s has no time", signature.Name)
 	}
-	return v, nil
+	return time.Unix(int64(binary.BigEndian.Uint64(raw[4:])), 0), nil
 }
 
 // SignAs signs a text with the key of a ledger, for who has to know that it is

@@ -208,11 +208,7 @@ func (h Handler) append(out http.ResponseWriter, r *http.Request) {
 	}
 	index, err := h.Log.Append(r.Context(), e)
 	if err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, ErrUnwitnessed) {
-			status = http.StatusServiceUnavailable
-		}
-		http.Error(out, err.Error(), status)
+		http.Error(out, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(out, map[string]int64{"index": index})
@@ -238,14 +234,10 @@ func (h Handler) entries(out http.ResponseWriter, r *http.Request) {
 }
 
 func (h Handler) checkpoint(out http.ResponseWriter, r *http.Request) {
-	var covering *int64
-	if value := r.URL.Query().Get("covering"); value != "" {
-		index, err := strconv.ParseInt(value, 10, 64)
-		if err != nil {
-			http.Error(out, "covering is not a number", http.StatusBadRequest)
-			return
-		}
-		covering = &index
+	covering, err := parseCovering(r.URL.Query())
+	if err != nil {
+		http.Error(out, err.Error(), http.StatusBadRequest)
+		return
 	}
 	signed, err := h.Log.Checkpoint(r.Context(), covering)
 	if err != nil {
@@ -253,6 +245,36 @@ func (h Handler) checkpoint(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = out.Write(signed)
+}
+
+func (c *Covering) query() url.Values {
+	query := url.Values{}
+	if c == nil {
+		return query
+	}
+	query.Set("covering", strconv.FormatInt(c.Index, 10))
+	for _, name := range c.By {
+		query.Add("by", name)
+	}
+	query.Set("need", strconv.Itoa(c.Need))
+	return query
+}
+
+func parseCovering(query url.Values) (*Covering, error) {
+	if query.Get("covering") == "" {
+		return nil, nil
+	}
+	c := &Covering{By: query["by"]}
+	var err error
+	if c.Index, err = strconv.ParseInt(query.Get("covering"), 10, 64); err != nil || c.Index < 0 {
+		return nil, errors.New("covering is not the number of an entry")
+	}
+	if query.Has("need") {
+		if c.Need, err = strconv.Atoi(query.Get("need")); err != nil {
+			return nil, errors.New("need is not a number")
+		}
+	}
+	return c, nil
 }
 
 func writeJSON(out http.ResponseWriter, value any) {
@@ -267,12 +289,8 @@ type Client struct {
 	Sign func(r *http.Request) error
 }
 
-func (c *Client) Checkpoint(ctx context.Context, covering *int64) ([]byte, error) {
-	query := url.Values{}
-	if covering != nil {
-		query.Set("covering", strconv.FormatInt(*covering, 10))
-	}
-	return c.do(ctx, http.MethodGet, "/v1/ledger/checkpoint?"+query.Encode(), nil)
+func (c *Client) Checkpoint(ctx context.Context, covering *Covering) ([]byte, error) {
+	return c.do(ctx, http.MethodGet, "/v1/ledger/checkpoint?"+covering.query().Encode(), nil)
 }
 
 func (c *Client) Entries(ctx context.Context, from int64) (entries []Entry, err error) {
@@ -283,7 +301,7 @@ func (c *Client) Entries(ctx context.Context, from int64) (entries []Entry, err 
 	return entries, json.Unmarshal(answer, &entries)
 }
 
-// Append adds an entry, which counts when there is no error.
+// Append adds an entry.
 func (c *Client) Append(ctx context.Context, e Entry) (int64, error) {
 	body, err := json.Marshal(e)
 	if err != nil {
