@@ -81,7 +81,7 @@ An approver gets a notification on their phone, and a link in Slack. Both open t
 
 ## Give a CI job access
 
-A job exchanges the token that GitHub signs for it for one from the broker, so the repository stores no secret. The commands above are for people only. For now, a job has to call the [broker's API](https://github.com/flanksource/telltale/blob/main/pkg/access/broker/api/api.go) itself, and gets credentials only for AWS and Kubernetes roles with `install`. Write a policy with `callers: workloads` that names the repository and branch. The [OpenAI](/access-proxy/openai) and [Cloudflare](/access-proxy/cloudflare) guides have examples.
+A job exchanges the token that GitHub signs for it for one from the broker, so the repository stores no secret. The commands above are for people only. For now, a job has to call the [broker's API](https://github.com/flanksource/telltale/blob/main/pkg/access/broker/api/api.go) itself, and gets credentials only for AWS, Kubernetes and GitHub App roles with `install`. Write a policy with `callers: workloads` that names the repository and branch. The [OpenAI](/access-proxy/openai) and [Cloudflare](/access-proxy/cloudflare) guides have examples.
 
 ## Write a policy
 

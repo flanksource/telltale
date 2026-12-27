@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"syscall/js"
 	"time"
 
@@ -216,7 +217,8 @@ func signing(address string) (*issuer.Issuer, error) {
 	return issuer.New(issuer.Options{Address: address, Keys: keys})
 }
 
-// deliveries are to AWS, and to the clusters that CLUSTERS describes by name.
+// deliveries are to AWS, to the clusters that CLUSTERS describes by name, and to
+// GitHub with the Apps of GITHUB_APPS.
 func deliveries(signer *issuer.Issuer, policies []access.AccessPolicy) (*delivery.Delivery, error) {
 	clusters := map[string]delivery.Cluster{}
 	if raw := cloudflare.Getenv("CLUSTERS"); raw != "" {
@@ -224,14 +226,43 @@ func deliveries(signer *issuer.Issuer, policies []access.AccessPolicy) (*deliver
 			return nil, fmt.Errorf("CLUSTERS: %w", err)
 		}
 	}
-	made, err := delivery.New(delivery.Options{Issuer: signer, Clusters: clusters, Transport: cfworker.Outside{}})
+	apps, err := githubApps(cloudflare.Getenv("GITHUB_APPS"))
 	if err != nil {
-		return nil, fmt.Errorf("CLUSTERS: %w", err)
+		return nil, fmt.Errorf("GITHUB_APPS: %w", err)
+	}
+	made, err := delivery.New(delivery.Options{Issuer: signer, Clusters: clusters, Apps: apps, Transport: cfworker.Outside{}})
+	if err != nil {
+		return nil, fmt.Errorf("CLUSTERS or GITHUB_APPS: %w", err)
 	}
 	if err := made.Check(policies); err != nil {
-		return nil, fmt.Errorf("CLUSTERS: %w", err)
+		return nil, fmt.Errorf("CLUSTERS or GITHUB_APPS: %w", err)
 	}
 	return made, nil
+}
+
+// githubApps are by the name that policies give them as a credential. Each says
+// where its key is, which is read for each token.
+func githubApps(raw string) (map[string]delivery.App, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var listed map[string]struct {
+		ClientID       string `json:"client_id"`
+		InstallationID int64  `json:"installation_id"`
+		Key            string `json:"key"`
+	}
+	if err := json.Unmarshal([]byte(raw), &listed, json.RejectUnknownMembers(true)); err != nil {
+		// The error could quote a key that somebody put here.
+		return nil, errors.New("it is not a JSON object with a client_id, an installation_id and a key for each App")
+	}
+	apps := map[string]delivery.App{}
+	for name, one := range listed {
+		if one.Key == "" || strings.Contains(one.Key, "PRIVATE KEY") {
+			return nil, fmt.Errorf("%q: key must name a secret, and not be one", name)
+		}
+		apps[name] = delivery.App{ClientID: one.ClientID, InstallationID: one.InstallationID, Key: func() (string, error) { return cfworker.Secret(one.Key) }}
+	}
+	return apps, nil
 }
 
 // administrators are ADMINISTRATORS: who can change the policies or deploy the

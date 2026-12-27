@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
@@ -192,8 +194,99 @@ var _ = Describe("the delivery of credentials", func() {
 		})
 	})
 
+	Describe("for GitHub", func() {
+		var (
+			appKey  *rsa.PrivateKey
+			text    string
+			unread  error
+			request *http.Request
+			body    map[string]any
+			made    *delivery.Delivery
+		)
+		runners := access.GitHubApp{Credential: "runner-app", Repositories: []string{"app", "site"}, Permissions: map[string]string{"administration": "write", "metadata": "read"}}
+		target := func(app access.GitHubApp) access.Target { return access.Target{GitHub: &access.GitHub{App: &app}} }
+		pemOf := func(kind string, der []byte) string {
+			return string(pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}))
+		}
+
+		BeforeEach(func() {
+			var err error
+			appKey, err = rsa.GenerateKey(rand.Reader, 2048)
+			Expect(err).NotTo(HaveOccurred())
+			text, unread, request, body = pemOf("RSA PRIVATE KEY", x509.MarshalPKCS1PrivateKey(appKey)), nil, nil, nil
+			status, answer = http.StatusCreated, `{"token":"ghs_1","expires_at":"2030-01-01T01:00:00Z","permissions":{"administration":"write"}}`
+			signer, err := issuer.New(issuer.Options{Address: address, Keys: []*rsa.PrivateKey{key}, Now: func() time.Time { return now }})
+			Expect(err).NotTo(HaveOccurred())
+			made, err = delivery.New(delivery.Options{Issuer: signer,
+				Apps: map[string]delivery.App{"runner-app": {ClientID: "Iv1.example", InstallationID: 7, Key: func() (string, error) { return text, unread }}},
+				Transport: transport(func(r *http.Request) (*http.Response, error) {
+					request = r
+					Expect(json.NewDecoder(r.Body).Decode(&body)).To(Succeed())
+					return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(answer)), Request: r}, nil
+				})})
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("asks as the App for the repositories and permissions of the role alone", func() {
+			credential, err := made.Deliver(ctx, job, lease(target(runners), 15*time.Minute))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(*credential).To(Equal(api.Credential{Role: "inventory", Expires: now.Add(15 * time.Minute), GitHub: &api.GitHub{Token: "ghs_1"}}))
+			Expect(request.Method + " " + request.URL.String()).To(Equal("POST https://api.github.com/app/installations/7/access_tokens"))
+			Expect(request.Header.Get("User-Agent")).NotTo(BeEmpty())
+			Expect(body).To(Equal(map[string]any{"repositories": []any{"app", "site"}, "permissions": map[string]any{"administration": "write", "metadata": "read"}}))
+			read := jwt.RegisteredClaims{}
+			_, err = jwt.ParseWithClaims(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "), &read, func(*jwt.Token) (any, error) { return &appKey.PublicKey, nil }, jwt.WithValidMethods([]string{"RS256"}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(read.Issuer).To(Equal("Iv1.example"))
+			Expect(read.ExpiresAt.Sub(read.IssuedAt.Time)).To(BeNumerically("<=", 10*time.Minute), "GitHub takes no longer one")
+		})
+
+		It("reads a key in PKCS #8 too, and says when GitHub ends a token before the grant", func() {
+			der, err := x509.MarshalPKCS8PrivateKey(appKey)
+			Expect(err).NotTo(HaveOccurred())
+			text, answer = pemOf("PRIVATE KEY", der), `{"token":"ghs_1","expires_at":"2030-01-01T00:05:00Z"}`
+			credential, err := made.Deliver(ctx, job, lease(target(runners), 15*time.Minute))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(credential.Expires).To(BeTemporally("==", now.Add(5*time.Minute)))
+		})
+
+		DescribeTable("asks nobody without an App, a key and limits", func(why string, change func(*access.GitHubApp)) {
+			app := runners
+			change(&app)
+			Expect(made.Deliver(ctx, job, lease(target(app), time.Minute))).Error().To(MatchError(ContainSubstring(why)))
+			Expect(request).To(BeNil())
+		},
+			Entry("an App that nobody described", `"other"`, func(a *access.GitHubApp) { a.Credential = "other" }),
+			Entry("no repositories, which would be all", "no repositories", func(a *access.GitHubApp) { a.Repositories = nil }),
+			Entry("no permissions, which would be all", "no permissions", func(a *access.GitHubApp) { a.Permissions = nil }),
+			Entry("a key that cannot be read", "not bound", func(*access.GitHubApp) { unread = errors.New("KEY is not bound") }),
+			Entry("a key that is none", "not an RSA private key", func(*access.GitHubApp) { text = "the-secret-text" }),
+		)
+
+		DescribeTable("takes no answer without a token", func(code int, text, why string) {
+			status, answer = code, text
+			_, err := made.Deliver(ctx, job, lease(target(runners), time.Minute))
+			Expect(err).To(MatchError(And(ContainSubstring(why), Not(ContainSubstring("ghs_1")))))
+		},
+			Entry("a refusal", 422, `{"message":"The permissions requested are not granted to this installation."}`, "422: The permissions requested"),
+			Entry("no JSON", 502, "<html>", "502"), Entry("a redirect", 302, "", "302"),
+			Entry("no token", 201, `{}`, "lacks a token"), Entry("no end", 201, `{"token":"ghs_1"}`, "lacks a token"))
+
+		It("needs every App whose tokens a role gives away, and each with all its settings", func() {
+			role := func(name, app string, modes ...access.Access) access.Role {
+				return access.Role{Name: name, Target: target(access.GitHubApp{Credential: app}), Access: modes}
+			}
+			policies := []access.AccessPolicy{{Spec: access.Spec{Roles: []access.Role{role("runners", "runner-app", access.Install), role("review", "proxied-app", access.RemoteProxy)}}}}
+			Expect(made.Check(policies)).To(Succeed())
+			policies[0].Spec.Roles = append(policies[0].Spec.Roles, role("deploy", "other", access.Install))
+			Expect(made.Check(policies)).To(MatchError(ContainSubstring(`role deploy: the GitHub App "other"`)))
+			_, err := delivery.New(delivery.Options{Issuer: &issuer.Issuer{}, Transport: http.DefaultTransport, Apps: map[string]delivery.App{"runner-app": {ClientID: "x"}}})
+			Expect(err).To(MatchError(ContainSubstring(`"runner-app"`)))
+		})
+	})
+
 	It("refuses what it cannot make a credential for", func() {
-		target := access.Target{GitHub: &access.GitHub{App: &access.GitHubApp{Credential: "app"}}}
+		target := access.Target{GitHub: &access.GitHub{Team: &access.GitHubTeam{Org: "acme", Team: "support"}}}
 		Expect(start().Deliver(ctx, ada, lease(target, time.Minute))).Error().To(MatchError(ContainSubstring("role inventory")))
 	})
 

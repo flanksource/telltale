@@ -8,7 +8,7 @@ telltale access request inspect-orders --access install --duration 20m --reason 
 telltale access exec inspect-orders -- kubectl logs deployment/checkout -n orders
 ```
 
-So far, this works for AWS and Kubernetes with the access `install`, for roles that need nobody else and no second factor. The guides describe the whole design, and [what works today](/access-proxy/concepts#what-works-today) says which parts are not available yet.
+So far, this works for AWS, Kubernetes and GitHub Apps with the access `install`, for roles that need nobody else and no second factor. The guides describe the whole design, and [what works today](/access-proxy/concepts#what-works-today) says which parts are not available yet.
 
 An `AccessPolicy` says who can ask for a role, who has to approve it and how the access reaches their tools. Start with [setup](/access-proxy/setup) to use a role, or [concepts](/access-proxy/concepts) to see how the parts fit together.
 

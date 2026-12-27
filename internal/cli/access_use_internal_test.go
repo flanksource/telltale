@@ -63,6 +63,11 @@ var _ = Describe("access exec", func() {
 		Expect(rest).To(And(HaveField("Host", "https://staging.example.com"), HaveField("BearerToken", "the-token")))
 	})
 
+	It("gives a command the token of a GitHub App in place of the person's own", func() {
+		GinkgoT().Setenv("GITHUB_TOKEN", "own")
+		Expect(run(context.Background(), &api.Credential{Role: "runners", GitHub: &api.GitHub{Token: "ghs_1"}}, `echo "$GH_TOKEN $GITHUB_TOKEN"`)).To(Equal("ghs_1 ghs_1\n"))
+	})
+
 	It("passes on how the command ended", func() {
 		_, err := run(context.Background(), aws, "exit 42")
 		Expect(err).To(MatchError(&ExitError{Code: 42}))

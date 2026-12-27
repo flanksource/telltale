@@ -57,7 +57,9 @@ Restore both proxy options. Removing `no-merge` would change the review requirem
 
 ## Trust the broker
 
-Create a GitHub App with the permissions that your roles list, install it on their repositories, and store its key in the broker under the name in `credential`. Each token is limited to the repositories and permissions of the role.
+Create a GitHub App with the permissions that your roles list, install it on their repositories, and store its key in the broker under the name in `credential`. Each token is limited to the repositories and permissions of the role. [`GITHUB_APPS`](https://github.com/flanksource/telltale/blob/main/gateway/ACCESS.md#deploying) says which App a name is for and where its key is.
+
+With `install`, the holder gets the token itself. The broker checks the grant again for each new one, at least every 15 minutes. **GitHub ends a token only after an hour**, so one that was given out can outlast a revoked grant by that long. To end it at once, suspend the App's installation.
 
 Memberships need an App with write access to the organization's members, which makes it as powerful as an owner. Use a separate App for them. GitHub does not end a membership by itself, so a scheduled job in the broker removes the ones that are over.
 

@@ -12,7 +12,7 @@ const client = `${address}/access/cli`;
 const redirect = "http://127.0.0.1:53682/callback";
 const google = "https://accounts.google.com";
 const github = "https://token.actions.githubusercontent.com";
-const [googleKeys, githubKeys, brokerKeys, otherKeys] = [0, 1, 2, 3].map(() => generateKeyPairSync("rsa", { modulusLength: 2048 }));
+const [googleKeys, githubKeys, brokerKeys, otherKeys, appKeys] = [0, 1, 2, 3, 4].map(() => generateKeyPairSync("rsa", { modulusLength: 2048 }));
 const device = () => generateKeyPairSync("ec", { namedCurve: "P-256" });
 const mine = device();
 const sha256 = (text: string) => createHash("sha256").update(text).digest("base64url");
@@ -38,7 +38,9 @@ metadata: {name: ci}
 spec:
   callers: workloads
   principals: [{provider: github, subject: "repo:acme/app:ref:refs/heads/main"}]
-  roles: [{name: models, openai: {credential: a, models: [b]}, approval: auto, maxDuration: 1h, access: [remote-proxy]}]
+  roles:
+    - {name: models, openai: {credential: a, models: [b]}, approval: auto, maxDuration: 1h, access: [remote-proxy]}
+    - {name: runners, github: {app: {credential: runner-app, repositories: [app], permissions: {administration: write, metadata: read}}}, privileged: true, approval: auto, maxDuration: 1h, access: [install]}
 ---
 apiVersion: telltale.flanksource.com/v1alpha1
 kind: AccessPolicy
@@ -49,6 +51,7 @@ spec:
 `;
 const workloads = "projects/1/locations/global/workloadIdentityPools/telltale/providers/broker";
 const groups = JSON.stringify({ account: "groups@acme.iam.gserviceaccount.com", provider: workloads });
+const apps = JSON.stringify({ "runner-app": { client_id: "Iv1.example", installation_id: 7, key: "RUNNER_APP_KEY" } });
 const clusters = JSON.stringify({ staging: { server: "https://staging.acme.com:6443" } });
 
 let miniflare: Miniflare;
@@ -56,6 +59,7 @@ let asked: URLSearchParams;
 let person: Record<string, unknown> = {};
 let assumed: URLSearchParams;
 let memberships: string[] | undefined;
+let installed: { agent: string | null; app: string; wish: unknown } | undefined;
 
 function rs256(claims: object, { privateKey }: { privateKey: KeyObject }): string {
   const text = `${part({ alg: "RS256", kid: "k" })}.${part({ exp: now() + 300, ...claims })}`;
@@ -79,6 +83,9 @@ async function outside(request: Request): Promise<Response> {
       return new Response(
         "<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>ASIA</AccessKeyId><SecretAccessKey>s</SecretAccessKey><SessionToken>t</SessionToken></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>",
       );
+    case "https://api.github.com/app/installations/7/access_tokens":
+      installed = { agent: request.headers.get("user-agent"), app: verified(request.headers.get("authorization")!.slice("Bearer ".length), appKeys).iss as string, wish: await request.json() };
+      return Response.json({ token: "ghs_1", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
     case "https://sts.googleapis.com/v1/token": {
       const { subjectToken } = (await request.json()) as { subjectToken: string };
       expect(verified(subjectToken)).toMatchObject({ iss: address, sub: "service:groups", aud: `https://iam.googleapis.com/${workloads}` });
@@ -92,9 +99,9 @@ async function outside(request: Request): Promise<Response> {
 }
 
 /** What the broker signed, checked with the key that it signs with. */
-function verified(token: string): Record<string, unknown> {
+function verified(token: string, key = brokerKeys): Record<string, unknown> {
   const [head, claims, signature] = token.split(".");
-  expect(createVerify("RSA-SHA256").update(`${head}.${claims}`).verify(brokerKeys.publicKey, signature, "base64url")).toBe(true);
+  expect(createVerify("RSA-SHA256").update(`${head}.${claims}`).verify(key.publicKey, signature, "base64url")).toBe(true);
   return JSON.parse(Buffer.from(claims, "base64url").toString());
 }
 
@@ -112,6 +119,9 @@ const worker = (bindings: Record<string, string> = {}, documents = policies): Wo
     GOOGLE: "the-secret",
     SIGNING_KEY: pem(brokerKeys),
     CLUSTERS: clusters,
+    GITHUB_APPS: apps,
+    // As GitHub gives it out, in PKCS #1.
+    RUNNER_APP_KEY: appKeys.privateKey.export({ type: "pkcs1", format: "pem" }) as string,
     ...bindings,
   },
   d1Databases: { DB: "access" },
@@ -234,6 +244,43 @@ it("gives a credential of its own making to who has a role, and none once it is 
   expect(assumed.get("RoleArn")).toBe("arn:aws:iam::123456789012:role/inventory");
   expect(verified(assumed.get("WebIdentityToken")!)).toMatchObject({ sub: "role:inventory:ada@acme.com", aud: "sts.amazonaws.com" });
   expect((await credential("logs")).response.status).toBe(403);
+});
+
+it("gives a workload the token of a GitHub App, for the token that its platform signed", async () => {
+  const as = (sub: string) => (path: string, body?: object) =>
+    ask(path, {
+      method: "POST", body: body && JSON.stringify(body),
+      headers: { authorization: `Bearer ${rs256({ iss: github, aud: address, sub, repository_owner_id: "1" }, githubKeys)}`, ...(body && { "content-type": "application/json" }) },
+    });
+  const job = as("repo:acme/app:ref:refs/heads/main");
+  const wish = { policy: "ci", role: "runners", reason: "Run jobs", minutes: 60, access: "install" };
+  const { id, state } = await (await job("/access/grants", wish)).json();
+  expect(state).toBe("approved");
+  const answer = await job(`/access/grants/${id}/credential`);
+  const made = await answer.json();
+  expect([answer.status, answer.headers.get("cache-control"), made]).toEqual([200, "no-store", { role: "runners", expires: made.expires, github: { token: "ghs_1" } }]);
+  expect(Date.parse(made.expires) - Date.now()).toBeLessThanOrEqual(900_000);
+  expect(installed).toEqual({ agent: "telltale", app: "Iv1.example", wish: { repositories: ["app"], permissions: { administration: "write", metadata: "read" } } });
+  expect((await job(`/access/grants/${id}/credential`)).status).toBe(200);
+
+  const other = as("repo:acme/app:ref:refs/heads/other");
+  expect([(await other("/access/grants", wish)).status, (await other(`/access/grants/${id}/credential`)).status]).toEqual([403, 403]);
+  expect((await job(`/access/grants/${id}/revoke`)).status).toBe(200);
+  expect((await job(`/access/grants/${id}/credential`)).status).toBe(403);
+});
+
+it.each([
+  ["an App that a role needs is missing", "{}"],
+  ["a key is in the settings", JSON.stringify({ "runner-app": { client_id: "a", installation_id: 7, key: pem(appKeys) } })],
+])("does not start while %s", async (_, GITHUB_APPS) => {
+  const fresh = new Miniflare(worker({ GITHUB_APPS }));
+  try {
+    const response = await fetch(new URL("/health", await fresh.ready));
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain("PRIVATE KEY");
+  } finally {
+    await fresh.dispose();
+  }
 });
 
 it("publishes the keys that its signatures are checked with", async () => {
