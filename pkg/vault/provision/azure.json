@@ -1,0 +1,416 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.50.24.23643",
+      "templateHash": "92811613444249446"
+    },
+    "description": "What a Telltale vault needs in this subscription. Made by \"telltale vault azure init\"."
+  },
+  "parameters": {
+    "resourceGroupName": {
+      "type": "string",
+      "metadata": {
+        "description": "The resource group, which this makes."
+      }
+    },
+    "location": {
+      "type": "string"
+    },
+    "days": {
+      "type": "int",
+      "minValue": 1,
+      "maxValue": 146000,
+      "metadata": {
+        "description": "How long nobody can delete the logs."
+      }
+    },
+    "retentionState": {
+      "type": "string",
+      "defaultValue": "Unlocked",
+      "allowedValues": [
+        "Unlocked",
+        "Locked"
+      ],
+      "metadata": {
+        "description": "Unlocked first, since Azure does not make a locked one. Nobody can take back Locked."
+      }
+    },
+    "releasePolicy": {
+      "type": "string",
+      "metadata": {
+        "description": "What a machine has to prove before it gets the key: a Secure Key Release policy in base64url."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Resources/resourceGroups",
+      "apiVersion": "2024-03-01",
+      "name": "[parameters('resourceGroupName')]",
+      "location": "[parameters('location')]"
+    },
+    {
+      "type": "Microsoft.Insights/diagnosticSettings",
+      "apiVersion": "2021-05-01-preview",
+      "name": "[parameters('resourceGroupName')]",
+      "properties": {
+        "copy": [
+          {
+            "name": "logs",
+            "count": "[length(createArray('Administrative', 'Security', 'Policy'))]",
+            "input": {
+              "category": "[createArray('Administrative', 'Security', 'Policy')[copyIndex('logs')]]",
+              "enabled": true
+            }
+          }
+        ],
+        "storageAccountId": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'telltale-vault'), '2025-04-01').outputs.storageAccount.value]"
+      },
+      "dependsOn": [
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'telltale-vault')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "telltale-vault",
+      "resourceGroup": "[parameters('resourceGroupName')]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "days": {
+            "value": "[parameters('days')]"
+          },
+          "retentionState": {
+            "value": "[parameters('retentionState')]"
+          },
+          "releasePolicy": {
+            "value": "[parameters('releasePolicy')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "languageVersion": "2.0",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.50.24.23643",
+              "templateHash": "10374421346185733703"
+            }
+          },
+          "functions": [
+            {
+              "namespace": "__bicep",
+              "members": {
+                "role": {
+                  "parameters": [
+                    {
+                      "type": "string",
+                      "name": "id"
+                    }
+                  ],
+                  "output": {
+                    "type": "string",
+                    "value": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', parameters('id'))]"
+                  }
+                }
+              }
+            }
+          ],
+          "parameters": {
+            "location": {
+              "type": "string"
+            },
+            "days": {
+              "type": "int"
+            },
+            "retentionState": {
+              "type": "string"
+            },
+            "releasePolicy": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "unique": "[uniqueString(subscription().subscriptionId, resourceGroup().name)]",
+            "releaseUser": "[__bicep.role('08bbd89e-9f13-488c-ac41-acfcb10c90ab')]",
+            "reader": "[__bicep.role('acdd72a7-3385-48ef-bd42-f606fba81ae7')]",
+            "keyVaultReader": "[__bicep.role('21090545-7ca7-4776-b22c-e363652d74d2')]",
+            "secretsUser": "[__bicep.role('4633458b-17de-408a-b874-0445c86b69e6')]",
+            "blobReader": "[__bicep.role('2a2b9908-6ea1-4ae2-8e65-a410df84e7d1')]"
+          },
+          "resources": {
+            "vault::key": {
+              "type": "Microsoft.KeyVault/vaults/keys",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', format('vault{0}', variables('unique')), 'shares')]",
+              "properties": {
+                "kty": "RSA-HSM",
+                "keySize": 3072,
+                "keyOps": [
+                  "encrypt",
+                  "wrapKey",
+                  "release"
+                ],
+                "attributes": {
+                  "enabled": true,
+                  "exportable": true
+                },
+                "release_policy": {
+                  "contentType": "application/json; version=1.0",
+                  "data": "[parameters('releasePolicy')]"
+                }
+              },
+              "dependsOn": [
+                "vault"
+              ]
+            },
+            "vault::canary": {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', format('vault{0}', variables('unique')), 'backup-root-key')]",
+              "properties": {
+                "value": "[uniqueString(variables('unique'), 'backup-root-key')]"
+              },
+              "dependsOn": [
+                "vault"
+              ]
+            },
+            "vault::probe": {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', format('vault{0}', variables('unique')), 'probe')]",
+              "properties": {
+                "value": "nothing"
+              },
+              "dependsOn": [
+                "vault"
+              ]
+            },
+            "identity": {
+              "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+              "apiVersion": "2023-01-31",
+              "name": "vault",
+              "location": "[parameters('location')]"
+            },
+            "observer": {
+              "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+              "apiVersion": "2023-01-31",
+              "name": "observer",
+              "location": "[parameters('location')]"
+            },
+            "logs": {
+              "type": "Microsoft.Storage/storageAccounts",
+              "apiVersion": "2023-05-01",
+              "name": "[format('vault{0}', variables('unique'))]",
+              "location": "[parameters('location')]",
+              "kind": "StorageV2",
+              "sku": {
+                "name": "Standard_LRS"
+              },
+              "properties": {
+                "minimumTlsVersion": "TLS1_2",
+                "supportsHttpsTrafficOnly": true,
+                "allowBlobPublicAccess": false,
+                "immutableStorageWithVersioning": {
+                  "enabled": true,
+                  "immutabilityPolicy": {
+                    "allowProtectedAppendWrites": true,
+                    "immutabilityPeriodSinceCreationInDays": "[parameters('days')]",
+                    "state": "[parameters('retentionState')]"
+                  }
+                }
+              }
+            },
+            "vault": {
+              "type": "Microsoft.KeyVault/vaults",
+              "apiVersion": "2023-07-01",
+              "name": "[format('vault{0}', variables('unique'))]",
+              "location": "[parameters('location')]",
+              "properties": {
+                "tenantId": "[subscription().tenantId]",
+                "sku": {
+                  "family": "A",
+                  "name": "premium"
+                },
+                "enableRbacAuthorization": true,
+                "enableSoftDelete": true,
+                "softDeleteRetentionInDays": 90,
+                "enablePurgeProtection": true
+              }
+            },
+            "audit": {
+              "type": "Microsoft.Insights/diagnosticSettings",
+              "apiVersion": "2021-05-01-preview",
+              "scope": "[resourceId('Microsoft.KeyVault/vaults', format('vault{0}', variables('unique')))]",
+              "name": "telltale",
+              "properties": {
+                "storageAccountId": "[resourceId('Microsoft.Storage/storageAccounts', format('vault{0}', variables('unique')))]",
+                "logs": [
+                  {
+                    "categoryGroup": "audit",
+                    "enabled": true
+                  }
+                ]
+              },
+              "dependsOn": [
+                "logs",
+                "vault"
+              ]
+            },
+            "vaultReleases": {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.KeyVault/vaults/keys', format('vault{0}', variables('unique')), 'shares')]",
+              "name": "[guid(resourceId('Microsoft.KeyVault/vaults/keys', format('vault{0}', variables('unique')), 'shares'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'vault'), variables('releaseUser'))]",
+              "properties": {
+                "roleDefinitionId": "[variables('releaseUser')]",
+                "principalId": "[reference('identity').principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "identity",
+                "vault::key"
+              ]
+            },
+            "observerReads": {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "name": "[guid(resourceGroup().id, resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'observer'), variables('reader'))]",
+              "properties": {
+                "roleDefinitionId": "[variables('reader')]",
+                "principalId": "[reference('observer').principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "observer"
+              ]
+            },
+            "observerReadsKeys": {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.KeyVault/vaults', format('vault{0}', variables('unique')))]",
+              "name": "[guid(resourceId('Microsoft.KeyVault/vaults', format('vault{0}', variables('unique'))), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'observer'), variables('keyVaultReader'))]",
+              "properties": {
+                "roleDefinitionId": "[variables('keyVaultReader')]",
+                "principalId": "[reference('observer').principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "observer",
+                "vault"
+              ]
+            },
+            "observerProbes": {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.KeyVault/vaults/secrets', format('vault{0}', variables('unique')), 'probe')]",
+              "name": "[guid(resourceId('Microsoft.KeyVault/vaults/secrets', format('vault{0}', variables('unique')), 'probe'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'observer'), variables('secretsUser'))]",
+              "properties": {
+                "roleDefinitionId": "[variables('secretsUser')]",
+                "principalId": "[reference('observer').principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "observer",
+                "vault::probe"
+              ]
+            },
+            "observerReadsLogs": {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.Storage/storageAccounts', format('vault{0}', variables('unique')))]",
+              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', format('vault{0}', variables('unique'))), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'observer'), variables('blobReader'))]",
+              "properties": {
+                "roleDefinitionId": "[variables('blobReader')]",
+                "principalId": "[reference('observer').principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "logs",
+                "observer"
+              ]
+            }
+          },
+          "outputs": {
+            "identity": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'vault')]"
+            },
+            "observerIdentity": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'observer')]"
+            },
+            "key": {
+              "type": "string",
+              "value": "[reference('vault::key').keyUri]"
+            },
+            "storageAccount": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Storage/storageAccounts', format('vault{0}', variables('unique')))]"
+            },
+            "canary": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.KeyVault/vaults/secrets', format('vault{0}', variables('unique')), 'backup-root-key')]"
+            },
+            "probe": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.KeyVault/vaults/secrets', format('vault{0}', variables('unique')), 'probe')]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', parameters('resourceGroupName'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "tenant": {
+      "type": "string",
+      "value": "[subscription().tenantId]"
+    },
+    "subscription": {
+      "type": "string",
+      "value": "[subscription().subscriptionId]"
+    },
+    "resourceGroup": {
+      "type": "string",
+      "value": "[parameters('resourceGroupName')]"
+    },
+    "identity": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'telltale-vault'), '2025-04-01').outputs.identity.value]"
+    },
+    "observerIdentity": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'telltale-vault'), '2025-04-01').outputs.observerIdentity.value]"
+    },
+    "key": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'telltale-vault'), '2025-04-01').outputs.key.value]"
+    },
+    "storageAccount": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'telltale-vault'), '2025-04-01').outputs.storageAccount.value]"
+    },
+    "canary": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'telltale-vault'), '2025-04-01').outputs.canary.value]"
+    },
+    "probe": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, parameters('resourceGroupName')), 'Microsoft.Resources/deployments', 'telltale-vault'), '2025-04-01').outputs.probe.value]"
+    }
+  }
+}

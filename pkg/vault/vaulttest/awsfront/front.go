@@ -1,6 +1,7 @@
 // Package awsfront adds to MiniStack what it lacks for the vault: attested key
 // agreement in KMS, signed identity tokens, signed CloudTrail digests, and a
-// Nitro hypervisor. Everything else passes through. It is strict where AWS is,
+// Nitro hypervisor. It also takes trails out of CloudFormation templates, which
+// MiniStack can't make. Everything else passes through. It is strict where AWS is,
 // from AWS's documentation, and misbehaves only when a test tells it to.
 package awsfront
 
@@ -20,6 +21,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -60,8 +62,10 @@ type Front struct {
 	events   map[string][]Event
 	chains   map[string]*chain
 	denied   map[string]bool
-	delay    time.Duration
-	silent   bool
+	// federated are the accounts whose roles get identity tokens.
+	federated map[string]bool
+	delay     time.Duration
+	silent    bool
 }
 
 type session struct {
@@ -79,7 +83,7 @@ func New(upstream string) (*Front, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &Front{Nitro: nitro, upstream: upstream, keys: map[string]*ecdh.PrivateKey{}, sessions: map[string]session{}, machines: map[string]*Machine{}, events: map[string][]Event{}, chains: map[string]*chain{}, denied: map[string]bool{}}
+	f := &Front{Nitro: nitro, upstream: upstream, keys: map[string]*ecdh.PrivateKey{}, sessions: map[string]session{}, machines: map[string]*Machine{}, events: map[string][]Event{}, chains: map[string]*chain{}, denied: map[string]bool{}, federated: map[string]bool{}}
 	if f.tokens, err = ecdsa.GenerateKey(elliptic.P384(), rand.Reader); err != nil {
 		return nil, err
 	}
@@ -177,6 +181,11 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "kms:DeriveSharedSecret":
 		f.derive(w, r, c)
 		return
+	case "GetOutboundWebIdentityFederationInfo", "EnableOutboundWebIdentityFederation":
+		f.federate(w, c)
+		return
+	case "CreateChangeSet":
+		withoutTrail(r, c)
 	case "GetWebIdentityToken":
 		f.identityToken(w, c)
 		return
@@ -223,7 +232,8 @@ func (f *Front) learn(response *http.Response) error {
 	}
 	target := response.Request.Header.Get("X-Amz-Target")
 	assume := strings.HasPrefix(response.Request.Header.Get("Content-Type"), "application/x-www-form-urlencoded")
-	if target != "TrentService.CreateKey" && !assume {
+	isKey := target == "TrentService.CreateKey" || target == "TrentService.GetPublicKey"
+	if !isKey && !assume {
 		return nil
 	}
 	body, err := io.ReadAll(response.Body)
@@ -232,7 +242,7 @@ func (f *Front) learn(response *http.Response) error {
 	}
 	response.Body = io.NopCloser(bytes.NewReader(body))
 	if !assume {
-		return f.learnKey(body)
+		return f.learnKey(response, body)
 	}
 	var assumed struct {
 		Key  string `xml:"AssumeRoleResult>Credentials>AccessKeyId"`
@@ -253,21 +263,72 @@ func (f *Front) learn(response *http.Response) error {
 	return nil
 }
 
-func (f *Front) learnKey(body []byte) error {
-	var created struct {
-		KeyMetadata struct{ KeyId, KeyUsage string }
+// learnKey makes the key that the front uses in place of MiniStack's. One that a
+// template made is seen first when somebody reads its public half.
+func (f *Front) learnKey(response *http.Response, body []byte) error {
+	type described struct{ KeyId, KeyUsage string }
+	var seen struct {
+		described
+		KeyMetadata described
 	}
-	if err := json.Unmarshal(body, &created); err != nil || created.KeyMetadata.KeyUsage != "KEY_AGREEMENT" {
+	if err := json.Unmarshal(body, &seen); err != nil {
 		return err
+	}
+	isRead := seen.KeyMetadata.KeyId == ""
+	if isRead {
+		seen.KeyMetadata = seen.described
+	}
+	if seen.KeyMetadata.KeyUsage != "KEY_AGREEMENT" {
+		return nil
 	}
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		return err
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.keys[created.KeyMetadata.KeyId] = key
+	f.keys[lastPart(seen.KeyMetadata.KeyId)] = key
+	f.mu.Unlock()
+	if !isRead {
+		return nil
+	}
+	if body, err = publicKeyAnswer(seen.KeyId, key); err != nil {
+		return err
+	}
+	response.Body, response.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	response.Header.Set("Content-Length", strconv.Itoa(len(body)))
 	return nil
+}
+
+func lastPart(arn string) string { return arn[strings.LastIndex(arn, "/")+1:] }
+
+var trailResource = regexp.MustCompile(`(?m)^  \w+:\n    Type: AWS::CloudTrail::Trail\n(?:    .*\n)*`)
+
+func withoutTrail(r *http.Request, c *call) {
+	c.form.Set("TemplateBody", trailResource.ReplaceAllString(c.form.Get("TemplateBody"), ""))
+	body := c.form.Encode()
+	r.Body, r.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
+	r.Header.Set("Content-Length", strconv.Itoa(len(body)))
+}
+
+// federate reads or turns on what gives an account's roles identity tokens.
+func (f *Front) federate(w http.ResponseWriter, c *call) {
+	f.mu.Lock()
+	on, enable := f.federated[c.session.account], strings.HasPrefix(c.action, "Enable")
+	f.federated[c.session.account] = on || enable
+	f.mu.Unlock()
+	if on == enable {
+		f.refuse(w, c, map[bool]string{true: "FeatureEnabled", false: "FeatureDisabled"}[on], "outbound federation")
+		return
+	}
+	w.Header().Set("Content-Type", "text/xml")
+	_, _ = fmt.Fprintf(w, `<%[1]sResponse><%[1]sResult><IssuerIdentifier>%[2]s</IssuerIdentifier><JwtVendingEnabled>true</JwtVendingEnabled></%[1]sResult></%[1]sResponse>`, c.action, f.Issuer)
+}
+
+// Federate gives an account's roles identity tokens.
+func (f *Front) Federate(account string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.federated[account] = true
 }
 
 // Launch adds a machine, whose access key acts as its role there.

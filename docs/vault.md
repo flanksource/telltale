@@ -74,6 +74,42 @@ Use `key` and `share` with PEM files in place of `enclave` for a job or an admin
 
 5. **Put the secret in** from stdin, so that it is in no shell history: `telltale vault put github-app-key < key.pem`.
 
+## Prepare an AWS account
+
+Sign in to the account as you would for the `aws` command, and see what a vault needs there:
+
+```sh
+telltale vault aws init partner-deploy.yaml --vault acme-aws-1 --organization acme --region eu-west-1
+```
+
+Nothing changes until you add `--apply`. Then it makes one CloudFormation stack:
+
+| Makes | So that |
+| --- | --- |
+| A P-256 key in KMS | Only the releases in the policy can use it. Nobody else in the account can, unless they change the key's policy, which observers see |
+| A bucket with Object Lock in compliance mode | **Nobody can delete a log for as long as the policy says, not even the account's owner.** You pay for that storage until then |
+| A trail for every region | Every use and change is in the log |
+| Two roles | The vault can prove who it is, and observers can read only what they check |
+| A canary and a probe | A break-in shows, and so does a log that stopped |
+
+It also lets the account's roles get identity tokens, if that is off. This is a setting of the whole account, so it is not in the stack.
+
+`--apply` ends with the vault's `member.yaml`. Add its `signKey` and `url`, and [enrol it](#set-up-an-organization). Start its machine with the instance profile that the command prints, IMDSv2, no SSH key and no user data. There is no image for that machine yet.
+
+Run it again when the policy accepts a new release, before you apply that policy. The vault then has to be enrolled again. Deleting the stack leaves the key and the bucket.
+
+## Prepare an Azure subscription
+
+A vault can't run in Azure yet, and nothing here can be enrolled. This makes what one will need, so that you can try it in a subscription for tests:
+
+```sh
+telltale vault azure init partner-deploy.yaml --vault partner-azure --subscription <id> --location westeurope --release-policy release.json
+```
+
+It signs in with `az login`, or with the variables of a service principal. `release.json` is a [Secure Key Release policy](https://learn.microsoft.com/en-us/azure/confidential-computing/skr-policy-examples): what a machine has to prove before it gets the key.
+
+With `--apply` it makes a resource group with a Key Vault, two identities, a canary, a probe and storage for the logs. Azure can't lock how long logs are kept until that is set up, so run it a second time with `--lock`. **Nobody can undo the lock.** From then on, always use `--lock`.
+
 ## Use a secret
 
 ```sh
@@ -112,7 +148,8 @@ telltale vault refuse <request> --reason "not during the freeze"
 | How late CloudTrail is | The imitation has the delay that a test chooses |
 | iPhones | There is no app yet. Tests simulate one with the same protocol |
 | Macs in production | Their keys are real, but App Attest needs macOS 27. A production ledger accepts only iPhones for now, so it refuses every Mac |
-| GCP and Azure | Not built |
+| The CloudFormation stack | MiniStack makes all of it but the trail and the bucket's lock, and observers accept the result. It has not run on AWS |
+| GCP and Azure | Not built. `telltale vault azure init` only prepares a subscription, and was tested against an imitation of its API |
 
 ## Run the whole network
 

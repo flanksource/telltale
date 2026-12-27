@@ -29,6 +29,11 @@ tasks:
       - go run ./hack/cloudflareops
       - ./sdk/java/gradlew -p sdk/java jvmCatalog
 
+  vault:azure:
+    desc: Compile the Azure template of the vault, which needs the bicep CLI
+    cmds:
+      - bicep build pkg/vault/provision/azure.bicep --outfile pkg/vault/provision/azure.json
+
   recorder:
     desc: Compile the standalone Unix socket recording daemon
     cmds:

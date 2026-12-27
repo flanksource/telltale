@@ -6,6 +6,7 @@ import (
 
 	"github.com/flanksource/commons/har"
 	commonshttp "github.com/flanksource/commons/http"
+	"github.com/flanksource/commons/http/middlewares"
 	"github.com/flanksource/commons/http/middlewares/tracing"
 	"github.com/flanksource/commons/logger"
 )
@@ -36,17 +37,42 @@ func EnableHTTPWireLogging() error {
 	var err error
 	httpLoggingOnce.Do(func() {
 		var captured http.RoundTripper
-		// HAR sits innermost, closest to the transport, matching the ordering
-		// commons/http uses so the archive records the request as it went out.
 		if captured, err = harRegistry.Transport(harFeature, http.DefaultTransport); err != nil {
 			return
 		}
-		if wrapped := wrapHTTPLogging(captured); wrapped != http.DefaultTransport {
-			http.DefaultTransport = wrapped
-			http.DefaultClient = &http.Client{Transport: wrapped}
+		if wrapHTTPLogging(captured) == http.DefaultTransport {
+			return
 		}
+		http.DefaultTransport = newWireTransport(http.DefaultTransport, func(inner http.RoundTripper) http.RoundTripper {
+			// HAR sits innermost, closest to the transport, matching the ordering
+			// commons/http uses so the archive records the request as it went out.
+			captured, err := harRegistry.Transport(harFeature, inner)
+			if err != nil {
+				return middlewares.RoundTripperFunc(func(*http.Request) (*http.Response, error) { return nil, err })
+			}
+			return wrapHTTPLogging(captured)
+		})
+		http.DefaultClient = &http.Client{Transport: http.DefaultTransport}
 	})
 	return err
+}
+
+// wireTransport is a transport that commons' clients can take apart, to give the
+// one inside TLS settings of their own.
+type wireTransport struct {
+	http.RoundTripper
+	inner http.RoundTripper
+	wrap  func(http.RoundTripper) http.RoundTripper
+}
+
+func newWireTransport(inner http.RoundTripper, wrap func(http.RoundTripper) http.RoundTripper) wireTransport {
+	return wireTransport{RoundTripper: wrap(inner), inner: inner, wrap: wrap}
+}
+
+func (t wireTransport) Unwrap() http.RoundTripper { return t.inner }
+
+func (t wireTransport) Rewrap(inner http.RoundTripper) http.RoundTripper {
+	return newWireTransport(inner, t.wrap)
 }
 
 // harFeature names telltale's traffic for per-subsystem overrides, so

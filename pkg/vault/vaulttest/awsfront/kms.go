@@ -25,18 +25,26 @@ func (f *Front) keyOf(c *call) *ecdh.PrivateKey {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.keys[input.KeyId[strings.LastIndex(input.KeyId, "/")+1:]]
+	return f.keys[lastPart(input.KeyId)]
 }
 
 func (f *Front) getPublicKey(w http.ResponseWriter, c *call, key *ecdh.PrivateKey) {
-	der, err := x509.MarshalPKIXPublicKey(key.PublicKey())
+	var input struct{ KeyId string }
+	_ = json.Unmarshal(c.body, &input)
+	body, err := publicKeyAnswer(input.KeyId, key)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	var input struct{ KeyId string }
-	_ = json.Unmarshal(c.body, &input)
-	answer(w, map[string]any{"KeyId": input.KeyId, "PublicKey": der, "KeySpec": "ECC_NIST_P256", "KeyUsage": "KEY_AGREEMENT", "KeyAgreementAlgorithms": []string{"ECDH"}})
+	answer(w, json.RawMessage(body))
+}
+
+func publicKeyAnswer(id string, key *ecdh.PrivateKey) ([]byte, error) {
+	der, err := x509.MarshalPKIXPublicKey(key.PublicKey())
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]any{"KeyId": id, "PublicKey": der, "KeySpec": "ECC_NIST_P256", "KeyUsage": "KEY_AGREEMENT", "KeyAgreementAlgorithms": []string{"ECDH"}})
 }
 
 type deriveInput struct {

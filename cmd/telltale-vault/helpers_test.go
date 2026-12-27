@@ -66,7 +66,7 @@ func (w *world) again(ctx context.Context, name string) {
 func (w *world) hideDigest(ctx context.Context, c *cloud) (back func()) {
 	GinkgoHelper()
 	store := w.front.S3(c.Account)
-	trail := awsfront.Trail{Account: c.Account, Name: c.Bucket[:len(c.Bucket)-len("-logs")], Bucket: c.Bucket}
+	trail := awsfront.Trail{Account: c.Account, Name: c.trail(), Bucket: c.Bucket}
 	key := aws.String(must(w.front.Digest(ctx, trail, time.Now())))
 	must(w.front.Digest(ctx, trail, time.Now().Add(2*time.Second)))
 	marker := must(store.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &c.Bucket, Key: key}))
