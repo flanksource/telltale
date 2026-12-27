@@ -18,13 +18,13 @@ var _ = Describe("Vault", func() {
 	})
 
 	It("treats a missing vault as empty", func() {
-		values, err := credentials.NewVault(path).Load()
+		values, err := credentials.NewFile(path).Load()
 		Expect(err).NotTo(HaveOccurred())
 		Expect(values).To(BeEmpty())
 	})
 
 	It("writes a private directory and atomically round-trips provider tokens", func() {
-		vault := credentials.NewVault(path)
+		vault := credentials.NewFile(path)
 		Expect(vault.Set("openai", "sk-openai-example")).To(Succeed())
 		Expect(vault.Set("anthropic", "sk-ant-example")).To(Succeed())
 
@@ -48,14 +48,14 @@ var _ = Describe("Vault", func() {
 		invalid := []byte(`{"openai":`)
 		Expect(os.WriteFile(path, invalid, 0o600)).To(Succeed())
 
-		Expect(credentials.NewVault(path).Set("openai", "replacement")).NotTo(Succeed())
+		Expect(credentials.NewFile(path).Set("openai", "replacement")).NotTo(Succeed())
 		contents, err := os.ReadFile(path)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(contents).To(Equal(invalid))
 	})
 
 	It("serializes concurrent provider updates", func() {
-		vault := credentials.NewVault(path)
+		vault := credentials.NewFile(path)
 		providers := map[string]string{
 			"anthropic": "ant-token",
 			"openai":    "openai-token",
@@ -79,7 +79,7 @@ var _ = Describe("Vault", func() {
 	})
 
 	It("resolves vault before environment and reports the source", func() {
-		vault := credentials.NewVault(path)
+		vault := credentials.NewFile(path)
 		Expect(vault.Set("gemini", "vault-token")).To(Succeed())
 
 		resolved, err := vault.Resolve("gemini", []string{"GEMINI_API_KEY"}, func(string) string { return "env-token" })
