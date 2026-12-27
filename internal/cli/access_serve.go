@@ -45,11 +45,9 @@ SIGN_IN, ADMINISTRATORS, ISSUERS, CLUSTERS, GCP_PROVIDER, GATEWAY and GOOGLE_GRO
 			if err != nil {
 				return fmt.Errorf("reach Kubernetes: %w", err)
 			}
-			transport := http.DefaultTransport.(*http.Transport).Clone()
-			transport.ResponseHeaderTimeout = 20 * time.Second
 			server, err := accessserver.New(accessserver.Options{
 				Setting: os.Getenv, Secrets: secrets, Database: database, Resources: resources, Namespace: namespace,
-				Sign: googleSign(cmd.Context()), Transport: transport, Log: accessLog(cmd),
+				Sign: googleSign(cmd.Context()), Transport: silentTransport(), Log: accessLog(cmd),
 			})
 			if err != nil {
 				return err
@@ -62,6 +60,15 @@ SIGN_IN, ADMINISTRATORS, ISSUERS, CLUSTERS, GCP_PROVIDER, GATEWAY and GOOGLE_GRO
 	cmd.Flags().StringVar(&secrets, "secrets", "/secrets", "Directory with a file for each secret")
 	cmd.Flags().StringVar(&namespace, "namespace", "", "Namespace of the policies (default the one that it runs in)")
 	return cmd
+}
+
+// silentTransport is for requests with secrets: the default transport can log what
+// passes through it.
+func silentTransport() *http.Transport {
+	return &http.Transport{
+		Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2: true, MaxIdleConns: 20, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 20 * time.Second,
+	}
 }
 
 // accessLog prints each entry as a line of JSON.
