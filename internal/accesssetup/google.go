@@ -20,10 +20,11 @@ import (
 type Google struct {
 	// Console is https://console.cloud.google.com, but for tests.
 	Console string
-	// Headless is for tests alone.
-	Headless bool
-	Tell     func(format string, args ...any)
-	Poll     time.Duration
+	// HeadlessChrome pins tests to the installed Chrome with its sandbox.
+	// Auto-discovery prefers Chromium, which may lack a usable sandbox on Linux.
+	HeadlessChrome string
+	Tell           func(format string, args ...any)
+	Poll           time.Duration
 	// Patience is how long the form may take to look as expected once it is there.
 	Patience time.Duration
 }
@@ -52,7 +53,10 @@ func (g Google) Create(ctx context.Context, client Client) (*Credentials, error)
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(profile) }()
-	options := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", g.Headless), chromedp.UserDataDir(profile))
+	options := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", g.HeadlessChrome != ""), chromedp.UserDataDir(profile))
+	if g.HeadlessChrome != "" {
+		options = append(options, chromedp.ExecPath(g.HeadlessChrome))
+	}
 	allocator, stop := chromedp.NewExecAllocator(ctx, options...)
 	defer stop()
 	quiet := func(string, ...any) {}

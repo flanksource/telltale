@@ -309,8 +309,10 @@ var _ = Describe("setting up an access broker", func() {
 	})
 
 	DescribeTable("makes a Google client in a browser", func(page string, notes ...string) {
-		if _, err := os.Stat("/Applications/Google Chrome.app"); err != nil {
-			if _, err := exec.LookPath("google-chrome"); err != nil {
+		chrome, err := exec.LookPath("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+		if err != nil {
+			chrome, err = exec.LookPath("google-chrome")
+			if err != nil {
 				Skip("Chrome is not installed")
 			}
 		}
@@ -324,7 +326,7 @@ var _ = Describe("setting up an access broker", func() {
 			}
 		}))
 		DeferCleanup(cloud.Close)
-		google := accesssetup.Google{Console: cloud.URL, Headless: true, Poll: 20 * time.Millisecond, Patience: 2 * time.Second, Tell: func(format string, args ...any) { _, _ = fmt.Fprintf(&said, format+"\n", args...) }}
+		google := accesssetup.Google{Console: cloud.URL, HeadlessChrome: chrome, Poll: 20 * time.Millisecond, Patience: 2 * time.Second, Tell: func(format string, args ...any) { _, _ = fmt.Fprintf(&said, format+"\n", args...) }}
 		ctx, stop := context.WithTimeout(context.Background(), 50*time.Second)
 		defer stop()
 		made, err := google.Create(ctx, accesssetup.Client{Project: "acme", Name: "Access broker", Redirect: "https://access.example.com/callback"})
