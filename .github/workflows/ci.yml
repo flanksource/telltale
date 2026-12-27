@@ -86,7 +86,7 @@ jobs:
       matrix:
         include:
           - shard: root
-            args: test --framework go,ginkgo --ignore pkg --ignore cmd/telltale-vault-hub
+            args: test --framework go,ginkgo --ignore pkg --ignore tailnet
           - shard: tracing
             args: test --framework go,ginkgo ./pkg/tracing
             java: true
