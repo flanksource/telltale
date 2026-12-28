@@ -71,7 +71,7 @@ var _ = Describe("a hub on a tailnet", func() {
 
 	It("knows a machine with tags by its name, and not as whoever added it", func() {
 		who := &apitype.WhoIsResponse{Node: &tailcfg.Node{Name: "public-hub.acme.ts.net.", Tags: []string{"tag:telltale-public-hub"}}, UserProfile: &tailcfg.UserProfile{LoginName: "tagged-devices"}}
-		Expect(callerOf(who)).To(Equal(&identity.Caller{Provider: "tailnet", Subject: "public-hub.acme.ts.net", Claims: jwt.MapClaims{"node": "public-hub.acme.ts.net", "tags": []string{"tag:telltale-public-hub"}}}))
+		Expect(callerOf(who)).To(Equal(&identity.Caller{Provider: "tailnet", Subject: "public-hub.acme.ts.net", Claims: jwt.MapClaims{"node": "public-hub.acme.ts.net", "groups": []any{"tag:telltale-public-hub"}}}))
 	})
 
 	DescribeTable("refuses settings that cannot work", func(place Place, why string) {

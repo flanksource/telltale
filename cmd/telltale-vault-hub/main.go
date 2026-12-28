@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/flanksource/telltale/cmd/telltale-vault-hub/tailnet"
 	"github.com/flanksource/telltale/pkg/vault/hub"
 	"github.com/flanksource/telltale/pkg/vault/hub/internet"
+	"github.com/flanksource/telltale/pkg/vault/hub/secrets"
 	"github.com/flanksource/telltale/pkg/vault/service"
 )
 
@@ -24,6 +26,21 @@ import (
 type settings struct {
 	Internet *internet.Place `json:"internet,omitempty"`
 	Tailnet  *tailnet.Place  `json:"tailnet,omitempty"`
+	// Secrets make it an offline hub, which the internet cannot reach.
+	Secrets *secrets.Settings `json:"secrets,omitempty"`
+}
+
+func (s *settings) validate() error {
+	if s.Secrets == nil {
+		return nil
+	}
+	if s.Internet != nil {
+		return errors.New("a hub with secrets does not answer on the internet: give each a hub of its own")
+	}
+	if s.Tailnet == nil {
+		return errors.New("a hub with secrets needs a tailnet, which says who calls")
+	}
+	return s.Secrets.Validate()
 }
 
 func (s *settings) places() (places []hub.Place) {
@@ -53,20 +70,38 @@ func newCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		doors, err := hub.Open(cmd.Context(), s.places()...)
-		if err != nil {
-			return err
+		if err := s.validate(); err != nil {
+			return fmt.Errorf("%s: %w", args[0], err)
 		}
-		for _, door := range doors {
-			log.Info("the hub answers", "address", door.Addr().String())
-		}
-		return hub.Serve(cmd.Context(), handler(), doors...)
+		return s.serve(cmd.Context(), log)
 	}})
+	root.AddCommand(newSecretsCommand(), newKeyCommand(), newRecoverCommand())
 	return root
 }
 
-func handler() http.Handler {
+func (s *settings) serve(ctx context.Context, log *slog.Logger) (err error) {
+	var kept *secrets.Service
+	if s.Secrets != nil {
+		if kept, err = s.Secrets.Open(ctx); err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, kept.Close()) }()
+	}
+	doors, err := hub.Open(ctx, s.places()...)
+	if err != nil {
+		return err
+	}
+	for _, door := range doors {
+		log.Info("the hub answers", "address", door.Addr().String())
+	}
+	return hub.Serve(ctx, handler(kept), doors...)
+}
+
+func handler(kept *secrets.Service) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	if kept != nil {
+		mux.Handle(secrets.Path, kept)
+	}
 	return mux
 }
