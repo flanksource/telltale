@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { click, fakeSetup, refusal, renderSetup, setupState, step, type, VAULT_PLAN, type Fake } from "./testServer";
 
@@ -81,8 +81,15 @@ describe("the vault wizard", () => {
     await step("Ledger");
     type(/Ledger's address/, "https://ledger.example.com");
     click("Review");
+    expect(screen.getByText("Choose where the key is that encrypts the seed.")).toBeInTheDocument();
+    type(/^Key that encrypts/, "aws-kms");
+    click("Review");
+    expect(screen.getByText("Name the key, or make one below.")).toBeInTheDocument();
+    type(/^Key ID/, " arn:aws:kms:eu-west-1:1:key/k ");
+    type(/^Region of the key/, "eu-west-1");
+    click("Review");
     await step("Review and create");
-    expect(plans(fake)).toEqual([{ level: "kubernetes", organization: "acme", environment: "production", need: 1, administrators: [{ name: "alice", key: "alice-public" }], ledgerUrl: "https://ledger.example.com" }]);
+    expect(plans(fake)).toEqual([{ level: "kubernetes", organization: "acme", environment: "production", need: 1, administrators: [{ name: "alice", key: "alice-public" }], ledgerUrl: "https://ledger.example.com", seedKey: { in: "aws-kms", keyId: "arn:aws:kms:eu-west-1:1:key/k", region: "eu-west-1" } }]);
     expect(screen.getByRole("button", { name: "Create ConfigMap and Secret" })).toBeInTheDocument();
   });
 
@@ -137,6 +144,58 @@ describe("the vault wizard", () => {
     expect(screen.getByText(/isn't allowed to create them/)).toBeInTheDocument();
     const commands = within(screen.getByRole("list", { name: "Commands to use in place" }));
     expect(commands.getByText("telltale vault init")).toBeInTheDocument();
+  });
+});
+
+describe("the key of the ledger's seed", () => {
+  const role = "arn:aws:iam::1:role/ledger";
+  const KEY_PLAN = { id: "plan-key", steps: ["Make a key", `Let ${role} use it, and nobody else`], warnings: ["It costs money until it is deleted."], manifests: [] };
+  const toKey = async () => {
+    await toLedger(/Use a pod/);
+    type(/^Key that encrypts/, "aws-kms");
+    type(/^Region of the key/, "eu-west-1");
+    click(/Make a new key/);
+    type(/^Who may use it/, `${role}, `);
+    click("Show what this makes");
+  };
+
+  it("is made only after its plan was shown, and filled in without losing the rest", async () => {
+    const fake = fakeSetup({
+      plan: KEY_PLAN,
+      runs: [{ state: "running", error: "", events: [] }, { state: "done", error: "", events: [], result: { address: "", next: [], files: [], key: { in: "aws-kms", keyId: "arn:made", region: "eu-west-1" } } }],
+    });
+    renderSetup("/setup/vault");
+    await toKey();
+    expect(await screen.findByText(`Let ${role} use it, and nobody else`)).toBeInTheDocument();
+    expect(screen.getByText("It costs money until it is deleted.")).toBeInTheDocument();
+    expect(fake.posted.at(-1)).toEqual({ path: "/api/v1/setup/vault/key/plan", body: { in: "aws-kms", name: "acme/ledger", for: "storage", allow: [role], region: "eu-west-1" } });
+    click("Make this key");
+    expect(await screen.findByText("The key is ready", {}, { timeout: 4_000 })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Key ID/)).toHaveValue("arn:made");
+    expect(screen.getByLabelText(/Ledger's address/)).toHaveValue("https://ledger.example.com");
+    expect(screen.getByTestId("path").textContent).toBe("/setup/vault");
+  });
+
+  it("gives the command to run when the server may not make it", async () => {
+    const fake = fakeSetup({ plan: KEY_PLAN });
+    fake.answer = (_, path) => (path === "/api/v1/setup/vault/key/plan" ? refusal(409, "This server can't make the key: AccessDenied") : undefined);
+    renderSetup("/setup/vault");
+    await toKey();
+    expect(await screen.findByRole("alert")).toHaveTextContent("The key was not made");
+    expect(screen.getByText(`telltale vault keys --in aws-kms --name acme/ledger --for storage --allow ${role} --region eu-west-1`)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make this key" })).not.toBeInTheDocument();
+  });
+
+  it("shows a refusal of the key on its field", async () => {
+    const fake = fakeSetup({ plan: VAULT_PLAN });
+    fake.answer = (_, path) => (path === "/api/v1/setup/vault/plan" ? refusal(400, "This server can't use the key: AccessDenied", "seedKey.keyId") : undefined);
+    renderSetup("/setup/vault");
+    await toLedger(/Use a pod/);
+    type(/^Key that encrypts/, "gcp-kms");
+    type(/^Key ID/, "projects/p");
+    click("Review");
+    expect(await screen.findByText("This server can't use the key: AccessDenied")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText(/^Key ID/)).toHaveFocus());
   });
 });
 
