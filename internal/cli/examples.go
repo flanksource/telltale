@@ -933,6 +933,10 @@ var examples = map[string]string{
   # On the computer that asked. It can be read once
   telltale vault result b028a5d1
 `,
+	"vault seal": `
+  # The seed of a ledger, with a key that telltale vault keys --for storage made
+  telltale vault seal ledger.seed --in aws-kms --key-id alias/telltale/acme/ledger-storage > ledger.sealed
+`,
 	"vault show": `
   telltale vault show b028a5d1
 `,

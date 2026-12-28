@@ -151,12 +151,17 @@ func (m *Made) publish(pair *keychain.Pair) (err error) {
 	return err
 }
 
-func writeKey(path string, key *ecdsa.PrivateKey) error {
+func keyPEM(key *ecdsa.PrivateKey) ([]byte, error) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
+	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), err
+}
+
+func writeKey(path string, key *ecdsa.PrivateKey) error {
+	text, err := keyPEM(key)
 	if err != nil {
 		return err
 	}
-	return WriteNew(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	return WriteNew(path, text)
 }
 
 // WriteNew writes a file that only its owner can read, and never over another.

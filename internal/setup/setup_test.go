@@ -267,7 +267,7 @@ var _ = Describe("signing in to setup", func() {
 		for _, other := range []string{"", "guess", w.code} {
 			_, err := w.PlanAccess(other, accessInput())
 			Expect(err).To(problem(http.StatusUnauthorized, "", "code"))
-			_, err = w.PlanVault(other, setup.VaultInput{})
+			_, err = w.PlanVault(context.Background(), other, setup.VaultInput{})
 			Expect(err).To(problem(http.StatusUnauthorized, "", "code"))
 			_, err = w.Apply(context.Background(), other, plan.ID)
 			Expect(err).To(problem(http.StatusUnauthorized, "", "code"))

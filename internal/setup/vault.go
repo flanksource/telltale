@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"net/url"
@@ -24,6 +25,8 @@ type VaultInput struct {
 	Need           int          `json:"need"`
 	Administrators []VaultAdmin `json:"administrators"`
 	LedgerURL      string       `json:"ledgerUrl"`
+	// SeedKey encrypts the ledger's seed, which production needs.
+	SeedKey *CloudKey `json:"seedKey,omitempty"`
 	// Level is where the vault will be, as policy.Trust names it. The ledger is the same.
 	Level string `json:"level,omitempty"`
 }
@@ -44,7 +47,7 @@ func (s *Service) seedName() string { return s.Release + "-vault-seed" }
 func (s *Service) filesName() string { return s.Release + "-vault-setup" }
 
 // PlanVault is what the ledger of an organization needs, with a new seed.
-func (s *Service) PlanVault(token string, in VaultInput) (*Plan, error) {
+func (s *Service) PlanVault(ctx context.Context, token string, in VaultInput) (*Plan, error) {
 	if err := s.within(token); err != nil {
 		return nil, err
 	}
@@ -61,6 +64,10 @@ func (s *Service) PlanVault(token string, in VaultInput) (*Plan, error) {
 		return nil, err
 	}
 	seed := ledger.NewSeed()
+	stored, seedKey, err := s.storedSeed(ctx, seed, in.SeedKey, environment)
+	if err != nil {
+		return nil, err
+	}
 	begun, err := client.Begin{Environment: environment, Genesis: *genesis, Seed: seed, URL: address, Now: s.Now()}.Make()
 	if err != nil {
 		return nil, wrong("", "%s", err)
@@ -71,7 +78,7 @@ func (s *Service) PlanVault(token string, in VaultInput) (*Plan, error) {
 	}
 	// The paths are those of chart/charts/vault.
 	settings, err := yaml.Marshal(service.Ledger{
-		Organization: genesis.Organization, Network: "/etc/telltale-network/network.yaml", Seed: "/etc/telltale-secret/ledger.seed",
+		Organization: genesis.Organization, Network: "/etc/telltale-network/network.yaml", Seed: "/etc/telltale-secret/ledger.seed", SeedKey: seedKey,
 		Directory: "/var/lib/telltale-vault/ledger", Refresh: "30s", Listener: service.Listener{Listen: ":8181"},
 	})
 	if err != nil {
@@ -79,7 +86,7 @@ func (s *Service) PlanVault(token string, in VaultInput) (*Plan, error) {
 	}
 	p := &plan{
 		objects: []*unstructured.Unstructured{
-			secretOf(s.namespace(), s.seedName(), map[string]any{"ledger.seed": base64.StdEncoding.EncodeToString(seed) + "\n"}),
+			secretOf(s.namespace(), s.seedName(), map[string]any{"ledger.seed": stored}),
 			object("v1", "ConfigMap", s.namespace(), s.filesName(), map[string]any{"data": map[string]any{"network.yaml": string(network), "ledger.yaml": string(settings)}}),
 		},
 		result: Result{Address: address, Files: []File{{Name: "network.yaml", Text: string(network)}}},
@@ -93,8 +100,15 @@ func (s *Service) PlanVault(token string, in VaultInput) (*Plan, error) {
 		fmt.Sprintf("Make the ConfigMap %s, with network.yaml and the settings of the ledger", s.filesName()),
 	}
 	p.shown.Warnings = vaultWarnings(genesis, environment, address, s.seedName())
+	if in.SeedKey != nil {
+		p.shown.Steps[0] += ", encrypted by the key " + strings.TrimSpace(in.SeedKey.KeyID)
+		p.shown.Warnings[0] = fmt.Sprintf("Back up the Secret %s, and never delete the key that encrypts it: without either, the ledger can't sign.", s.seedName())
+		p.shown.Warnings = append(p.shown.Warnings, "The ledger's service account has to be allowed to use the key. In the chart, vault.ledger.serviceAccount.annotations names its cloud identity.")
+	}
 	return s.keep(token, p)
 }
+
+func encodeSeed(seed []byte) string { return base64.StdEncoding.EncodeToString(seed) + "\n" }
 
 // genesis checks what was entered field by field. client.Begin checks all of it again.
 func (in VaultInput) genesis() (*vault.Genesis, error) {

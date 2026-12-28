@@ -15,8 +15,15 @@
 {{- if .Values.ledger.tlsSecret }}
 {{- $settings = merge $settings (dict "certificate" "/etc/telltale-tls/tls.crt" "certificateKey" "/etc/telltale-tls/tls.key") }}
 {{- end }}
+{{- with .Values.ledger.seedKey }}
+{{- $_ := set $settings "seedKey" . }}
+{{- end }}
 {{- $_ := set $pod "secret" (required "vault.ledger.seedSecret is required: a Secret with the ledger.seed that telltale vault init made" .Values.ledger.seedSecret) }}
 {{- $_ := set $pod "settings" (toYaml $settings) }}
+{{- end }}
+{{- with .Values.ledger.serviceAccount.annotations }}
+{{ include "telltale.vault.account" (dict "context" $ "component" "ledger" "annotations" .) }}
+---
 {{- end }}
 {{ include "telltale.vault.pod" $pod }}
 ---

@@ -56,6 +56,8 @@ type Result struct {
 	Ready *bool  `json:"ready,omitempty"`
 	Next  []Next `json:"next"`
 	Files []File `json:"files"`
+	// Key is one that was made in a cloud.
+	Key *CloudKey `json:"key,omitempty"`
 }
 
 // Next is what to do, with a command if there is one.
@@ -126,6 +128,10 @@ func (s *Service) Apply(ctx context.Context, token, id string) (string, error) {
 }
 
 func (s *Service) wouldTake(ctx context.Context, p *plan) error {
+	// Its plan asked the cloud, which has no try without making it.
+	if p.key != nil {
+		return nil
+	}
 	if s.Cluster == nil {
 		return conflict("This server can't make anything: it is not in a cluster, or the chart has setup.enabled=false. Apply the manifests yourself, with the secrets filled in.")
 	}
@@ -153,6 +159,10 @@ func (s *Service) wouldTake(ctx context.Context, p *plan) error {
 
 // carryOut makes the objects one after the other, and stops at the first that fails.
 func (s *Service) carryOut(r *run, p *plan) {
+	if p.key != nil {
+		s.makeKey(r, p)
+		return
+	}
 	for i, one := range p.objects {
 		s.tell(r, "Kubernetes create "+one.GetKind(), calls.Option{Name: "name", Value: one.GetName()}, calls.Option{Name: "namespace", Value: one.GetNamespace()})
 		ctx, cancel := context.WithTimeout(s.life, callTimeout)

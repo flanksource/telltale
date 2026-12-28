@@ -78,6 +78,27 @@ Resources:
             Condition: {{ $condition }}
 {{- end }}
 
+  # The vault says with it what it does. It opens no share.
+  SigningKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Signs what the Telltale vault states
+      KeySpec: ECC_NIST_P256
+      KeyUsage: SIGN_VERIFY
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          # It leaves out kms:Sign and kms:CreateGrant, with which the account could speak
+          # for the vault.
+          - Sid: Administer
+            Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: ["kms:Describe*", "kms:Get*", "kms:List*", "kms:PutKeyPolicy", "kms:EnableKey", "kms:DisableKey", "kms:UpdateKeyDescription", "kms:TagResource", "kms:UntagResource", "kms:ScheduleKeyDeletion", "kms:CancelKeyDeletion"]
+            Resource: "*"
+          - {Sid: Sign, Effect: Allow, Principal: {AWS: !GetAtt VaultRole.Arn}, Action: ["kms:Sign", "kms:GetPublicKey"], Resource: "*"}
+
   Logs:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -141,6 +162,7 @@ Outputs:
   InstanceProfile: {Value: !Ref InstanceProfile}
   ObserverRole: {Value: !GetAtt ObserverRole.Arn}
   Key: {Value: !GetAtt Key.Arn}
+  SigningKey: {Value: !GetAtt SigningKey.Arn}
   Trail: {Value: !Sub "arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/${AWS::StackName}"}
   Bucket: {Value: !Ref Logs}
   Canary: {Value: !Ref BackupRootKey}

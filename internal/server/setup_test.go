@@ -125,7 +125,7 @@ func describeSetup(beside bool) {
 		response := send("GET", mount, "")
 		Expect(response.Code).To(Equal(http.StatusOK))
 		Expect(response.Body.String()).To(MatchJSON(`{"enabled":false}`))
-		for _, path := range []string{"/session", "/code", "/access/plan", "/vault/plan", "/plans/x/apply", "/runs/x", "/", "/other"} {
+		for _, path := range []string{"/session", "/code", "/access/plan", "/vault/plan", "/vault/key/plan", "/plans/x/apply", "/runs/x", "/", "/other"} {
 			for _, method := range []string{"GET", "POST"} {
 				Expect(send(method, mount+path, `{}`, bearer).Code).To(Equal(http.StatusNotFound), method+" "+path)
 			}
@@ -200,7 +200,7 @@ func describeSetup(beside bool) {
 			func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
 			func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
 		} {
-			for _, path := range []string{"/session", "/code", "/access/plan", "/vault/plan", "/plans/x/apply"} {
+			for _, path := range []string{"/session", "/code", "/access/plan", "/vault/plan", "/vault/key/plan", "/plans/x/apply"} {
 				Expect(send("POST", mount+path, access, with(cookie), change).Code).To(Equal(http.StatusForbidden), path)
 			}
 		}
