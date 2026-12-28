@@ -136,7 +136,8 @@ jobs:
       assets: embedded
 
   image:
-    needs: tag
+    # It has the Worker that an AccessGateway at Cloudflare runs.
+    needs: [tag, gateway]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -161,6 +162,10 @@ jobs:
         run: |
           make binary
           .bin/telltale --version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gateway
+          path: gateway/dist
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
