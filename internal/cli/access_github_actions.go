@@ -52,7 +52,6 @@ func newGitHubActionsCommand(gateway http.RoundTripper) *cobra.Command {
 		Use: "github-actions <role>...", Short: "Give the later steps of a GitHub Actions job the credentials of roles",
 		Long: "Give the later steps of a GitHub Actions job the credentials of roles, as masked environment variables. The job signs in with the token that GitHub signs for it, which needs the permission `id-token: write`.\n\n" +
 			"The action flanksource/telltale/actions/access runs this, and gives the roles back as the job ends.",
-		Example: "  telltale access github-actions dns-read --broker https://access.example.com",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := credential.Client(gateway)
 			client.Timeout = 30 * time.Second

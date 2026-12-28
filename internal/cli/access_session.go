@@ -76,8 +76,7 @@ func (a accessSignIn) login() *cobra.Command {
 	var address string
 	cmd := &cobra.Command{
 		Use: "login", Short: "Sign in with your browser, for up to 12 hours", Args: cobra.NoArgs,
-		Long:    "Sign in with your browser, for up to 12 hours. The sign-in belongs to this device. Name the broker the first time, with --broker or " + brokerVariable + "; after that, the last one is used.",
-		Example: "  telltale access login --broker https://access.example.com",
+		Long: "Sign in with your browser, for up to 12 hours. The sign-in belongs to this device. Name the broker the first time, with --broker or " + brokerVariable + "; after that, the last one is used.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			signingIn, err := a.session()
 			if err != nil {

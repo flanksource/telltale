@@ -18,7 +18,7 @@ import (
 func whoseFlags(cmd *cobra.Command) func() (broker.Whose, bool, error) {
 	var whose broker.Whose
 	cmd.Flags().StringVar(&whose.Person, "person", "", "For administrators: a person's, by email or subject, on every device")
-	cmd.Flags().StringVar(&whose.Device, "device", "", "For administrators: a device's, by its ID from `status --person`; with --person, only that person's there")
+	cmd.Flags().StringVar(&whose.Device, "device", "", "For administrators: a device's, by its ID from status --person; with --person, only that person's there")
 	return func() (broker.Whose, bool, error) {
 		person, device := cmd.Flags().Changed("person"), cmd.Flags().Changed("device")
 		if person && whose.Person == "" || device && whose.Device == "" {
@@ -72,7 +72,6 @@ func (a accessSignIn) revoke() *cobra.Command {
 		Use: "revoke [role]", Short: "End your grants and requests of a role early", Args: cobra.MaximumNArgs(1),
 		Long: "End your grants and requests of a role early. Give the ID of one to end only that.\n\n" +
 			"An administrator of the policies can end anybody's grant with --grant, and with --person or --device all that a person or a device has. Those also end the sign-ins, so that no new token or credential comes from them. A credential that was given out before lasts up to 15 minutes more.",
-		Example: "  telltale access revoke inspect-orders\n  telltale access revoke --person ada@example.com",
 	}
 	whose := whoseFlags(cmd)
 	cmd.Flags().StringVar(&id, "grant", "", "One grant or request by its ID, for administrators also of somebody else")

@@ -26,8 +26,6 @@ func newPinCommand(github func(context.Context) githubpin.Lookup) *cobra.Command
 It reads YAML, JSON, Cedar and TOML files, and those of a directory: the claims repository and repository_owner under require and claims, subjects that begin with repo:, and conditions in Cedar that compare the claims with ==. The rest of a file stays as it is. No file is changed if any of them has a problem.
 
 It uses GH_TOKEN, GITHUB_TOKEN or the login of gh, which has to see private repositories. If a name has the ID of something else than GitHub says now, it stops. Find out why before you use --update.`,
-		Example: `  telltale access policies pin broker.yaml policies/
-  telltale access policies pin --check .`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			files, err := pinnable(args)
 			if err != nil {

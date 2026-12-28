@@ -61,7 +61,6 @@ func (a accessSignIn) exec() *cobra.Command {
 		Use: "exec <role>... -- <command> [arguments]", Short: "Run one command with the credentials of roles that you have",
 		Long: "Run one command with the credentials of roles that you have. Ask for the roles first.\n\n" +
 			"With `install`, the command gets one credential of each role, mostly for up to 15 minutes. With `remote-proxy`, it gets an address on this machine and a key for it, which work for as long as the command runs and the grant lasts. It does not run unless you have every role. Its exit code is telltale's.",
-		Example: "  telltale access exec inventory-cli -- aws ec2 describe-instances\n  telltale access exec inspect-orders inventory-cli -- ./compare.sh",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if dash := cmd.ArgsLenAtDash(); dash < 1 || len(args) <= dash {
 				return errors.New("give one or more roles, then -- and the command, such as: telltale access exec inventory-cli -- aws ec2 describe-instances")
@@ -108,8 +107,7 @@ func (a accessSignIn) env() *cobra.Command {
 	var variables *[]string
 	cmd := &cobra.Command{
 		Use: "env <role>...", Short: "Print the credentials of roles that you have, as environment variables for a shell", Args: cobra.MinimumNArgs(1),
-		Long:    "Print the credentials of roles that you have as environment variables for a shell. They end after up to 15 minutes, and whatever that shell starts can use them: prefer `telltale access exec`.",
-		Example: `  eval "$(telltale access env inventory-cli)"`,
+		Long: "Print the credentials of roles that you have as environment variables for a shell. They end after up to 15 minutes, and whatever that shell starts can use them: prefer `telltale access exec`.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			named, err := variablesOf(*variables, args)
 			if err != nil {

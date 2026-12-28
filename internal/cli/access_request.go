@@ -29,7 +29,6 @@ func (a accessSignIn) request() *cobra.Command {
 		Use: "request <role>...", Short: "Ask for roles, and wait for approval if they need it", Args: cobra.MinimumNArgs(1),
 		Long: "Ask for roles, and wait for approval if they need it. Each role is a grant of its own, with the same reason, duration and access.\n\n" +
 			"Nothing is asked for unless each role is one that you can have in that way and for that long. After that, one that is refused does not end the others.",
-		Example: "  telltale access request inspect-orders --duration 20m --reason \"Trace order 1042\"\n  telltale access request inspect-orders inventory-cli --duration 1h --reason \"OPS-417\"",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if want.duration < time.Minute || want.duration%time.Minute != 0 {
 				return fmt.Errorf("--duration must be in whole minutes, such as 20m, not %s", want.duration)
