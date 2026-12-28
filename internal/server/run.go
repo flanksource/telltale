@@ -19,6 +19,7 @@ import (
 	"github.com/flanksource/telltale/internal/selfagent"
 	"github.com/flanksource/telltale/pkg/datadir"
 	"github.com/flanksource/telltale/pkg/definition"
+	"github.com/flanksource/telltale/pkg/proxy/localname"
 	"github.com/flanksource/telltale/pkg/traces"
 	"github.com/flanksource/telltale/pkg/tracing/prometheus"
 	"github.com/flanksource/telltale/webapp"
@@ -26,10 +27,12 @@ import (
 )
 
 type Options struct {
-	Root         *cobra.Command
-	Version      string
-	Host         string
-	Port         int
+	Root    *cobra.Command
+	Version string
+	Host    string
+	Port    int
+	// AllowedHosts are names that a server on a loopback address answers to beside its own.
+	AllowedHosts []string
 	Dev          bool
 	UIPort       int
 	WebDirectory string
@@ -57,6 +60,11 @@ func Run(ctx context.Context, options Options) (err error) {
 	}
 	if options.Port < 0 || options.Port > 65535 || options.UIPort < 0 || options.UIPort > 65535 {
 		return fmt.Errorf("port must be 0..65535 and ui-port must be 0..65535")
+	}
+	for _, name := range options.AllowedHosts {
+		if err := localname.Validate(name); err != nil {
+			return fmt.Errorf("--allowed-host: %w", err)
+		}
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -140,6 +148,9 @@ func Run(ctx context.Context, options Options) (err error) {
 	if stopAgent != nil {
 		defer stopAgent()
 		handler = selfagent.Handler(handler)
+	}
+	if !requireAPIAuth {
+		handler = localname.Guard{Next: handler, Allowed: options.AllowedHosts, Hint: "; start it with --allowed-host to add a name that you trust"}
 	}
 	telemetry.start(cancel)
 	dataDir, err := filepath.Abs(options.DataDir)

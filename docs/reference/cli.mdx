@@ -2020,6 +2020,7 @@ telltale serve [flags]
 
 | Flag | Type | Description |
 | --- | --- | --- |
+| `--allowed-host` | list | Name that a server on localhost also answers to, such as host.docker.internal. It refuses others, since any site can point its name at your computer |
 | `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
 | `--dev` | bool | Start Vite with local Clicky UI source and HMR |
 | `--enforce-rules` | bool | Execute resource rule hooks (default: observation only) |

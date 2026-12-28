@@ -114,6 +114,7 @@ See [Consent to changes](/server/security#consent-to-changes) before you turn th
 | 401 `unauthorized` | The server listens on an address other than `localhost`, and the token is missing, wrong, or deleted | Set `TELLTALE_API_TOKEN`, or send `Authorization: Bearer`. [Make a token](/server/security#tokens) as the user that runs the server |
 | 403 `forbidden`, or `API token scope required` | The token is for agents | Make one with `--scope api` |
 | The web workspace opens, but shows errors with 401 | The page can't send a token | [Put a proxy in front that adds it](/server/security#encryption-and-people-who-use-a-browser), or use a tunnel to a server on `localhost` |
+| 403 `this server answers only to localhost` | You reach a server on `localhost` by another name, such as `host.docker.internal` or through a proxy | Start it with `--allowed-host` and [that name](/server/security#names-that-a-local-server-answers-to) |
 | 403 `start or stop a run from the server's own origin` | A proxy changes the `Host` header | Keep it as it is |
 | Nothing answers from outside a container | The server listens on `localhost` inside | Add `--host 0.0.0.0` |
 | Live views stop after a while | A proxy buffers or cuts long responses | Turn buffering off, and allow long reads |

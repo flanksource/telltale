@@ -30,7 +30,7 @@ Make the token as the user that runs the server. `/health` never needs one. **An
 | Status | Meaning |
 | --- | --- |
 | 401 | The token is missing, wrong, or deleted |
-| 403 | The token has the scope `agent`, a browser sent a change from another site, or the body of a request that starts a run isn't `application/json` |
+| 403 | The token has the scope `agent`, a server on `localhost` was asked by [another name](/server/security#names-that-a-local-server-answers-to), a browser sent a change from another site, or the body of a request that starts a run isn't `application/json` |
 
 ## Record a command and read it
 
