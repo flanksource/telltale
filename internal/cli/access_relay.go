@@ -1,12 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -21,6 +22,18 @@ import (
 // renewBefore is how long before its end a session is renewed. A request that
 // takes longer has been let through already.
 const renewBefore = 2 * time.Minute
+
+const (
+	// replaceAfter is how long a session is left alone that was renewed for the rules
+	// of the gateway, so that the broker is not asked for each request while the two
+	// have different ones.
+	replaceAfter = 10 * time.Second
+	// maxReplayed is how long a request may be that is kept, to send it again.
+	maxReplayed = 8 << 20
+	// maxRefusal is how much is read of an answer to see whether it is a refusal of
+	// the gateway's.
+	maxRefusal = 64 << 10
+)
 
 // relay stands between a command and the access gateway for as long as the command
 // runs. The command gets a key that works here alone, and never what the gateway
@@ -43,6 +56,8 @@ type renewed struct {
 	mu sync.Mutex
 	credential.Session
 	expires time.Time
+	// replaced is when it was last renewed because the gateway had other rules.
+	replaced time.Time
 }
 
 func newRelay(renew func(context.Context, string) (credential.Issued, error), transport http.RoundTripper) (*relay, error) {
@@ -95,8 +110,13 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		refuseRelayed(w, http.StatusBadGateway, "the address of the gateway cannot be read")
 		return
 	}
+	again, err := keep(request)
+	if err != nil {
+		refuseRelayed(w, http.StatusBadRequest, "the request was cut off")
+		return
+	}
 	(&httputil.ReverseProxy{
-		Transport: r.transport, FlushInterval: -1,
+		Transport: again.through(r, role, session, current.Token), FlushInterval: -1,
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.URL.Scheme, p.Out.URL.Host, p.Out.Host = to.Scheme, to.Host, to.Host
 			p.Out.Header.Del("X-Api-Key")
@@ -118,26 +138,109 @@ func (r *relay) current(ctx context.Context, role string, session *renewed) (cre
 	if time.Until(session.expires) > renewBefore {
 		return session.Session, nil
 	}
-	issued, err := r.renew(ctx, role)
-	if err == nil {
-		var next credential.Session
-		if next, err = credential.Read[credential.Session](issued); err == nil && next.Address != session.Address {
-			err = errors.New("the broker names another gateway now: start the command again")
-		}
-		if err == nil {
-			// A grant can end before renewBefore is over, and has nothing longer to give.
-			session.Session, session.expires = next, issued.Expires
-			return next, nil
-		}
-	}
-	if time.Now().Before(session.expires) {
+	err := r.next(ctx, role, session)
+	if err == nil || time.Now().Before(session.expires) {
 		return session.Session, nil
 	}
 	return credential.Session{}, fmt.Errorf("the role %s is over, or could not be renewed: %w", role, err)
 }
 
+// replace is the token to use in place of one that the gateway has other rules than.
+// It is empty where there is none: the broker gave a new one a moment ago, or gives
+// none now.
+func (r *relay) replace(ctx context.Context, role string, session *renewed, refused string) string {
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if session.Token == refused {
+		if time.Since(session.replaced) < replaceAfter {
+			return ""
+		}
+		session.replaced = time.Now()
+		if r.next(ctx, role, session) != nil {
+			return ""
+		}
+	}
+	return session.Token
+}
+
+// next renews a session, which its caller has locked.
+func (r *relay) next(ctx context.Context, role string, session *renewed) error {
+	issued, err := r.renew(ctx, role)
+	if err != nil {
+		return err
+	}
+	next, err := credential.Read[credential.Session](issued)
+	if err != nil {
+		return err
+	}
+	if next.Address != session.Address {
+		return errors.New("the broker names another gateway now: start the command again")
+	}
+	// A grant can end before renewBefore is over, and has nothing longer to give.
+	session.Session, session.expires = next, issued.Expires
+	return nil
+}
+
+// kept is a request that can be sent a second time.
+type kept struct {
+	body []byte
+	// whole is whether body is all of it.
+	whole bool
+}
+
+// keep reads the body of a request, unless it is long or its length is not known: it
+// may be one that is written while its answer is read.
+func keep(request *http.Request) (*kept, error) {
+	if request.ContentLength < 0 || request.ContentLength > maxReplayed {
+		return &kept{}, nil
+	}
+	body := make([]byte, request.ContentLength)
+	if _, err := io.ReadFull(request.Body, body); err != nil {
+		return nil, err
+	}
+	request.Body = io.NopCloser(bytes.NewReader(body))
+	return &kept{body: body, whole: true}, nil
+}
+
+// through sends a request, and once more with a new token where the gateway says that
+// it has other rules than the one that was used. It says so before anything goes to
+// the service behind it, so nothing is done twice.
+func (k *kept) through(r *relay, role string, session *renewed, used string) http.RoundTripper {
+	return roundTrip(func(request *http.Request) (*http.Response, error) {
+		answer, err := r.transport.RoundTrip(request)
+		if err != nil || answer.StatusCode != http.StatusForbidden {
+			return answer, err
+		}
+		text, err := io.ReadAll(io.LimitReader(answer.Body, maxRefusal))
+		if err != nil {
+			return nil, errors.Join(err, answer.Body.Close())
+		}
+		refusal := credential.ReadRefusal(text)
+		if refusal != nil && refusal.Code == credential.RulesChanged {
+			if token := r.replace(request.Context(), role, session, used); token != "" && k.whole {
+				again := request.Clone(request.Context())
+				if again.Body = http.NoBody; len(k.body) > 0 {
+					again.Body = io.NopCloser(bytes.NewReader(k.body))
+				}
+				again.Header.Set("Authorization", "Bearer "+token)
+				if err := answer.Body.Close(); err != nil {
+					return nil, err
+				}
+				return r.transport.RoundTrip(again)
+			}
+		}
+		answer.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(text), answer.Body), answer.Body}
+		return answer, nil
+	})
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func refuseRelayed(w http.ResponseWriter, status int, reason string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.MarshalWrite(w, map[string]any{"type": "error", "error": map[string]any{"type": "telltale_error", "message": "telltale access exec: " + reason}})
+	credential.Refusal{Message: "telltale access exec: " + reason}.Write(w, status)
 }

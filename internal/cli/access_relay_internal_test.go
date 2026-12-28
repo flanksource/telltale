@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -113,6 +115,140 @@ var _ = Describe("the relay of access exec", func() {
 		Expect(status).To(Equal(http.StatusForbidden))
 		Expect(text).To(ContainSubstring("the role claude is over, or could not be renewed: it is revoked"))
 		Expect(seen).To(BeNil())
+	})
+
+	Describe("where the gateway has other rules than its token", func() {
+		const refusal = `{"type":"error","error":{"type":"telltale_error","code":"rules_changed","message":"other rules"}}`
+		var (
+			takes func(token string) bool
+			sent  []string // the token and the body of each request to the gateway
+			told  string
+		)
+		BeforeEach(func() {
+			sent, told = nil, refusal
+			takes = func(token string) bool { return token != "first" }
+			between.transport = gatewayWire(func(r *http.Request) (*http.Response, error) {
+				text, err := io.ReadAll(r.Body)
+				if err != nil {
+					return nil, err
+				}
+				token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				sent = append(sent, token+" "+string(text[:min(len(text), 10)]))
+				recorder := httptest.NewRecorder()
+				if !takes(token) {
+					recorder.WriteHeader(http.StatusForbidden)
+					_, _ = recorder.WriteString(told)
+					return recorder.Result(), nil
+				}
+				_, _ = recorder.WriteString("answered")
+				return recorder.Result(), nil
+			})
+		})
+		start := func() credential.Session {
+			return between.add("claude", credential.Session{Address: at, Token: "first"}, time.Now().Add(15*time.Minute))
+		}
+
+		It("gets another once, sends the same request again, and goes on with that token", func() {
+			session := start()
+			for range 2 {
+				status, text := ask(session, "Authorization", "Bearer "+session.Token)
+				Expect(status).To(Equal(200), text)
+				Expect(text).To(Equal("answered"))
+			}
+			Expect(sent).To(Equal([]string{"first sent", "renewed-1 sent", "renewed-1 sent"}))
+			Expect(renewed).To(Equal(1))
+		})
+
+		It("passes the refusal on where another token is refused too, and does not ask the broker for each request", func() {
+			takes = func(string) bool { return false }
+			session := start()
+			for range 3 {
+				status, text := ask(session, "Authorization", "Bearer "+session.Token)
+				Expect(status).To(Equal(http.StatusForbidden))
+				Expect(text).To(MatchJSON(refusal))
+			}
+			Expect(sent).To(Equal([]string{"first sent", "renewed-1 sent", "renewed-1 sent", "renewed-1 sent"}))
+			Expect(renewed).To(Equal(1))
+		})
+
+		It("passes the refusal on where the broker gives no other", func() {
+			asked := 0
+			between.renew = func(context.Context, string) (credential.Issued, error) {
+				asked++
+				return credential.Issued{}, errors.New("it is revoked")
+			}
+			session := start()
+			for range 2 {
+				status, text := ask(session, "Authorization", "Bearer "+session.Token)
+				Expect(status).To(Equal(http.StatusForbidden))
+				Expect(text).To(MatchJSON(refusal))
+			}
+			Expect(sent).To(Equal([]string{"first sent", "first sent"}))
+			Expect(asked).To(Equal(1))
+		})
+
+		It("sends no request again that was refused for another reason, or whose service answers something like it", func() {
+			for _, other := range []string{
+				`{"type":"error","error":{"type":"telltale_error","message":"no rule permits it"}}`,
+				`{"type":"error","error":{"type":"permission_error","code":"rules_changed","message":"x"}}`,
+				`rules_changed`,
+			} {
+				told, sent = other, nil
+				session := start()
+				status, text := ask(session, "Authorization", "Bearer "+session.Token)
+				Expect(status).To(Equal(http.StatusForbidden))
+				Expect(text).To(Equal(other))
+				Expect(sent).To(HaveLen(1), other)
+			}
+			Expect(renewed).To(BeZero())
+		})
+
+		DescribeTable("does not send again what it did not keep, and has another token for the next request", func(body func() io.Reader) {
+			session := start()
+			r, err := http.NewRequest(http.MethodPost, session.Address+"/v1/files", body())
+			Expect(err).NotTo(HaveOccurred())
+			r.Header.Set("Authorization", "Bearer "+session.Token)
+			response, err := http.DefaultClient.Do(r)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(response.Body.Close()).To(Succeed())
+			Expect(response.StatusCode).To(Equal(http.StatusForbidden))
+			Expect(sent).To(Equal([]string{"first aaaaaaaaaa"}))
+			status, _ := ask(session, "Authorization", "Bearer "+session.Token)
+			Expect(status).To(Equal(200))
+			Expect(sent[1:]).To(Equal([]string{"renewed-1 sent"}))
+			Expect(renewed).To(Equal(1))
+		},
+			Entry("since it is long", func() io.Reader { return strings.NewReader(strings.Repeat("a", maxReplayed+1)) }),
+			Entry("since it came as a stream", func() io.Reader { return io.MultiReader(strings.NewReader("aaaaaaaaaaaa")) }),
+		)
+
+		It("gets one for all requests that were refused at the same time", func() {
+			session := start()
+			var waiting sync.WaitGroup
+			together := make(chan struct{})
+			var arrived atomic.Int32
+			between.transport = gatewayWire(func(r *http.Request) (*http.Response, error) {
+				recorder := httptest.NewRecorder()
+				if r.Header.Get("Authorization") == "Bearer first" {
+					if arrived.Add(1) == 10 {
+						close(together)
+					}
+					<-together
+					recorder.WriteHeader(http.StatusForbidden)
+					_, _ = recorder.WriteString(refusal)
+				}
+				return recorder.Result(), nil
+			})
+			for range 10 {
+				waiting.Go(func() {
+					defer GinkgoRecover()
+					status, text := ask(session, "Authorization", "Bearer "+session.Token)
+					Expect(status).To(Equal(200), text)
+				})
+			}
+			waiting.Wait()
+			Expect(renewed).To(Equal(1))
+		})
 	})
 
 	It("does not follow the broker to another gateway", func() {

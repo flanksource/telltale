@@ -7,7 +7,8 @@ import { basenameRouter, BASE_PATH } from "./base";
 import { CommandSearch } from "./search/CommandSearch";
 import TracesPage from "./traces/TracesPage";
 import { PageChromeContext, usePageChromeHost } from "./layout/page-chrome";
-import { PAGE_SECTIONS } from "./layout/pages";
+import { pageSections } from "./layout/pages";
+import { useSetupState } from "./setup/api";
 
 const bodyHeaderStack = "[&>[data-slot=app-shell-body-header-content]]:flex-col [&>[data-slot=app-shell-body-header-content]]:items-stretch";
 
@@ -21,6 +22,7 @@ function Shell() {
   const page = matchRoute(pathname).page;
   const viewer = new URLSearchParams(window.location.search).get("viewer") === "1";
   const { chrome, refs, occupied } = usePageChromeHost();
+  const setup = useSetupState({ enabled: !viewer }).data?.enabled === true;
   const bodyBarEmpty = !occupied.header && !occupied.actions;
   return <PageChromeContext.Provider value={chrome}>
     <AppShell
@@ -33,7 +35,7 @@ function Shell() {
       bodyHeaderClassName={bodyBarEmpty ? `hidden ${bodyHeaderStack}` : bodyHeaderStack}
       search={viewer ? undefined : <SearchBoundary><CommandSearch /></SearchBoundary>}
       collapsedStorageKey="telltale:sidebar-collapsed"
-      navSections={viewer ? [] : PAGE_SECTIONS.map(section => ({
+      navSections={viewer ? [] : pageSections(setup).map(section => ({
         label: section.label,
         items: section.items.map(({ key, label, icon, to, activeOn }) => ({ key, label, icon, to, active: activeOn.includes(page) })),
       }))}

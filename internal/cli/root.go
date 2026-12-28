@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/flanksource/clicky"
@@ -37,6 +38,12 @@ func NewRoot(version string) *cobra.Command {
 				recorder.DataDir = options.DataDir
 				return recording.Serve(cmd.Context(), recorder)
 			}
+			if cmd.Flags().Changed("setup-release") && !options.Setup {
+				return errors.New("--setup-release is only for --setup")
+			}
+			if options.Setup && options.SetupAddress != "" {
+				return errors.New("--setup and --setup-address exclude each other: setup runs in this process, or in another")
+			}
 			var err error
 			if options.ConfigDirs, err = datadir.ConfigDirs(); err != nil {
 				return err
@@ -61,11 +68,15 @@ func NewRoot(version string) *cobra.Command {
 	serve.Flags().BoolVar(&options.OTLP.Enabled, "otlp", false, "Continuously receive OTLP traces and Profiles into local storage")
 	serve.Flags().BoolVar(&options.Prometheus, "prometheus", false, "Keep VictoriaMetrics available for Prometheus scrape captures in this data directory")
 	serve.Flags().BoolVar(&options.SelfTrace, "self-trace", false, "Trace HTTP requests to the local OTLP receiver (enables --otlp)")
+	serve.Flags().BoolVar(&options.Setup, "setup", false, "Set up an access broker or a vault's ledger from the web page, with a code that is printed once. It shows the objects for you to apply")
+	serve.Flags().StringVar(&options.SetupAddress, "setup-address", "", "Address on this machine of telltale serve setup, which can make them, such as http://127.0.0.1:8082")
+	serve.Flags().StringVar(&options.SetupRelease, "setup-release", "telltale", "Name that the chart's objects begin with, for --setup")
 	serve.Flags().StringVar(&options.OTLP.GRPCListen, "otlp-grpc-listen", options.OTLP.GRPCListen, "OTLP gRPC listen address")
 	serve.Flags().DurationVar(&options.OTLP.Retention, "otlp-retention", options.OTLP.Retention, "Received telemetry retention from ingestion time")
 	serve.Flags().IntVar(&options.OTLP.MaxRequestBytes, "otlp-max-request-bytes", options.OTLP.MaxRequestBytes, "Maximum OTLP request bytes before and after decompression")
 	serve.Flags().IntVar(&options.OTLP.MaxSpans, "otlp-max-spans", options.OTLP.MaxSpans, "Maximum spans or Profile samples per OTLP request")
 	serve.Flags().IntVar(&options.OTLP.MaxInflight, "otlp-max-inflight", options.OTLP.MaxInflight, "Maximum concurrent OTLP exports across both transports")
+	serve.AddCommand(newServeSetupCommand(root))
 	root.AddCommand(serve, newTraceCommand(), newConnectionCommand(), newRunCommand(), newTopCommand(), newProfileCommand(), newRulesCommand(), newAgentsCommand())
 	root.AddCommand(newRecordsCommand(), newDefinitionsCommand(), newPoliciesCommand(), newAccessCommand(defaultAccessSignIn()), newVaultCommand(), newExplainCommand(), newJVMCommand(), newStorageCommand())
 	// Kind presets first, so an operation declared below one, such as

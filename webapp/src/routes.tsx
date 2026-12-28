@@ -3,6 +3,7 @@ import { Button, ErrorWrapper, Loading, type ErrorWrapperProps } from "@flanksou
 import { ErrorDetails } from "@flanksource/clicky-ui/data";
 import { useRouter } from "@flanksource/clicky-ui/rpc";
 import { reloadPage } from "./reload";
+import type { Part } from "./setup/api";
 
 const OverviewPage = lazy(() => import("./overview/OverviewPage"));
 const TopPage = lazy(() => import("./top/TopPage"));
@@ -16,6 +17,7 @@ const RecordsPage = lazy(() => import("./workspace/RecordsPage"));
 const OtelPage = lazy(() => import("./otel/OtelPage"));
 const DefinitionsPage = lazy(() => import("./definitions/DefinitionsPage"));
 const StoragePage = lazy(() => import("./storage/StoragePage"));
+const SetupPage = lazy(() => import("./setup/SetupPage"));
 
 export type Route =
   | { page: "overview" }
@@ -29,7 +31,13 @@ export type Route =
   | { page: "records"; run: string; kind: string; stream: string }
   | { page: "otel"; traceId?: string }
   | { page: "storage"; storeId?: string }
+  | { page: "setup"; part?: Part; run?: string }
   | { page: "notFound"; pathname: string };
+
+/** /setup, /setup/<part>, and a run of it at /setup/<part>/<run>. */
+function setupRoute([, part, run]: RegExpExecArray): Route {
+  return { page: "setup", ...(part ? { part: part as Part } : {}), ...(run ? { run: decodeURIComponent(run) } : {}) };
+}
 
 /** The page a path names: /, /top, or /top/<pid or program name>, the name percent-encoded. */
 export function matchRoute(pathname: string): Route {
@@ -50,6 +58,7 @@ export function matchRoute(pathname: string): Route {
   const jvm = /^\/jvm\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   const records = /^\/records\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(path);
   const storage = /^\/storage\/([^/]+)$/.exec(path);
+  const setup = /^\/setup(?:\/(access|vault)(?:\/([^/]+))?)?$/.exec(path);
   try {
     if (jvm) return { page: "jvm", agent: decodeURIComponent(jvm[1]!), ...(jvm[2] ? { section: decodeURIComponent(jvm[2]) } : {}) };
     if (definition) return { page: "definitions", name: decodeURIComponent(definition[1]!) };
@@ -58,6 +67,7 @@ export function matchRoute(pathname: string): Route {
     if (arm) return { page: "arm", agent: decodeURIComponent(arm[1]!), ...(arm[2] ? { probe: decodeURIComponent(arm[2]) } : {}) };
     if (records) return { page: "records", run: decodeURIComponent(records[1]!), kind: decodeURIComponent(records[2]!), stream: decodeURIComponent(records[3]!) };
     if (storage) return { page: "storage", storeId: decodeURIComponent(storage[1]!) };
+    if (setup) return setupRoute(setup);
   } catch { return { page: "notFound", pathname }; }
   const process = /^\/top\/([^/]+)$/.exec(path);
   if (process) {
@@ -155,6 +165,7 @@ function RoutedPage({ route }: { route: Route }) {
     case "query": return <Page loading="Loading query workspace…"><QueryPage selected={route.id} /></Page>;
     case "records": return <Page loading="Loading result profile…"><RecordsPage key={`${route.run}/${route.kind}/${route.stream}`} run={route.run} kind={route.kind} stream={route.stream} /></Page>;
     case "storage": return <Page loading="Loading storage…"><StoragePage storeId={route.storeId} /></Page>;
+    case "setup": return <Page loading="Loading setup…"><SetupPage key={route.part ?? ""} {...(route.part ? { part: route.part } : {})} {...(route.run ? { run: route.run } : {})} /></Page>;
     case "overview": return <Page loading="Loading overview…"><OverviewPage /></Page>;
     case "top": return <Page loading="Loading process groups…"><TopPage /></Page>;
     case "process": return <Page loading="Loading processes…"><ProcessPage key={route.target} target={route.target} /></Page>;

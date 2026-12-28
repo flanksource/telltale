@@ -171,7 +171,8 @@ var _ = Describe("access exec with a real cluster", Ordered, func() {
 		until := time.Now().Add(3 * time.Second)
 		token, err := signer.Sign(issuer.Token{Subject: "role:inspect-orders:ada@example.com", Audience: "telltale:staging", Groups: []string{"telltale:inspect-orders"}, Until: until})
 		Expect(err).NotTo(HaveOccurred())
-		staging := given.Clusters["staging"]
+		staging, err := given.Find("staging")
+		Expect(err).NotTo(HaveOccurred())
 		client, err := kubernetes.NewForConfig(&rest.Config{Host: staging.Server, BearerToken: token, TLSClientConfig: rest.TLSClientConfig{CAData: []byte(staging.CA)}})
 		Expect(err).NotTo(HaveOccurred())
 		read := func() error {

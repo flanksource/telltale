@@ -12,6 +12,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"sigs.k8s.io/yaml"
 
 	"github.com/flanksource/telltale/pkg/vault"
@@ -104,7 +105,8 @@ var _ = Describe("telltale vault aws init", func() {
 		stdout, stderr, err := runVault(ctx, args...)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(stdout).To(ContainSubstring("AWS::KMS::Key"))
-		Expect(stderr).To(And(ContainSubstring("account 123456789012, region eu-west-1"), ContainSubstring("365 days"), ContainSubstring("identity tokens"), ContainSubstring("Nothing was changed")))
+		Expect(stderr).To(And(ContainSubstring("account 123456789012, region eu-west-1"), ContainSubstring("365 days"), ContainSubstring("identity tokens"), ContainSubstring("Nothing was changed"),
+			ContainSubstring("Rule: {DefaultRetention: {Mode: COMPLIANCE, Days: 365}}"), ContainSubstring("→ AWS cloudformation CreateChangeSet\n    Capabilities.member.1: CAPABILITY_IAM\n"), ContainSubstring("→ AWS sts GetCallerIdentity")))
 		Expect(asked).To(ContainElement("DeleteChangeSet"))
 		Expect(asked).NotTo(ContainElement("ExecuteChangeSet"))
 		Expect(asked).NotTo(ContainElement("EnableOutboundWebIdentityFederation"))
@@ -113,7 +115,7 @@ var _ = Describe("telltale vault aws init", func() {
 	It("makes it, and prints what the vault is enrolled with", func(ctx SpecContext) {
 		stdout, stderr, err := runVault(ctx, append(args, "--apply", "--account", "123456789012")...)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(stderr).To(ContainSubstring("the-InstanceProfile"))
+		Expect(stderr).To(And(ContainSubstring("the-InstanceProfile"), ContainSubstring("→ AWS cloudformation ExecuteChangeSet\n    ChangeSetName: change\n"), ContainSubstring("→ AWS kms GetPublicKey\n    KeyId: the-Key")))
 		var member vault.Member
 		Expect(yaml.Unmarshal([]byte(stdout[strings.Index(stdout, "aws:"):]), &member)).To(Succeed())
 		Expect(member.ShareKey).To(HaveLen(65))
@@ -132,6 +134,28 @@ var _ = Describe("telltale vault aws init", func() {
 		Expect(asked).To(ContainElement("DeleteChangeSet"))
 		Expect(asked).NotTo(ContainElement("ExecuteChangeSet"))
 	})
+
+	It("asks in a terminal for what it needs, and for the account before it makes anything", func() {
+		shown := inTerminalWith(newVaultCommand(), []string{"--identity", filepath.Join(GinkgoT().TempDir(), "none.yaml"), "aws", "init"},
+			turn{"File with a VaultPolicy", "nowhere.yaml"}, turn{"no such file", examplePolicy}, turn{"Does another policy", "n"}, turn{"Which vault?", "1"}, turn{"Whose vault is it?", "1"}, turn{"AWS region", "eu-west-1"},
+			turn{"To make this, type the account ID", "123456789012"})
+		Expect(shown.err).NotTo(HaveOccurred(), shown.text)
+		seen, _, _ := strings.Cut(shown.text, "To make this, type")
+		Expect(seen).To(And(ContainSubstring("AWS::KMS::Key│"), ContainSubstring("── CloudFormation template of telltale-vault-acme-aws-1 ──")))
+		Expect(shown.stdout).To(And(HavePrefix("aws:"), ContainSubstring("name: acme-aws-1"), ContainSubstring("organization: acme")))
+		Expect(shown.text).To(ContainSubstring("vault aws init " + examplePolicy + " --account 123456789012 --apply"))
+		Expect(asked).To(ContainElement("ExecuteChangeSet"))
+	})
+
+	DescribeTable("makes nothing in a terminal without the right account", func(typed string, outcome types.GomegaMatcher) {
+		shown := inTerminalWith(newVaultCommand(), args, turn{"To make this, type the account ID", typed})
+		Expect(shown.err).To(outcome)
+		Expect(asked).To(ContainElement("DeleteChangeSet"))
+		Expect(asked).NotTo(ContainElement("ExecuteChangeSet"))
+	},
+		Entry("when it is another", "999999999999", MatchError(ContainSubstring("the account ID is 123456789012, not 999999999999"))),
+		Entry("when there is none", "", Succeed()),
+	)
 
 	It("leaves the account's identity tokens off when the stack fails", func(ctx SpecContext) {
 		broken = true
@@ -177,8 +201,17 @@ var _ = Describe("telltale vault azure init", func() {
 		stdout, stderr, err := runVault(ctx, args...)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(stdout).To(And(ContainSubstring("/new"), Not(ContainSubstring("/other"))))
-		Expect(stderr).To(And(ContainSubstring("365 days"), ContainSubstring("Nothing was changed")))
+		Expect(stderr).To(And(ContainSubstring("365 days"), ContainSubstring("Nothing was changed"), ContainSubstring("resource canary 'secrets'"), ContainSubstring(`"days":365`), ContainSubstring(`"claim":"secureboot"`), ContainSubstring("What-If")))
 		Expect(methods).To(Equal([]string{"POST"}))
+
+		shown := inTerminalWith(newVaultCommand(), []string{"azure", "init", "--endpoint", server.URL}, turn{"File with a VaultPolicy", examplePolicy}, turn{"Does another policy", ""}, turn{"Which vault?", ""},
+			turn{"ID of the Azure subscription", "s"}, turn{"Azure region", "westeurope"}, turn{"Secure Key Release policy", release}, turn{"Make this?", ""})
+		Expect(shown.err).NotTo(HaveOccurred(), shown.text)
+		Expect(shown.text).To(ContainSubstring("Nothing was changed"))
+		shown = inTerminalWith(newVaultCommand(), append(args, "--lock"), turn{"type the subscription ID", "another"})
+		Expect(shown.err).To(MatchError(ContainSubstring("the subscription ID is s, not another")))
+		Expect(methods).To(Equal([]string{"POST", "POST", "POST"}))
+		methods = methods[:1]
 
 		stdout, stderr, err = runVault(ctx, append(args, "--apply")...)
 		Expect(err).NotTo(HaveOccurred())

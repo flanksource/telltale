@@ -21,6 +21,8 @@ import (
 
 	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/access/github"
+
+	"github.com/flanksource/telltale/internal/calls"
 )
 
 // GitHub is where Apps are made.
@@ -35,9 +37,27 @@ type GitHub struct {
 	Tell func(format string, args ...any)
 	// Poll is how often GitHub is asked whether they did.
 	Poll time.Duration
+	// Calls says what is called.
+	Calls *calls.Announcer
+}
+
+// ask says a call, and makes it. as is who GitHub sees.
+func (g GitHub) ask(ctx context.Context, as string, call credential.Call, into any) error {
+	address := call.URL
+	for _, secret := range call.Secrets {
+		address = strings.ReplaceAll(address, url.PathEscape(secret), "<one-time code>")
+	}
+	g.Calls.Asked("GitHub "+call.Method+" "+address, calls.Option{Name: "as", Value: as}, calls.Option{Name: "body", Value: call.JSON})
+	return credential.Ask(ctx, g.Transport, call, into)
 }
 
 var headers = map[string]string{"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "telltale"}
+
+// Who GitHub sees in a call.
+const (
+	asApp          = "the App, by a token that its key in Cloud KMS signs"
+	asInstallation = "the App's installation, by a token that only reads metadata"
+)
 
 // App is a GitHub App to make in an organization.
 type App struct {
@@ -59,7 +79,8 @@ type Made struct {
 	PEM          string `json:"pem"`
 }
 
-func (a App) manifest(redirect string) ([]byte, error) {
+// Manifest is what GitHub makes the App from.
+func (a App) Manifest(redirect string) ([]byte, error) {
 	manifest := map[string]any{
 		"name": a.Name, "url": a.Homepage, "redirect_url": redirect, "public": false,
 		// GitHub wants an address also where no events are sent.
@@ -89,7 +110,7 @@ func (g GitHub) Create(ctx context.Context, app App) (*Made, error) {
 		return nil, err
 	}
 	address, state := "http://"+listener.Addr().String(), rand.Text()
-	manifest, err := app.manifest(address + "/callback")
+	manifest, err := app.Manifest(address + "/callback")
 	if err != nil {
 		return nil, errors.Join(err, listener.Close())
 	}
@@ -99,7 +120,8 @@ func (g GitHub) Create(ctx context.Context, app App) (*Made, error) {
 	go func() { _ = server.Serve(listener) }()
 	defer func() { _ = server.Close() }()
 
-	g.Tell("Confirm the GitHub App %q in your browser. If none opens, go to:\n\n%s/\n", app.Name, address)
+	g.Calls.Made("GitHub POST "+g.Web+"/organizations/"+url.PathEscape(app.Organization)+"/settings/apps/new, by your browser", calls.Option{Name: "manifest", Value: json.RawMessage(manifest)})
+	g.Tell("Confirm the GitHub App %q in your browser. If none opens, go to:\n\n%s/\n\nIf GitHub says that the manifest is not valid, stop this with Ctrl+C. \"Default permission records resource\" is about the name of a permission.\n", app.Name, address)
 	if err := g.Browse(address + "/"); err != nil {
 		g.Tell("Your browser could not be opened: %v", err)
 	}
@@ -110,7 +132,7 @@ func (g GitHub) Create(ctx context.Context, app App) (*Made, error) {
 	case code = <-codes:
 	}
 	var made Made
-	if err := credential.Ask(ctx, g.Transport, credential.Call{Method: http.MethodPost, URL: g.API + "/app-manifests/" + url.PathEscape(code) + "/conversions", Header: headers, Secrets: []string{code}}, &made); err != nil {
+	if err := g.ask(ctx, "nobody: the code is enough", credential.Call{Method: http.MethodPost, URL: g.API + "/app-manifests/" + url.PathEscape(code) + "/conversions", Header: headers, Secrets: []string{code}}, &made); err != nil {
 		return nil, fmt.Errorf("take over the new GitHub App: %w", err)
 	}
 	if made.ID == 0 || made.Slug == "" || made.ClientID == "" || made.ClientSecret == "" || made.PEM == "" {
@@ -191,7 +213,7 @@ func (g GitHub) installed(ctx context.Context, prove func() (string, error), org
 		return 0, "", fmt.Errorf("sign as the GitHub App: %w", err)
 	}
 	var all []installation
-	if err := credential.Ask(ctx, g.Transport, credential.Call{Method: http.MethodGet, URL: g.API + "/app/installations", Bearer: proof, Header: headers}, &all); err != nil {
+	if err := g.ask(ctx, asApp, credential.Call{Method: http.MethodGet, URL: g.API + "/app/installations", Bearer: proof, Header: headers}, &all); err != nil {
 		return 0, "", fmt.Errorf("ask GitHub where the App is installed: %w", err)
 	}
 	i := slices.IndexFunc(all, func(one installation) bool { return strings.EqualFold(one.Account.Login, organization) })
@@ -217,12 +239,12 @@ func (g GitHub) covered(ctx context.Context, proof string, id int64) (names []st
 	var token struct {
 		Token string `json:"token"`
 	}
-	if err := credential.Ask(ctx, g.Transport, credential.Call{Method: http.MethodPost, URL: g.API + "/app/installations/" + strconv.FormatInt(id, 10) + "/access_tokens", Bearer: proof, Header: headers,
+	if err := g.ask(ctx, asApp, credential.Call{Method: http.MethodPost, URL: g.API + "/app/installations/" + strconv.FormatInt(id, 10) + "/access_tokens", Bearer: proof, Header: headers,
 		JSON: map[string]any{"permissions": map[string]string{"metadata": "read"}}}, &token); err != nil {
 		return nil, fmt.Errorf("ask GitHub for a token of the App: %w", err)
 	}
 	defer func() {
-		err = errors.Join(err, credential.Ask(ctx, g.Transport, credential.Call{Method: http.MethodDelete, URL: g.API + "/installation/token", Bearer: token.Token, Header: headers}, nil))
+		err = errors.Join(err, g.ask(ctx, asInstallation, credential.Call{Method: http.MethodDelete, URL: g.API + "/installation/token", Bearer: token.Token, Header: headers}, nil))
 	}()
 	var list struct {
 		Total        int `json:"total_count"`
@@ -230,7 +252,7 @@ func (g GitHub) covered(ctx context.Context, proof string, id int64) (names []st
 			Name string `json:"name"`
 		} `json:"repositories"`
 	}
-	if err := credential.Ask(ctx, g.Transport, credential.Call{Method: http.MethodGet, URL: g.API + "/installation/repositories?per_page=100", Bearer: token.Token, Header: headers}, &list); err != nil {
+	if err := g.ask(ctx, asInstallation, credential.Call{Method: http.MethodGet, URL: g.API + "/installation/repositories?per_page=100", Bearer: token.Token, Header: headers}, &list); err != nil {
 		return nil, fmt.Errorf("ask GitHub for the repositories of the App: %w", err)
 	}
 	for _, one := range list.Repositories {
