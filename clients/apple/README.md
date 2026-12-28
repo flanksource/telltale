@@ -38,7 +38,7 @@ Set these as repository secrets for Actions:
 | `NOTARY_KEY` | Both | The text of an App Store Connect team API key (`.p8`) with the App Manager role |
 | `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` | Both | Its key ID and issuer ID |
 
-The release of `telltale` itself needs `HOMEBREW_TAP_TOKEN` to update the formula: a fine-grained token that can write the contents of `flanksource/homebrew-tap`, and nothing else.
+The release of `telltale` itself updates the formula with the organization secret `FLANKBOT`, which has to be able to write to `flanksource/homebrew-tap`.
 
 Before the first iPhone release, in Apple's developer account:
 
