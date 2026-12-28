@@ -70,7 +70,7 @@ func newAccessCommand(signIn accessSignIn) *cobra.Command {
 	root.AddCommand(signIn.commands()...)
 	root.AddCommand(defaultAccessSetup(signIn.browse).commands()...)
 	root.AddCommand(inTerminal(newGitHubActionsCommand(signIn.gateway), "acts as the job that it runs in"))
-	return withAccessHelp(root)
+	return root
 }
 
 func loadAccessPolicies(path string) ([]access.AccessPolicy, error) {

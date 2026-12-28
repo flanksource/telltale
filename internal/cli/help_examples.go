@@ -10,22 +10,23 @@ import (
 
 const quotedStyle = "text-yellow-500"
 
-// withAccessHelp gives a command and all below it their examples, and the help that
-// shows them in color.
-func withAccessHelp(root *cobra.Command) *cobra.Command {
+// withHelp gives every command its examples, and the help that shows them in color. A
+// command that has a help page of its own keeps it.
+func withHelp(root *cobra.Command) {
 	var each func(cmd *cobra.Command)
 	each = func(cmd *cobra.Command) {
-		cmd.Example = strings.Trim(accessExamples[cmd.CommandPath()], "\n")
+		if cmd.Annotations[HelpPage] == "" {
+			cmd.Example = strings.Trim(examples[strings.TrimPrefix(strings.TrimPrefix(cmd.CommandPath(), root.Name()), " ")], "\n")
+		}
 		for _, child := range cmd.Commands() {
 			each(child)
 		}
 	}
 	each(root)
-	setHelp(root, func(cmd *cobra.Command) api.Text { return accessHelp(cmd).Text })
-	return root
+	root.SetHelpFunc(helpFunc(func(cmd *cobra.Command) api.Text { return commandHelp(cmd).Text }))
 }
 
-func accessHelp(cmd *cobra.Command) helpText {
+func commandHelp(cmd *cobra.Command) helpText {
 	h := newHelp(cmd.Short + ".")
 	if cmd.Long != "" {
 		h = helpText{h.NewLine()}.prose(cmd.Long)
@@ -36,9 +37,13 @@ func accessHelp(cmd *cobra.Command) helpText {
 	}
 	if cmd.HasAvailableSubCommands() {
 		h = h.shell("  " + cmd.CommandPath() + " [command]").section("Commands")
+		width := 0
+		for _, child := range cmd.Commands() {
+			width = max(width, len(child.Name()))
+		}
 		for _, child := range cmd.Commands() {
 			if child.IsAvailableCommand() {
-				h = h.term(child.Name(), child.Short, cmd.NamePadding())
+				h = h.term(child.Name(), child.Short, width)
 			}
 		}
 	}

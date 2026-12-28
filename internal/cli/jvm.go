@@ -36,6 +36,18 @@ func addJVMOperations(root *cobra.Command) {
 	}
 }
 
+// jvmGroups say what the operations below a command are for.
+var jvmGroups = map[string]string{
+	"extensions":    "Add operations of your own to a running JVM",
+	"groovy":        "Run Groovy inside the application",
+	"heap":          "See what is on the heap",
+	"jmx":           "Read, write and call MBeans",
+	"logging":       "Read and change the levels of java.util.logging",
+	"notifications": "Look at JMX notification subscriptions",
+	"ognl":          "Evaluate OGNL expressions inside the application",
+	"patch":         "Replace the code of a class for a while",
+}
+
 // commandAt is the command at path below root, creating the groups and the
 // command that do not exist yet.
 func commandAt(root *cobra.Command, path []string) *cobra.Command {
@@ -48,7 +60,11 @@ func commandAt(root *cobra.Command, path []string) *cobra.Command {
 			}
 		}
 		if next == nil {
-			next = &cobra.Command{Use: name, Short: name + " commands", Args: cobra.NoArgs}
+			says, ok := jvmGroups[name]
+			if !ok {
+				says = "Operations for " + name
+			}
+			next = &cobra.Command{Use: name, Short: says, Args: cobra.NoArgs}
 			command.AddCommand(next)
 		}
 		command = next

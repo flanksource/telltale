@@ -77,11 +77,10 @@ func newTraceListCommand() *cobra.Command {
 	var statuses []string
 	var since time.Duration
 	list := &cobra.Command{
-		Use:     "list",
-		Short:   "List the runs recorded under the data dir, newest first",
-		Long:    "List the runs recorded under the data dir, newest first, then the standing stores of the data dir. The OTLP receiver's store is the pseudo-run receiver: running while telltale serve --otlp writes it, standing otherwise. Read it like a run with telltale records spans --run receiver.",
-		Example: "  telltale trace list --status failed --since 2h\n  telltale trace list --kind spans\n  telltale trace list --status running,standing",
-		Args:    cobra.NoArgs,
+		Use:   "list",
+		Short: "List the runs recorded under the data dir, newest first",
+		Long:  "List the runs recorded under the data dir, newest first, then the standing stores of the data dir. The OTLP receiver's store is the pseudo-run receiver: running while telltale serve --otlp writes it, standing otherwise. Read it like a run with telltale records spans --run receiver.",
+		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			options.Status = options.Status[:0]
 			for _, value := range statuses {
