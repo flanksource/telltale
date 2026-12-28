@@ -34,6 +34,8 @@ type Controller struct {
 	closeOnce   sync.Once
 	requestOnce sync.Once
 	terminal    atomic.Bool
+	// grace is the time.Duration that shutdown may take.
+	grace atomic.Int64
 }
 
 func New(parent context.Context, options Options) (*Controller, error) {
@@ -42,6 +44,7 @@ func New(parent context.Context, options Options) (*Controller, error) {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	c := &Controller{cancel: cancel, options: options, request: make(chan struct{}, 1), done: make(chan struct{}), stopped: make(chan struct{})}
+	c.grace.Store(int64(options.GracePeriod))
 	c.ctx = context.WithValue(ctx, contextKey{}, c)
 	go c.watch(parent)
 	return c, nil
@@ -68,7 +71,8 @@ func (c *Controller) watch(parent context.Context) {
 	case <-parent.Done():
 	}
 	c.cancel()
-	timer := time.NewTimer(c.options.GracePeriod)
+	grace := time.Duration(c.grace.Load())
+	timer := time.NewTimer(grace)
 	defer timer.Stop()
 	_, _ = fmt.Fprintln(c.options.Output, "Shutting down; press Ctrl+C again to force exit.")
 	select {
@@ -84,7 +88,7 @@ func (c *Controller) watch(parent context.Context) {
 		}
 		c.force(code, "Forced exit.")
 	case <-timer.C:
-		c.force(1, fmt.Sprintf("Shutdown exceeded %s; exiting with incomplete cleanup.", c.options.GracePeriod))
+		c.force(1, fmt.Sprintf("Shutdown exceeded %s; exiting with incomplete cleanup.", grace))
 	}
 }
 
@@ -107,6 +111,15 @@ func Request(ctx context.Context) error {
 	}
 	c.requestOnce.Do(func() { c.request <- struct{}{} })
 	return nil
+}
+
+// Allow lets a command take longer to end than others, such as a server whose clients
+// have long answers under way. It counts for a shutdown that has not begun. Without a
+// controller nothing ends the command by force, so there is nothing to allow.
+func Allow(ctx context.Context, grace time.Duration) {
+	if c, ok := ctx.Value(contextKey{}).(*Controller); ok {
+		c.grace.Store(max(int64(grace), int64(c.options.GracePeriod)))
+	}
 }
 
 // Terminal tracks an alternate-screen view until its Run returns.

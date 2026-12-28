@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"time"
 
 	"github.com/flanksource/commons/properties"
 	"github.com/spf13/cobra"
@@ -12,6 +13,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/flanksource/telltale/internal/accessgateway"
+	"github.com/flanksource/telltale/internal/shutdown"
 )
 
 func newAccessGatewayCommand() *cobra.Command {
@@ -56,6 +58,8 @@ These are environment variables: GATEWAY and BROKER are the addresses of both, P
 			if err != nil {
 				return err
 			}
+			// Closing comes after the streams.
+			shutdown.Allow(cmd.Context(), limits.Grace+10*time.Second)
 			return server.Serve(cmd.Context(), listener, limits)
 		},
 	}
