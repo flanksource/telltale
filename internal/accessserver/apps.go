@@ -19,7 +19,6 @@ import (
 type apps struct {
 	policies  *policies
 	sign      github.Sign
-	mounted   github.Sign
 	transport http.RoundTripper
 }
 
@@ -39,11 +38,7 @@ func (a *apps) Issue(ctx context.Context, lease credential.Lease) (*credential.I
 			return nil, fmt.Errorf("VaultPolicy %s, repository %s: %w", vault.Name, repository, err)
 		}
 	}
-	sign := a.sign
-	if vaultpolicy.IsMountedKey(installed.Key) {
-		sign = a.mounted
-	}
-	issuer := github.Issuer{Apps: map[string]github.Installed{app.Credential: installed}, Sign: sign, Transport: a.transport, Now: time.Now}
+	issuer := github.Issuer{Apps: map[string]github.Installed{app.Credential: installed}, Sign: a.sign, Transport: a.transport, Now: time.Now}
 	return issuer.Issue(ctx, lease)
 }
 

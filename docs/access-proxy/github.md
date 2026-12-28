@@ -71,9 +71,9 @@ Where the key is, and which App the name in `credential` stands for, depends on 
 | Broker | App and installation | Private key |
 | --- | --- | --- |
 | [Cloudflare](/access-proxy/broker-cloudflare#settings) | `GITHUB_APPS` | A secret of the Worker, or a reference to 1Password |
-| [Kubernetes](/access-proxy/broker-kubernetes#use-a-github-app) | A `VaultPolicy` | Google Cloud KMS signs remotely, or the broker reads the PEM from a mounted Secret and signs locally |
+| [Kubernetes](/access-proxy/broker-kubernetes#use-a-github-app) | A `VaultPolicy` | In Google Cloud Key Management Service (KMS), which signs for the broker. The broker never has the key. The policy also limits the repositories and permissions of every role that names it |
 
-For Kubernetes with KMS, `telltale access github-app create` [does all of this](/access-proxy/broker-kubernetes#make-the-app-with-a-command) and prints the `VaultPolicy`. For a mounted Secret or Cloudflare, create the App by hand.
+For a broker on Kubernetes, `telltale access github-app create` [does all of this](/access-proxy/broker-kubernetes#make-the-app-with-a-command) and prints the `VaultPolicy`. For one on Cloudflare, create the App by hand.
 
 With `install`, the holder gets the token itself. The broker checks the grant again for each new one, at least every 15 minutes. **GitHub ends a token only after an hour**, so one that was given out can outlast a revoked grant by that long. `telltale access exec` revokes its token when the command ends. To end others at once, suspend the App's installation.
 
