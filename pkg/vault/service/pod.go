@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"crypto"
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"errors"
@@ -13,9 +15,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flanksource/commons-db/secret/keeper"
+
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/attest"
 	"github.com/flanksource/telltale/pkg/vault/cluster"
+	"github.com/flanksource/telltale/pkg/vault/ledger"
 	"github.com/flanksource/telltale/pkg/vault/platform/pod"
 )
 
@@ -26,74 +31,194 @@ type Pod struct {
 	// Keys is a directory on its volume. The vault makes its two keys there when it
 	// starts for the first time.
 	Keys string `json:"keys"`
+	// Storage encrypts the key that opens its shares, which a production network needs.
+	Storage Storage `json:"storage,omitempty"`
 	// API is the cluster's, and its own if it is left out.
 	API cluster.API `json:"api,omitzero"`
 }
 
-// podKeys are the two on the volume.
+// podKeys are those of the vault. It signs with a key in a cloud's key service if its
+// settings name one, and else with one on the volume.
 type podKeys struct {
-	sign  *ecdsa.PrivateKey
+	sign  crypto.Signer
 	share *ecdh.PrivateKey
 }
 
 func (p *Pod) signPath() string  { return filepath.Join(p.Keys, "sign.pem") }
 func (p *Pod) sharePath() string { return filepath.Join(p.Keys, "share.pem") }
 
-// load reads both keys. It fails with os.ErrNotExist only when there is neither:
-// with one of them gone, new ones could not open the shares that there are.
-func (p *Pod) load() (*podKeys, error) {
-	var found []string
-	for _, path := range []string{p.signPath(), p.sharePath()} {
-		info, err := os.Stat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
+// sealedPath is of the share key when a key of Storage encrypts it.
+func (p *Pod) sealedPath() string { return filepath.Join(p.Keys, "share.sealed") }
+
+func isThere(path string) (bool, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if info.Mode().Perm()&0o007 != 0 {
+		return false, fmt.Errorf("everybody on this machine can use %s: its mode is %s", path, info.Mode().Perm())
+	}
+	return true, nil
+}
+
+// load opens the keys. It fails with os.ErrNotExist only when there is none on the
+// volume: with one of two gone, new ones could not open the shares that there are.
+func (p *Pod) load(ctx context.Context, sign Key) (*podKeys, error) {
+	storage, err := p.Storage.Open(ctx, "vault share key")
+	if err != nil {
+		return nil, err
+	}
+	keys, err := p.read(ctx, sign, storage)
+	return keys, closed(storage, err)
+}
+
+func (p *Pod) read(ctx context.Context, sign Key, storage keeper.Keeper) (*podKeys, error) {
+	needed := []string{p.sharePath()}
+	if storage != nil {
+		if err := p.seal(ctx, storage); err != nil {
+			return nil, err
 		}
+		needed[0] = p.sealedPath()
+	} else if is, err := isThere(p.sealedPath()); err != nil || is {
+		return nil, errors.Join(err, fmt.Errorf("%s is encrypted, and kubernetes.storage does not say with which key", p.sealedPath()))
+	}
+	if sign.IsZero() {
+		needed = append(needed, p.signPath())
+	}
+	var found []string
+	for _, path := range needed {
+		is, err := isThere(path)
 		if err != nil {
 			return nil, err
 		}
-		if info.Mode().Perm()&0o007 != 0 {
-			return nil, fmt.Errorf("everybody on this machine can use %s: its mode is %s", path, info.Mode().Perm())
+		if is {
+			found = append(found, path)
 		}
-		found = append(found, path)
 	}
-	switch len(found) {
-	case 0:
+	if len(found) == 0 {
 		return nil, fmt.Errorf("%s has no keys: %w", p.Keys, os.ErrNotExist)
-	case 1:
+	}
+	if len(found) < len(needed) {
 		return nil, fmt.Errorf("%s is there without the other key of this vault: bring that back, or remove this one too if the vault holds no share yet", found[0])
 	}
-	sign, err := ReadKey(p.signPath())
+	data, err := readStored(ctx, needed[0], storage, "kubernetes.storage")
 	if err != nil {
 		return nil, err
 	}
-	private, err := ReadKey(p.sharePath())
+	private, err := parseKey(needed[0], data)
 	if err != nil {
 		return nil, err
 	}
-	share, err := private.ECDH()
-	return &podKeys{sign: sign, share: share}, err
+	keys := &podKeys{}
+	if keys.share, err = private.ECDH(); err != nil {
+		return nil, err
+	}
+	if !sign.IsZero() {
+		opened, err := sign.Open(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		keys.sign = opened.Sign
+		return keys, nil
+	}
+	keys.sign, err = ReadKey(p.signPath())
+	return keys, err
+}
+
+// seal encrypts a share key that is on the volume in plain text, and removes that only
+// once what it wrote can be read again.
+func (p *Pod) seal(ctx context.Context, storage keeper.Keeper) error {
+	is, err := isThere(p.sharePath())
+	if err != nil || !is {
+		return err
+	}
+	plain, err := os.ReadFile(p.sharePath())
+	if err != nil {
+		return err
+	}
+	sealed, err := Seal(ctx, storage, plain)
+	if err != nil {
+		return fmt.Errorf("encrypt %s: %w", p.sharePath(), err)
+	}
+	if err := Replace(p.sealedPath(), sealed); err != nil {
+		return err
+	}
+	again, err := readStored(ctx, p.sealedPath(), storage, "kubernetes.storage")
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(again, plain) {
+		return fmt.Errorf("%s does not have what was encrypted, so %s stays", p.sealedPath(), p.sharePath())
+	}
+	return os.Remove(p.sharePath())
 }
 
 // ensure makes the keys where there are none.
-func (p *Pod) ensure() (*podKeys, error) {
-	keys, err := p.load()
+func (p *Pod) ensure(ctx context.Context, sign Key) (*podKeys, error) {
+	keys, err := p.load(ctx, sign)
 	if !errors.Is(err, os.ErrNotExist) {
 		return keys, err
 	}
-	if _, err := (NewKeys{In: InFiles, Directory: p.Keys}).Make(); err != nil {
+	pair, err := newPair()
+	if err != nil {
 		return nil, err
 	}
-	return p.load()
+	if err := os.MkdirAll(p.Keys, 0o700); err != nil {
+		return nil, err
+	}
+	if sign.IsZero() {
+		if err := writeKey(p.signPath(), pair.Sign); err != nil {
+			return nil, err
+		}
+	}
+	if err := p.writeShare(ctx, pair.Share); err != nil {
+		return nil, err
+	}
+	return p.load(ctx, sign)
+}
+
+// writeShare keeps a new share key, which is never on the volume in plain text if there
+// is a key to encrypt it.
+func (p *Pod) writeShare(ctx context.Context, share *ecdsa.PrivateKey) error {
+	storage, err := p.Storage.Open(ctx, "vault share key")
+	if err != nil {
+		return err
+	}
+	if storage == nil {
+		return writeKey(p.sharePath(), share)
+	}
+	text, err := keyPEM(share)
+	if err != nil {
+		return closed(storage, err)
+	}
+	sealed, err := Seal(ctx, storage, text)
+	if err = closed(storage, err); err != nil {
+		return err
+	}
+	return WriteNew(p.sealedPath(), sealed)
 }
 
 func (s *Vault) checkPod() error {
-	if !s.Key.IsZero() || s.Attest != "" {
-		return errors.New("key and attest are for a vault on a machine: one with the setting kubernetes makes its own keys")
+	if s.Attest != "" {
+		return errors.New("attest is for a vault on a machine, and not for one with the setting kubernetes")
+	}
+	if !s.Key.IsZero() && s.Key.cloudKey() == "" {
+		return errors.New("a vault with the setting kubernetes signs with key.awsKMS or key.gcpKMS, or makes a key on its volume if there is no key")
 	}
 	if s.Pod.URL == "" || s.Pod.Keys == "" {
 		return errors.New("kubernetes needs a url, and a directory for the keys")
 	}
 	return nil
+}
+
+func (s *Vault) permittedPod(environment ledger.Environment) error {
+	if environment == ledger.Production && s.Key.IsZero() {
+		return errors.New("a production network needs a vault to sign in a cloud's key service: make a key with telltale vault keys --in aws-kms, or in gcp-kms, and name it as key")
+	}
+	return s.Pod.Storage.permitted(environment, "the key that opens a vault's shares", "kubernetes.storage")
 }
 
 // Describe is what administrators enrol a vault as that is a pod: the public halves
@@ -105,7 +230,7 @@ func (s *Vault) Describe(ctx context.Context) (*vault.Member, error) {
 	if err := s.checkPod(); err != nil {
 		return nil, err
 	}
-	keys, err := s.Pod.load()
+	keys, err := s.Pod.load(ctx, s.Key)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +273,14 @@ func (s *Vault) openPod(ctx context.Context, interval time.Duration, log *slog.L
 	if err := s.checkPod(); err != nil {
 		return nil, nil, err
 	}
-	keys, err := s.Pod.ensure()
+	network, err := vault.LoadNetwork(s.Network)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := s.permittedPod(network.Environment()); err != nil {
+		return nil, nil, err
+	}
+	keys, err := s.Pod.ensure(ctx, s.Key)
 	if err != nil {
 		return nil, nil, err
 	}

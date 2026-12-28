@@ -14,14 +14,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/spf13/cobra"
 
 	cloudaws "github.com/flanksource/commons-db/cloud/aws"
 	cloudazure "github.com/flanksource/commons-db/cloud/azure"
 	commonshttp "github.com/flanksource/commons/http"
 	"github.com/flanksource/commons/http/middlewares"
-	"github.com/flanksource/commons/http/middlewares/awssigv4"
 
 	"github.com/flanksource/telltale/internal/calls"
 	"github.com/flanksource/telltale/pkg/vault"
@@ -81,11 +79,11 @@ func newVaultAWSCommand() *cobra.Command {
 	var flags cloudFlags
 	var region, stack, organization, account string
 	start := &cobra.Command{Use: "init <policy.yaml>...", Short: "Make what a vault needs in this AWS account, with CloudFormation", Args: cobra.MinimumNArgs(1),
-		Long: `Shows what a vault needs in the AWS account that you are signed in to, and makes it once you agree: its key, its roles, a trail in a bucket that nobody can empty, a canary and a probe. Give it every policy that names the vault.
+		Long: `Shows what a vault needs in the AWS account that you are signed in to, and makes it once you agree: its two keys, its roles, a trail in a bucket that nobody can empty, a canary and a probe. Give it every policy that names the vault.
 
 In a terminal, it asks for what you leave out, and at the end for the ID of the account. Elsewhere it needs the flags, and only makes it with --apply.
 
-It ends with the vault's member.yaml. Add the vault's signKey and url to it, and then use "telltale vault enrol".`,
+It ends with the vault's member.yaml. Add the vault's url to it, and then use "telltale vault enrol".`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			need, err := flags.needs(args)
 			if err != nil {
@@ -132,8 +130,9 @@ It ends with the vault's member.yaml. Add the vault's signKey and url to it, and
 				return err
 			}
 			notes(cmd, "Start the vault's machine with the instance profile "+made.InstanceProfile+", IMDSv2, no SSH key and no user data.",
-				"Add the vault's signKey and url to this, and enrol it:")
-			return printYAML(cmd, vault.Member{Organization: organization, Name: flags.vault, Role: vault.RoleVault, ShareKey: made.ShareKey, AWS: &made.AWS})
+				"In the vault's settings, use key: {awsKMS: {keyID: "+made.Signs+", region: "+plan.Region+"}}.",
+				"Add the vault's url to this, and enrol it:")
+			return printYAML(cmd, vault.Member{Organization: organization, Name: flags.vault, Role: vault.RoleVault, SignKey: made.SignKey, ShareKey: made.ShareKey, AWS: &made.AWS})
 		}}
 	flags.add(start)
 	start.Flags().StringVar(&region, "region", "", "AWS region, or else that of your AWS settings")
@@ -168,26 +167,8 @@ func describeAWS(cmd *cobra.Command, a provision.AWS, plan *provision.AWSPlan) e
 	return previewRecords(cmd, plan.Stack.Changes)
 }
 
-// awsSession is of whoever the AWS settings of this machine sign in.
 func awsSession(ctx context.Context, region string, announcer *calls.Announcer) (*cloudaws.Session, error) {
-	settings, err := config.LoadDefaultConfig(ctx, func(o *config.LoadOptions) error {
-		o.Region = region
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	options := cloudaws.SessionOptions{Region: settings.Region, Customize: announceAWS(announcer), Credentials: awssigv4.CredentialsProviderFunc(func(ctx context.Context) (awssigv4.Credentials, error) {
-		got, err := settings.Credentials.Retrieve(ctx)
-		return awssigv4.Credentials{AccessKeyID: got.AccessKeyID, SecretAccessKey: got.SecretAccessKey, SessionToken: got.SessionToken, Expires: got.Expires}, err
-	})}
-	if settings.BaseEndpoint != nil {
-		options.ServiceEndpoints = map[string]string{}
-		for _, service := range []string{cloudaws.ServiceSTS, cloudaws.ServiceIAM, cloudaws.ServiceKMS, cloudaws.ServiceCloudFormation} {
-			options.ServiceEndpoints[service] = *settings.BaseEndpoint
-		}
-	}
-	return cloudaws.NewSession(options)
+	return provision.AWSSession(ctx, region, announceAWS(announcer))
 }
 
 func newVaultAzureCommand() *cobra.Command {

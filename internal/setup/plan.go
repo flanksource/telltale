@@ -38,6 +38,9 @@ type plan struct {
 	objects []*unstructured.Unstructured
 	// broker is what to wait for, if there is one.
 	broker string
+	// key is what makes one in a cloud, in place of objects.
+	key    keyMaker
+	keyIn  KeyInput
 	result Result
 }
 

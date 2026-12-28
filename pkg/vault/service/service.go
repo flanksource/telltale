@@ -67,6 +67,10 @@ func ReadKey(path string) (*ecdsa.PrivateKey, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseKey(path, data)
+}
+
+func parseKey(path string, data []byte) (*ecdsa.PrivateKey, error) {
 	block, _ := pem.Decode(data)
 	if block == nil {
 		return nil, fmt.Errorf("%s has no key in PEM", path)
@@ -371,10 +375,14 @@ func (l Listener) serve(ctx context.Context, handler http.Handler, work func(con
 
 // ReadSeed reads the seed of an Ed25519 key, in base64.
 func ReadSeed(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
+	data, err := readStored(context.Background(), path, nil, "nothing here")
 	if err != nil {
 		return nil, err
 	}
+	return parseSeed(path, data)
+}
+
+func parseSeed(path string, data []byte) ([]byte, error) {
 	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(data)))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -387,9 +395,27 @@ type Ledger struct {
 	Organization string `json:"organization"`
 	Network      string `json:"network"`
 	Seed         string `json:"seed"`
-	Directory    string `json:"directory"`
-	Listener     `json:",inline"`
-	Refresh      string `json:"refresh,omitempty"`
+	// SeedKey encrypts the seed, which a production network needs.
+	SeedKey   Storage `json:"seedKey,omitempty"`
+	Directory string  `json:"directory"`
+	Listener  `json:",inline"`
+	Refresh   string `json:"refresh,omitempty"`
+}
+
+// seed is in plain text only in memory.
+func (s *Ledger) seed(ctx context.Context, environment ledger.Environment) ([]byte, error) {
+	if err := s.SeedKey.permitted(environment, "the seed of its ledger", "seedKey"); err != nil {
+		return nil, err
+	}
+	key, err := s.SeedKey.Open(ctx, SeedPurpose)
+	if err != nil {
+		return nil, err
+	}
+	data, err := readStored(ctx, s.Seed, key, "seedKey")
+	if err = closed(key, err); err != nil {
+		return nil, err
+	}
+	return parseSeed(s.Seed, data)
 }
 
 // Run serves a ledger until the context ends. It begins one that is empty with
@@ -403,7 +429,7 @@ func (s *Ledger) Run(ctx context.Context, logger *slog.Logger) error {
 	if o == nil {
 		return fmt.Errorf("the network has no organization %s", s.Organization)
 	}
-	seed, err := ReadSeed(s.Seed)
+	seed, err := s.seed(ctx, network.Environment())
 	if err != nil {
 		return err
 	}

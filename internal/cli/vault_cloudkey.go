@@ -9,15 +9,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	cloudgcp "github.com/flanksource/commons-db/cloud/gcp"
-
 	"github.com/flanksource/telltale/internal/calls"
 	"github.com/flanksource/telltale/pkg/vault/provision"
 )
 
 const (
-	inAWSKMS = "aws-kms"
-	inGCPKMS = "gcp-kms"
+	inAWSKMS = provision.InAWSKMS
+	inGCPKMS = provision.InGCPKMS
 )
 
 // cloudKey is a key for a service or job, in the key service of a cloud.
@@ -118,11 +116,5 @@ func (c *cloudKey) maker(cmd *cobra.Command, in string) (keyMaker, error) {
 	return key, err
 }
 
-// gcpKMS is Google Cloud KMS for whoever is signed in. Tests have another one.
-var gcpKMS = func(ctx context.Context) (*cloudgcp.KMSClient, error) {
-	tokens, err := cloudgcp.DefaultTokenSource(ctx, cloudgcp.ScopeKMS)
-	if err != nil {
-		return nil, fmt.Errorf("%w: sign in with `gcloud auth application-default login`", err)
-	}
-	return cloudgcp.NewKMSClient(cloudgcp.Options{TokenSource: tokens})
-}
+// gcpKMS is what tests replace.
+var gcpKMS = provision.GCPKMS

@@ -66,6 +66,36 @@ var _ = Describe("the chart's vault", func() {
 		Expect(as[rbacv1.Role](made["Role/telltale-vault"]).Rules).To(Equal([]rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"serviceaccounts/token"}, ResourceNames: []string{"telltale-vault"}, Verbs: []string{"create"}}}))
 	})
 
+	It("gives each service its keys in a cloud, and an identity that may use them", func() {
+		aws := func(id string) string { return `{"awsKMS":{"keyID":"` + id + `"}}` }
+		role := func(name string) string { return `{"eks.amazonaws.com/role-arn":"` + name + `"}` }
+		made := rendered(slices.Concat(vault, pod, watcher, []string{
+			"--set-json", "vault.ledger.seedKey=" + aws("seed"), "--set-json", "vault.ledger.serviceAccount.annotations=" + role("ledger"),
+			"--set-json", "vault.pod.key=" + aws("sign"), "--set-json", "vault.pod.storage=" + aws("store"), "--set-json", "vault.pod.serviceAccount.annotations=" + role("pod"),
+			"--set-json", "vault.observer.key=" + aws("watch"), "--set-json", "vault.observer.serviceAccount.annotations=" + role("observer"),
+		})...)
+		settings := func(component string, into any) {
+			GinkgoHelper()
+			Expect(sigsyaml.UnmarshalStrict([]byte(as[corev1.ConfigMap](made["ConfigMap/telltale-"+component]).Data["settings.yaml"]), into)).To(Succeed())
+		}
+		var ledger service.Ledger
+		settings("ledger", &ledger)
+		Expect([]byte(ledger.SeedKey)).To(MatchJSON(aws("seed")))
+		var inPod service.Vault
+		settings("vault", &inPod)
+		Expect(inPod.Key.AWSKMS.KeyID).To(Equal("sign"))
+		Expect([]byte(inPod.Pod.Storage)).To(MatchJSON(aws("store")))
+		var observer service.Observer
+		settings("observer", &observer)
+		Expect(observer.Key.AWSKMS.KeyID).To(Equal("watch"))
+		for component, name := range map[string]string{"ledger": "ledger", "vault": "pod", "observer": "observer"} {
+			Expect(made["ServiceAccount/telltale-"+component].GetAnnotations()).To(Equal(map[string]string{"eks.amazonaws.com/role-arn": name}))
+			Expect(as[appsv1.Deployment](made["Deployment/telltale-"+component]).Spec.Template.Spec.ServiceAccountName).To(Equal("telltale-" + component))
+		}
+		Expect(made).NotTo(HaveKey("Role/telltale-ledger"), "it may do nothing in the cluster")
+		Expect(*as[appsv1.Deployment](made["Deployment/telltale-ledger"]).Spec.Template.Spec.AutomountServiceAccountToken).To(BeFalse())
+	})
+
 	It("lets an observer read the pods only when there is a pod vault to observe", func() {
 		alone := rendered(slices.Concat(vault, watcher)...)
 		Expect(alone).NotTo(HaveKey("Role/telltale-observer"))

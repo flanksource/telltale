@@ -1,6 +1,6 @@
 // Package setup lets a person make an access broker or a vault's ledger from the
-// browser, in the namespace that the server runs in. It only ever makes objects, and
-// never changes or removes one.
+// browser, in the namespace that the server runs in, and a key for it in a cloud. It only
+// ever makes objects, and never changes or removes one.
 package setup
 
 import (
@@ -45,6 +45,8 @@ type Options struct {
 	Now     func() time.Time
 	// Print shows a new code to whoever can read what the server prints.
 	Print func(code string) error
+	// Clouds are where keys are made: by default, with the identity of the server.
+	Clouds Clouds
 	// Poll and Patience are for a broker that starts.
 	Poll, Patience time.Duration
 }
@@ -101,6 +103,12 @@ func New(ctx context.Context, o Options) (*Service, string, error) {
 	}
 	if o.Now == nil {
 		o.Now = time.Now
+	}
+	if own := ownClouds(); o.Clouds.AWS == nil {
+		o.Clouds.AWS = own.AWS
+	}
+	if own := ownClouds(); o.Clouds.GCP == nil {
+		o.Clouds.GCP = own.GCP
 	}
 	if o.Poll == 0 {
 		o.Poll = 2 * time.Second

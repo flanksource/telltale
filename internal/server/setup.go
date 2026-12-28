@@ -132,8 +132,11 @@ func setupRoutes(service *setup.Service) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST "+setupMount+"/access/plan", planned(service, service.PlanAccess))
+	mux.HandleFunc("POST "+setupMount+"/access/plan", planned(service, func(_ context.Context, session string, in setup.AccessInput) (*setup.Plan, error) {
+		return service.PlanAccess(session, in)
+	}))
 	mux.HandleFunc("POST "+setupMount+"/vault/plan", planned(service, service.PlanVault))
+	mux.HandleFunc("POST "+setupMount+"/vault/key/plan", planned(service, service.PlanKey))
 	mux.HandleFunc("POST "+setupMount+"/plans/{id}/apply", func(w http.ResponseWriter, r *http.Request) {
 		id, err := service.Apply(r.Context(), sessionOf(service, r), r.PathValue("id"))
 		answer(w, http.StatusAccepted, map[string]string{"run": id}, err)
@@ -175,7 +178,7 @@ func signInToSetup(w http.ResponseWriter, r *http.Request, service *setup.Servic
 	answer(w, http.StatusOK, map[string]bool{"signedIn": true}, err)
 }
 
-func planned[T any](service *setup.Service, plan func(string, T) (*setup.Plan, error)) http.HandlerFunc {
+func planned[T any](service *setup.Service, plan func(context.Context, string, T) (*setup.Plan, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		session := sessionOf(service, r)
 		var in T
@@ -186,7 +189,7 @@ func planned[T any](service *setup.Service, plan func(string, T) (*setup.Plan, e
 				return
 			}
 		}
-		made, err := plan(session, in)
+		made, err := plan(r.Context(), session, in)
 		answer(w, http.StatusOK, made, err)
 	}
 }
@@ -256,6 +259,7 @@ func addSetupPaths(spec *rpc.OpenAPISpec) {
 		{"post", "/code", "Have the server print a new code, at most once a minute. The answer does not have it. Needs no session", "204", nil, nil, ""},
 		{"post", "/access/plan", "Plan an access broker", "200", rpc.SchemaForStruct(setup.AccessInput{}), rpc.SchemaForStruct(setup.Plan{}), ""},
 		{"post", "/vault/plan", "Plan the ledger of a vault", "200", rpc.SchemaForStruct(setup.VaultInput{}), rpc.SchemaForStruct(setup.Plan{}), ""},
+		{"post", "/vault/key/plan", "Plan a key in AWS or Google Cloud KMS, with the server's own identity", "200", rpc.SchemaForStruct(setup.KeyInput{}), rpc.SchemaForStruct(setup.Plan{}), ""},
 		{"post", "/plans/{id}/apply", "Make what a plan says, once", "202", nil, object("run"), "id"},
 		{"get", "/runs/{run}", "Read what became of a plan", "200", nil, rpc.SchemaForStruct(setup.Run{}), "run"},
 	} {

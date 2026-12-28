@@ -22,7 +22,7 @@
 {{- end }}
 {{- end }}
 
-{{/* A service account of a component, and all that it may do in this namespace. Takes (dict "context" . "component" "..." "rules" ...). */}}
+{{/* A service account of a component, and all that it may do in this namespace. Takes (dict "context" . "component" "..." "annotations" ... "rules" ...). */}}
 {{- define "telltale.vault.account" -}}
 {{- $name := printf "%s-%s" (include "telltale.fullname" .context) .component }}
 {{- $labels := include "telltale.labels" (list .context .component) }}
@@ -32,6 +32,11 @@ metadata:
   name: {{ $name }}
   labels:
     {{- $labels | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- if .rules }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -56,6 +61,7 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ .context.Release.Namespace }}
+{{- end }}
 {{- end }}
 
 {{/* A pod of telltale-vault. Takes (dict "context" . "component" "..." "command" "..." "values" ...), and
@@ -107,6 +113,9 @@ spec:
       serviceAccountName: {{ $name }}
       automountServiceAccountToken: true
       {{- else }}
+      {{- if .values.serviceAccount.annotations }}
+      serviceAccountName: {{ $name }}
+      {{- end }}
       automountServiceAccountToken: false
       {{- end }}
       {{- include "telltale.pullSecrets" .context | nindent 6 }}

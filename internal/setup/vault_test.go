@@ -35,13 +35,13 @@ var _ = Describe("setting up a vault's ledger", func() {
 		}
 		alice = keys[0]
 		input = setup.VaultInput{
-			Organization: "acme", Environment: "production", Need: 2, LedgerURL: "https://ledger.example.com",
+			Organization: "acme", Environment: "test", Need: 2, LedgerURL: "https://ledger.example.com",
 			Administrators: []setup.VaultAdmin{{Name: "alice", Key: keys[0]}, {Name: "bob", Key: keys[1] + "\n"}},
 		}
 	})
 
 	It("begins one that the ledger can serve, and keeps its seed out of sight", func() {
-		plan, err := w.PlanVault(token, input)
+		plan, err := w.PlanVault(context.Background(), token, input)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(plan.Manifests).To(HaveExactElements(
 			And(HaveField("Kind", "Secret"), HaveField("Name", "telltale-vault-seed"), HaveField("YAML", ContainSubstring("ledger.seed: <hidden>"))),
@@ -62,7 +62,7 @@ var _ = Describe("setting up a vault's ledger", func() {
 		}
 		network, err := vault.LoadNetwork(filepath.Join(folder, "network.yaml"))
 		Expect(err).NotTo(HaveOccurred())
-		Expect(network.Environment()).To(Equal(ledger.Production))
+		Expect(network.Environment()).To(Equal(ledger.Test))
 		seed, err := service.ReadSeed(filepath.Join(folder, "ledger.seed"))
 		Expect(err).NotTo(HaveOccurred())
 		key, err := ledger.Key(network.Organizations[0].Ledger.Origin, seed)
@@ -78,7 +78,7 @@ var _ = Describe("setting up a vault's ledger", func() {
 
 	DescribeTable("says how to go on with the level of a vault", func(level, want, other string) {
 		input.Level = level
-		plan, err := w.PlanVault(token, input)
+		plan, err := w.PlanVault(context.Background(), token, input)
 		Expect(err).NotTo(HaveOccurred())
 		id, err := w.Apply(context.Background(), token, plan.ID)
 		Expect(err).NotTo(HaveOccurred())
@@ -94,7 +94,7 @@ var _ = Describe("setting up a vault's ledger", func() {
 
 	DescribeTable("says which field is wrong", func(change func(*setup.VaultInput), field, want string) {
 		change(&input)
-		_, err := w.PlanVault(token, input)
+		_, err := w.PlanVault(context.Background(), token, input)
 		Expect(err).To(problem(http.StatusBadRequest, field, want))
 		Expect(err.Error()).NotTo(ContainSubstring("MIGH"))
 	},
@@ -108,7 +108,7 @@ var _ = Describe("setting up a vault's ledger", func() {
 		Entry("a key twice", func(in *setup.VaultInput) { in.Administrators[1].Key = alice }, "administrators[1].key", "same key"),
 		Entry("a private key", func(in *setup.VaultInput) { in.Administrators[0].Key = "-----BEGIN PRIVATE KEY-----\nMIGHAgEA" }, "administrators[0].key", "private key"),
 		Entry("something else as a key", func(in *setup.VaultInput) { in.Administrators[1].Key = "MIGHAgEA" }, "administrators[1].key", "signKey"),
-		Entry("production in the clear", func(in *setup.VaultInput) { in.LedgerURL = "http://ledger.example.com" }, "ledgerUrl", "https"),
+		Entry("production in the clear", func(in *setup.VaultInput) { in.Environment, in.LedgerURL = "production", "http://ledger.example.com" }, "ledgerUrl", "https"),
 		Entry("an address with a password", func(in *setup.VaultInput) { in.LedgerURL = "https://a:MIGH@ledger.example.com" }, "ledgerUrl", "address"),
 	)
 })

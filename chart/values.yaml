@@ -140,6 +140,14 @@ vault:
     organization: ""
     # A Secret with ledger.seed. Whoever has the seed can sign as the ledger.
     seedSecret: ""
+    # The key that encrypts the seed, which a production network needs, such as
+    # {awsKMS: {keyID: "arn:aws:kms:…", region: eu-west-1}} or {gcpKMS: {keyID: projects/…}}.
+    # telltale vault keys --for storage makes one, and telltale vault seal encrypts the seed.
+    seedKey: {}
+    # Annotations of its service account, such as eks.amazonaws.com/role-arn or
+    # iam.gke.io/gcp-service-account, with which it may use the keys above.
+    serviceAccount:
+      annotations: {}
     refresh: 30s
     # A Secret of the type kubernetes.io/tls, to answer with HTTPS. A production
     # network needs that, here or in the Ingress.
@@ -168,8 +176,8 @@ vault:
     affinity: {}
   # A vault that holds shares and does operations in a pod. It is weaker than one on AWS:
   # whoever administers this cluster, its nodes or its volumes could use its shares, and
-  # only the cluster says what it runs. It makes its own keys and prints what
-  # administrators have to enrol. Policies need a trust with the platform kubernetes.
+  # only the cluster says what it runs. It makes the keys that have no setting, and prints
+  # what administrators have to enrol. Policies need a trust with the platform kubernetes.
   pod:
     enabled: false
     # organization/name, as it is going to be enrolled.
@@ -177,6 +185,17 @@ vault:
     # Where people's devices, observers and other vaults reach it. A production network
     # needs https, here with tlsSecret or in the Ingress.
     url: ""
+    # The key that it signs with, from telltale vault keys --in aws-kms or gcp-kms, such as
+    # {awsKMS: {keyID: "arn:aws:kms:…", region: eu-west-1}}. A production network needs it.
+    # Without one, the vault makes a key on its volume.
+    key: {}
+    # The key that encrypts the one for its shares on the volume, from the same with --for
+    # storage. A production network needs it.
+    storage: {}
+    # Annotations of its service account, such as eks.amazonaws.com/role-arn or
+    # iam.gke.io/gcp-service-account, with which it may use the keys above.
+    serviceAccount:
+      annotations: {}
     # How often it looks for something to do.
     interval: 5s
     # A Secret of the type kubernetes.io/tls, to answer with HTTPS.
@@ -208,8 +227,16 @@ vault:
     enabled: false
     # organization/name, as it was enrolled.
     name: ""
-    # A Secret with sign.pem, and with member.json, the signed statement that enrolled it.
+    # A Secret with member.json, the signed statement that enrolled it, and with sign.pem
+    # unless there is a key.
     secret: ""
+    # The key that it signs with, from telltale vault keys --in aws-kms or gcp-kms. A
+    # production network needs it.
+    key: {}
+    # Annotations of its service account, such as eks.amazonaws.com/role-arn or
+    # iam.gke.io/gcp-service-account, with which it may use the keys above.
+    serviceAccount:
+      annotations: {}
     # Where it may read the pods of vaults in other clusters, by the vault's
     # organization/name. The files can be in the Secret. vault.pod needs no entry.
     clusters: {}

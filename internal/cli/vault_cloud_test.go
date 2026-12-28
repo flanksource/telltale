@@ -73,7 +73,7 @@ var _ = Describe("telltale vault aws init", func() {
 					return
 				}
 				answer = `<DescribeStacksResult><Stacks><member><StackId>` + stack + `</StackId><StackName>telltale-vault-acme-aws-1</StackName><StackStatus>CREATE_COMPLETE</StackStatus><Outputs>`
-				for _, name := range []string{"Role", "InstanceProfile", "ObserverRole", "Key", "Trail", "Bucket", "Canary", "Probe"} {
+				for _, name := range []string{"Role", "InstanceProfile", "ObserverRole", "Key", "SigningKey", "Trail", "Bucket", "Canary", "Probe"} {
 					answer += `<member><OutputKey>` + name + `</OutputKey><OutputValue>the-` + name + `</OutputValue></member>`
 				}
 				answer += `</Outputs></member></Stacks></DescribeStacksResult>`
@@ -115,11 +115,12 @@ var _ = Describe("telltale vault aws init", func() {
 	It("makes it, and prints what the vault is enrolled with", func(ctx SpecContext) {
 		stdout, stderr, err := runVault(ctx, append(args, "--apply", "--account", "123456789012")...)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(stderr).To(And(ContainSubstring("the-InstanceProfile"), ContainSubstring("→ AWS cloudformation ExecuteChangeSet\n    ChangeSetName: change\n"), ContainSubstring("→ AWS kms GetPublicKey\n    KeyId: the-Key")))
+		Expect(stderr).To(And(ContainSubstring("the-InstanceProfile"), ContainSubstring("→ AWS cloudformation ExecuteChangeSet\n    ChangeSetName: change\n"), ContainSubstring("→ AWS kms GetPublicKey\n    KeyId: the-Key"), ContainSubstring("key: {awsKMS: {keyID: the-SigningKey, region: eu-west-1}}")))
 		var member vault.Member
 		Expect(yaml.Unmarshal([]byte(stdout[strings.Index(stdout, "aws:"):]), &member)).To(Succeed())
 		Expect(member.ShareKey).To(HaveLen(65))
-		member.ShareKey = nil
+		Expect(member.SignKey).To(HaveLen(65))
+		member.ShareKey, member.SignKey = nil, nil
 		Expect(member).To(Equal(vault.Member{Organization: "acme", Name: "acme-aws-1", Role: vault.RoleVault, AWS: &vault.AWS{
 			Account: "123456789012", Region: "eu-west-1", Issuer: "https://issuer", Role: "the-Role", ObserverRole: "the-ObserverRole", Key: "the-Key",
 			Trail: "the-Trail", Bucket: "the-Bucket", Canaries: []string{"the-Canary"}, Probe: "the-Probe"}}))

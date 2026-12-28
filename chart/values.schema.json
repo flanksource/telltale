@@ -275,6 +275,58 @@
             "seedSecret": {
               "type": "string"
             },
+            "seedKey": {
+              "type": "object",
+              "additionalProperties": false,
+              "maxProperties": 1,
+              "properties": {
+                "awsKMS": {
+                  "type": "object",
+                  "required": [
+                    "keyID"
+                  ],
+                  "properties": {
+                    "keyID": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "gcpKMS": {
+                  "type": "object",
+                  "required": [
+                    "keyID"
+                  ],
+                  "properties": {
+                    "keyID": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "azureKeyVault": {
+                  "type": "object",
+                  "required": [
+                    "keyID"
+                  ],
+                  "properties": {
+                    "keyID": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "serviceAccount": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "annotations": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
             "refresh": {
               "type": "string"
             },
@@ -369,6 +421,87 @@
               "type": "string",
               "pattern": "^$|^https?://"
             },
+            "key": {
+              "type": "object",
+              "additionalProperties": false,
+              "maxProperties": 1,
+              "properties": {
+                "awsKMS": {
+                  "type": "object",
+                  "required": [
+                    "keyID"
+                  ],
+                  "properties": {
+                    "keyID": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "gcpKMS": {
+                  "type": "object",
+                  "required": [
+                    "keyID"
+                  ],
+                  "properties": {
+                    "keyID": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "storage": {
+              "type": "object",
+              "additionalProperties": false,
+              "maxProperties": 1,
+              "properties": {
+                "awsKMS": {
+                  "type": "object",
+                  "required": [
+                    "keyID"
+                  ],
+                  "properties": {
+                    "keyID": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "gcpKMS": {
+                  "type": "object",
+                  "required": [
+                    "keyID"
+                  ],
+                  "properties": {
+                    "keyID": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "azureKeyVault": {
+                  "type": "object",
+                  "required": [
+                    "keyID"
+                  ],
+                  "properties": {
+                    "keyID": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "serviceAccount": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "annotations": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
             "interval": {
               "type": "string"
             },
@@ -460,6 +593,47 @@
             },
             "secret": {
               "type": "string"
+            },
+            "key": {
+              "type": "object",
+              "additionalProperties": false,
+              "maxProperties": 1,
+              "properties": {
+                "awsKMS": {
+                  "type": "object",
+                  "required": [
+                    "keyID"
+                  ],
+                  "properties": {
+                    "keyID": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "gcpKMS": {
+                  "type": "object",
+                  "required": [
+                    "keyID"
+                  ],
+                  "properties": {
+                    "keyID": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "serviceAccount": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "annotations": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
             },
             "clusters": {
               "type": "object",

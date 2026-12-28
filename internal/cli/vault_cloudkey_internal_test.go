@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -11,6 +13,7 @@ import (
 
 	cloudgcp "github.com/flanksource/commons-db/cloud/gcp"
 
+	"github.com/flanksource/telltale/pkg/vault/service"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/kmsfront"
 )
 
@@ -78,6 +81,39 @@ var _ = Describe("telltale vault keys for a service or job", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(stdout).NotTo(ContainSubstring("signKey"))
 		Expect(stderr).NotTo(ContainSubstring("Enrol"))
+	})
+
+	It("encrypts the seed of a ledger with it, which stays the same", func(ctx SpecContext) {
+		Expect(front.Add("k1", "ENCRYPT_DECRYPT", "SYMMETRIC_DEFAULT")).To(Succeed())
+		path := filepath.Join(GinkgoT().TempDir(), "ledger.seed")
+		seed, err := service.EnsureSeed(path)
+		Expect(err).NotTo(HaveOccurred())
+		seal := func(path string, options ...string) (string, error) {
+			cmd := newVaultCommand()
+			var out bytes.Buffer
+			cmd.SetArgs(append([]string{"seal", path, "--key-id", "k1"}, options...))
+			cmd.SetOut(&out)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			return out.String(), cmd.Execute()
+		}
+		cmd := newVaultCommand()
+		var out bytes.Buffer
+		cmd.SetArgs([]string{"seal", path, "--in", "aws-kms", "--key-id", "k1"})
+		cmd.SetOut(&out)
+		Expect(cmd.Execute()).To(Succeed())
+		Expect(service.IsSealed(out.Bytes())).To(BeTrue())
+		Expect(out.String()).NotTo(ContainSubstring(base64.StdEncoding.EncodeToString(seed)))
+
+		_, err = seal(path, "--in", "keychain")
+		Expect(err).To(MatchError(ContainSubstring("aws-kms or gcp-kms")))
+		sealed := filepath.Join(GinkgoT().TempDir(), "ledger.sealed")
+		Expect(os.WriteFile(sealed, out.Bytes(), 0o600)).To(Succeed())
+		_, err = seal(sealed, "--in", "aws-kms")
+		Expect(err).To(MatchError(ContainSubstring("is encrypted already")))
+		other := filepath.Join(GinkgoT().TempDir(), "notes.txt")
+		Expect(os.WriteFile(other, []byte("not a seed!"), 0o600)).To(Succeed())
+		_, err = seal(other, "--in", "aws-kms")
+		Expect(err).To(MatchError(ContainSubstring("notes.txt")))
 	})
 
 	DescribeTable("refuses", func(why string, args ...string) {

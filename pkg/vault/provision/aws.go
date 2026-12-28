@@ -94,6 +94,9 @@ func (a AWS) Discard(ctx context.Context, plan *AWSPlan) error {
 type AWSResult struct {
 	AWS      vault.AWS
 	ShareKey []byte
+	SignKey  []byte
+	// Signs is the ARN of the key that the vault signs with, for its settings.
+	Signs string
 	// InstanceProfile is for the vault's machine, which needs IMDSv2, and neither an
 	// SSH key nor user data.
 	InstanceProfile string
@@ -106,7 +109,7 @@ func (a AWS) Apply(ctx context.Context, plan *AWSPlan) (*AWSResult, error) {
 	if err != nil {
 		return nil, errors.Join(err, a.Discard(context.WithoutCancel(ctx), plan))
 	}
-	for _, name := range []string{"Role", "InstanceProfile", "ObserverRole", "Key", "Trail", "Bucket", "Canary", "Probe"} {
+	for _, name := range []string{"Role", "InstanceProfile", "ObserverRole", "Key", "SigningKey", "Trail", "Bucket", "Canary", "Probe"} {
 		if stack.Outputs[name] == "" {
 			return nil, fmt.Errorf("stack %s has no output %s", stack.Name, name)
 		}
@@ -119,6 +122,13 @@ func (a AWS) Apply(ctx context.Context, plan *AWSPlan) (*AWSResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if der, err = a.Session.KMS().GetPublicKey(ctx, stack.Outputs["SigningKey"]); err != nil {
+		return nil, err
+	}
+	signKey, err := pointOf(der)
+	if err != nil {
+		return nil, err
+	}
 	issuer := plan.Issuer
 	if issuer == "" {
 		if issuer, err = a.Session.IAM().EnableOutboundIssuer(ctx); err != nil {
@@ -128,7 +138,7 @@ func (a AWS) Apply(ctx context.Context, plan *AWSPlan) (*AWSResult, error) {
 			return nil, errors.New("AWS did not say who issues the account's identity tokens")
 		}
 	}
-	return &AWSResult{ShareKey: public.Bytes(), InstanceProfile: stack.Outputs["InstanceProfile"], AWS: vault.AWS{
+	return &AWSResult{ShareKey: public.Bytes(), SignKey: signKey, Signs: stack.Outputs["SigningKey"], InstanceProfile: stack.Outputs["InstanceProfile"], AWS: vault.AWS{
 		Account: plan.Account, Region: plan.Region, Issuer: issuer,
 		Role: stack.Outputs["Role"], ObserverRole: stack.Outputs["ObserverRole"], Key: stack.Outputs["Key"],
 		Trail: stack.Outputs["Trail"], Bucket: stack.Outputs["Bucket"], Canaries: []string{stack.Outputs["Canary"]}, Probe: stack.Outputs["Probe"],

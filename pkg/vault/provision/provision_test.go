@@ -115,6 +115,10 @@ var _ = Describe("what a vault needs", func() {
 		text, err := json.Marshal(decoded)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(json.Unmarshal(text, &template)).To(Succeed())
+		signing := template.Resources["SigningKey"].Properties.KeyPolicy.Statement
+		Expect(signing).To(HaveLen(2))
+		Expect(signing[0].Action).NotTo(ContainElement(Or(Equal("kms:*"), Equal("kms:Sign"), Equal("kms:CreateGrant"))))
+		Expect(signing[1].Action).To(ConsistOf("kms:Sign", "kms:GetPublicKey"))
 		statements := template.Resources["Key"].Properties.KeyPolicy.Statement
 		Expect(statements).To(HaveLen(3))
 		for _, action := range statements[0].Action.([]any) {
