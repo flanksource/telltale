@@ -9,7 +9,10 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    TARGETED_DEVICE_FAMILY: "1"
+    # release/iphone.sh gives these three for an app that is distributed.
+    APP_ATTEST_ENVIRONMENT: development
+    DEVELOPMENT_TEAM: ""
+    VAULT_PROFILE: ""
 packages:
   TelltaleVault:
     path: ..
@@ -20,13 +23,18 @@ targets:
     platform: iOS
     sources:
       - path: .
-        includes: ["*.swift"]
+        includes: ["*.swift", Assets.xcassets, PrivacyInfo.xcprivacy]
     dependencies:
       - package: TelltaleVault
         product: VaultUI
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.flanksource.telltale.vault
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # XcodeGen gives each target iPad as well, over the project's settings.
+        TARGETED_DEVICE_FAMILY: "1"
+        # Only here: Xcode refuses a profile for the packages.
+        PROVISIONING_PROFILE_SPECIFIER: $(VAULT_PROFILE)
         SWIFT_OBJC_BRIDGING_HEADER: Core.h
         "HEADER_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/Generated/device
         "HEADER_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/Generated/simulator
@@ -36,7 +44,7 @@ targets:
     entitlements:
       path: Generated/TelltaleVault.entitlements
       properties:
-        com.apple.developer.devicecheck.appattest-environment: development
+        com.apple.developer.devicecheck.appattest-environment: $(APP_ATTEST_ENVIRONMENT)
         # Without it Apple's evidence has no distribution category, which ledgers need.
         com.apple.developer.devicecheck.app-attest-opt-in: [CDhash]
     info:
