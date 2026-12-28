@@ -51,17 +51,8 @@ tasks:
   vault-app:
     desc: Build the Telltale vault app for this Mac into .bin, with the telltale of this checkout inside
     platforms: [darwin]
-    deps: [binary]
-    vars:
-      APP: '.bin/Telltale vault.app'
     cmds:
-      - swift build --package-path clients/apple --scratch-path .tmp/swift -c release
-      - rm -rf '{{.APP}}'
-      - mkdir -p '{{.APP}}/Contents/MacOS'
-      - cp clients/apple/Sources/telltale-vault-app/Info.plist '{{.APP}}/Contents/Info.plist'
-      # Clones, which take no room of their own.
-      - cp -c .tmp/swift/release/telltale-vault-app .tmp/swift/release/telltale-enclave .bin/telltale '{{.APP}}/Contents/MacOS/'
-      - codesign --force --deep --sign - '{{.APP}}'
+      - clients/apple/release/mac-app.sh 0.0.0-dev 0 .bin
 
   vault-app:test:
     desc: Test the vault app. VAULT_SHOTS=<directory> keeps a picture of every screen there

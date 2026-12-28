@@ -1,0 +1,237 @@
+name: Apple apps
+
+# A pull request that changes the apps builds and tests them. "Run workflow" on main
+# also publishes them, under the next version:
+#   apple-v1.2.3-rc.1  a pre-release, of whatever can be signed
+#   apple-v1.2.3       a full release, refused unless both apps can be signed
+# clients/apple/README.md lists the secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: What to publish
+        default: pre-release
+        type: choice
+        options:
+          - pre-release
+          - full release
+  pull_request:
+    paths:
+      - clients/apple/**
+      - cmd/telltale-vault-ios/**
+      - .github/workflows/apple-release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOWORK: ${{ github.workspace }}/go.work.ci
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      mac: ${{ steps.signing.outputs.mac }}
+      iphone: ${{ steps.signing.outputs.iphone }}
+    steps:
+      - name: Release only from main
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Release from main, not from $GITHUB_REF_NAME"
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Only whether each is set.
+      - name: Find what can be signed
+        id: signing
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          KIND: ${{ inputs.kind }}
+          MACOS_CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES != '' }}
+          MACOS_CERTIFICATES_PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD != '' }}
+          IOS_CERTIFICATES: ${{ secrets.IOS_CERTIFICATES != '' }}
+          IOS_CERTIFICATES_PASSWORD: ${{ secrets.IOS_CERTIFICATES_PASSWORD != '' }}
+          IOS_PROFILE: ${{ secrets.IOS_PROFILE != '' }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY != '' }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID != '' }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID != '' }}
+        run: |
+          problems=0
+          # An app with none of its own secrets is not signed. One with some is a mistake.
+          check() {
+            local app=$1 own=$2 name found=0 missing=""
+            for name in $own; do [ "${!name}" = false ] || found=1; done
+            for name in $own NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER_ID; do [ "${!name}" = true ] || missing="$missing $name"; done
+            if [ -z "$missing" ]; then
+              echo "$app=true" >> "$GITHUB_OUTPUT"
+            elif [ "$found" = 1 ] || [ "$KIND" = "full release" ]; then
+              echo "::error::The $app app cannot be signed without the secrets$missing"
+              problems=1
+            else
+              echo "$app=false" >> "$GITHUB_OUTPUT"
+              echo "::warning::The $app app is not signed: there are no secrets for it"
+            fi
+          }
+          check mac "MACOS_CERTIFICATES MACOS_CERTIFICATES_PASSWORD"
+          check iphone "IOS_CERTIFICATES IOS_CERTIFICATES_PASSWORD IOS_PROFILE"
+          exit "$problems"
+      - name: Choose the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ inputs.kind }}
+        run: |
+          tag=apple-v0.0.0-dev
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/apple-v" --jq '.[].ref | ltrimstr("refs/tags/")')
+            tag=$(clients/apple/release/next-version.sh "$KIND" <<< "$tags")
+          fi
+          echo "::notice::This is $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#apple-v}" >> "$GITHUB_OUTPUT"
+
+  mac:
+    needs: version
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The tests of VaultKeys need a Secure Enclave, which GitHub's virtual Macs lack.
+      - run: swift test --package-path clients/apple --scratch-path .tmp/swift --filter VaultUITests
+      - name: Load the signing certificate
+        if: github.event_name == 'workflow_dispatch' && needs.version.outputs.mac == 'true'
+        env:
+          CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES }}
+          CERTIFICATES_PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          clients/apple/release/keychain.sh "$RUNNER_TEMP"
+          printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          {
+            echo "MACOS_APP_IDENTITY=Developer ID Application"
+            echo "NOTARY_KEY_FILE=$RUNNER_TEMP/notary.p8"
+            echo "NOTARY_KEY_ID=$NOTARY_KEY_ID"
+            echo "NOTARY_ISSUER_ID=$NOTARY_ISSUER_ID"
+          } >> "$GITHUB_ENV"
+      - name: Build
+        env:
+          ARCHS: arm64 x86_64
+          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+        run: |
+          mkdir dist
+          clients/apple/release/mac-app.sh "$VERSION" "$BUILD_NUMBER" "$RUNNER_TEMP/mac"
+          clients/apple/release/mac-zip.sh "$RUNNER_TEMP/mac/Telltale vault.app" dist/telltale-vault-macos.zip
+      - run: clients/apple/release/try-mac.sh dist/telltale-vault-macos.zip "$VERSION" "$RUNNER_TEMP/try"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Without signing: an app for a real iPhone only has to compile here.
+  iphone:
+    needs: version
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: brew install --quiet xcodegen
+      - run: clients/apple/release/iphone.sh check "$RUNNER_TEMP/device"
+      - name: Join a network and approve a request in a simulator
+        run: clients/apple/iphone/test.sh "$RUNNER_TEMP/simulator"
+
+  # Last before publishing: what TestFlight has cannot be taken back.
+  testflight:
+    if: github.event_name == 'workflow_dispatch' && needs.version.outputs.iphone == 'true'
+    needs: [version, mac, iphone]
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: brew install --quiet xcodegen
+      - name: Load the signing certificate
+        env:
+          CERTIFICATES: ${{ secrets.IOS_CERTIFICATES }}
+          CERTIFICATES_PASSWORD: ${{ secrets.IOS_CERTIFICATES_PASSWORD }}
+          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+        run: |
+          clients/apple/release/keychain.sh "$RUNNER_TEMP"
+          base64 -D <<< "$IOS_PROFILE" > "$RUNNER_TEMP/vault.mobileprovision"
+          printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+      - name: Sign, check and send
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          # TestFlight takes each number once.
+          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          IOS_PROFILE_FILE="$RUNNER_TEMP/vault.mobileprovision" NOTARY_KEY_FILE="$RUNNER_TEMP/notary.p8" \
+            clients/apple/release/iphone.sh testflight "$RUNNER_TEMP/iphone"
+
+  publish:
+    # testflight is skipped where the iPhone app cannot be signed.
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && needs.mac.result == 'success' && needs.iphone.result == 'success' &&
+      (needs.testflight.result == 'success' || needs.testflight.result == 'skipped')
+    needs: [version, mac, iphone, testflight]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+          KIND: ${{ inputs.kind }}
+          MAC: ${{ needs.version.outputs.mac }}
+          IPHONE: ${{ needs.testflight.result }}
+        run: |
+          mac="**Mac:** unpack \`telltale-vault-macos.zip\` and move the app to Applications. It brings its own \`telltale\`."
+          [ "$MAC" = true ] || mac="$mac It is **not signed** by Flanksource, so macOS blocks it at first."
+          iphone="**iPhone:** this version is in TestFlight, not in the files below."
+          [ "$IPHONE" = success ] || iphone="**iPhone:** not published, because it could not be signed. It was only tested in a simulator."
+          printf '%s\n\n%s\n' "$mac" "$iphone" | tee notes.md >> "$GITHUB_STEP_SUMMARY"
+          # telltale's own release stays the latest. This makes the tag too.
+          flags=(--latest=false)
+          [ "$KIND" = "full release" ] || flags+=(--prerelease)
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Vault apps ${TAG#apple-v}" --notes-file notes.md "${flags[@]}" dist/*
