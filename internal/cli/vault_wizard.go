@@ -168,7 +168,7 @@ func (w *vaultWizard) askAdmin(ctx context.Context) error {
 func (w *vaultWizard) madeKeys() service.Key {
 	for _, in := range []service.Place{service.InEnclave, service.InKeychain} {
 		key := service.NewKeys{In: in, Directory: w.beside("keys")}.Where()
-		if _, err := key.Open(""); err == nil {
+		if _, err := key.Open(context.Background(), ""); err == nil {
 			return key
 		}
 	}
@@ -345,7 +345,7 @@ func (a *vaultAnswers) readSignKey(text string) ([]byte, error) {
 
 // pointOf is the public half of the key that signs. It asks nobody for a finger.
 func pointOf(key service.Key) ([]byte, error) {
-	keys, err := key.Open("")
+	keys, err := key.Open(context.Background(), "")
 	if err != nil {
 		return nil, err
 	}

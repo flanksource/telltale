@@ -198,12 +198,21 @@ func (k *Keeper) Reader(r *http.Request) (string, error) {
 	if o := k.options.Network.ledger(who.By); o != nil {
 		// Another ledger looks who is suspended here.
 		_, name, _ := ledger.ParseOrigin(who.By)
+		if who.Reading != nil {
+			return "", errors.New("a ledger reads with its own key")
+		}
 		return name, ledger.VerifyAs(o.Ledger.Key, said, who.Signature)
 	}
 	organization := Signer{Name: who.By}.Organization()
 	key, err := k.key(r.Context(), organization, &who)
 	if err != nil {
 		return "", err
+	}
+	if who.Reading != nil {
+		if err := who.Reading.check(who.By, ledger.Origin(k.options.Network.Environment(), organization), key, k.options.Now()); err != nil {
+			return "", err
+		}
+		key = who.Reading.Key
 	}
 	if !verifyPoint(key, "reader", said, who.Signature) {
 		return "", fmt.Errorf("nothing shows that this is %s", who.By)

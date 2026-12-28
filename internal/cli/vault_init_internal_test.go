@@ -101,7 +101,7 @@ var _ = Describe("beginning an organization with questions", func() {
 			Name: "acme/alice", Key: service.Key{Keychain: &service.KeychainKey{Item: filepath.Join(folder, "keys")}},
 			Network: filepath.Join(folder, "network.yaml"), Directory: filepath.Join(folder, "ledgers"),
 		}}))
-		keys, err := person.Key.Open("")
+		keys, err := person.Key.Open(context.Background(), "")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(keys.Point()).To(Equal(ownKey()))
 		Expect(filepath.Join(folder, "keys")).NotTo(BeAnExistingFile())

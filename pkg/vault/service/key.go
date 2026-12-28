@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"crypto/ecdh"
 	"encoding/json"
@@ -12,13 +13,19 @@ import (
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/enclave"
 	"github.com/flanksource/telltale/pkg/vault/keychain"
+	"github.com/flanksource/telltale/pkg/vault/keys/awskms"
+	"github.com/flanksource/telltale/pkg/vault/keys/gcpkms"
 )
 
 // Key says in which one place the keys of somebody or something are.
 type Key struct {
 	Enclave  *EnclaveKey  `json:"enclave,omitempty"`
 	Keychain *KeychainKey `json:"keychain,omitempty"`
-	Insecure *InsecureKey `json:"insecure,omitempty"`
+	// AWSKMS and GCPKMS are for services and jobs, which sign there. They have no key that
+	// opens shares.
+	AWSKMS   *awskms.Place `json:"awsKMS,omitempty"`
+	GCPKMS   *gcpkms.Place `json:"gcpKMS,omitempty"`
+	Insecure *InsecureKey  `json:"insecure,omitempty"`
 }
 
 // EnclaveKey is a file that only this Mac's Secure Enclave can use.
@@ -73,6 +80,8 @@ func (k *Key) Validate() error {
 	}{
 		{k.Enclave != nil, k.enclaveFile(), "key.enclave needs its file"},
 		{k.Keychain != nil, k.item(), "key.keychain needs its item"},
+		{k.AWSKMS != nil, k.cloudKey(), "key.awsKMS needs its keyID"},
+		{k.GCPKMS != nil, k.cloudKey(), "key.gcpKMS needs its keyID"},
 		{k.Insecure != nil, k.plainFile(), "key.insecure needs its file"},
 	} {
 		if !place.there {
@@ -102,6 +111,16 @@ func (k *Key) item() string {
 	return k.Keychain.Item
 }
 
+func (k *Key) cloudKey() string {
+	switch {
+	case k.AWSKMS != nil:
+		return k.AWSKMS.KeyID
+	case k.GCPKMS != nil:
+		return k.GCPKMS.KeyID
+	}
+	return ""
+}
+
 func (k *Key) plainFile() string {
 	if k.Insecure == nil {
 		return ""
@@ -113,7 +132,7 @@ func (k *Key) plainFile() string {
 func (k Key) IsZero() bool { return k == Key{} }
 
 // Open gives the keys. Reason is what a Mac shows when it asks for a finger.
-func (k *Key) Open(reason string) (*Keys, error) {
+func (k *Key) Open(ctx context.Context, reason string) (*Keys, error) {
 	if err := k.Validate(); err != nil {
 		return nil, err
 	}
@@ -130,6 +149,12 @@ func (k *Key) Open(reason string) (*Keys, error) {
 			keys.Share, err = pair.Share.ECDH()
 		}
 		return keys, err
+	case k.AWSKMS != nil:
+		signer, err := k.AWSKMS.Signer(ctx)
+		return &Keys{Sign: signer}, err
+	case k.GCPKMS != nil:
+		signer, err := k.GCPKMS.Signer(ctx)
+		return &Keys{Sign: signer}, err
 	}
 	sign, err := ReadKey(k.Insecure.File)
 	if err != nil || k.Insecure.Share == "" {

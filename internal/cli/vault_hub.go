@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -27,8 +28,8 @@ var draftID = regexp.MustCompile(`^[0-9a-f]{6,64}$`)
 func isDraftID(text string) bool { return draftID.MatchString(text) }
 
 // atHub is who the person is, at their organization's hub.
-func (v *vaultCommands) atHub(reason string) (*vault.Node, remote.Hub, error) {
-	node, person, err := v.open(reason)
+func (v *vaultCommands) atHub(ctx context.Context, reason string) (*vault.Node, remote.Hub, error) {
+	node, person, err := v.open(ctx, reason)
 	if err != nil {
 		return nil, remote.Hub{}, err
 	}
@@ -102,7 +103,7 @@ func (v *vaultCommands) hub() *cobra.Command {
 		&cobra.Command{Use: "connect <url>", Short: "Have a hub follow your organization's ledgers, and draft its membership", Args: cobra.ExactArgs(1),
 			Long: "The hub's operator has to add your organization first, by the digest that telltale vault hub well-known prints. Your administrators then enrol the hub as a member that can read, and nothing else. telltale vault suspend <organization>/hub ends that.",
 			RunE: func(cmd *cobra.Command, args []string) error {
-				node, person, err := v.open("connect a hub")
+				node, person, err := v.open(cmd.Context(), "connect a hub")
 				if err != nil {
 					return err
 				}
@@ -144,7 +145,7 @@ func (v *vaultCommands) hub() *cobra.Command {
 			}},
 		&cobra.Command{Use: "well-known", Short: "Print what your domain has to serve at /.well-known/telltale-vault", Args: cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
-				node, person, err := v.open("read the network")
+				node, person, err := v.open(cmd.Context(), "read the network")
 				if err != nil {
 					return err
 				}
@@ -152,7 +153,7 @@ func (v *vaultCommands) hub() *cobra.Command {
 			}},
 		&cobra.Command{Use: "watch [organization/device]", Short: "Have a device told what waits for you as an administrator, or none", Args: cobra.MaximumNArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				_, h, err := v.atHub("choose a device")
+				_, h, err := v.atHub(cmd.Context(), "choose a device")
 				if err != nil {
 					return err
 				}
@@ -160,7 +161,7 @@ func (v *vaultCommands) hub() *cobra.Command {
 			}},
 		&cobra.Command{Use: "webhook [url]", Short: "Have an address told what happens, such as a chat channel's, or none", Args: cobra.MaximumNArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				_, h, err := v.atHub("choose a webhook")
+				_, h, err := v.atHub(cmd.Context(), "choose a webhook")
 				if err != nil {
 					return err
 				}
@@ -209,7 +210,7 @@ type waitingDraft struct {
 func (v *vaultCommands) drafts() *cobra.Command {
 	return &cobra.Command{Use: "drafts", Short: "List the drafts at your hub that your organization has to sign", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			node, h, err := v.atHub("read the drafts")
+			node, h, err := v.atHub(cmd.Context(), "read the drafts")
 			if err != nil {
 				return err
 			}
@@ -281,7 +282,7 @@ func (v *vaultCommands) invite() *cobra.Command {
 	cmd := &cobra.Command{Use: "invite <device>", Short: "Let a device join by three words, and draft its membership", Args: cobra.ExactArgs(1),
 		Long: "Prints three words, and a link for a QR code, and waits for the device. Say the words to that person only: whoever has them can join in their place. That is why it asks you at the end whether their device joined.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			node, h, err := v.atHub("invite " + args[0])
+			node, h, err := v.atHub(cmd.Context(), "invite "+args[0])
 			if err != nil {
 				return err
 			}
