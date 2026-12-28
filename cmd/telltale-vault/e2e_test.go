@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/flanksource/telltale/pkg/vault/client"
-	"github.com/flanksource/telltale/pkg/vault/executor"
+	"github.com/flanksource/telltale/pkg/vault/operation"
 )
 
 func checkAssertion(raw string, key *rsa.PublicKey) error {
@@ -52,7 +52,7 @@ var _ = Describe("two organizations with one secret", Ordered, ContinueOnFailure
 		Eventually(func() error { return approve("partner/carol-iphone", asked.ID) }, patience, "500ms").Should(Succeed())
 		var text string
 		Eventually(func() (err error) { text, err = result("acme/deploy-job", asked)(); return err }, patience, "500ms").Should(Succeed())
-		var given executor.Token
+		var given operation.Token
 		Expect(json.Unmarshal([]byte(text), &given)).To(Succeed())
 		Expect(given.Token).To(Equal("ghs_for_the_job"))
 		Expect(w.requests).To(Equal([]string{`/app/installations/5678/access_tokens {"permissions":{"contents":"read"},"repositories":["deploy"]}`}))

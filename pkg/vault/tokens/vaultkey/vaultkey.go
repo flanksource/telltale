@@ -16,7 +16,8 @@ import (
 
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/client"
-	"github.com/flanksource/telltale/pkg/vault/executor"
+	"github.com/flanksource/telltale/pkg/vault/operation"
+	"github.com/flanksource/telltale/pkg/vault/operation/sign"
 )
 
 // Use is one operation of a secret, and why somebody wants it done.
@@ -79,7 +80,7 @@ type Signer struct {
 func (s *Signer) Public() crypto.PublicKey { return s.Key }
 
 func (s *Signer) Sign(ctx context.Context, digest []byte) ([]byte, error) {
-	var made executor.Signature
+	var made sign.Signature
 	if err := s.do(ctx, map[string]any{"sha256": hex.EncodeToString(digest)}, &made); err != nil {
 		return nil, err
 	}
@@ -100,7 +101,7 @@ func (g *GitHub) Issue(ctx context.Context, request keeper.TokenRequest) (*keepe
 	case request.Subject != "" || len(request.Claims) > 0:
 		return nil, errors.New("a GitHub token is about its app, and has no other subject or claims")
 	}
-	var made executor.Token
+	var made operation.Token
 	if err := g.do(ctx, map[string]any{"repository": request.Audience}, &made); err != nil {
 		return nil, err
 	}
