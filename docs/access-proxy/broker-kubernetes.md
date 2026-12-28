@@ -268,10 +268,24 @@ Put something in front of the Service that ends TLS for the address in `SIGN_IN`
 
 ## Use a GitHub App
 
-On Kubernetes, the private key of a GitHub App stays in Google Cloud Key Management Service (KMS). The broker asks KMS for each signature, and never has the key. A `VaultPolicy` in the broker's namespace says which App and key a name stands for, and the most that any role can have of it:
+A `VaultPolicy` in the broker's namespace names the App, its installation, the signing key and the repositories and permissions a role can request. Choose one source per key. With `kms`, Google Cloud Key Management Service signs each request without giving the broker the private key:
 
 ```yaml file="../../examples/vault/github-app-in-kms.yaml"
 ```
+
+### Sign with a mounted Secret
+
+To run without KMS, create and install the App by hand. Add its PEM private key to the Secret the broker already mounts (`spec.secretName` with the operator). Reserve entries starting with `GITHUB_APP_` for App keys. After the prefix use only letters, digits, underscores and hyphens.
+
+Update the VaultPolicy CRD and broker before applying the policy. In the example above, replace `spec.keys` with the following and set the App ID, installation ID, repositories and permissions for your installation:
+
+```yaml
+keys:
+  - secret: build-runners
+    mountedSecret: GITHUB_APP_RUNNER_KEY
+```
+
+`mountedSecret` names a file in `--secrets`, not a Kubernetes resource. The broker reads the PEM into memory for each signature. Anyone who compromises the broker can copy it. Keep using KMS if the broker must never see the key. A missing or invalid PEM stops token issuance; the broker does not fall back to KMS.
 
 ### Make the App with a command
 

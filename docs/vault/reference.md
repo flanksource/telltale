@@ -121,10 +121,13 @@ operations:
 
 ### Use a key in a cloud key service instead
 
+For each key choose exactly one of `kms` or [a mounted Secret](/access-proxy/broker-kubernetes#sign-with-a-mounted-secret).
+
 | Field | Meaning |
 | --- | --- |
 | `spec.keys[].secret` | A name from `spec.secrets`. Every secret needs its key |
 | `spec.keys[].kms` | A version of a Google Cloud Key Management Service (KMS) key, as `gcpkms://projects/…/cryptoKeyVersions/1` |
+| `spec.keys[].mountedSecret` | A `GITHUB_APP_` entry in the broker's mounted Secret containing the PEM private key |
 
 Such a policy is for the access broker and not for a vault. It has no `groups`, `trust`, `witnesses`, `vaults`, `executors`, or `acceptSingleProvider`, and exactly one operation, of the kind `issue`. That one can't have `settle` or `github.api`. `validate` still prints that the policy needs no witnesses, which doesn't matter here. See [keep a key in a cloud key service](/vault#keep-a-key-in-a-cloud-key-service).
 

@@ -30,7 +30,7 @@ Both ways run the same broker, with the same policies and the same commands for 
 | Grants and their record | A D1 database | A SQLite file on a volume |
 | Certificate (TLS) | From Cloudflare | From your ingress or Gateway |
 | Secrets | Secrets Store, the Worker's own secrets or 1Password | A Kubernetes Secret |
-| Key of a GitHub App | A secret, in `GITHUB_APPS` | In a key management service (KMS), Google Cloud KMS only |
+| Key of a GitHub App | A secret, in `GITHUB_APPS` | [Google Cloud KMS or a mounted Secret](/access-proxy/broker-kubernetes#use-a-github-app) |
 | [Access gateway](/access-proxy/gateway) | A second Worker | None of its own. It can use the Worker |
 
 Choose Cloudflare for the least to look after. Choose Kubernetes if policies should follow your cluster's deployment tool, or if a GitHub App's key must never leave a KMS.
