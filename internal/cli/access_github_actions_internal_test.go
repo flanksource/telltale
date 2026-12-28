@@ -37,10 +37,6 @@ spec:
     - {name: note, http: {url: "https://notes.example.com", credential: notes, paths: ["/*"], methods: [GET]}, approval: auto, access: [remote-proxy]}
 `
 
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 var _ = Describe("access github-actions", func() {
 	var (
 		grants *broker.Broker
