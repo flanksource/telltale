@@ -1,3 +1,7 @@
+---
+description: Record SQL statements from Telltale, an instrumented application, or a local PostgreSQL proxy.
+---
+
 # sql
 
 import { KindReference } from '../_components/KindReference';
@@ -8,12 +12,12 @@ Records SQL statements from Telltale, an instrumented agent, or a local PostgreS
 telltale run sql --seam proxy --env ORDERS_DB_URL -- go test ./...
 ```
 
-`telltale run pg_proxy` is the same capture with the proxy already chosen. The proxy reads the upstream DSN from the named environment variable and exports a proxied DSN under the same name. Alternatively use `--dsn` or the standard database environment variables. `--min-duration` keeps only statements that ran at least that long, and `--max-statements` limits retained rows. `--params` includes bind values, which can contain sensitive data. The database must accept connections without TLS: see [Record PostgreSQL with a proxy](/proxies/postgres). Run `telltale run sql --help` for all options.
+`telltale run pg_proxy` is the same capture with the proxy already chosen. The proxy reads the database's address (DSN) from the named environment variable and exports a proxied DSN under the same name. Alternatively use `--dsn` or the standard database environment variables. `--min-duration` keeps only statements that ran at least that long, and `--max-statements` limits retained rows. `--params` includes bind values, which can contain sensitive data. The database must accept connections without TLS: see [Record PostgreSQL with a proxy](/proxies/postgres). Run `telltale run sql --help` for all options.
 
-An attached JVM observes existing JDBC and R2DBC connections, including calls made through Spring data access layers. The command requires an explicit connection selection:
+An attached Java virtual machine (JVM) observes existing JDBC and R2DBC connections, including calls made through Spring data access layers. The command requires an explicit connection selection:
 
 ```sh
-telltale run sql --agent java/checkout --allow-mutation --connections '*' --duration 1m
+telltale run sql --agent checkout --connections '*' --duration 1m
 ```
 
 In a TraceDefinition, `instrument.jvm.sql` defaults omitted `connections` to `['*']`. SQL prepared before JVM attachment may have unavailable text; the observer records that reason with the observed execution timing.

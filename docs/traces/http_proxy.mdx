@@ -1,0 +1,34 @@
+---
+description: Record the HTTP requests of a command through a local proxy.
+---
+
+# http_proxy
+
+import { KindReference } from '../_components/KindReference';
+
+Records the HTTP requests that a command makes, through a proxy that Telltale starts for it. It is [http](/traces/http) with the `proxy` [seam](/concepts/seams) already chosen, and its records have the same fields.
+
+```sh
+telltale run http_proxy --mode mitm -- curl -sS https://example.com
+```
+
+In `telltale trace run`, use the flag `--http-proxy`:
+
+```sh
+telltale trace run --http-proxy --process -- ./server
+```
+
+The command must read its proxy from the environment. [Record HTTP with a proxy](/proxies/http) covers the modes, certificates, and filters, and what to do if nothing is recorded.
+
+## How it differs from http
+
+| | `http_proxy` | `http` |
+| --- | --- | --- |
+| Seams | `proxy` only | `self` (the default), `agent`, and `proxy` |
+| Records | A command that you start | Also a running program with an [agent](/concepts/agents), or Telltale itself |
+| `--agent`, `--selector`, `--wait`, `--allow-mutation` | Not available | Choose an agent |
+| `--features` | Refused | With an agent or on Telltale itself, the features to record |
+
+A proxy sees only what a command sends, so `--direction` is refused here. Runs are stored under the kind that you used: find these with `telltale trace list --kind http_proxy`, and read them with `telltale records http_proxy`.
+
+<KindReference kind="http_proxy" />

@@ -1,3 +1,7 @@
+---
+description: Record the SQL statements that a command runs through a local PostgreSQL proxy, without changes to the database.
+---
+
 # Record PostgreSQL with a proxy
 
 This records the SQL that a command runs, through a [proxy](/concepts/proxies) between it and the database. It works with any PostgreSQL client, and needs no change to the database.
@@ -13,7 +17,7 @@ Telltale reads the real address from `ORDERS_DB_URL`. The command sees the same 
 postgres://app:secret@127.0.0.1:58672/orders?sslmode=disable
 ```
 
-The user, password and database stay the same, so the command signs in to the database as itself.
+The user, password, and database stay the same, so the command signs in to the database as itself.
 
 ## Choose the database
 
@@ -26,7 +30,7 @@ Telltale takes the first of these:
 
 If you name a variable that isn't set, the run is refused. It doesn't fall back to another database.
 
-The proxied address is exported as `DATABASE_URL`, `GAVEL_DB_DSN` and the `PG…` variables that `psql` and `libpq` read, plus the variable you named. To set only certain variables, use `--export`.
+The proxied address is exported as `DATABASE_URL`, `GAVEL_DB_DSN`, and the `PG…` variables that `psql` and `libpq` read, plus the variable you named. To set only certain variables, use `--export`.
 
 ## What is recorded
 
@@ -51,7 +55,7 @@ Faster statements aren't recorded, even if they fail. They don't count towards t
 
 ## Encryption
 
-**The database must accept connections without TLS.** The proxy reads the SQL, so it turns TLS off on both sides: it sets `sslmode=disable` for the command, and connects to the database unencrypted.
+**The database must accept connections without encryption (TLS).** The proxy reads the SQL, so it turns TLS off on both sides: it sets `sslmode=disable` for the command, and connects to the database unencrypted.
 
 This is fine for a database on your machine or in a local container. Many hosted databases refuse it. For those, use a tunnel that handles the encryption, and point Telltale at its local end:
 
@@ -98,7 +102,7 @@ In a definition, `env` is required, and only that variable is changed. If your a
 | Database | Use |
 | --- | --- |
 | SQL Server | [SQL Server captures](/sqlserver) |
-| Any database, from a JVM | [sql](/traces/sql) with an agent. It works with JDBC and R2DBC, and TLS stays on |
+| Any database, from a Java application | [sql](/traces/sql) with an agent. It works with JDBC and R2DBC, and TLS stays on |
 | Any PostgreSQL, whoever sent the SQL | [sql_top](/traces/sql_top) shows what is running now, through a [connection](/concepts/connections) that can use TLS |
 
 See every option and field of [sql](/traces/sql).

@@ -1,4 +1,10 @@
+---
+description: How access policies and the telltale access commands behave.
+---
+
 # AccessPolicy and CLI reference
+
+The complete list of flags is in the [command line reference](/reference/cli), and every field in the [AccessPolicy resource](/reference/resources/accesspolicy). This page says how they behave.
 
 ## Commands
 
@@ -16,6 +22,13 @@
 | `telltale access revoke --grant <id>` | For administrators. Ends anybody's grant or request. |
 | `telltale access revoke --person <email>` | For administrators. Ends the sign-ins, grants and requests of a person. `--device <id>` does it for a device, and both together for a person on that device. |
 
+Two more run a broker, for whoever looks after it.
+
+| Command | Result |
+| --- | --- |
+| `telltale access serve` | Runs a broker on Kubernetes, with the policies of its namespace. See [Deploy it yourself](/access-proxy/broker-kubernetes#deploy-it-yourself). |
+| `telltale access operator` | Runs a broker for each `AccessBroker` resource. See [Use the operator](/access-proxy/broker-kubernetes#use-the-operator). |
+
 `login` takes the address of the broker from `--broker`, then from `TELLTALE_ACCESS_BROKER`, and otherwise uses the last one. The sign-in is kept in the macOS keychain, and on Linux in `~/.config/telltale/access-session.json`, which only you can read.
 
 `request` takes these flags.
@@ -24,11 +37,11 @@
 | --- | --- |
 | `--duration` | Required. How long you need it in whole minutes, such as `20m`, up to the role's `maxDuration`. |
 | `--reason` | Why you need it. Required unless approval is `auto`. |
-| `--access` | One of the role's [delivery modes](/access-proxy/modes). The first in the policy is the default. |
+| `--access` | One of the role's [delivery modes](/access-proxy/modes). By default, the first in the policy that gives you something to use. |
 
 `request` goes on waiting while the broker does not answer, until the request itself is over.
 
-`--person` takes an email or a subject. Administrators are those that the broker's `ADMINISTRATORS` names.
+`--person` takes an email or a subject. Administrators are those that the [broker's settings](/access-proxy/broker#see-and-end-what-people-have) name.
 
 `exec` and `env` take `--variable`, for MCP, HTTP and OpenID Connect roles. Give `NAME` for a single role, or `role=NAME` once for each.
 

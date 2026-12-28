@@ -1,12 +1,16 @@
+---
+description: Give access to the Anthropic API through a gateway that keeps the key.
+---
+
 # Anthropic access
 
 ## Allow a writing assistant to compare model versions
 
-A technical writer in the Google group `engineering@example.com` wants 45 minutes to compare release-note drafts. Use the reason “Compare release notes for the staging release”. Keep the upstream API key behind the gateway and allow the Sonnet family.
+A technical writer in the Google group `engineering@example.com` wants 45 minutes to compare release-note drafts. Use the reason "Compare release notes for the staging release". Keep the upstream API key behind the gateway and allow the Sonnet family.
 
 ### Prepare the policy
 
-Save the following as `anthropic.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/anthropic.yaml`. You can [check it](/access-proxy/setup#write-a-policy) without a sign-in or a credential.
+Save the following as `anthropic.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/anthropic.yaml`. You can [check it](/access-policies#write-a-policy) without a sign-in or a credential.
 
 ```yaml file="../../examples/access-proxy/anthropic.yaml"
 ```
@@ -55,7 +59,7 @@ Restore `claude-sonnet-*` or supply a single exact model ID. Keep the pattern qu
 
 ## Anthropic fields
 
-- `anthropic.credential` names the gateway's API key. Keep the key value out of the policy.
+- `anthropic.credential` names the API key in the [access gateway](/access-proxy/gateway)'s `CREDENTIALS`. Keep the key value out of the policy.
 - `anthropic.models` lists one or more model IDs or glob patterns. The example selects names starting with `claude-sonnet-`. Replace the pattern with one exact ID to pin a version.
 
 Both fields are required. Only `remote-proxy` is accepted. The gateway finds the model in the body of a request, so requests that name none are refused, such as lists of models and message batches. So is a request of more than 16 MiB. Validation checks glob syntax locally and does not query the provider's model catalog. For tracing an existing client, see [Record AI calls](/proxies/ai).

@@ -1,8 +1,14 @@
+---
+description: Set up a Telltale vault, which splits a secret between people and clouds of several organizations.
+---
+
 # Share secrets that nobody can open alone
 
 A Telltale vault splits a secret between phones, Macs and cloud vaults of several organizations. Enough of them must agree before it is used, and it is only ever *used*: a vault does one approved operation, returns the result and forgets the secret.
 
 > **Don't put real secrets in it yet.** Everything here is tested against an imitation of AWS. It has not run on real Nitro hardware, and nobody outside has reviewed it. See [what is not proven](#what-is-not-proven).
+
+New to this? Read the [concepts](/vault/concepts), or [share your first secret](/tutorials/first-vault) on one computer. There are also pages on the [Mac and iPhone apps](/vault/apps) and a [reference](/vault/reference).
 
 ## Who does what
 
@@ -64,7 +70,7 @@ Vaults need to be reachable at their `url` from every organization's ledger. Kee
 
 ### Keep a key in a cloud key service
 
-A key that one organization uses alone needs no shares. With `spec.keys`, a policy says which Google Cloud KMS key a secret is, and the [access broker on Kubernetes](https://github.com/flanksource/telltale/blob/main/gateway/ACCESS.md#run-it-on-kubernetes) uses it. No vault does. [This example](https://github.com/flanksource/telltale/blob/main/examples/vault/github-app-in-kms.yaml) is the key of a GitHub App.
+A key that one organization uses alone needs no shares. With `spec.keys`, a policy says which Google Cloud KMS key a secret is, and the [access broker on Kubernetes](/access-proxy/broker-kubernetes#use-a-github-app) uses it. No vault does. [This example](https://github.com/flanksource/telltale/blob/main/examples/vault/github-app-in-kms.yaml) is the key of a GitHub App.
 
 - `keys` is in place of `groups`, `trust`, `witnesses`, `vaults` and `executors`. Nobody has to agree to a use, and there is no ledger. Turn on the Data Access logs of Cloud KMS for a record of each signature.
 - There is one operation, of the kind `issue`. Its `policy` decides on each `context.repository`, and `permissions` is the most that any role can have.
@@ -113,7 +119,7 @@ Use `key` and `share` with PEM files in place of `enclave` for a job or an admin
 1. **Make keys.** On a Mac, build the helper with `swift build --package-path clients/apple -c release`, then run `telltale vault keys <directory> --enclave <path of telltale-enclave>`. The keys can't leave the Secure Enclave, and each use needs Touch ID.
 2. **Begin the ledger** with `telltale vault init genesis.yaml`. It prints what the other organizations add to their `network.yaml`. A ledger is `test` or `production` for good. In `network.yaml`, list the IDs of your devices' app under `apps`: a device with its keys in any other app isn't enrolled. Every organization needs the same list.
 3. **Start** the ledger, the witnesses, the observers and the vaults, each with its own settings file. A production network needs HTTPS addresses: give a service `certificate` and `certificateKey`, or put something in front of it that answers with HTTPS.
-4. **Enrol members** and apply the policy. Both print a draft. Administrators check and sign it, and one records it:
+4. **Enrol members** and apply the policy. Both print a draft with your signature on it. Each other administrator checks and signs it, and one of you records it. Don't sign your own draft again: `record` refuses a statement that somebody signed twice.
 
    ```sh
    telltale vault enrol alice-mac.yaml > draft.json
@@ -297,8 +303,8 @@ A new list of administrators applies from the next start. Copies from before the
 | --- | --- |
 | Nitro attestation and KMS enforcement | The tests imitate both, from AWS's documentation |
 | How late CloudTrail is | The imitation has the delay that a test chooses |
-| iPhones | There is only a Mac app yet. Tests simulate an iPhone with the same protocol |
-| Macs in production | Their keys are real, but App Attest needs macOS 27. A production ledger accepts only iPhones for now, so it refuses every Mac |
+| iPhones | There is an [iPhone app](/vault/apps), which you build yourself, since it isn't distributed. Its test runs in a simulator, which has no App Attest. On an iPhone it uses App Attest's development environment, which only a test ledger accepts |
+| Macs in production | Their keys are real, but App Attest needs macOS 27. A production ledger accepts only iPhones for now, so it refuses every Mac. A test ledger needs App Attest too, which the Mac app doesn't provide yet, so no real Mac can be enrolled |
 | The CloudFormation stack | MiniStack makes all of it but the trail and the bucket's lock, and observers accept the result. It has not run on AWS |
 | The offline hub | It ran on an imitation of Tailscale, with a key in a file. No real tailnet, cloud key or push to Apple has been tried |
 | GCP and Azure | Not built. `telltale vault azure init` only prepares a subscription, and was tested against an imitation of its API |

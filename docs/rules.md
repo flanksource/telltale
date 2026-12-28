@@ -1,6 +1,10 @@
+---
+description: Watch groups of processes with CEL conditions, and lower their priority, stop them, or run your own hook when they use too much.
+---
+
 # Resource monitoring rules
 
-Rules evaluate live groups and run configured hooks when a CEL condition remains true. Start with observation and inspect the proposed targets:
+Rules watch live groups of processes, and run the hooks that you configure when a condition stays true. Conditions are in the [Common Expression Language (CEL)](https://cel.dev). Start with observation and inspect the proposed targets:
 
 ```sh
 telltale rules validate --rules examples/rules.yaml
@@ -16,7 +20,7 @@ After reviewing the configuration and preview, enable hooks by starting the serv
 telltale serve --rules examples/rules.yaml --enforce-rules
 ```
 
-The rules loop runs every two seconds even when no browser is open. Configuration is loaded once from the explicit file; restart to load edits. Process classification uses `./.telltale/groups.yaml`, else the global config dir's `groups.yaml` (`$XDG_CONFIG_HOME/telltale` or `~/.config/telltale`). One enforcing instance per OS user holds an advisory lock. Observation instances never invoke hooks.
+The rules loop runs every two seconds even when no browser is open. Configuration is loaded once from the explicit file; restart to load edits. Process classification uses `./.telltale/groups.yaml`, else the global config dir's `groups.yaml` (`$XDG_CONFIG_HOME/telltale` or `~/.config/telltale`). Enforcement needs macOS or Linux, and only one instance for each operating system user can enforce rules at a time. Observation instances never invoke hooks.
 
 ## Resource values and CEL
 
@@ -26,13 +30,13 @@ The rules loop runs every two seconds even when no browser is open. Configuratio
 | --- | --- |
 | `cores` | Consumed logical cores, including fractional cores |
 | `cpu` | Percent of total host CPU capacity: `100 * cores / host.cores` |
-| `rss` | Sum of resident memory in bytes |
-| `mem` | Percent of host physical RAM occupied by that RSS |
+| `rss` | Sum of resident memory (RSS) in bytes |
+| `mem` | Percent of host physical RAM that `rss` takes |
 | `host.cores` | Logical-core count as a double for division |
 | `host.memoryTotalBytes` | Host physical memory in bytes |
-| `group` | Stable key, name, kind, context, member processes and owning sessions |
+| `group` | Stable key, name, kind, context, member processes, and owning sessions |
 | `now` | Snapshot timestamp |
-| `incident` | ID, rule, group, stage and timing; available in target expressions |
+| `incident` | ID, rule, group, stage, and timing; available in target expressions |
 
 On an eight-core host, two consumed cores mean `cores == 2.0` and `cpu == 25.0`. `cores / host.cores > 0.25` means more than 25 percent of capacity. The existing Top API retains its per-core CPU percentage convention. CEL ordering comparisons accept integer thresholds such as `cores > 1`; use matching numeric types for equality, such as `cpu == 25.0`.
 
@@ -71,7 +75,7 @@ Process targets expose `key`, `pid`, `ppid`, `name`, `command`, `context`, `core
 
 Every hook accepts an optional positive `timeout`, defaulting to `10s`. Executable output is capped at 64 KiB per stream; cancellation stops its isolated process group. No automatic retries occur. Hook dispatch is serialized; identical built-in actions from one snapshot are coalesced and retain each incident's result.
 
-Captain control checks `/api/v1/sessions/<id>/chat` for a running interruptible session, then calls its interrupt endpoint. cmux verifies the live anchor in the exact workspace/surface before sending the configured key. Missing or ambiguous attribution fails visibly. Process actions refuse stale identities, PID 1, the monitor, its ancestors, and other users' processes.
+Captain control checks `/api/v1/sessions/<id>/chat` for a running interruptible session, then calls its interrupt endpoint. cmux verifies the live anchor in the exact workspace/surface before sending the configured key. Missing or ambiguous attribution fails visibly. Process actions refuse stale identities, process ID (PID) 1, the monitor, its ancestors, and other users' processes.
 
 For a Captain-controlled session:
 
@@ -91,7 +95,7 @@ command: [/usr/local/bin/resource-hook, --event, breach]
 timeout: 5s
 ```
 
-## Concurrent browser, test and build jobs
+## Concurrent browser, test, and build jobs
 
 [The concurrency example](https://github.com/flanksource/telltale/blob/main/examples/concurrency-rules.yaml) uses `groupBy: host` to detect excessive independent jobs across repositories:
 
@@ -115,19 +119,19 @@ The final command observes the concurrency rules. Add `--enforce-rules` to execu
 
 Open `/top?topTab=rules` to see configured conditions, incident states, escalation steps, and live target previews. Select a rule to inspect it, and expand a preview group to see the exact process identities and sessions selected by each step. The mode indicator distinguishes observation from enforcement.
 
-Open `/top?topTab=events`, or use a rule's **View events** button, to inspect transitions, action intents and results. Filters cover rule, group, incident, timestamp and event limit. Inspecting an event shows targets, errors, exit status and captured output; the full payload is available on demand. Tabs, filters and selected events are preserved in the URL.
+Open `/top?topTab=events`, or use a rule's **View events** button, to inspect transitions, action intents, and results. Filters cover rule, group, incident, timestamp, and event limit. Inspecting an event shows targets, errors, exit status, and captured output; the full payload is available on demand. Tabs, filters, and selected events are preserved in the URL.
 
-**Refresh interval** controls periodic UI requests: 1, 2, 5, 10, 30 or 60 seconds, or **Paused**. The default is one second and the choice is saved in this browser. **Refresh now** updates the active monitoring queries, including while paused. The setting applies to live groups, running group recordings, process views, rules and events; process facets retain a five-second minimum because each reading lists every file and socket the process has open. Event filter edits are debounced for 250 ms. Background rule sampling and enforcement continue independently every two seconds.
+The server streams rules, previews, and events to the page as they change. **Refresh interval** sets how often live groups and process views update: every 1, 2, 5, 10, 30, or 60 seconds. The default is one second, and the choice is saved in this browser. **Paused** stops these updates, also for rules and events. **Refresh now** updates the page once, including while paused. A process's open files and sockets update at most once every five seconds, because each reading lists them all. Event filter edits are debounced for 250 ms. Background rule sampling and enforcement continue independently every two seconds.
 
 ## API and history
 
 | GET route | Response |
 | --- | --- |
-| `/api/rules` | Effective configuration, revision, configuration schema and CEL binding descriptions |
-| `/api/rules/preview` | Match results, resource values, target selections and errors |
-| `/api/rules/status` | Mode, sample timestamp, runtime error and incident states |
-| `/api/rules/events` | Durable transitions, intents and results; filter by `rule`, `group`, `incident`, `since`, and `limit` |
+| `/api/rules` | Effective configuration, revision, configuration schema, and CEL binding descriptions |
+| `/api/rules/preview` | Match results, resource values, target selections, and errors |
+| `/api/rules/status` | Mode, sample timestamp, runtime error, and incident states |
+| `/api/rules/events` | Durable transitions, intents, and results; filter by `rule`, `group`, `incident`, `since`, and `limit` |
 
-`since` accepts RFC3339; `limit` defaults to 100 and accepts 1..10000. CLI status/events use `--server`, defaulting to `http://localhost:8080`. HTTP routes are read-only and appear in `/api/openapi.json`.
+`since` accepts RFC3339; `limit` defaults to 100 and accepts 1..10000. CLI status/events use `--server`, defaulting to `http://localhost:8080`. HTTP routes are read-only and appear in `/api/openapi.json`. Add `follow=1` to the preview, status, and events routes to receive changes over server-sent events.
 
-History is stored through recordstore in `monitor/` under the data dir (`--data-dir`, by default `$XDG_CACHE_HOME/telltale` or the OS cache dir). Action intents are written before dispatch. Persistence errors stop enforcement until restart. Restart restores stages for the current configuration and mode, requires fresh timing observations, and skips unfinished attempts whose outcome is unknown. Switching from observation to enforcement starts separate enforcement incident state. Budget rules react to sampled usage; they do not impose kernel CPU or memory quotas.
+History is stored in `monitor/` under the data dir (`--data-dir`, by default `$XDG_CACHE_HOME/telltale` or the OS cache dir). Action intents are written before dispatch. Persistence errors stop enforcement until restart. Restart restores stages for the current configuration and mode, requires fresh timing observations, and skips unfinished attempts whose outcome is unknown. Switching from observation to enforcement starts separate enforcement incident state. Budget rules react to sampled usage; they do not impose kernel CPU or memory quotas.

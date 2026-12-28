@@ -1,3 +1,7 @@
+---
+description: Give access to the OpenAI API through a gateway that keeps the key.
+---
+
 # OpenAI access
 
 ## Index the documentation from the main branch
@@ -6,7 +10,7 @@ A CI job rebuilds a documentation search index in 12 minutes. It should use the 
 
 ### Prepare the policy
 
-Save the following as `openai.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/openai.yaml`. You can [check it](/access-proxy/setup#write-a-policy) without a sign-in or a credential.
+Save the following as `openai.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/openai.yaml`. You can [check it](/access-policies#write-a-policy) without a sign-in or a credential.
 
 ```yaml file="../../examples/access-proxy/openai.yaml"
 ```
@@ -50,7 +54,7 @@ Restore `auto`. If a person must authorize the job, configure that approval in t
 
 ## OpenAI fields
 
-- `openai.credential` names the gateway's API key.
+- `openai.credential` names the API key in the [access gateway](/access-proxy/gateway)'s `CREDENTIALS`.
 - `openai.models` requires at least one model ID or glob. Use an exact name for a single model, `"text-embedding-*"` for a family or `"*"` for all matching names.
 
 Both fields are required. Only `remote-proxy` is accepted. The gateway finds the model in the body of a request, so requests that name none are refused, such as lists of models and file uploads.
@@ -65,4 +69,4 @@ telltale access exec coding -- sh -c 'codex exec -c openai_base_url="\"$OPENAI_B
 
 Codex first tries a WebSocket, which the gateway refuses, and then uses HTTPS.
 
- The CLI checks the pattern without contacting OpenAI. To inspect the traffic of a running client, see [Record AI calls](/proxies/ai).
+The CLI checks the pattern without contacting OpenAI. To inspect the traffic of a running client, see [Record AI calls](/proxies/ai).

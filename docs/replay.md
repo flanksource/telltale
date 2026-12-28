@@ -1,3 +1,7 @@
+---
+description: Read the saved captures of finished runs again, in the terminal or the browser, without running their commands.
+---
+
 # Replay recorded traces
 
 `telltale trace replay` reads the saved captures of one or more trace/run IDs. It never executes the recorded commands. Find IDs with `telltale trace list`, then pass them as positional arguments:
@@ -10,9 +14,9 @@ telltale trace replay buildhost20261107T123000Z --tui
 telltale trace replay buildhost20261107T123000Z --format ndjson --sort timestamp
 ```
 
-Replace the example IDs with ones from your data directory. Every form accepts `--data-dir` when the recordings live outside the default cache directory. Unknown IDs, duplicate selections, invalid paths and recordings without a readable manifest fail before any records are printed.
+Replace the example IDs with ones from your data directory. Every form accepts `--data-dir` when the recordings live outside the default cache directory. Unknown IDs, duplicate selections, invalid paths, and recordings without a readable manifest fail before any records are printed.
 
-Terminal output reads every page, merging captures by `--sort seq` (the default) or `--sort timestamp`. Sequence numbers belong to individual streams. NDJSON records include `runId`, `kind`, `stream`, `seq`, `timestamp`, `summary` and the original payload under `record`. `--follow` reads and follows selected captures until their streams seal; live arrivals preserve each stream's order.
+Terminal output reads every page, merging captures by `--sort seq` (the default) or `--sort timestamp`. Sequence numbers belong to individual streams. NDJSON records include `runId`, `kind`, `stream`, `seq`, `timestamp`, `summary`, and the original payload under `record`. `--follow` reads and follows selected captures until their streams seal; live arrivals preserve each stream's order.
 
 `--ui` opens a loopback viewer restricted to the selected runs and serves until Ctrl+C. A **Run** selector switches between multiple recordings and retains the selection in the URL. Kind-specific rendering opens in **Captures**; **Raw stream** opens the record table and JSON details on demand. `--tui` opens the full-screen kind monitors and separate stdout/stderr tabs. Tab/Shift+Tab switches kinds; `[` and `]` switch selected runs, retaining each run's tab state. Older combined recordings display their saved output in Stdout and explicitly report that separate stderr is unavailable. Attached processes without recorded output show an unavailable message. Choose one of `--ui` and `--tui`.
 

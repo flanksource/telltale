@@ -1,10 +1,14 @@
+---
+description: Record SQL Server statements through Extended Events, and read or follow deadlocks.
+---
+
 # SQL Server captures
 
 [`sql_xevent`](traces/sql_xevent.mdx) records statements through Extended Events, and [`sql_deadlock`](traces/sql_deadlock.mdx) records deadlocks. They use the same run stores, browser start form, result tables, filters, checkpoints, and exports as other captures.
 
 ## Capture events and deadlocks
 
-Configure a SQL Server connection using the [connection configuration](/concepts/connections) and pass its `connection://name` reference. These captures need neither a local PID nor a command. An empty database filter selects the connection's database; `--databases '*'` selects all databases. Filters accept exact names, `*` wildcards, and `!` exclusions.
+Configure a SQL Server connection using the [connection configuration](/concepts/connections) and pass its `connection://name` reference. These captures need neither a local process nor a command. An empty database filter selects the connection's database; `--databases '*'` selects all databases. Filters accept exact names, `*` wildcards, and `!` exclusions.
 
 ```sh
 telltale run sql_xevent --connection connection://orders --min-duration 10ms --duration 30s

@@ -1,3 +1,7 @@
+---
+description: Dump the goroutines of a Go process, or the threads of any other, at checkpoints.
+---
+
 # stacks
 
 import { KindReference } from '../_components/KindReference';
@@ -9,4 +13,5 @@ telltale run stacks --pid 1234 --duration 1m --every 10s
 ```
 
 Checkpoints run at `--every` and once when an attached run stops. An attached process remains running after capture. Use `--seam agent` with an agent selector for a connected agent, or `--seam self` for Telltale. Run `telltale run stacks --help` for all options.
+
 <KindReference kind="stacks" />

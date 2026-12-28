@@ -1,9 +1,9 @@
 ---
 title: OTLP Profiles wire format
-description: OTLP Profiles transport for current HTTP requests and SQL operations
+description: The OpenTelemetry profile format that carries snapshots of active HTTP requests and SQL operations to Telltale.
 ---
 
-Telltale carries JVM `http_top` and `sql_top` snapshots using the development OTLP Profiles schema. Each profile is a complete observation of the operations retained by one capture at one sampling tick. An operation sample represents one active operation and contains its current elapsed nanoseconds. These values are gauges: repeated observations of the same operation must never be summed as elapsed intervals.
+Telltale carries JVM `http_top` and `sql_top` snapshots using the development Profiles schema of the OpenTelemetry Protocol (OTLP). Each profile is a complete observation of the operations retained by one capture at one sampling tick. An operation sample represents one active operation and contains its current elapsed nanoseconds. These values are gauges: repeated observations of the same operation must never be summed as elapsed intervals.
 
 Telltale convention version `2` carries empty observations with one explicit zero-valued control sample. Collectors discard profiles without samples. Telltale preserves the control sample in the native profile and excludes it from operation rows. Generic Profiles consumers see that sample, and Collector sample counters count it as one.
 

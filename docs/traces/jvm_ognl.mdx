@@ -1,8 +1,12 @@
+---
+description: Evaluate an OGNL expression in a running JVM at an interval, and record its values.
+---
+
 # jvm_ognl
 
 import { KindReference } from '../_components/KindReference';
 
-Evaluate an OGNL expression periodically in a connected JVM and record scalar values or bounded object graphs. Select an application loader hash when the expression references application classes.
+Evaluate an Object-Graph Navigation Language (OGNL) expression periodically in a connected Java virtual machine (JVM) and record scalar values or bounded object graphs. Select an application loader hash when the expression references application classes.
 
 ```sh
 telltale run jvm_ognl --agent 1234 --allow-mutation --duration 5s --expression '@java.lang.Runtime@getRuntime().freeMemory()'

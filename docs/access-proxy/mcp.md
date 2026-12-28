@@ -1,3 +1,7 @@
+---
+description: Give access to chosen tools of an MCP server through a gateway that keeps the credential.
+---
+
 # MCP access
 
 ## Offer search while hiding publishing tools
@@ -6,7 +10,7 @@ An engineer signed in through Google with the group `engineering@example.com` wa
 
 ### Prepare the policy
 
-Save the following as `mcp.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/mcp.yaml`. You can [check it](/access-proxy/setup#write-a-policy) without a sign-in or a credential.
+Save the following as `mcp.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/mcp.yaml`. You can [check it](/access-policies#write-a-policy) without a sign-in or a credential.
 
 ```yaml file="../../examples/access-proxy/mcp.yaml"
 ```
@@ -71,7 +75,7 @@ Restore `params`. At MCP role scope, use `result` for a response and `tools` for
 | Field | Meaning |
 | --- | --- |
 | `mcp.url` | Required public HTTPS server address, including its MCP path. |
-| `mcp.credential` | Optional gateway credential name. Omit for a server that needs no credential. |
+| `mcp.credential` | Optional name of the credential in the [access gateway](/access-proxy/gateway)'s `CREDENTIALS`. Omit for a server that needs no credential. |
 | `mcp.tools` | Required nonempty list of tool names. A literal `"*"` includes future tools too. |
 
-Only `remote-proxy` is accepted. The gateway runs one expression for each `transform` field, so `tools` can be set on the policy or on the role, and not on both. It does not start with a policy that has `transform.request` or `transform.response` above an MCP role: put those on the role. Use the [URL rules](/access-proxy/reference#public-urls) and [MCP transform variables](/access-proxy/rules). To open a server with an `EgressPolicy` and no broker, see the [MCP gateway](https://github.com/flanksource/telltale/blob/main/gateway/MCP.md).
+Only `remote-proxy` is accepted. The gateway runs one expression for each `transform` field, so `tools` can be set on the policy or on the role, and not on both. It does not start with a policy that has `transform.request` or `transform.response` above an MCP role: put those on the role. Use the [URL rules](/access-proxy/reference#public-urls) and [MCP transform variables](/access-proxy/rules). To open a server with an `EgressPolicy` and no broker, see the [MCP gateway](/mcp-gateway).

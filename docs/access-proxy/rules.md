@@ -1,6 +1,10 @@
+---
+description: Write Cedar rules and CEL transforms for access policies.
+---
+
 # Cedar and CEL reference
 
-Use Cedar to decide whether an action is allowed. Use CEL to describe a change to a grant, tool list, request or response. Put rules under `spec` for all roles or on an individual role for that target. The broker applies them to grants and the proxies to each request. `telltale access policies validate` checks them before you merge.
+Use Cedar to decide whether an action is allowed. Use CEL to describe a change to a grant, tool list, request or response. Put rules under `spec` for all roles or on an individual role for that target. The broker applies them to grants, and the [access gateway](/access-proxy/gateway) to each request. `telltale access policies validate` checks them before you merge.
 
 ## Grant actions
 
@@ -13,7 +17,7 @@ Use Cedar to decide whether an action is allowed. Use CEL to describe a change t
 
 Before Cedar runs, Telltale checks the role offer, positive duration, delivery method and required reason. For approval, the approver must be a person matching the role's approvers. Matching provider and subject, or the same nonempty email ignoring case, prevents self-approval. A policy administrator cannot use ordinary self-approval with a second factor for a privileged role. The emergency path is an exception.
 
-Deployment, policy and role rules are evaluated separately. All three must allow the grant. Where a level has no grant permit, the role supplies the starting permissions and forbids narrow them. Once a level includes a grant permit, each grant action needs a matching permit at that level. A role permit cannot override a policy denial.
+Policy and role rules are evaluated separately. Both must allow the grant. Where a level has no grant permit, the role supplies the starting permissions and forbids narrow them. Once a level includes a grant permit, each grant action needs a matching permit at that level. A role permit cannot override a policy denial.
 
 ## Grant inputs
 
@@ -43,7 +47,7 @@ policy: |
 
 Use `action in Action::"read"`, `"write"`, `"delete"` or `"call"` for categories across targets. For one operation, use a qualified name such as `action == Action::"github:pulls/merge"`. Role rules may only name their own target prefix. The recognized prefixes are `github`, `aws`, `gcp`, `k8s`, `anthropic`, `openai`, `cloudflare`, `mcp`, `http` and `oidc`. A recognized prefix and nonempty suffix pass the target-name check. Verify the operation name against the upstream independently.
 
-Through the gateway, the deployment's, the policy's and the role's rules each have to allow a request, as they do a grant. Without a permit on requests, a level allows what the role covers, and its forbids narrow that. Once a level has one, each request needs a matching permit there. No permit reaches past what the role lists, such as its models, paths or tools.
+Through the gateway, the policy's and the role's rules each have to allow a request, as they do a grant. Without a permit on requests, a level allows what the role covers, and its forbids narrow that. Once a level has one, each request needs a matching permit there. No permit reaches past what the role lists, such as its models, paths or tools.
 
 | Upstream | Actions | Resource |
 | --- | --- | --- |

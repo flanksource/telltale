@@ -1,3 +1,7 @@
+---
+description: Let a program use GitHub, AI services, and other APIs with a placeholder, under policies that say who can do what.
+---
+
 # Give access without credentials
 
 The HTTP proxy can sign in on a program's behalf. The program holds only a placeholder. Telltale swaps it for the real credential, if a policy allows the request. This suits AI agents and other programs that you don't want to trust with a token.
@@ -81,8 +85,8 @@ An endpoint connects a server to a connection. The connection's type decides the
 
 | Connection type | Placeholder goes in | Resources | Actions |
 | --- | --- | --- | --- |
-| `github` | `Authorization` | `Repository::"owner/name"`, in `Organization::"owner"`. `Organization` itself. `GitHub::"user"`, `"gists"`, `"graphql"` and `"other"` | `github:` and GitHub's name for the operation, such as `github:pulls/create`, in the group `github:pulls`. `github:graphql/query` and `github:graphql/mutation`. `github:POST` and the like for an operation that Telltale doesn't know |
-| `anthropic` | `X-Api-Key` | `Model::"claude-haiku-5"`, in `AI::"anthropic"`, which is everything else | `anthropic:call`, `read`, `write` and `delete` |
+| `github` | `Authorization` | `Repository::"owner/name"`, in `Organization::"owner"`. `Organization` itself. `GitHub::"user"`, `"gists"`, `"graphql"`, and `"other"` | `github:` and GitHub's name for the operation, such as `github:pulls/create`, in the group `github:pulls`. `github:graphql/query` and `github:graphql/mutation`. `github:POST` and the like for an operation that Telltale doesn't know |
+| `anthropic` | `X-Api-Key` | `Model::"claude-haiku-5"`, in `AI::"anthropic"`, which is everything else | `anthropic:call`, `read`, `write`, and `delete` |
 | `openai` | `Authorization` | The same, in `AI::"openai"` | `openai:call` and so on |
 | `http` | `Authorization` | `Path::"/v1/orders"`, below the connection's address | `http:GET` and the other methods |
 
@@ -118,7 +122,7 @@ endpoints:
 
 ## Identify callers
 
-`auth.mode: oidc` requires every caller to present a token that its platform issued, such as a Kubernetes service account token. Telltale checks its signature, issuer, audience and expiry. List several issuers to accept tokens from each.
+`auth.mode: oidc` requires every caller to present a token that its platform issued, such as a Kubernetes service account token. Telltale checks its signature, issuer, audience, and expiry. List several issuers to accept tokens from each.
 
 Endpoints need this. **Without it, every request to an endpoint gets a `403`**, even on your own machine. An endpoint that other machines can reach is refused at the start.
 
@@ -151,7 +155,7 @@ policy: |
 
 - **Nothing is allowed until a rule permits it**, and a `forbid` of any policy for the endpoint always wins.
 - **Every rule needs an `@id`.** Recordings name the rules that decided, as `<policy>/<id>`.
-- **Every action is also in `read`, `write`, `delete` or `call`**, whatever the endpoint. A permit for `write` doesn't include `delete`.
+- **Every action is also in `read`, `write`, `delete`, or `call`**, whatever the endpoint. A permit for `write` doesn't include `delete`.
 
 | In a rule | Means |
 | --- | --- |
@@ -164,11 +168,23 @@ policy: |
 
 In `like`, `*` matches any characters, also `/`.
 
-Telltale checks the rules when it starts, and with `telltale policies validate`. It refuses one that could never apply: an action that doesn't exist, a field that isn't there, a claim read without asking for it, or a repository in capitals.
+### Check your policies
+
+| Command | Does |
+| --- | --- |
+| `telltale policies list` | Lists the policies in effect, with the file of each |
+| `telltale policies get pr-agent` | Shows one of them. Add `--format yaml` to see it as YAML |
+| `telltale policies validate ./policies` | Checks a file or a folder that holds only policies |
+| `telltale definitions validate ./agent-egress.yaml --policy ./policies` | Checks a definition with the policies in its own file, those in the folder, and those in effect |
+| `telltale policies crd` | Prints the Kubernetes CustomResourceDefinition for `EgressPolicy` |
+
+The first two read `.telltale/policies`, then `~/.config/telltale/policies`. They don't show a policy that is in a definition's file. `policies validate` refuses such a file, so check it with `definitions validate`.
+
+Telltale checks the rules when it starts, too. It refuses one that could never apply: an action that doesn't exist, a field that isn't there, a claim read without asking for it, or a repository in capitals.
 
 ## Change requests and responses
 
-`spec.transform` changes what passes through a policy's endpoints, for every caller. To change it for some, test `caller` in the expression. Each expression is [CEL](https://cel.dev) with [gomplate](https://github.com/flanksource/gomplate)'s functions, and its value takes the place of the request or response.
+`spec.transform` changes what passes through a policy's endpoints, for every caller. To change it for some, test `caller` in the expression. Each expression is in the [Common Expression Language (CEL)](https://cel.dev), with [gomplate](https://github.com/flanksource/gomplate)'s functions, and its value takes the place of the request or response.
 
 ```yaml
 apiVersion: telltale.flanksource.com/v1alpha1
@@ -192,16 +208,16 @@ spec:
 
 | Variable | Contents |
 | --- | --- |
-| `request` | `method`, `scheme`, `host`, `path`, `query`, `headers` and `body`. In `response`, it is the request that was sent, without its body |
-| `response` | `status`, `headers` and `body` |
-| `caller` | `issuer`, `subject` and `claims`. Empty when the proxy doesn't identify callers |
+| `request` | `method`, `scheme`, `host`, `path`, `query`, `headers`, and `body`. In `response`, it is the request that was sent, without its body |
+| `response` | `status`, `headers`, and `body` |
+| `caller` | `issuer`, `subject`, and `claims`. Empty when the proxy doesn't identify callers |
 | `endpoint` | The endpoint's name. Empty when no endpoint routes the request |
 
 - **The rules decide on what `request` gives.** A transform can't reach anything that they don't permit, or another endpoint. `scheme` and `host` can't be changed.
 - **An expression that fails lets nothing through.** The caller gets a `403` for a request and a `502` for a response. A field that isn't there is a failure: ask with `has(request.body)`, or `request.query.?page.orValue("1")`. To refuse a request on purpose, use `test.Fail(["why"])`. The recording says which expression failed, but not on what.
 - **Give a whole request or response.** Start from the one that you were given, with `merge` or `omit`. A header or query parameter that is missing, or `null`, is removed.
 - **Names of headers are in lowercase.** A header or query parameter that is there more than once is a list.
-- **Credentials stay out of sight.** The headers that recordings blank, such as `Authorization`, cookies and `X-Api-Key`, are neither given nor accepted. They pass unchanged, and Telltale adds the real credential last.
+- **Credentials stay out of sight.** The headers that recordings blank, such as `Authorization`, cookies, and `X-Api-Key`, are neither given nor accepted. They pass unchanged, and Telltale adds the real credential last.
 - **Several policies can apply.** Every policy for the endpoint takes part, whichever one permits the request. They change requests in the order of their names, and responses in reverse.
 
 ### Bodies
@@ -242,7 +258,7 @@ The recording has what the client sent and what it got.
 
 ## See what was decided
 
-Each request is recorded with the caller, the decision and the rule that made it, and with the placeholder instead of the credential. The caller gets the reason too:
+Each request is recorded with the caller, the decision, and the rule that made it, and with the placeholder instead of the credential. The caller gets the reason too:
 
 ```text
 403  telltale-proxy: github:repos/delete on example-org/storefront is not permitted to this caller by any EgressPolicy for github (default deny)
@@ -251,6 +267,6 @@ Each request is recorded with the caller, the decision and the rule that made it
 | Status | Meaning |
 | --- | --- |
 | `403` | No rule permits it, a rule forbids it, a transform refuses it, or the placeholder was in the wrong place |
-| `407` | The caller's token is missing, wrong or expired. Reconnect with a new one |
+| `407` | The caller's token is missing, wrong, or expired. Reconnect with a new one |
 
-To let GitHub Actions deploy to Cloudflare in this way, use the [Cloudflare gateway](/cloudflare-gateway). To give agents an MCP server without its credential, use the [MCP gateway](https://github.com/flanksource/telltale/blob/main/gateway/MCP.md).
+To let GitHub Actions deploy to Cloudflare in this way, use the [Cloudflare gateway](/cloudflare-gateway). To give agents a Model Context Protocol (MCP) server without its credential, use the [MCP gateway](/mcp-gateway).

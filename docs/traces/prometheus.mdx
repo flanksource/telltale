@@ -1,3 +1,7 @@
+---
+description: Scrape Prometheus exporters into a VictoriaMetrics instance that Telltale manages, and query the samples.
+---
+
 # prometheus
 
 import { KindReference } from '../_components/KindReference';
@@ -13,5 +17,30 @@ telltale run prometheus --endpoints https://metrics.example.com/metrics --durati
 
 Mix direct HTTP(S) URLs and Kubernetes URLs in a comma-separated `--endpoints` list. Inline Kubernetes URLs use the credentials of the Telltale process running the capture. Replace `metrics-exporter`, `monitoring`, and `9100` with the Service name, namespace, and Service port. `portforward://` and `port-forward://` both open a tunnel for the capture. `proxy://` uses the Kubernetes API server's service proxy. Use `?kind=pod` with a pod name and port to target a specific pod. Telltale keeps the input URL in the `telltale_endpoint` label.
 
-The first capture installs and starts VictoriaMetrics. `--endpoints` accepts multiple URLs, `--interval` defaults to 15 seconds, `--timeout` bounds a scrape, and `--labels` adds labels to samples. Query samples at the URL shown by the run or through the read-only `telltale-prometheus` connection. Start `telltale serve --prometheus` with the same `--data-dir` to reuse the instance and keep samples queryable between captures. Samples persist across restarts.
+Use URLs without a username, password, or fragment. Query parameters are sent with each scrape.
+
+## Options
+
+| Option | Default | Notes |
+| --- | --- | --- |
+| `--interval` | 15 seconds | At least one second |
+| `--timeout` | The shorter of 10 seconds and the interval | At most the interval |
+| `--labels` | None | Added to every sample, such as `env=dev` |
+
+Without a command, the capture runs until you press Ctrl+C or `--duration` passes.
+
+## Query the samples
+
+The first capture installs VictoriaMetrics and starts it on a free port that only your machine can reach. Each data directory has its own instance, which keeps samples for 15 days, also across restarts. If the instance can't be reached, the capture fails.
+
+Every sample has the labels `telltale_run`, `telltale_stream`, and `telltale_endpoint`, besides your own. Query them at the address that the run shows, or through the read-only `telltale-prometheus` connection on the **Query** page:
+
+```sh
+curl -sG http://localhost:PORT/api/v1/query --data-urlencode 'query={telltale_run="RUN_ID"}'
+```
+
+To query samples between captures, start `telltale serve --prometheus` first, and use the same `--data-dir` for both commands. Each capture removes its own targets when it ends. The instance stops with the command that started it.
+
+Earlier versions of Telltale used Prometheus itself. That database stays in `services/prometheus` in the data directory, but isn't read.
+
 <KindReference kind="prometheus" />

@@ -1,3 +1,7 @@
+---
+description: Record terminal events that a host such as a test runner feeds to Telltale.
+---
+
 # terminal
 
 import { KindReference } from '../_components/KindReference';
@@ -9,4 +13,5 @@ telltale run terminal -- true
 ```
 
 The example arms an empty terminal stream. A host feeding events can configure `--width`, `--height`, `--max-bytes`, `--snapshot-interval`, and the command named in the cast header. The supported seam is `self`. Run `telltale run terminal --help` for all options.
+
 <KindReference kind="terminal" />

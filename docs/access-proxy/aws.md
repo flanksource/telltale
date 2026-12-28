@@ -1,12 +1,16 @@
+---
+description: Give time-limited access to AWS through an IAM role that trusts the broker.
+---
+
 # AWS access
 
 ## Inventory staging instances for an incident
 
-A Google user in `engineering@example.com` needs a 20-minute inventory of staging instances in `eu-west-1`. The reason is “OPS-417 compare running instances with the deployment list”. Choose between a proxied session and a tool that needs its own AWS credentials.
+A Google user in `engineering@example.com` needs a 20-minute inventory of staging instances in `eu-west-1`. The reason is "OPS-417 compare running instances with the deployment list". Choose between a proxied session and a tool that needs its own AWS credentials.
 
 ### Prepare the policy
 
-Save the following as `aws.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/aws.yaml`. You can [check it](/access-proxy/setup#write-a-policy) without a sign-in or a credential.
+Save the following as `aws.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/aws.yaml`. You can [check it](/access-policies#write-a-policy) without a sign-in or a credential.
 
 ```yaml file="../../examples/access-proxy/aws.yaml"
 ```
@@ -73,4 +77,4 @@ The broker assumes the role itself, so that nobody can leave out the session pol
 | `aws.region` | Required region name, such as `eu-west-1`. |
 | `aws.sessionPolicy` | Optional JSON string that narrows the session. Each statement needs an `Effect`, an `Action` and a `Resource`, or the `Not` form of the last two. Use a YAML block scalar to keep JSON intact. |
 
-All four [delivery modes](/access-proxy/modes) are valid. The CLI checks the form of the ARN, the region and the statements of the session policy locally. It does not assume the role or confirm the trust relationship. For recording calls from a command, see [Record AWS calls](/proxies/aws).
+A policy accepts all four [delivery modes](/access-proxy/modes). Only `install` works today. The CLI checks the form of the ARN, the region and the statements of the session policy locally. It does not assume the role or confirm the trust relationship. For recording calls from a command, see [Record AWS calls](/proxies/aws).

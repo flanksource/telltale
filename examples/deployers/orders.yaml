@@ -45,7 +45,9 @@ spec:
     url: 'portforward://{{.Pod.Name}}.{{.Pod.Namespace}}:7070?kind=pod'
     pid: 1
     directory: /tmp/telltale
-    bind: 0.0.0.0
+    # A port-forward reaches the pod's loopback address, so the listener stays
+    # closed to the cluster's network.
+    bind: 127.0.0.1
     port: 7070
     service: orders-batch
   auth:
