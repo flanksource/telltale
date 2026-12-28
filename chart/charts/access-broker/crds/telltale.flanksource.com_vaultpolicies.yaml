@@ -92,13 +92,18 @@ spec:
                 type: array
                 x-kubernetes-list-type: atomic
               keys:
-                description: Where each secret is that a cloud key service has; in
-                  place of groups and trust and executors
+                description: Signing keys for the access broker. Set exactly one of
+                  kms or mountedSecret per key
                 items:
                   properties:
                     kms:
                       description: Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1
                       title: KMS
+                      type: string
+                    mountedSecret:
+                      description: Name of a GITHUB_APP_ entry in the broker's mounted
+                        Secret containing an RSA private key in PEM format
+                      title: Mounted Secret
                       type: string
                     secret:
                       description: Name of the secret as in spec.secrets
@@ -106,7 +111,6 @@ spec:
                       type: string
                   required:
                   - secret
-                  - kms
                   type: object
                 title: Keys
                 type: array

@@ -119,16 +119,18 @@ Each heading is a field of `spec`, except for `status`, which the access broker 
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `trust[].checks` | \[\]string | **Required.** identity and measurements and key-policy and worm and log-integrity and canaries |
+| `trust[].checks` | \[\]string | **Required.** identity and measurements; with aws-nitro also key-policy and worm and log-integrity and canaries |
 | `trust[].maxAge` | string | **Required.** How old an observation can be such as 10m |
-| `trust[].measurements` | \[\]object | **Required.** Accepted releases by their PCR values |
-| `trust[].measurements[].pcrs` | map\[string\]string | **Required.** Values in hexadecimal by register number |
+| `trust[].measurements` | \[\]object | **Required.** Accepted releases by their PCR values or their image |
 | `trust[].measurements[].release` | string | **Required.** Version of the vault that has these values |
+| `trust[].measurements[].image` | string | Digest of the container image as sha256: and 64 hexadecimal digits; needed for kubernetes |
+| `trust[].measurements[].pcrs` | map\[string\]string | Values in hexadecimal by register number; needed for aws-nitro |
 | `trust[].name` | string | **Required.** Name that vaults and executors.trust refer to |
 | `trust[].observers` | object | **Required.** Who must have seen it |
 | `trust[].observers.independent` | integer | **Required.** How many must be of another organization than the vault |
 | `trust[].observers.need` | integer | **Required.** How many observers have to agree |
 | `trust[].minRetention` | string | How long logs are kept in compliance mode such as 8760h |
+| `trust[].platform` | string | aws-nitro unless it is given; kubernetes is weaker since whoever administers the cluster could use the vault's shares. One of `aws-nitro`, `kubernetes`. |
 
 ### vaults
 

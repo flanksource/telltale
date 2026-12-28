@@ -75,7 +75,7 @@ Restore `params`. At MCP role scope, use `result` for a response and `tools` for
 | Field | Meaning |
 | --- | --- |
 | `mcp.url` | Required public HTTPS server address, including its MCP path. |
-| `mcp.credential` | Optional name of the credential in the [access gateway](/access-proxy/gateway)'s `CREDENTIALS`. Omit for a server that needs no credential. |
+| `mcp.credential` | Optional name of the credential in the [access gateway](/access-proxy/gateway): a key of `CREDENTIALS` on Cloudflare, or a [Connection](/access-proxy/gateway-kubernetes#3-add-the-connections) on Kubernetes. Omit for a server that needs no credential. |
 | `mcp.tools` | Required nonempty list of tool names. A literal `"*"` includes future tools too. |
 
 Only `remote-proxy` is accepted. The gateway runs one expression for each `transform` field, so `tools` can be set on the policy or on the role, and not on both. It does not start with a policy that has `transform.request` or `transform.response` above an MCP role: put those on the role. Use the [URL rules](/access-proxy/reference#public-urls) and [MCP transform variables](/access-proxy/rules). To open a server with an `EgressPolicy` and no broker, see the [MCP gateway](/mcp-gateway).

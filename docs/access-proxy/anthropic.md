@@ -59,7 +59,7 @@ Restore `claude-sonnet-*` or supply a single exact model ID. Keep the pattern qu
 
 ## Anthropic fields
 
-- `anthropic.credential` names the API key in the [access gateway](/access-proxy/gateway)'s `CREDENTIALS`. Keep the key value out of the policy.
+- `anthropic.credential` names the API key in the [access gateway](/access-proxy/gateway): a key of `CREDENTIALS` on Cloudflare, or a [Connection](/access-proxy/gateway-kubernetes#3-add-the-connections) on Kubernetes. Keep the key value out of the policy.
 - `anthropic.models` lists one or more model IDs or glob patterns. The example selects names starting with `claude-sonnet-`. Replace the pattern with one exact ID to pin a version.
 
 Both fields are required. Only `remote-proxy` is accepted. The gateway finds the model in the body of a request, so requests that name none are refused, such as lists of models and message batches. So is a request of more than 16 MiB. Validation checks glob syntax locally and does not query the provider's model catalog. For tracing an existing client, see [Record AI calls](/proxies/ai).

@@ -54,7 +54,7 @@ Restore `d1:write` and retain the account ID as a quoted string. Rerun validatio
 
 | Field | Meaning |
 | --- | --- |
-| `cloudflare.credential` | Name of the API token in the [access gateway](/access-proxy/gateway)'s `CREDENTIALS`. |
+| `cloudflare.credential` | Name of the API token in the [access gateway](/access-proxy/gateway): a key of `CREDENTIALS` on Cloudflare, or a [Connection](/access-proxy/gateway-kubernetes#3-add-the-connections) on Kubernetes. |
 | `cloudflare.account` | Account ID of exactly 32 lowercase hexadecimal characters. Quote it to preserve leading zeros. |
 | `cloudflare.permissions` | Nonempty list of colon-separated permissions. Each segment uses lowercase letters, digits or hyphens. |
 

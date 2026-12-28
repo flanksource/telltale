@@ -54,7 +54,7 @@ Restore `auto`. If a person must authorize the job, configure that approval in t
 
 ## OpenAI fields
 
-- `openai.credential` names the API key in the [access gateway](/access-proxy/gateway)'s `CREDENTIALS`.
+- `openai.credential` names the API key in the [access gateway](/access-proxy/gateway): a key of `CREDENTIALS` on Cloudflare, or a [Connection](/access-proxy/gateway-kubernetes#3-add-the-connections) on Kubernetes.
 - `openai.models` requires at least one model ID or glob. Use an exact name for a single model, `"text-embedding-*"` for a family or `"*"` for all matching names.
 
 Both fields are required. Only `remote-proxy` is accepted. The gateway finds the model in the body of a request, so requests that name none are refused, such as lists of models and file uploads.

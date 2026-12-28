@@ -69,7 +69,7 @@ Restore `GET` in uppercase. Keep `PATCH` out of the list to preserve read-only a
 | Field | Meaning |
 | --- | --- |
 | `http.url` | Base address following the [public URL rules](/access-proxy/reference#public-urls). |
-| `http.credential` | Name of the credential in the [access gateway](/access-proxy/gateway)'s `CREDENTIALS`. |
+| `http.credential` | Name of the credential in the [access gateway](/access-proxy/gateway): a key of `CREDENTIALS` on Cloudflare, or a [Connection](/access-proxy/gateway-kubernetes#3-add-the-connections) on Kubernetes. |
 | `http.methods` | One or more of `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH` and `DELETE`. |
 | `http.paths` | Nonempty list of patterns starting with `/`. Use `*` within a path segment and `**` for multiple segments. |
 

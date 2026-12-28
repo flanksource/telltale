@@ -4,7 +4,7 @@ description: Run a Telltale server in a cluster, as a private one that you reach
 
 # Run on Kubernetes
 
-This guide runs `telltale serve` in a cluster with plain manifests. There is no Helm chart. The result is a hub for the agents of your applications, and a receiver for their OpenTelemetry traces.
+This guide runs `telltale serve` in a cluster with plain manifests. The [Helm chart](/server/helm) does the same, and can also run an access broker or the ledger of a vault, and [set them up from the browser](/server/helm#set-up-from-the-browser). The result is a hub for the agents of your applications, and a receiver for their OpenTelemetry traces.
 
 You may not need it. To record or inspect a Java application in a pod, `telltale jvm deploy` [reaches it from your own computer](/jvm-diagnostics-port#deployers). And the image has no shell and no `ps`, so a server in a pod can't record commands or show processes, neither its own nor those of the node.
 
@@ -266,6 +266,12 @@ The page can't send a token. Choose one of these:
 - **For a team:** put a proxy in front that signs people in and adds the API token. See [people who use a browser](/server/security#encryption-and-people-who-use-a-browser).
 
 Don't publish port 8080 through an Ingress by itself. Everybody who can reach it needs a token, but the port has no encryption.
+
+## Set up a broker or a vault
+
+With `--setup` among the `args`, the server prints a code, and its page `/setup` takes what an access broker or the ledger of a vault needs. **With the manifest above it makes nothing**, since the pod has no rights in the cluster. It shows the manifests without their secrets, for you to fill in and apply.
+
+To have the server make them, use the [Helm chart](/server/helm#set-up-from-the-browser), which gives it the rights and says who can use them. Leave out `--setup` again when you are done.
 
 ## Upgrade and remove
 

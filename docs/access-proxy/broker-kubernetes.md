@@ -6,6 +6,8 @@ description: Run an access broker on Kubernetes, with the operator and an Access
 
 This guide runs an access broker in a cluster. An operator can make and look after everything that it needs, or you can deploy `telltale access serve` yourself. Read [Run a broker](/access-proxy/broker) first for what a broker is and who should run it.
 
+The [Helm chart](/server/helm#access-broker) installs the operator and a broker together, in place of steps 1, 2 and 4 below.
+
 You need:
 
 - A cluster with `linux/amd64` nodes, which the image `ghcr.io/flanksource/telltale` is built for, and a storage class for a volume of 1 GiB.
@@ -26,7 +28,7 @@ Give the broker a namespace of its own. Whoever can change the resources below, 
 Set `VERSION` to your release:
 
 ```sh
-for name in accessbrokers accesspolicies vaultpolicies; do
+for name in accessbrokers accessgateways accesspolicies vaultpolicies; do
   kubectl apply -f "https://raw.githubusercontent.com/flanksource/telltale/$VERSION/crds/telltale.flanksource.com_$name.yaml"
 done
 ```
@@ -43,7 +45,7 @@ kubectl apply -f operator.yaml
 kubectl rollout status deployment/telltale-access-operator -n telltale-access
 ```
 
-This looks after one namespace. To look after all of them, leave out `--namespace`, and give the operator the same rules in a ClusterRole with a ClusterRoleBinding.
+This looks after the broker in `telltale-access`, and an [access gateway](/access-proxy/gateway-kubernetes) in `ai-gateway`. If you need no gateway, leave out that namespace, its RoleBinding, and the flags `--namespace=ai-gateway`, `--gateway-role` and `--gateway-policies-role`. To look after all namespaces, leave out `--namespace`, and bind the operator's ClusterRole with a ClusterRoleBinding.
 
 ### 3. Store the secrets
 
@@ -75,10 +77,11 @@ Save this as `broker.yaml`, and change it to yours. `address`, `signIn`, `admini
 | `administrators` | Who can [see and end everybody's grants](/access-proxy/broker#see-and-end-what-people-have) |
 | `secretName` | The Secret from step 3 |
 | `issuers` | [Who signs the tokens of workloads](/access-proxy/broker#say-who-signs-for-workloads) |
-| `clusters` | Needed by `kubernetes` roles: where each cluster is, by its name in the policies. Add `ca` in PEM if its certificate isn't a public one |
+| `clusters` | Needed by `kubernetes` roles: which [Connections](#say-where-clusters-are) of this namespace say where a cluster is |
 | `gcpProvider` | Needed by `gcp.serviceAccount` roles: the [provider that trusts the broker](/access-proxy/gcp#trust-the-broker) |
 | `googleGroups` | Needed by policies that name Google groups: [how to look them up](/access-proxy/gcp#look-up-peoples-groups) |
 | `accessGateway` | Needed by roles with `remote-proxy`: the address of the [access gateway](/access-proxy/gateway) |
+| `accessGatewayNamespace` | The namespace of that gateway, if the [operator runs it](/access-proxy/gateway-kubernetes) |
 | `storage` | `size` of the volume, 1Gi by default, and its `className` |
 | `serviceAccount.annotations` | What makes the service account one of a cloud, for a [key in Cloud KMS](#use-a-github-app). It has the name of the resource |
 | `route` | Makes a Gateway and an HTTPRoute |
@@ -97,9 +100,44 @@ curl https://access.example.com/health
 
 `Ready` is `True` once the broker runs. The column `Reason` says why not.
 
+#### Say where clusters are
+
+`clusters` picks `Connection` resources of the type `kubernetes` in the broker's namespace, in the same way as an [access gateway](/access-proxy/gateway-kubernetes#4-describe-the-gateway) picks its own. A role names a cluster by the name of its Connection:
+
+```yaml
+apiVersion: mission-control.flanksource.com/v1
+kind: Connection
+metadata:
+  name: staging
+  namespace: telltale-access
+  labels: {access: clusters}
+spec:
+  kubernetes:
+    certificate:
+      value: |
+        apiVersion: v1
+        kind: Config
+        clusters:
+          - name: staging
+            cluster:
+              server: https://staging.example.com:6443
+              certificate-authority-data: LS0t...
+        contexts:
+          - {name: staging, context: {cluster: staging}}
+        current-context: staging
+```
+
+Only the server and its certificate authority count. The kubeconfig can also come from a ConfigMap. One with a user's credential is refused, and so is one from a Secret: the broker signs its own tokens for the cluster and needs neither.
+
+`Connection` comes with Mission Control. Without it, the [Helm chart](/server/helm) makes the resource type with `connections.installCRD=true`.
+
+:::note
+`clusters` was a map of names to `server` and `ca` in earlier releases. Turn each entry into a Connection as above, before you upgrade the operator.
+:::
+
 ### 5. Add a policy
 
-Apply [policies](/access-policies) into the same namespace. The broker takes up a change at once. An access gateway doesn't: [deploy it again](/access-proxy/gateway#look-after-it) after every change.
+Apply [policies](/access-policies) into the same namespace. The broker takes up a change at once. So does an access gateway on Kubernetes. One on Cloudflare doesn't: [deploy it again](/access-proxy/gateway#look-after-it) after every change.
 
 ```sh
 telltale access policies validate policies.yaml
@@ -138,7 +176,7 @@ The condition on an `AccessPolicy` or `VaultPolicy` comes from the broker: `InUs
 - **It doesn't take over objects that it didn't make.** Choose another name, or remove them.
 - **It runs one replica**, since one process at a time may use the database. The broker is away for some seconds when its settings or image change. There are no fields for its resources or where it runs.
 - **It keeps its objects as they should be.** It undoes changes that you make to them by hand.
-- **It makes no backup**, no DNS name and no certificate, and it runs no access gateway.
+- **It makes no backup**, no DNS name and no certificate.
 
 ## Deploy it yourself
 
@@ -255,7 +293,7 @@ Put something in front of the Service that ends TLS for the address in `SIGN_IN`
 
 - **Run one replica, with the strategy `Recreate`.** Only one process at a time may use the SQLite file.
 - **`/health` is for the startup probe alone.** It needs the sign-in provider, which a broker that runs doesn't need for workloads.
-- **Settings are environment variables.** `ISSUERS`, `CLUSTERS`, `GCP_PROVIDER`, `GOOGLE_GROUPS` and `GATEWAY` have the same contents as [on Cloudflare](/access-proxy/broker-cloudflare#settings). `GITHUB_APPS` is refused here: [use a VaultPolicy](#use-a-github-app).
+- **Settings are environment variables.** `ISSUERS`, `GCP_PROVIDER`, `GOOGLE_GROUPS` and `GATEWAY` have the same contents as [on Cloudflare](/access-proxy/broker-cloudflare#settings). `GITHUB_APPS` is refused here: [use a VaultPolicy](#use-a-github-app). `CLUSTER_CONNECTIONS` has the list from `clusters` above as JSON, and needs the rights of the role `telltale-access-broker-clusters` in the operator's example.
 - **Secrets are files**, one for each key of the mounted Secret. References to 1Password don't work here.
 - Transforms need nothing more. The broker evaluates them itself.
 
@@ -295,7 +333,14 @@ keys:
 - A Google Cloud project with the Cloud KMS API, and the roles `roles/cloudkms.admin` and `roles/cloudkms.signerVerifier` for yourself. The command signs with the key once it is there, to see whether it works.
 - To be signed in with `gcloud auth application-default login`.
 
-See what it would do first. This reads the key from Cloud KMS, if there is one, and changes nothing:
+In a terminal, it asks for what it needs, shows what it would do, and changes nothing until you agree. The policy goes into the file:
+
+```sh
+telltale access github-app create > acme-runners.yaml
+kubectl apply -f acme-runners.yaml
+```
+
+At the end it prints the same command with its flags. In a script, see what it would do first. This reads the key from Cloud KMS, if there is one, and changes nothing:
 
 ```sh
 telltale access github-app create --organization acme --name acme-runners --homepage https://acme.example.com \
@@ -421,7 +466,7 @@ If you need the record, [copy it](#back-it-up) first, to somewhere outside the n
 kubectl delete -f broker.yaml
 ```
 
-Then delete the operator. This deletes the namespace too, and with it the Secret, the policies and the volume:
+Delete the access gateways too, if you have some, and wait until they are gone. Then delete the operator. This deletes the namespaces in the file too, and with them the Secrets, the policies and the volume:
 
 ```sh
 kubectl delete -f operator.yaml

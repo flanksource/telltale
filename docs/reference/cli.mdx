@@ -129,6 +129,25 @@ telltale access exec inspect-orders inventory-cli -- ./compare.sh
 | --- | --- | --- |
 | `--variable` | list | Variable for the credential of a role that has no name of its own, such as an oidc one: NAME for the only role, or role=NAME (repeatable) |
 
+### telltale access gateway
+
+Open the roles whose secret must not reach whoever has them.
+
+#### telltale access gateway serve
+
+Runs an access gateway, as the operator does for each AccessGateway resource. It opens the roles with the access remote-proxy of the broker's AccessPolicy resources, with the credentials of the Connection resources in its own namespace. A role that it cannot serve is left out, and the status of the AccessGateway says why.
+
+These are environment variables: GATEWAY and BROKER are the addresses of both, POLICIES\_NAMESPACE is where the policies are, NAMESPACE and NAME are those of the AccessGateway, and CONNECTIONS and POLICIES are lists of selectors in JSON. POLICIES can be left out for all of them. CONNECTION\_PLUGINS\_DIR is the only place that plugins are run from.
+
+```text
+telltale access gateway serve [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--grace` | duration | How long streams may go on once the gateway has to stop; its pod needs 10 seconds more than this and its preStop hook. Default `9m45s`. |
+| `--listen` | string | Address to listen on, behind something that ends TLS. Default `:8080`. |
+
 ### telltale access github-actions
 
 Give the later steps of a GitHub Actions job the credentials of roles, as masked environment variables. The job signs in with the token that GitHub signs for it, which needs the permission `id-token: write`.
@@ -161,7 +180,9 @@ GitHub Apps whose tokens an access broker gives out.
 
 Makes a GitHub App in your organization, and puts its key into an HSM of Google Cloud KMS. The key is never on a disk, and cannot be read from there again.
 
-You confirm the App and choose its repositories in your browser. It ends with the VaultPolicy for the App. Without --apply, it only shows what it would do.
+In a terminal, it asks for what you leave out, shows what it would do, and asks whether to do it. Elsewhere it needs the flags, and only does it with --apply.
+
+You confirm the App and choose its repositories in your browser. It ends with the VaultPolicy for the App.
 
 ```text
 telltale access github-app create [flags]
@@ -170,6 +191,7 @@ telltale access github-app create [flags]
 **Examples:**
 
 ```sh
+telltale access github-app create
 telltale access github-app create --organization acme --name acme-runners --homepage https://acme.example.com \
   --repository storefront --permission administration=write --permission metadata=read \
   --key-ring projects/acme-prod/locations/europe-west1/keyRings/telltale-access --apply
@@ -240,6 +262,7 @@ telltale access oauth-client create github [flags]
 | `--secret-key` | string | Key in the Secret. Default `GITHUB_CLIENT_SECRET`. |
 | `--secret-name` | string | Name of a new Secret |
 | `--secret-namespace` | string | Namespace of a new Secret |
+| `--yes` | bool | Make it without asking in a terminal. Elsewhere nothing is asked |
 
 #### telltale access oauth-client create google
 
@@ -258,6 +281,7 @@ telltale access oauth-client create google [flags]
 | `--secret-key` | string | Key in the Secret. Default `GOOGLE_CLIENT_SECRET`. |
 | `--secret-name` | string | Name of a new Secret |
 | `--secret-namespace` | string | Namespace of a new Secret |
+| `--yes` | bool | Make it without asking in a terminal. Elsewhere nothing is asked |
 
 ### telltale access operator
 
@@ -265,15 +289,22 @@ Runs on Kubernetes, and makes what each AccessBroker needs: a Deployment of tell
 
 The volume stays when the resource is removed, because the record of the grants is on it.
 
+With --gateway-role and --gateway-policies-role it also makes what each AccessGateway needs: a Deployment of telltale access gateway serve, its service account, Service and disruption budget, a Gateway and HTTPRoute if it has a route, and a RoleBinding to each of the two ClusterRoles. A gateway only runs while its AccessBroker names its address in accessGateway and its namespace in accessGatewayNamespace, and while no broker is in its own namespace, whose Secrets it could read. Otherwise it loses its rights and its pods.
+
+An AccessBroker with clusters needs --broker-clusters-role, a ClusterRole to read Connections. The operator only binds these ClusterRoles, and needs none of their rights itself.
+
 ```text
 telltale access operator [flags]
 ```
 
 | Flag | Type | Description |
 | --- | --- | --- |
+| `--broker-clusters-role` | string | ClusterRole that a broker with clusters gets in its namespace (default refuses such a broker) |
+| `--gateway-policies-role` | string | ClusterRole that an access gateway gets in the namespace of its broker |
+| `--gateway-role` | string | ClusterRole that an access gateway gets in its own namespace (default leaves AccessGateway resources alone) |
 | `--health` | string | Address of /healthz and /readyz. Default `:8081`. |
-| `--image` | string | **Required.** Image that the brokers run, which should be the operator's own |
-| `--namespace` | string | Only look after this namespace (default all) |
+| `--image` | string | **Required.** Image that the brokers and gateways run, which should be the operator's own |
+| `--namespace` | list | Only look after this namespace; can be given several times (default all) |
 
 ### telltale access policies
 
@@ -353,7 +384,7 @@ telltale access revoke --person ada@example.com
 
 Runs the access broker, with the AccessPolicy and VaultPolicy resources of its namespace. A policy that does not hold grants nothing, and its status says why.
 
-SIGN\_IN, ADMINISTRATORS, ISSUERS, CLUSTERS, GCP\_PROVIDER, GATEWAY and GOOGLE\_GROUPS are environment variables, with the contents that they have for the Worker. SIGNING\_KEY, and the client secret that SIGN\_IN names, are files in --secrets.
+SIGN\_IN, ADMINISTRATORS, ISSUERS, GCP\_PROVIDER, GATEWAY and GOOGLE\_GROUPS are environment variables, with the contents that they have for the Worker. CLUSTER\_CONNECTIONS is a list of selectors in JSON, for the Connection resources of type kubernetes that policies can name as a cluster. SIGNING\_KEY, and the client secret that SIGN\_IN names, are files in --secrets.
 
 ```text
 telltale access serve [flags]
@@ -384,6 +415,7 @@ telltale access signing-key create [flags]
 | `--secret-key` | string | Key in the Secret. Default `SIGNING_KEY`. |
 | `--secret-name` | string | Name of a new Secret |
 | `--secret-namespace` | string | Namespace of a new Secret |
+| `--yes` | bool | Make it without asking in a terminal. Elsewhere nothing is asked |
 
 ### telltale access status
 
@@ -2102,9 +2134,25 @@ telltale serve [flags]
 | `--recording-max-size` | size | Remove the oldest finished recordings beyond this total size. Default `21474836480`. |
 | `--rules` | string | Continuously observe resource rules from this YAML file |
 | `--self-trace` | bool | Trace HTTP requests to the local OTLP receiver (enables --otlp) |
+| `--setup` | bool | Set up an access broker or a vault's ledger from the web page, with a code that is printed once. It shows the objects for you to apply |
+| `--setup-address` | string | Address on this machine of telltale serve setup, which can make them, such as `http://127.0.0.1:8082` |
+| `--setup-release` | string | Name that the chart's objects begin with, for --setup. Default `telltale`. |
 | `--socket` | string | Serve only the recording API on a private Unix socket |
 | `--ui-port` | int | Vite port in development (0 selects a free port) |
 | `--web-dir` | string | Frontend source directory for --dev. Default `webapp`. |
+
+### telltale serve setup
+
+The Helm chart runs this in a container of its own, which alone has rights in the cluster. telltale serve --setup-address passes on what the web page sends.
+
+```text
+telltale serve setup [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--listen` | string | Address of this machine to listen on. Default `127.0.0.1:8082`. |
+| `--release` | string | Name that the chart's objects begin with. Default `telltale`. |
 
 ## telltale storage
 
@@ -2387,7 +2435,9 @@ Run a vault in an AWS account.
 
 #### telltale vault aws init
 
-Shows what a vault needs in the AWS account that you are signed in to, and makes it with --apply: its key, its roles, a trail in a bucket that nobody can empty, a canary and a probe. Give it every policy that names the vault.
+Shows what a vault needs in the AWS account that you are signed in to, and makes it once you agree: its key, its roles, a trail in a bucket that nobody can empty, a canary and a probe. Give it every policy that names the vault.
+
+In a terminal, it asks for what you leave out, and at the end for the ID of the account. Elsewhere it needs the flags, and only makes it with --apply.
 
 It ends with the vault's member.yaml. Add the vault's signKey and url to it, and then use "telltale vault enrol".
 
@@ -2410,7 +2460,9 @@ Prepare an Azure subscription for a vault.
 
 #### telltale vault azure init
 
-Shows what a vault will need in an Azure subscription, and makes it with --apply: a key that only a machine with the right measurements gets, identities, logs that nobody can delete, a canary and a probe.
+Shows what a vault will need in an Azure subscription, and makes it once you agree: a key that only a machine with the right measurements gets, identities, logs that nobody can delete, a canary and a probe.
+
+In a terminal, it asks for what you leave out, and at the end whether to make it. Elsewhere it needs the flags, and only makes it with --apply.
 
 A vault can't run in Azure yet, and nothing here can be enrolled. This only prepares the subscription.
 
@@ -2442,28 +2494,129 @@ telltale vault clear <trip> [flags]
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--reason` | string | What was found |
+| `--share` | bool | Leave the draft at your hub for the others to sign, and record it if yours is enough |
+
+### telltale vault drafts
+
+List the drafts at your hub that your organization has to sign.
+
+```text
+telltale vault drafts [flags]
+```
 
 ### telltale vault enrol
 
-Draft a member for the administrators to sign.
+Drafts a member for the administrators to sign. In a terminal without a file, it asks for what the member has. A device joins with telltale vault invite.
 
 ```text
 telltale vault enrol <member.yaml> [flags]
 ```
 
-### telltale vault init
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--share` | bool | Leave the draft at your hub for the others to sign, and record it if yours is enough |
 
-Begin an organization's ledger, and print what others add to their network.
+### telltale vault hub
+
+Use a hub, which introduces devices, passes drafts on and tells people what waits.
+
+#### telltale vault hub connect
+
+The hub's operator has to add your organization first, by the digest that telltale vault hub well-known prints. Your administrators then enrol the hub as a member that can read, and nothing else. telltale vault suspend \<organization\>/hub ends that.
 
 ```text
-telltale vault init <genesis.yaml> [flags]
+telltale vault hub connect <url> [flags]
+```
+
+#### telltale vault hub watch
+
+Have a device told what waits for you as an administrator, or none.
+
+```text
+telltale vault hub watch [organization/device] [flags]
+```
+
+#### telltale vault hub webhook
+
+Have an address told what happens, such as a chat channel's, or none.
+
+```text
+telltale vault hub webhook [url] [flags]
+```
+
+#### telltale vault hub well-known
+
+Print what your domain has to serve at /.well-known/telltale-vault.
+
+```text
+telltale vault hub well-known [flags]
+```
+
+### telltale vault init
+
+Begins an organization's ledger.
+
+Without a file, it asks for what it needs in the terminal, makes your keys, and writes network.yaml and your settings next to the file of --identity. Nothing is written until you agree at the end. Set ACCESSIBLE=1 for plain questions, such as for a screen reader. A very narrow terminal gets them too.
+
+With genesis.yaml, it asks nothing and prints what others add to their network.
+
+```text
+telltale vault init [genesis.yaml] [flags]
+```
+
+**Examples:**
+
+```sh
+telltale vault init
+telltale vault init genesis.yaml --environment production --url https://ledger.example.com
 ```
 
 | Flag | Type | Description |
 | --- | --- | --- |
+| `--enclave` | string | Path of telltale-enclave, to offer keys in this Mac's Secure Enclave (default the one in PATH) |
 | `--environment` | string | test or production, for good. Default `test`. |
-| `--seed` | string | File with the seed of the ledger's key, made if it is not there. Default `ledger.seed`. |
+| `--seed` | string | File with the seed of the ledger's key, made if it is not there. Without genesis.yaml, it is next to the file of --identity. Default `ledger.seed`. |
 | `--url` | string | Address of the ledger |
+
+### telltale vault invite
+
+Prints three words, and a link for a QR code, and waits for the device. Say the words to that person only: whoever has them can join in their place. That is why it asks you at the end whether their device joined.
+
+```text
+telltale vault invite <device> [flags]
+```
+
+**Examples:**
+
+```sh
+telltale vault invite alice-iphone --person alice
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--person` | string | **Required.** Whose device it is. All of a person's devices count as one |
+
+### telltale vault join
+
+Finds the vault at `https://<domain>/.well-known/telltale-vault`, or by the link that telltale vault invite printed. Makes this device's keys, writes its settings next to the file of --identity, and waits until enough administrators signed.
+
+If you stop it while it waits, run it again without arguments.
+
+```text
+telltale vault join [domain|link] [word word word] [flags]
+```
+
+**Examples:**
+
+```sh
+telltale vault join acme.com harbor violin copper
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--attest` | string | Program that has Apple vouch for the keys: it gets a hash in base64 on stdin, and prints platform, appId and attestation as JSON |
+| `--enclave` | string | Path of telltale-enclave, to keep the keys in this Mac's Secure Enclave |
+| `--every` | duration | How often to ask whether it is enrolled. Default `3s`. |
 
 ### telltale vault keys
 
@@ -2486,6 +2639,34 @@ Check every ledger, and show open requests, tripped canaries and what was ignore
 telltale vault log [flags]
 ```
 
+### telltale vault network
+
+Change which organizations and apps your vault network has.
+
+#### telltale vault network add
+
+Add an organization only if you got the file from it directly: it says whose ledger you believe from now on.
+
+Without a hub, it changes your own network.yaml, and everybody has to do the same. With one, it drafts the change for your administrators to sign, and then everybody gets it with telltale vault network update.
+
+Do this before you enrol anybody: a new organization cannot read who was enrolled before it came, until they are enrolled again.
+
+```text
+telltale vault network add [network.yaml] [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--app` | list | ID of an app that devices may use, as team and bundle ID |
+
+#### telltale vault network update
+
+Take the network that your administrators changed, from your hub.
+
+```text
+telltale vault network update [flags]
+```
+
 ### telltale vault policy
 
 Check a vault policy, and draft it for every organization to sign.
@@ -2497,6 +2678,10 @@ Draft a policy with its members as they are now.
 ```text
 telltale vault policy apply <policy.yaml> [flags]
 ```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--share` | bool | Leave the draft at your hub for the others to sign, and record it if yours is enough |
 
 #### telltale vault policy crd
 
@@ -2516,18 +2701,22 @@ telltale vault policy validate <policy.yaml> [flags]
 
 ### telltale vault put
 
-Split a secret from stdin between the holders of its policy, and draft that for the administrators to sign.
+Splits a secret between the holders of its policy, and drafts that for the administrators to sign. The secret comes from stdin. In a terminal, you type it without it being shown, or name a file that has it.
 
 ```text
 telltale vault put <secret> [flags]
 ```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--share` | bool | Leave the draft at your hub for the others to sign, and record it if yours is enough |
 
 ### telltale vault record
 
 Record a draft that enough administrators signed.
 
 ```text
-telltale vault record <draft.json> [flags]
+telltale vault record <draft.json|ID> [flags]
 ```
 
 ### telltale vault refuse
@@ -2575,10 +2764,10 @@ telltale vault show <request> [flags]
 
 ### telltale vault sign
 
-Add your signature to a draft, after showing what it says.
+Shows a draft, and adds your signature. A file is printed again with it. The ID of one that waits at your hub, or the start of it, leaves the signature there, and records the draft if it was the last one needed.
 
 ```text
-telltale vault sign <draft.json> [flags]
+telltale vault sign <draft.json|ID> [flags]
 ```
 
 ### telltale vault suspend

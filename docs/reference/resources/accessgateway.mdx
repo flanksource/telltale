@@ -1,0 +1,131 @@
+---
+description: Every field of the AccessGateway resource, which runs an access gateway on Kubernetes.
+---
+
+# AccessGateway
+
+An `AccessGateway` describes one access gateway on Kubernetes, which opens the roles with the access `remote-proxy` of one [AccessBroker](/reference/resources/accessbroker). `telltale access operator` makes what the gateway needs from it: a Deployment, a service account, its rights and a Service, and also a Gateway and an HTTPRoute if you want them. The gateway takes its credentials from the `Connection` resources of its own namespace.
+
+To set one up, see [Run the access gateway on Kubernetes](/access-proxy/gateway-kubernetes).
+
+## Example
+
+This has the required fields only. The gateway can't be in the namespace of a broker, and the broker has to name its address and namespace.
+
+```yaml
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessGateway
+metadata:
+  name: ai
+  namespace: ai-gateway
+spec:
+  address: https://ai.example.com
+  brokerRef:
+    name: telltale-access
+    namespace: telltale-access
+  connections:
+    - matchLabels: {gateway: ai}
+  kubernetes: {}
+```
+
+## Fields
+
+Each heading is a field of `spec`, except for `status`. The operator writes the conditions there, and the gateway writes `serving`.
+
+<div data-generated="hack/docs-catalog" />
+
+### address
+
+**Required.** `string`. The https address that people and workloads reach the gateway at; the broker has it as accessGateway and the namespace of the gateway as accessGatewayNamespace.
+
+### brokerRef
+
+**Required.** `object`. The AccessBroker whose policies and passes count.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `brokerRef.name` | string | **Required.** The name of the AccessBroker |
+| `brokerRef.namespace` | string | **Required.** The namespace of the AccessBroker; never that of the gateway which could read the Secrets of the broker there |
+
+### connections
+
+**Required.** `[]object`. Which Connections of this namespace or of a plugin give the upstreams their credentials.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `connections[].all` | boolean | Explicitly pick every resource of the namespace |
+| `connections[].matchExpressions` | \[\]object | Conditions on labels as in a Kubernetes label selector |
+| `connections[].matchExpressions[].key` | string | **Required.** Name of the label |
+| `connections[].matchExpressions[].operator` | string | **Required.** In or NotIn or Exists or DoesNotExist |
+| `connections[].matchExpressions[].values` | \[\]string | What In and NotIn compare the label with; the others take none |
+| `connections[].matchLabels` | map\[string\]string | Labels that the resource has to have |
+| `connections[].names` | \[\]string | Names of which the resource has to have one (exact or glob) |
+| `connections[].refs` | \[\]string | Connections of plugins such as connection://acme/billing; nothing else can be said beside them |
+| `connections[].types` | \[\]string | Types of connection such as anthropic or http; it has to have one of them |
+
+### kubernetes
+
+`object`. Runs the gateway as pods in this namespace.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `kubernetes.replicas` | integer | Defaults to 2 |
+| `kubernetes.route` | object | Makes a Gateway and an HTTPRoute for the address; without it something else has to end TLS |
+| `kubernetes.route.gatewayClassName` | string | **Required.** The GatewayClass that the Gateway is made with |
+| `kubernetes.route.annotations` | map\[string\]string | For the Gateway such as cert-manager.io/cluster-issuer |
+| `kubernetes.serviceAccount` | object | Who the gateway is for the cluster and for clouds |
+| `kubernetes.serviceAccount.annotations` | map\[string\]string | Such as those that make it an account of a cloud |
+
+### policies
+
+`[]object`. Which AccessPolicies of the broker to serve; left out means all.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `policies[].all` | boolean | Explicitly pick every resource of the namespace |
+| `policies[].matchExpressions` | \[\]object | Conditions on labels as in a Kubernetes label selector |
+| `policies[].matchExpressions[].key` | string | **Required.** Name of the label |
+| `policies[].matchExpressions[].operator` | string | **Required.** In or NotIn or Exists or DoesNotExist |
+| `policies[].matchExpressions[].values` | \[\]string | What In and NotIn compare the label with; the others take none |
+| `policies[].matchLabels` | map\[string\]string | Labels that the resource has to have |
+| `policies[].names` | \[\]string | Names of which the resource has to have one (exact or glob) |
+
+### vault
+
+`object`. The offline hub of a Telltale vault that Connections can take a secret from.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `vault.hub` | string | **Required.** The address of the offline hub: https with a role or http on a tailnet |
+| `vault.caConfigMap` | object | A ConfigMap of this namespace with further certificate authorities for the hub and the broker |
+| `vault.caConfigMap.key` | string | **Required.** The key with the certificates in PEM |
+| `vault.caConfigMap.name` | string | **Required.** The name of the ConfigMap |
+| `vault.role` | string | The role of the broker whose token the hub accepts |
+| `vault.tokens` | map\[string\]object | Connections that are a token which the hub makes with a secret |
+| `vault.tokens.<name>.secret` | string | **Required.** The name of the secret in the hub |
+| `vault.tokens.<name>.input` | object | What the token is for such as a repository |
+
+### status
+
+`object`. Whether the resource is in use, and otherwise why not.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `status.conditions` | \[\]object | One condition, of type Ready |
+| `status.conditions[].lastTransitionTime` | string | **Required.** When status last changed |
+| `status.conditions[].message` | string | **Required.** Why, in full |
+| `status.conditions[].reason` | string | **Required.** Why, in one word |
+| `status.conditions[].status` | string | **Required.** True if it is |
+| `status.conditions[].type` | string | **Required.** Always Ready |
+| `status.conditions[].observedGeneration` | integer | The metadata.generation that this is about |
+| `status.serving` | object | What the gateway serves, as its pods say |
+| `status.serving.connections` | \[\]object | The Connections that spec.connections picks |
+| `status.serving.connections[].name` | string | **Required.** The name of the Connection |
+| `status.serving.connections[].source` | string | **Required.** Where its credential comes from: none or secret or configMap or oidc or connection or plugin |
+| `status.serving.connections[].type` | string | **Required.** Its type such as anthropic |
+| `status.serving.observedGeneration` | integer | The metadata.generation that this is about |
+| `status.serving.roles` | \[\]object | The roles that the policies give to this gateway |
+| `status.serving.roles[].name` | string | **Required.** The name of the role |
+| `status.serving.roles[].policy` | string | **Required.** The AccessPolicy that has it |
+| `status.serving.roles[].ready` | boolean | **Required.** Whether the gateway serves it |
+| `status.serving.roles[].reason` | string | Otherwise why not |

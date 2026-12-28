@@ -65,7 +65,7 @@ Restore the two explicit namespace names. Use a separate role if another namespa
 
 ## Trust the broker
 
-Tell the broker where the cluster is, by its name in your policies: in `CLUSTERS` ([Cloudflare](/access-proxy/broker-cloudflare#settings)) or `clusters` ([Kubernetes](/access-proxy/broker-kubernetes#use-the-operator)). The broker itself never connects to the cluster. The cluster's API server has to reach the broker's address, to read its keys.
+Tell the broker where the cluster is, by its name in your policies: in `CLUSTERS` ([Cloudflare](/access-proxy/broker-cloudflare#settings)) or with a Connection that `clusters` picks ([Kubernetes](/access-proxy/broker-kubernetes#say-where-clusters-are)). The broker itself never connects to the cluster. The cluster's API server has to reach the broker's address, to read its keys.
 
 Add the broker to the API server's [authentication configuration](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#using-authentication-configuration) as a JWT issuer. The audience is `telltale:` and the name that the cluster has in your policies, so that a token for one cluster opens no other. This needs Kubernetes 1.34 or later:
 

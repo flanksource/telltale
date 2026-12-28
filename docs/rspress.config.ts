@@ -94,6 +94,8 @@ export default defineConfig({
             { text: 'Run a broker on Cloudflare', link: '/access-proxy/broker-cloudflare' },
             { text: 'Run a broker on Kubernetes', link: '/access-proxy/broker-kubernetes' },
             { text: 'Run the access gateway', link: '/access-proxy/gateway' },
+            { text: 'Run the access gateway on Kubernetes', link: '/access-proxy/gateway-kubernetes' },
+            { text: 'Exchange a workload\'s token', link: '/access-proxy/exchange' },
             { text: 'Review a policy', link: '/access-policies' },
             { text: 'Approval and delivery modes', link: '/access-proxy/modes' },
             { text: 'AccessPolicy and CLI reference', link: '/access-proxy/reference' },
@@ -121,6 +123,7 @@ export default defineConfig({
             { text: 'Concepts', link: '/vault/concepts' },
             { text: 'Share secrets between organizations', link: '/vault' },
             { text: 'Approve on a Mac or iPhone', link: '/vault/apps' },
+            { text: 'Use a hub\'s secrets as connections', link: '/vault/connections' },
             { text: 'Policy and CLI reference', link: '/vault/reference' },
           ],
         },
@@ -129,6 +132,7 @@ export default defineConfig({
           items: [
             { text: 'Run Telltale as a service', link: '/server/' },
             { text: 'Run on Kubernetes', link: '/server/kubernetes' },
+            { text: 'Install with Helm', link: '/server/helm' },
             { text: 'Secure a server', link: '/server/security' },
             { text: 'Storage and retention', link: '/server/storage' },
           ],
@@ -166,6 +170,7 @@ export default defineConfig({
               text: 'Resources',
               items: [
                 { text: 'AccessBroker', link: '/reference/resources/accessbroker' },
+                { text: 'AccessGateway', link: '/reference/resources/accessgateway' },
                 { text: 'AccessPolicy', link: '/reference/resources/accesspolicy' },
                 { text: 'Deployer', link: '/reference/resources/deployer' },
                 { text: 'EgressPolicy', link: '/reference/resources/egresspolicy' },

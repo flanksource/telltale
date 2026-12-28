@@ -11,9 +11,10 @@ Telltale is one program, `telltale`, with its server and web workspace inside. T
 | macOS or Linux, on amd64 or arm64 | [A release](#install-a-release) |
 | Go | [`go install`](#install-with-go) |
 | A container platform on Linux amd64 | [The container image](#use-the-container-image) |
+| Kubernetes | [The Helm chart](/server/helm) |
 | Another commit than a release | [The source](#build-from-source) |
 
-There is no Homebrew formula, system package, Helm chart, or Windows build.
+There is no Homebrew formula, system package, or Windows build.
 
 :::info
 Telltale is under the [Business Source License 1.1](https://github.com/flanksource/telltale/blob/main/LICENSE). Production use needs a commercial license from Flanksource. The software development kits (SDKs) in `sdk/` are under Apache 2.0.
