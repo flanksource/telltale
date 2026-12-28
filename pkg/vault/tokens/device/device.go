@@ -11,8 +11,8 @@ import (
 )
 
 // Make makes a key for a file, and never writes over another.
-func Make(helper enclave.Helper, path string, access enclave.Access) error {
-	return enclave.Save(path, func() (*enclave.Key, error) { return enclave.CreateSigning(helper, access) })
+func Make(path string, access enclave.Access) error {
+	return enclave.Save(path, func() (*enclave.Key, error) { return enclave.CreateSigning(access) })
 }
 
 // Open is a key that Make made. Reason is for whoever is asked for a finger.

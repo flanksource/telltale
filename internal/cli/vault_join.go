@@ -34,8 +34,8 @@ type joining struct {
 }
 
 type joinOptions struct {
-	enclave, attest string
-	every           time.Duration
+	in, attest string
+	every      time.Duration
 }
 
 func (v *vaultCommands) join() *cobra.Command {
@@ -65,7 +65,7 @@ If you stop it while it waits, run it again without arguments.`,
 			}
 			return v.awaitEnrolment(cmd, waiting, o.every)
 		}}
-	cmd.Flags().StringVar(&o.enclave, "enclave", "", "Path of telltale-enclave, to keep the keys in this Mac's Secure Enclave")
+	inFlag(cmd, &o.in)
 	cmd.Flags().StringVar(&o.attest, "attest", "", "Program that has Apple vouch for the keys: it gets a hash in base64 on stdin, and prints platform, appId and attestation as JSON")
 	cmd.Flags().DurationVar(&o.every, "every", 3*time.Second, "How often to ask whether it is enrolled")
 	return asking(cmd, func(q *questions, cmd *cobra.Command, args []string) ([]string, error) {
@@ -98,13 +98,17 @@ func (v *vaultCommands) meet(cmd *cobra.Command, args []string, o joinOptions) e
 	if err := v.canJoin(o); err != nil {
 		return err
 	}
+	in, err := readPlace(o.in)
+	if err != nil {
+		return err
+	}
 	place, words, err := findVault(cmd.Context(), args)
 	if err != nil {
 		return err
 	}
 	var waiting joining
 	invitation, err := remote.Join(cmd.Context(), hubClient, place, words, func(ctx context.Context, i join.Invitation) (*vault.Member, error) {
-		made, err := service.NewKeys{Directory: v.beside("keys"), Enclave: o.enclave, TouchID: true}.Make()
+		made, err := service.NewKeys{In: in, Directory: v.beside("keys"), TouchID: true}.Make()
 		if err != nil {
 			return nil, err
 		}
@@ -113,12 +117,7 @@ func (v *vaultCommands) meet(cmd *cobra.Command, args []string, o joinOptions) e
 			return nil, err
 		}
 		waiting = joining{Place: place, Member: m}
-		person := service.Person{Identity: service.Identity{Name: m.ID(), Member: v.beside("member.json"), Network: v.beside("network.yaml"), Directory: v.beside("ledgers")}, Hub: place.Hub}
-		if o.enclave != "" {
-			person.Enclave = made.Files[0]
-		} else {
-			person.Key, person.Share = made.Files[0], made.Files[1]
-		}
+		person := service.Person{Identity: service.Identity{Name: m.ID(), Key: made.Key, Member: v.beside("member.json"), Network: v.beside("network.yaml"), Directory: v.beside("ledgers")}, Hub: place.Hub}
 		return &m, v.writeJoining(person, i.Network, waiting)
 	})
 	if err != nil {

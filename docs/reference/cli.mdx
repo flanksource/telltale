@@ -3696,8 +3696,8 @@ telltale vault init genesis.yaml --environment production --seed ledger.seed --u
 
 | Flag | Type | Description |
 | --- | --- | --- |
-| `--enclave` | string | Path of telltale-enclave, to offer keys in this Mac's Secure Enclave (default the one in PATH) |
 | `--environment` | string | test or production, for good. Default `test`. |
+| `--in` | string | Where your keys are kept: enclave, for this Mac's Secure Enclave with Touch ID, or keychain. A terminal asks |
 | `--seed` | string | File with the seed of the ledger's key, made if it is not there. Without genesis.yaml, it is next to the file of --identity. Default `ledger.seed`. |
 | `--url` | string | Address of the ledger |
 
@@ -3743,30 +3743,41 @@ telltale vault join
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--attest` | string | Program that has Apple vouch for the keys: it gets a hash in base64 on stdin, and prints platform, appId and attestation as JSON |
-| `--enclave` | string | Path of telltale-enclave, to keep the keys in this Mac's Secure Enclave |
 | `--every` | duration | How often to ask whether it is enrolled. Default `3s`. |
+| `--in` | string | Where your keys are kept: enclave, for this Mac's Secure Enclave with Touch ID, or keychain. A terminal asks |
 
 ### telltale vault keys
 
-Make keys to sign and to open shares with, and print their public halves.
+Makes your keys in this Mac's Secure Enclave or in the keychain of your computer, and never in files. In a terminal, it asks which. It prints the public halves, which others need, and the key setting for the file of --identity.
+
+The directory is keys, next to the file of --identity, unless you give another. A key in the Secure Enclave has a file there, which is of no use on another Mac. A key in the keychain has the directory's path as its name.
+
+With --from, it moves keys that an earlier version made as files. It leaves the files: delete them once the keychain has the keys.
 
 ```text
-telltale vault keys <directory> [flags]
+telltale vault keys [directory] [flags]
 ```
 
 **Examples:**
 
 ```sh
-# In files
-telltale vault keys ~/.config/telltale/keys
+# Asks where to keep them
+telltale vault keys
 
 # In this Mac's Secure Enclave, with a finger for each use
-telltale vault keys ~/.config/telltale/keys --enclave /usr/local/bin/telltale-enclave
+telltale vault keys --in enclave
+
+# In the keychain of a computer without one
+telltale vault keys --in keychain
+
+# Move keys that an earlier version made as files
+telltale vault keys --in keychain --from ~/.config/telltale/keys
 ```
 
 | Flag | Type | Description |
 | --- | --- | --- |
-| `--enclave` | string | Path of telltale-enclave, to keep the keys in this Mac's Secure Enclave |
+| `--from` | string | Directory with sign.pem and share.pem, to move those keys into the keychain |
+| `--in` | string | Where your keys are kept: enclave, for this Mac's Secure Enclave with Touch ID, or keychain. A terminal asks |
 | `--touch-id` | bool | Ask for a finger each time that a key in the Secure Enclave is used. Default `true`. |
 
 ### telltale vault log

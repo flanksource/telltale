@@ -111,17 +111,15 @@ func newSecretsCommand() *cobra.Command {
 
 // newKeyCommand makes the keys that a Mac's Secure Enclave has.
 func newKeyCommand() *cobra.Command {
-	var helper string
 	root := &cobra.Command{Use: "key", Short: "Make a key in the Secure Enclave of this Mac"}
-	root.PersistentFlags().StringVar(&helper, "helper", "telltale-enclave", "Path of telltale-enclave, from clients/apple")
 	root.AddCommand(
 		&cobra.Command{Use: "hub <file>", Short: "Make the key that protects the secrets of a hub on this Mac", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-			return (&device.Place{File: args[0]}).Make(enclave.Helper(helper))
+			return (&device.Place{File: args[0]}).Make()
 		}},
 		&cobra.Command{Use: "administrator <file>", Short: "Make your key for a recovery, and print its public half for the hub's settings", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 			var made *enclave.Key
 			if err := enclave.Save(args[0], func() (_ *enclave.Key, err error) {
-				made, err = enclave.CreateExchange(enclave.Helper(helper), enclave.Person)
+				made, err = enclave.CreateExchange(enclave.Person)
 				return made, err
 			}); err != nil {
 				return err

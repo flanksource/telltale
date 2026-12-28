@@ -165,13 +165,14 @@ func checkLedgerAddress(address string, environment ledger.Environment) error {
 }
 
 // identities are the settings of each administrator, for the folder with network.yaml.
+// Only they know where their key is.
 func (p *plan) identities(genesis *vault.Genesis) error {
 	for _, admin := range genesis.Admins {
-		text, err := yaml.Marshal(service.Person{Identity: service.Identity{Name: genesis.Organization + "/" + admin.Name, Key: "keys/sign.pem", Network: "network.yaml", Directory: "ledgers"}})
+		text, err := yaml.Marshal(service.Person{Identity: service.Identity{Name: genesis.Organization + "/" + admin.Name, Network: "network.yaml", Directory: "ledgers"}})
 		if err != nil {
 			return err
 		}
-		p.result.Files = append(p.result.Files, File{Name: "vault-identity-" + admin.Name + ".yaml", Text: string(text)})
+		p.result.Files = append(p.result.Files, File{Name: "vault-identity-" + admin.Name + ".yaml", Text: "# Add the key setting that telltale vault keys printed on your computer.\n" + string(text)})
 	}
 	return nil
 }

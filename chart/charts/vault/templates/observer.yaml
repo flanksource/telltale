@@ -1,7 +1,7 @@
 {{- if .Values.observer.enabled }}
 {{- $settings := dict
   "name" (required "vault.observer.name is required, as organization/name" .Values.observer.name)
-  "key" "/etc/telltale-secret/sign.pem"
+  "key" (dict "insecure" (dict "file" "/etc/telltale-secret/sign.pem"))
   "member" "/etc/telltale-secret/member.json"
   "network" "/etc/telltale-network/network.yaml"
   "directory" "/var/lib/telltale-vault/observer"

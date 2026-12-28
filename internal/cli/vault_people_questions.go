@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"charm.land/huh/v2"
@@ -23,35 +21,7 @@ import (
 )
 
 func (v *vaultCommands) askKeys(q *questions, cmd *cobra.Command, args []string) ([]string, error) {
-	if len(args) > 0 {
-		return args, nil
-	}
-	directory := v.beside("keys")
-	if err := q.texts(cmd.Context(), text{title: "Folder for the keys", about: "It is made if it is not there.", answer: &directory, path: true, check: func(path string) error {
-		for _, name := range []string{"sign.pem", "share.pem", "enclave.json"} {
-			if _, err := os.Lstat(filepath.Join(path, name)); err == nil {
-				return fmt.Errorf("%s has %s already", path, name)
-			}
-		}
-		return needed(path)
-	}}); err != nil {
-		return nil, err
-	}
-	q.asked = true
-	// Without the helper, keys in the Secure Enclave are not offered.
-	helper, err := exec.LookPath("telltale-enclave")
-	if err != nil || cmd.Flags().Changed("enclave") {
-		return []string{directory}, nil
-	}
-	where := newKeyFiles
-	if err := choose(cmd.Context(), q, "Where are the keys kept?", "", &where,
-		huh.NewOption("In files that only you can read", newKeyFiles), huh.NewOption("In this Mac's Secure Enclave", newInEnclave)); err != nil {
-		return nil, err
-	}
-	if where == newInEnclave {
-		return []string{directory}, q.set(cmd, "enclave", helper)
-	}
-	return []string{directory}, nil
+	return args, q.askPlace(cmd, "")
 }
 
 // askMember asks for what a member has, and shows that before it is signed. A device
@@ -252,7 +222,7 @@ func theirsJoined(cmd *cobra.Command, member, person string) (bool, error) {
 // whoever has the words can join. A device that waits already has nothing to answer.
 func (v *vaultCommands) askInvite(q *questions, cmd *cobra.Command, args []string, o joinOptions) ([]string, error) {
 	if len(args) > 0 {
-		return args, nil
+		return args, q.askPlace(cmd, o.in)
 	}
 	if _, err := os.Stat(v.beside("joining.json")); err == nil {
 		return nil, nil
@@ -271,7 +241,7 @@ func (v *vaultCommands) askInvite(q *questions, cmd *cobra.Command, args []strin
 		return nil, err
 	}
 	if strings.HasPrefix(where, "telltale-vault:") {
-		return []string{where}, nil
+		return []string{where}, q.askPlace(cmd, o.in)
 	}
 	if err := q.texts(cmd.Context(), text{title: "The three words", about: "Your administrator says them to you.", example: "harbor violin copper", answer: &words, check: func(words string) error {
 		_, err := join.ParseWords(words)
@@ -279,5 +249,5 @@ func (v *vaultCommands) askInvite(q *questions, cmd *cobra.Command, args []strin
 	}}); err != nil {
 		return nil, err
 	}
-	return append([]string{where}, strings.Fields(words)...), nil
+	return append([]string{where}, strings.Fields(words)...), q.askPlace(cmd, o.in)
 }

@@ -18,7 +18,7 @@ struct LiveTests {
     }
 
     private func vault(_ name: String) -> CLIVault {
-        CLIVault(telltale: Self.telltale, identity: identity(name), helper: URL(fileURLWithPath: "/nowhere"))
+        CLIVault(telltale: Self.telltale, identity: identity(name))
     }
 
     /// Asks as a job does. telltale says the ID, and then gives up waiting.

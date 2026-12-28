@@ -28,7 +28,6 @@ import (
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/attest"
 	"github.com/flanksource/telltale/pkg/vault/cluster"
-	"github.com/flanksource/telltale/pkg/vault/enclave"
 	"github.com/flanksource/telltale/pkg/vault/executor"
 	"github.com/flanksource/telltale/pkg/vault/ledger"
 	"github.com/flanksource/telltale/pkg/vault/observe"
@@ -52,8 +51,8 @@ func Load[T any](path string) (*T, error) {
 type Identity struct {
 	// Name is organization/name.
 	Name string `json:"name"`
-	// Key is a file with a P-256 private key in PEM.
-	Key string `json:"key"`
+	// Key says where its P-256 keys are.
+	Key Key `json:"key,omitzero"`
 	// Member is a file with the statement that enrolled it. Administrators need
 	// none.
 	Member  string `json:"member,omitempty"`
@@ -99,61 +98,22 @@ func ReadSigned(path string) (*vault.Signed, error) {
 // Person are the settings of an administrator, a job or a device.
 type Person struct {
 	Identity `json:",inline"`
-	// Share is a file with the key that opens shares, for a device.
-	Share string `json:"share,omitempty"`
-	// Enclave is a file with keys of this Mac, in place of Key and Share.
-	Enclave string `json:"enclave,omitempty"`
 	// Hub is the address of the organization's hub.
 	Hub string `json:"hub,omitempty"`
+
+	Share   *moved `json:"share,omitempty"`
+	Enclave *moved `json:"enclave,omitempty"`
 }
 
-// Open makes the node of a person, and the key for their shares if they have
-// one. Reason is what a Mac shows when it asks for a finger.
-func (p Person) Open(reason string) (*vault.Node, ecdh.KeyExchanger, error) {
-	if p.Enclave != "" {
-		return p.openEnclave(reason)
-	}
-	node, err := p.Identity.Open()
-	if err != nil || p.Share == "" {
-		return node, nil, err
-	}
-	key, err := ReadKey(p.Share)
+// Open makes the node of an identity, and the key for its shares if it has one. Reason
+// is what a Mac shows when it asks for a finger.
+func (i Identity) Open(reason string) (*vault.Node, ecdh.KeyExchanger, error) {
+	keys, err := i.Key.Open(reason)
 	if err != nil {
 		return nil, nil, err
 	}
-	share, err := key.ECDH()
-	return node, share, err
-}
-
-func (p Person) openEnclave(reason string) (*vault.Node, ecdh.KeyExchanger, error) {
-	data, err := os.ReadFile(p.Enclave)
-	if err != nil {
-		return nil, nil, err
-	}
-	var pair enclave.Pair
-	if err := json.Unmarshal(data, &pair); err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", p.Enclave, err)
-	}
-	pair.Sign.Reason, pair.Share.Reason = reason, reason
-	signer, err := enclave.NewSigner(pair.Sign)
-	if err != nil {
-		return nil, nil, err
-	}
-	share, err := enclave.NewExchanger(pair.Share)
-	if err != nil {
-		return nil, nil, err
-	}
-	node, err := p.open(signer)
-	return node, share, err
-}
-
-// Open makes the node of an identity.
-func (i Identity) Open() (*vault.Node, error) {
-	key, err := ReadKey(i.Key)
-	if err != nil {
-		return nil, err
-	}
-	return i.open(key)
+	node, err := i.open(keys.Sign)
+	return node, keys.Share, err
 }
 
 func (i Identity) open(key crypto.Signer) (*vault.Node, error) {
@@ -260,7 +220,7 @@ func (s *Vault) Run(ctx context.Context, log *slog.Logger) error {
 
 // openMachine makes a vault on AWS, which can also witness ledgers.
 func (s *Vault) openMachine(ctx context.Context, v *executor.Vault) (err error) {
-	if v.Node, err = s.Open(); err != nil {
+	if v.Node, _, err = s.Open("run a vault"); err != nil {
 		return err
 	}
 	platform := nitro.Platform{Machine: attest.NitroTPM}
@@ -295,7 +255,7 @@ func (s *Observer) Run(ctx context.Context, log *slog.Logger) error {
 			return fmt.Errorf("the cluster of %s: %w", name, err)
 		}
 	}
-	node, err := s.Open()
+	node, _, err := s.Open("observe the vaults")
 	if err != nil {
 		return err
 	}

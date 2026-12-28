@@ -104,7 +104,7 @@ function AdministratorsStep({ wizard }: { wizard: VaultWizardState }) {
     <>
       <div className="space-y-2 text-sm">
         <p>Each administrator makes their keys on their own device, and sends you the <code>signKey</code> that this prints. Keys stay on each person's own device: this page never asks for a private one.</p>
-        <Command command="telltale vault keys <directory>" />
+        <Command command="telltale vault keys" />
       </div>
       {pastedPrivate && <div role="alert" className="text-sm text-destructive">That was a private key, so it was removed. Paste the signKey, and keep the private key on its device.</div>}
       {draft.administrators.map((administrator, index) => <AdministratorRow key={administrator.row} wizard={wizard} administrator={administrator} index={index} onPrivateKey={() => setPastedPrivate(true)} />)}

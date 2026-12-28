@@ -105,7 +105,7 @@ func (s somebody) file(name ...string) string {
 
 func (s somebody) command(args ...string) *exec.Cmd {
 	command := exec.Command(must(os.Executable()), append([]string{"vault", "--identity", s.file("vault-identity.yaml")}, args...)...)
-	command.Env = append(os.Environ(), runTelltale+"=1", "HOME="+s.folder, appleAt+"="+s.vouches, "NO_COLOR=1")
+	command.Env = append(os.Environ(), runTelltale+"=1", "HOME="+s.folder, "TELLTALE_ENCLAVE="+s.file("no-enclave"), appleAt+"="+s.vouches, "NO_COLOR=1")
 	return command
 }
 
@@ -188,7 +188,7 @@ func newJourney() *journey {
 
 	acme, partner := address(), address()
 	var bob service.Made
-	Expect(yaml.Unmarshal([]byte(j.at("bob").run("keys", j.at("bob").file("keys"))), &bob)).To(Succeed())
+	Expect(yaml.Unmarshal([]byte(j.at("bob").run("keys", "--in", "keychain")), &bob)).To(Succeed())
 	began := j.at("alice").asked([]answer{
 		{"Name of the organization", "acme"}, {"Enter a number between 1 and 2", "1"}, {"Address of its ledger", "http://" + acme},
 		{"Your name", "alice"}, {"Enter a number between 1 and 2", "1"},
@@ -217,7 +217,7 @@ func newJourney() *journey {
 	}
 	s := j.at("bob")
 	s.write("network.yaml", j.at("alice").network())
-	s.write("vault-identity.yaml", service.Person{Identity: service.Identity{Name: "acme/bob", Key: s.file("keys", "sign.pem"), Network: s.file("network.yaml"), Directory: s.file("ledgers")}})
+	s.write("vault-identity.yaml", service.Person{Identity: service.Identity{Name: "acme/bob", Key: bob.Key, Network: s.file("network.yaml"), Directory: s.file("ledgers")}})
 
 	for name, organization := range map[string]string{"alice": "acme", "carol": "partner"} {
 		listen := map[string]string{"alice": acme, "carol": partner}[name]
@@ -320,7 +320,7 @@ func (i *invited) says(text string) {
 // joins runs the device's side until it is enrolled, or fails.
 func (s somebody) joins(args ...string) (shown *output, ended chan error) {
 	GinkgoHelper()
-	command := s.command(append(append([]string{"join"}, args...), "--attest", s.attester, "--every", "200ms")...)
+	command := s.command(append(append([]string{"join"}, args...), "--in", "keychain", "--attest", s.attester, "--every", "200ms")...)
 	shown, ended = &output{}, make(chan error, 1)
 	command.Stdout, command.Stderr = shown, shown
 	Expect(command.Start()).To(Succeed())
@@ -462,19 +462,18 @@ var _ = Describe("from nothing to a vault of two organizations", Ordered, func()
 		Expect(j.at("carol").run("network", "update")).To(ContainSubstring("changed nothing"), "it is Acme's own")
 	})
 
-	It("begins no second organization over the first, and never shows a key", func() {
+	It("begins no second organization over the first, and leaves no key in a file", func() {
 		out, err := j.at("alice").try("", "init")
 		Expect(err).To(MatchError(ContainSubstring("run this in a terminal")), out)
 		for _, name := range []string{"alice", "bob", "carol", "dave-iphone"} {
-			for _, key := range must(filepath.Glob(j.at(name).file("keys", "*.pem"))) {
-				Expect(must(os.Stat(key)).Mode().Perm()).To(Equal(os.FileMode(0o600)), key)
-			}
+			Expect(filepath.Glob(j.at(name).file("*", "*.pem"))).To(BeEmpty())
+			Expect(must(service.Load[service.Person](j.at(name).file("vault-identity.yaml"))).Key.Keychain).NotTo(BeNil())
 		}
 	})
 })
 
 func (j *journey) keys(name string) (made service.Made) {
 	GinkgoHelper()
-	Expect(yaml.Unmarshal([]byte(j.at(name).run("keys", j.at(name).file("keys"))), &made)).To(Succeed())
+	Expect(yaml.Unmarshal([]byte(j.at(name).run("keys", "--in", "keychain")), &made)).To(Succeed())
 	return made
 }

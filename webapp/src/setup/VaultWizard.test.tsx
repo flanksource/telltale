@@ -59,7 +59,7 @@ describe("the vault wizard", () => {
     type(/^Environment/, "production");
     click("Next");
     await step("Administrators");
-    expect(screen.getByText("telltale vault keys <directory>")).toBeInTheDocument();
+    expect(screen.getByText("telltale vault keys")).toBeInTheDocument();
     expect(screen.getByText(/Keys stay on each person's own device/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/private/i)).not.toBeInTheDocument();
     type(/^Name/, "alice");

@@ -29,7 +29,7 @@ var _ = Describe("setting up a vault's ledger", func() {
 		token = w.signedIn()
 		var keys []string
 		for _, name := range []string{"alice", "bob"} {
-			made, err := service.NewKeys{Directory: filepath.Join(GinkgoT().TempDir(), name)}.Make()
+			made, err := service.NewKeys{In: service.InFiles, Directory: filepath.Join(GinkgoT().TempDir(), name)}.Make()
 			Expect(err).NotTo(HaveOccurred())
 			keys = append(keys, base64.StdEncoding.EncodeToString(made.SignKey))
 		}

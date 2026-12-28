@@ -21,7 +21,9 @@ import (
 
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/client"
+	"github.com/flanksource/telltale/pkg/vault/keychain"
 	"github.com/flanksource/telltale/pkg/vault/service"
+	"github.com/flanksource/telltale/pkg/vault/vaulttest/keychaintest"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/network"
 )
 
@@ -63,10 +65,13 @@ var _ = Describe("telltale vault", func() {
 
 	BeforeEach(func() {
 		directory = GinkgoT().TempDir()
+		before := keychain.Items
+		DeferCleanup(func() { keychain.Items = before })
+		keychain.Items = keychaintest.Folder(filepath.Join(directory, "keychain"))
 		o = network.Start(ctx, "acme")
 		der, err := x509.MarshalPKCS8PrivateKey(o.Key)
 		Expect(err).NotTo(HaveOccurred())
-		write("admin.yaml", service.Person{Identity: service.Identity{Name: "acme/admin", Key: write("admin.pem", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), Network: write("network.yaml", o.Network), Directory: filepath.Join(directory, "admin")}})
+		write("admin.yaml", service.Person{Identity: service.Identity{Name: "acme/admin", Key: service.Key{Insecure: &service.InsecureKey{File: write("admin.pem", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))}}, Network: write("network.yaml", o.Network), Directory: filepath.Join(directory, "admin")}})
 	})
 
 	It("begins an organization that others can add", func() {
@@ -89,9 +94,9 @@ var _ = Describe("telltale vault", func() {
 
 	It("enrols a device whose keys it made, shares a secret and asks for its use", func() {
 		var made service.Made
-		Expect(yaml.Unmarshal([]byte(run("admin.yaml", "", "keys", filepath.Join(directory, "alice"))), &made)).To(Succeed())
-		_, err := try("admin.yaml", "", "keys", filepath.Join(directory, "alice"))
-		Expect(err).To(MatchError(os.ErrExist), "keys are never replaced")
+		Expect(yaml.Unmarshal([]byte(run("admin.yaml", "", "keys", "--in", "keychain", filepath.Join(directory, "alice"))), &made)).To(Succeed())
+		_, err := try("admin.yaml", "", "keys", "--in", "keychain", filepath.Join(directory, "alice"))
+		Expect(err).To(MatchError(ContainSubstring("already")), "keys are never replaced")
 
 		alice := vault.Member{Organization: "acme", Name: "alice-iphone", Role: vault.RoleDevice, Person: "alice", SignKey: made.SignKey, ShareKey: made.ShareKey}
 		alice.Device = o.Attest(alice, vault.Simulated)

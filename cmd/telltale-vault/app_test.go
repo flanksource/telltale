@@ -25,12 +25,12 @@ func (w *world) settings(name string) {
 	p, file := w.people[name], strings.ReplaceAll(name, "/", "-")
 	person := service.Person{Identity: service.Identity{Name: name, Network: w.path("network.yaml"), Directory: w.path("cli-" + file)}}
 	if signer, ok := p.sign.(*enclave.Signer); ok {
-		person.Enclave = w.write(name+".enclave", must(json.Marshal(enclave.Pair{Sign: signer.Key, Share: p.share.(*enclave.Exchanger).Key})))
+		person.Key.Enclave = &service.EnclaveKey{File: w.write(name+".enclave", must(json.Marshal(enclave.Pair{Sign: signer.Key, Share: p.share.(*enclave.Exchanger).Key})))}
 	} else {
 		person.Key = w.writeKey(name, p.sign)
 	}
 	if share, ok := p.share.(*ecdh.PrivateKey); ok {
-		person.Share = w.write(name+".share", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: must(x509.MarshalPKCS8PrivateKey(share))}))
+		person.Key.Insecure.Share = w.write(name+".share", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: must(x509.MarshalPKCS8PrivateKey(share))}))
 	}
 	if p.member.Name != "" {
 		person.Member = w.path(file + ".member")

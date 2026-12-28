@@ -23,10 +23,23 @@ func (w *vaultWizard) whereKey() string {
 	switch w.answers.Key {
 	case newInEnclave:
 		return "new keys in the Secure Enclave"
+	case newInKeychain:
+		return "new keys in the keychain"
 	case keyFromFile:
 		return short(w.answers.KeyFile)
 	}
-	return "new keys in " + short(w.beside("keys"))
+	return "the one in " + keyPlace(w.answers.There)
+}
+
+// keyPlace is where a person's key is, for them to read.
+func keyPlace(key service.Key) string {
+	switch {
+	case key.Enclave != nil:
+		return "the Secure Enclave, with " + short(key.Enclave.File)
+	case key.Keychain != nil:
+		return "the keychain, as " + short(key.Keychain.Item)
+	}
+	return "a file"
 }
 
 // short has ~ for the home directory.
@@ -59,14 +72,10 @@ func (w *vaultWizard) summary() {
 }
 
 func (w *vaultWizard) finished(person *service.Person) {
-	key := person.Key
-	if person.Enclave != "" {
-		key = person.Enclave
-	}
 	w.say(questionGood.Bold(true).Render("✓ "+w.answers.Organization+" has begun"), w.rows(
 		"Network", short(person.Network),
 		"Your settings", short(w.settings),
-		"Your key", short(key),
+		"Your key", keyPlace(person.Key),
 		"Ledger's seed", short(w.seed),
 	), "", terminalui.Title.Render("Next"),
 		w.next("1", "Give "+filepath.Base(person.Network)+" to your other administrators and organizations. It has nothing secret, but they have to be sure that it is from you."),

@@ -79,7 +79,8 @@ func (w *world) keys(name string, role vault.Role) *person {
 		built, err := exec.Command("swift", "build", "--package-path", "../../clients/apple", "--scratch-path", scratch).CombinedOutput()
 		Expect(err).NotTo(HaveOccurred(), string(built))
 		// Without Touch ID, since nobody is there to touch it.
-		pair := must(enclave.Create(enclave.Helper(filepath.Join(scratch, "debug", "telltale-enclave")), enclave.Unlocked))
+		GinkgoT().Setenv("TELLTALE_ENCLAVE", filepath.Join(scratch, "debug", "telltale-enclave"))
+		pair := must(enclave.Create(enclave.Unlocked))
 		w.enclaves[name] = true
 		return &person{sign: must(enclave.NewSigner(pair.Sign)), share: must(enclave.NewExchanger(pair.Share))}
 	}

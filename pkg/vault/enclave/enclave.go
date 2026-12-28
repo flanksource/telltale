@@ -3,20 +3,13 @@
 package enclave
 
 import (
-	"bytes"
 	"crypto"
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"os/exec"
 )
-
-// Helper is the path of telltale-enclave.
-type Helper string
 
 // Access is when a key can be used.
 type Access string
@@ -30,43 +23,14 @@ const (
 	Service Access = "service"
 )
 
-type request struct {
-	Op     string `json:"op"`
-	Key    []byte `json:"key,omitempty"`
-	Digest []byte `json:"digest,omitempty"`
-	Peer   []byte `json:"peer,omitempty"`
-	Reason string `json:"reason,omitempty"`
-	Access Access `json:"access,omitempty"`
-}
-
-type response struct {
-	Key       []byte `json:"key"`
-	PublicKey []byte `json:"publicKey"`
-	Signature []byte `json:"signature"`
-	Secret    []byte `json:"secret"`
-}
-
-func (h Helper) ask(r request) (*response, error) {
-	input, err := json.Marshal(r)
-	if err != nil {
-		return nil, err
-	}
-	var stdout, stderr bytes.Buffer
-	command := exec.Command(string(h))
-	command.Stdin, command.Stdout, command.Stderr = bytes.NewReader(input), &stdout, &stderr
-	if err := command.Run(); err != nil {
-		return nil, fmt.Errorf("the Secure Enclave: %w: %s", err, bytes.TrimSpace(stderr.Bytes()))
-	}
-	var answer response
-	return &answer, json.Unmarshal(stdout.Bytes(), &answer)
-}
-
 // Key is one that only this Mac's Secure Enclave can use.
 type Key struct {
-	Helper Helper `json:"helper"`
 	// Blob is the key, encrypted by the Secure Enclave.
 	Blob   []byte `json:"blob"`
 	Public []byte `json:"public"`
+	// Fingers are those of the Mac when the key was made, as an opaque value, for a key
+	// that needs one. Another one shows why the key ended.
+	Fingers []byte `json:"fingers,omitempty"`
 	// Reason is shown with the request for a finger.
 	Reason string `json:"-"`
 }
@@ -78,12 +42,12 @@ type Pair struct {
 }
 
 // Create makes a device's keys.
-func Create(helper Helper, access Access) (*Pair, error) {
-	signing, err := CreateSigning(helper, access)
+func Create(access Access) (*Pair, error) {
+	signing, err := CreateSigning(access)
 	if err != nil {
 		return nil, err
 	}
-	share, err := CreateExchange(helper, access)
+	share, err := CreateExchange(access)
 	if err != nil {
 		return nil, err
 	}
@@ -91,21 +55,21 @@ func Create(helper Helper, access Access) (*Pair, error) {
 }
 
 // CreateSigning makes only a key that signs.
-func CreateSigning(helper Helper, access Access) (*Key, error) {
-	made, err := helper.ask(request{Op: "create-signing", Access: access})
+func CreateSigning(access Access) (*Key, error) {
+	made, err := ask(request{Op: "create-signing", Access: access})
 	if err != nil {
 		return nil, err
 	}
-	return &Key{Helper: helper, Blob: made.Key, Public: made.PublicKey}, nil
+	return &Key{Blob: made.Key, Public: made.PublicKey, Fingers: made.Fingers}, nil
 }
 
 // CreateExchange makes only a key that opens what is sealed.
-func CreateExchange(helper Helper, access Access) (*Key, error) {
-	made, err := helper.ask(request{Op: "create-agreement", Access: access})
+func CreateExchange(access Access) (*Key, error) {
+	made, err := ask(request{Op: "create-agreement", Access: access})
 	if err != nil {
 		return nil, err
 	}
-	return &Key{Helper: helper, Blob: made.Key, Public: made.PublicKey}, nil
+	return &Key{Blob: made.Key, Public: made.PublicKey, Fingers: made.Fingers}, nil
 }
 
 // Signer signs with a key of create-signing.
@@ -127,7 +91,7 @@ func (s *Signer) Sign(_ io.Reader, digest []byte, options crypto.SignerOpts) ([]
 	if options.HashFunc() != crypto.SHA256 {
 		return nil, errors.New("the Secure Enclave signs SHA-256 digests")
 	}
-	answer, err := s.Helper.ask(request{Op: "sign", Key: s.Blob, Digest: digest, Reason: s.Reason})
+	answer, err := ask(request{Op: "sign", Key: s.Blob, Fingers: s.Fingers, Digest: digest, Reason: s.Reason})
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +114,7 @@ func (e *Exchanger) PublicKey() *ecdh.PublicKey { return e.public }
 func (e *Exchanger) Curve() ecdh.Curve          { return ecdh.P256() }
 
 func (e *Exchanger) ECDH(remote *ecdh.PublicKey) ([]byte, error) {
-	answer, err := e.Helper.ask(request{Op: "agree", Key: e.Blob, Peer: remote.Bytes(), Reason: e.Reason})
+	answer, err := ask(request{Op: "agree", Key: e.Blob, Fingers: e.Fingers, Peer: remote.Bytes(), Reason: e.Reason})
 	if err != nil {
 		return nil, err
 	}

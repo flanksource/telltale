@@ -32,10 +32,10 @@ var _ = Describe("a token issuer with a key in the Secure Enclave of a Mac", fun
 	It("signs tokens that others can check", func(ctx SpecContext) {
 		output, err := exec.CommandContext(ctx, "swift", "build", "--package-path", "../../../../clients/apple", "--scratch-path", "../../../../.tmp/swift").CombinedOutput()
 		Expect(err).NotTo(HaveOccurred(), string(output))
-		helper := enclave.Helper(must(filepath.Abs("../../../../.tmp/swift/debug/telltale-enclave")))
+		GinkgoT().Setenv("TELLTALE_ENCLAVE", must(filepath.Abs("../../../../.tmp/swift/debug/telltale-enclave")))
 		path := filepath.Join(GinkgoT().TempDir(), "key")
-		Expect(device.Make(helper, path, enclave.Service)).To(Succeed())
-		Expect(device.Make(helper, path, enclave.Service)).To(MatchError(ContainSubstring("file exists")))
+		Expect(device.Make(path, enclave.Service)).To(Succeed())
+		Expect(device.Make(path, enclave.Service)).To(MatchError(ContainSubstring("file exists")))
 
 		signer := must(device.Open(path, "sign in"))
 		issuer := must(jwtissuer.New(jwtissuer.Options{Issuer: "https://mac.example.com", Signer: signer}))

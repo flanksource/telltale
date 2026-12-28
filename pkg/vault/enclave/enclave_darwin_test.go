@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"os/exec"
 	"path/filepath"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -15,11 +14,6 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/enclave"
 	"github.com/flanksource/telltale/pkg/vault/envelope"
 )
-
-func TestEnclave(t *testing.T) {
-	RegisterFailHandler(Fail)
-	RunSpecs(t, "Secure Enclave")
-}
 
 var _ = Describe("a key in the Secure Enclave", Ordered, func() {
 	var pair *enclave.Pair
@@ -29,8 +23,9 @@ var _ = Describe("a key in the Secure Enclave", Ordered, func() {
 		Expect(err).NotTo(HaveOccurred(), string(output))
 		helper, err := filepath.Abs("../../../.tmp/swift/debug/telltale-enclave")
 		Expect(err).NotTo(HaveOccurred())
+		GinkgoT().Setenv("TELLTALE_ENCLAVE", helper)
 		// Without Touch ID, since nobody is there to touch it.
-		pair, err = enclave.Create(enclave.Helper(helper), enclave.Service)
+		pair, err = enclave.Create(enclave.Service)
 		Expect(err).NotTo(HaveOccurred())
 	})
 
@@ -41,6 +36,17 @@ var _ = Describe("a key in the Secure Enclave", Ordered, func() {
 		signature, err := signer.Sign(rand.Reader, digest[:], crypto.SHA256)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(ecdsa.VerifyASN1(signer.Public().(*ecdsa.PublicKey), digest[:], signature)).To(BeTrue())
+	})
+
+	It("says that a damaged key is of no use", func() {
+		damaged := pair.Sign
+		damaged.Blob = append([]byte(nil), damaged.Blob...)
+		damaged.Blob[len(damaged.Blob)-1] ^= 1
+		signer, err := enclave.NewSigner(damaged)
+		Expect(err).NotTo(HaveOccurred())
+		digest := sha256.Sum256(nil)
+		_, err = signer.Sign(rand.Reader, digest[:], crypto.SHA256)
+		Expect(err).To(MatchError(&enclave.Error{Code: enclave.Unusable}))
 	})
 
 	It("opens what Go sealed, with HPKE", func() {

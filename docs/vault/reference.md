@@ -144,12 +144,14 @@ Each file is YAML. An unknown field is an error. Relative paths are relative to 
 | Field | Meaning |
 | --- | --- |
 | `name` | Who you are, as `organization/name` |
-| `key` | PEM file with your P-256 signing key |
-| `share` | PEM file with the key that opens your shares. Only a device has one |
-| `enclave` | File with keys in this Mac's Secure Enclave, in place of `key` and `share` |
+| `key.enclave.file` | File with keys that only this Mac's Secure Enclave can use |
+| `key.keychain.item` | Item with your keys in the keychain of your Mac or Linux desktop |
+| `key.insecure.file`, `key.insecure.share` | Plain PEM files with the P-256 key that signs, and with the one that opens a device's shares. For jobs, services and tests |
 | `member` | File with the statement that enrolled you. Administrators need none |
 | `network` | The `network.yaml` with every organization's ledger |
 | `directory` | Where copies of the ledgers and your open requests are kept. Keep it: the copies show if a ledger goes back |
+
+`key` has exactly one of the three places. `telltale vault keys` prints it. Versions before this had `key`, `share` and `enclave` as paths, which `telltale` refuses with what to write in place of them.
 
 `member` is the signed statement alone. `sign` and `enrol` print it inside `signed`, so take it out:
 
@@ -262,7 +264,7 @@ In a terminal, `keys`, `init`, `aws init` and `azure init` ask for what you leav
 
 | Command | Result |
 | --- | --- |
-| `telltale vault keys <directory>` | Makes keys to sign and to open shares with, and prints their public halves. It never replaces a key |
+| `telltale vault keys [directory]` | Makes your keys to sign and to open shares with, and prints their public halves and the `key` setting. The directory is `keys` next to your settings unless you give one. It never replaces a key |
 | `telltale vault init <genesis.yaml>` | Begins an organization's ledger, and prints what every `network.yaml` needs of it |
 | `telltale vault policy validate <policy.yaml>` | Checks a policy, and prints the groups that have to agree. Needs no identity |
 | `telltale vault policy crd` | Prints the Kubernetes CustomResourceDefinition |
@@ -271,8 +273,9 @@ In a terminal, `keys`, `init`, `aws init` and `azure init` ask for what you leav
 
 | Command | Flag | Meaning |
 | --- | --- | --- |
-| `keys` | `--enclave <path>` | Path of `telltale-enclave`, to make the keys in this Mac's Secure Enclave. Otherwise they are files |
-| | `--touch-id` | Ask for a finger at each use of a key in the Secure Enclave. On by default |
+| `keys`, `init`, `join` | `--in` | Where your keys are kept: `enclave` for this Mac's Secure Enclave, or `keychain`. A script needs it for `keys` and `join` |
+| `keys` | `--touch-id` | Ask for a finger at each use of a key in the Secure Enclave. On by default |
+| | `--from <directory>` | Move the `sign.pem` and `share.pem` of an earlier version into the keychain. The files stay, so delete them after that |
 | `init` | `--environment` | `test` or `production`, for good. The default is `test` |
 | | `--seed <file>` | Seed of the ledger's key, made if it isn't there. The default is `ledger.seed` |
 | | `--url` | Address of the ledger |

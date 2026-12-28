@@ -40,7 +40,7 @@ var _ = Describe("the keys of a vault in a pod", func() {
 	})
 
 	It("are no setting beside those of a machine", func() {
-		s := &Vault{Identity: Identity{Name: "acme/pod", Key: "sign.pem"}, Pod: p}
+		s := &Vault{Identity: Identity{Name: "acme/pod", Key: Key{Insecure: &InsecureKey{File: "sign.pem"}}}, Pod: p}
 		Expect(s.checkPod()).To(MatchError(ContainSubstring("key and attest are for a vault on a machine")))
 	})
 })

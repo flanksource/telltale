@@ -43,8 +43,7 @@ The task builds the app with its own copies of `telltale` and `telltale-enclave`
 | --- | --- |
 | `--demo` | Show sample data |
 | `--identity <file>` | Be somebody else |
-| `--telltale <file>` | Use another `telltale` |
-| `--enclave <file>` | Use another `telltale-enclave` |
+| `--telltale <file>` | Use another `telltale`, with the `telltale-enclave` next to it |
 
 ### Make keys on a Mac
 
