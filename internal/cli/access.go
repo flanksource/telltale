@@ -11,11 +11,12 @@ import (
 	"github.com/flanksource/telltale/pkg/proxy/transform"
 )
 
-// newAccessCommand is `access policies validate|explain|crd` over AccessPolicy
+// newAccessCommand is `access policies pin|validate|explain|crd` over AccessPolicy
 // files, and what a person does with the broker that they sign in to.
 func newAccessCommand(signIn accessSignIn) *cobra.Command {
 	policies := &cobra.Command{Use: "policies", Short: "Check and explain access policies"}
 	policies.AddCommand(
+		newPinCommand(gitHubLookup),
 		&cobra.Command{
 			Use: "validate <path>", Short: "Validate the AccessPolicy documents of a file or directory, with their Cedar policies and CEL transforms", Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
