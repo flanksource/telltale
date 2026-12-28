@@ -278,3 +278,19 @@ describe("a page that throws", () => {
     expect(await screen.findByRole("row", { name: /^claude/ })).toBeInTheDocument();
   });
 });
+
+describe("matchRoute setup", () => {
+  it.each([
+    ["/setup", { page: "setup" }],
+    ["/setup/", { page: "setup" }],
+    ["/setup/access", { page: "setup", part: "access" }],
+    ["/setup/vault", { page: "setup", part: "vault" }],
+    ["/setup/access/run%2F1", { page: "setup", part: "access", run: "run/1" }],
+    ["/setup/vault/run-1", { page: "setup", part: "vault", run: "run-1" }],
+    ["/setup/vault/run-1/more", { page: "notFound", pathname: "/setup/vault/run-1/more" }],
+    ["/setup/gateway", { page: "notFound", pathname: "/setup/gateway" }],
+    ["/setup/access/%E0%A4%A", { page: "notFound", pathname: "/setup/access/%E0%A4%A" }],
+  ])("reads %s", (pathname, route) => {
+    expect(matchRoute(pathname)).toStrictEqual(route);
+  });
+});

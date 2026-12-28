@@ -63,6 +63,7 @@ func newAccessCommand(signIn accessSignIn) *cobra.Command {
 	})
 	root.AddCommand(
 		inTerminal(newAccessServeCommand(), "is a server of its own on this device"),
+		newAccessGatewayCommand(),
 		inTerminal(newAccessOperatorCommand(), "changes a cluster as whoever is at this device"),
 	)
 	root.AddCommand(signIn.commands()...)

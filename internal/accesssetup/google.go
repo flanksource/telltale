@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+
+	"github.com/flanksource/telltale/internal/calls"
 )
 
 // Google makes OAuth clients in the Google Cloud console, which has no API for the
@@ -27,6 +29,8 @@ type Google struct {
 	Poll           time.Duration
 	// Patience is how long the form may take to look as expected once it is there.
 	Patience time.Duration
+	// Calls says what is opened and entered.
+	Calls *calls.Announcer
 }
 
 // Client is an OAuth client of the type "Web application".
@@ -64,6 +68,7 @@ func (g Google) Create(ctx context.Context, client Client) (*Credentials, error)
 	defer closing()
 
 	page := g.Console + "/auth/clients/create?" + url.Values{"project": {client.Project}}.Encode()
+	g.Calls.Made("Chrome opens "+page, calls.Option{Name: "profile", Value: profile + ", which is deleted afterwards"})
 	if err := chromedp.Run(tab, chromedp.Navigate(page)); err != nil {
 		return nil, fmt.Errorf("open the Google Cloud console: %w", err)
 	}
@@ -71,6 +76,7 @@ func (g Google) Create(ctx context.Context, client Client) (*Credentials, error)
 	if err := g.until(tab, "form", nil); err != nil {
 		return nil, fmt.Errorf("wait for the form: %w", err)
 	}
+	g.Calls.Made("Google Cloud console, Create OAuth client", calls.Option{Name: "Application type", Value: "Web application"}, calls.Option{Name: "Name", Value: client.Name}, calls.Option{Name: "Authorized redirect URI", Value: client.Redirect})
 	if err := g.fill(tab, client); err != nil {
 		if ctx.Err() != nil || tab.Err() != nil {
 			return nil, errors.Join(err, context.Cause(ctx))

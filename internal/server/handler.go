@@ -39,6 +39,10 @@ type HandlerOptions struct {
 	Connections *store.Store
 	OTLP        http.Handler
 	SelfTrace   *selftrace.Tracer
+	// Record is for a recorder of requests. It sees none of setup.
+	Record func(http.Handler) http.Handler
+	// Setup is nil when it is off.
+	Setup http.Handler
 }
 
 func NewHandler(options HandlerOptions) (http.Handler, error) {
@@ -76,7 +80,7 @@ func routes(options HandlerOptions, ui http.Handler) (http.Handler, error) {
 		&rpc.OpenAPIConfig{Title: "Telltale", Version: options.Version, Extensions: []func(*rpc.OpenAPISpec){
 			addRulesPaths, connections.AddConnectionsOpenAPI,
 			func(spec *rpc.OpenAPISpec) { addConnectionPaths(spec, startOpenAPI) },
-			addOtelPaths, addReceiverPath, addFeedPaths, addJVMSnapshotPath, addJVMTopPath, addTopPaths, addStoragePaths,
+			addOtelPaths, addReceiverPath, addFeedPaths, addJVMSnapshotPath, addJVMTopPath, addTopPaths, addStoragePaths, addSetupPaths,
 		}}).RegisterRoutes(route.NewRouter(api))
 	root := http.NewServeMux()
 	if options.OTLP == nil {
@@ -151,7 +155,10 @@ func routes(options HandlerOptions, ui http.Handler) (http.Handler, error) {
 	events := sse.NewHub(sse.HubOptions{Build: build})
 	handler = events.Guard(handler)
 	events.Register(root, handler)
-	return handler, nil
+	if options.Record != nil {
+		handler = options.Record(handler)
+	}
+	return withSetup(options.Setup, handler), nil
 }
 
 func assetHandler(assets fs.FS) http.Handler {

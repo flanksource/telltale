@@ -6,6 +6,7 @@ import { agentKeys, fetchAgents, isConnectedAgent } from "../agents/api";
 import { JVM_SECTIONS } from "../jvm/section-list";
 import { fetchTopProcesses } from "../top/api";
 import { fetchTraceRuns } from "../traces/api";
+import { useSetupState } from "../setup/api";
 import { searchGroups } from "./commands";
 
 const SEARCH_DEBOUNCE_MS = 150;
@@ -38,6 +39,7 @@ export function CommandSearch() {
   // AGENTS_STALE_MS (the JVM page's own poll period) serves every open of the palette; the Agents page keeps the same cache fresh.
   const agents = useQuery({ queryKey: agentKeys.connected, queryFn: fetchAgents, enabled: open, staleTime: AGENTS_STALE_MS, retry: false });
   const hasJava = agents.data?.some(agent => isConnectedAgent(agent) && agent.runtime.lang === "java") ?? false;
+  const setup = useSetupState({ enabled: open }).data?.enabled === true;
   const failures = [
     { title: "Could not search the processes", query: processes },
     { title: "Could not list the trace runs", query: runs },
@@ -55,6 +57,7 @@ export function CommandSearch() {
         loading={runs.isPending || (text !== "" && processes.isPending)}
         groups={searchGroups({
           query,
+          setup,
           ...(text && processes.data ? { processes: processes.data.processes } : {}),
           ...(runs.data ? { runs: runs.data.runs } : {}),
           ...(agents.data ? { agents: agents.data } : {}),

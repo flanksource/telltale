@@ -17,6 +17,7 @@ import (
 	"github.com/flanksource/telltale/internal/otelreceiver"
 	"github.com/flanksource/telltale/internal/rules"
 	"github.com/flanksource/telltale/internal/selfagent"
+	"github.com/flanksource/telltale/internal/setup"
 	"github.com/flanksource/telltale/pkg/datadir"
 	"github.com/flanksource/telltale/pkg/definition"
 	"github.com/flanksource/telltale/pkg/proxy/localname"
@@ -47,7 +48,13 @@ type Options struct {
 	SelfTrace    bool
 	Prometheus   bool
 	// SessionStore is the configured connection:// reference for session state.
-	SessionStore  string
+	SessionStore string
+	// Setup lets whoever has the code that is printed plan a broker or a ledger. This
+	// process never makes them: SetupAddress is of the one that can, on this machine.
+	Setup        bool
+	SetupAddress string
+	// SetupRelease is the fullname of the chart.
+	SetupRelease  string
 	sessionStores traces.SessionStores
 }
 
@@ -126,7 +133,11 @@ func Run(ctx context.Context, options Options) (err error) {
 	top := NewTopHandler()
 	requireAPIAuth := !listener.Addr().(*net.TCPAddr).IP.IsLoopback()
 	defer func() { err = errors.Join(err, top.Close()) }()
-	handlerOptions := HandlerOptions{Root: options.Root, Version: options.Version, DataDir: options.DataDir, ConfigDirs: options.ConfigDirs, RequireAPIAuth: requireAPIAuth, Traces: traceMount, Top: top, Rules: monitor, Connections: connections, OTLP: telemetry.httpHandler(requireAPIAuth), SelfTrace: telemetry.tracer}
+	handlerOptions := HandlerOptions{Root: options.Root, Version: options.Version, DataDir: options.DataDir, ConfigDirs: options.ConfigDirs, RequireAPIAuth: requireAPIAuth, Traces: traceMount, Top: top, Rules: monitor, Connections: connections, OTLP: telemetry.httpHandler(requireAPIAuth), SelfTrace: telemetry.tracer, Record: selfagent.Handler}
+	setupCode, err := openSetup(ctx, options, &handlerOptions)
+	if err != nil {
+		return err
+	}
 	var handler http.Handler
 	if options.Dev {
 		var vite *viteServer
@@ -147,7 +158,6 @@ func Run(ctx context.Context, options Options) (err error) {
 	}
 	if stopAgent != nil {
 		defer stopAgent()
-		handler = selfagent.Handler(handler)
 	}
 	if !requireAPIAuth {
 		handler = localname.Guard{Next: handler, Allowed: options.AllowedHosts, Hint: "; start it with --allowed-host to add a name that you trust"}
@@ -186,6 +196,12 @@ func Run(ctx context.Context, options Options) (err error) {
 	if _, err := fmt.Fprintf(options.Root.OutOrStdout(), "Telltale API: %s\n", apiURL); err != nil {
 		return fmt.Errorf("write server URL: %w", err)
 	}
+	if setupCode != "" {
+		// Only here: the log of requests and the traces never have it.
+		if err := PrintSetupCode(options.Root, setupCode); err != nil {
+			return err
+		}
+	}
 	if options.Prometheus {
 		if _, err := fmt.Fprintf(options.Root.OutOrStdout(), "VictoriaMetrics: %s\n", metrics.URL); err != nil {
 			return fmt.Errorf("write VictoriaMetrics URL: %w", err)
@@ -196,6 +212,31 @@ func Run(ctx context.Context, options Options) (err error) {
 		err = errors.Join(err, cause)
 	}
 	return err
+}
+
+// PrintSetupCode shows a code to whoever can read what the process prints.
+func PrintSetupCode(root *cobra.Command, code string) error {
+	if _, err := fmt.Fprintf(root.ErrOrStderr(), "Setup code: %s\nIt works once, for an hour. Enter it on the page /setup of the web workspace.\n", code); err != nil {
+		return fmt.Errorf("write the setup code: %w", err)
+	}
+	return nil
+}
+
+// openSetup adds setup to a server that was asked for it, and gives its code.
+func openSetup(ctx context.Context, options Options, handler *HandlerOptions) (code string, err error) {
+	if options.SetupAddress != "" {
+		handler.Setup, err = ForwardSetup(options.SetupAddress)
+		return "", err
+	}
+	if !options.Setup {
+		return "", nil
+	}
+	service, code, err := setup.New(ctx, setup.Options{Release: options.SetupRelease, Print: func(code string) error { return PrintSetupCode(options.Root, code) }})
+	if err != nil {
+		return "", fmt.Errorf("serve --setup: %w", err)
+	}
+	handler.Setup = SetupHandler(service)
+	return code, nil
 }
 
 func servingHandler(options HandlerOptions) (http.Handler, error) {

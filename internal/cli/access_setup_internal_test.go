@@ -22,15 +22,19 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/spf13/cobra"
 
 	cloudgcp "github.com/flanksource/commons-db/cloud/gcp"
 
 	"github.com/flanksource/telltale/internal/accesssetup"
+	"github.com/flanksource/telltale/pkg/access/github"
 	vaultpolicy "github.com/flanksource/telltale/pkg/vault/policy"
 )
 
@@ -38,6 +42,10 @@ const (
 	testRing    = "projects/acme/locations/europe-west1/keyRings/access"
 	testVersion = testRing + "/cryptoKeys/runners/cryptoKeyVersions/1"
 )
+
+func withoutMetadata() []string {
+	return slices.DeleteFunc(github.Permissions(), func(name string) bool { return name == "metadata" })
+}
 
 func publicPEM(key *rsa.PrivateKey) string {
 	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
@@ -219,7 +227,7 @@ var _ = Describe("setting up an access broker", func() {
 		}
 	})
 
-	run := func(args ...string) error {
+	command := func() *cobra.Command {
 		root := newAccessCommand(accessSignIn{})
 		for _, command := range root.Commands() {
 			if command.Name() == "github-app" || command.Name() == "oauth-client" || command.Name() == "signing-key" {
@@ -228,6 +236,10 @@ var _ = Describe("setting up an access broker", func() {
 		}
 		root.AddCommand(setup.commands()...)
 		root.SetContext(context.Background())
+		return root
+	}
+	run := func(args ...string) error {
+		root := command()
 		root.SetOut(&out)
 		root.SetErr(&said)
 		root.SilenceUsage, root.SilenceErrors = true, true
@@ -244,6 +256,52 @@ var _ = Describe("setting up an access broker", func() {
 		Expect(out.String()).To(BeEmpty())
 	})
 
+	answers := []turn{
+		{"GitHub organization", "acme"}, {"Name of the App", "acme-runners"}, {"Homepage", "nowhere"}, {"an address is needed", "https://acme.example.com"}, {"Repositories", "one,two"},
+		{"What else may the App use?", strconv.Itoa(slices.Index(withoutMetadata(), "administration") + 1)}, {"Enter a number", "0"},
+		{"What may it do with each?", "3"}, {"must be a number between 1 and 2", "2"},
+		{"Google Cloud project for the App's key [acme]", ""}, {"Location of the key", "europe-west1"}, {"Key ring [telltale-access]", "access"},
+		{"Who may sign", ""}, {"Namespace of the VaultPolicy", "access"},
+	}
+
+	It("asks in a terminal for what it needs, and makes the same App", func() {
+		GinkgoT().Setenv("CLOUDSDK_CORE_PROJECT", "acme")
+		shown := inTerminalWith(command(), []string{"github-app", "create", "--secret", "runners"}, append(answers, turn{"Make this?", "y"})...)
+		Expect(shown.err).NotTo(HaveOccurred(), shown.text)
+		made, err := vaultpolicy.Decode([]byte(shown.stdout))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(made.Namespace).To(Equal("access"))
+		Expect(made.Spec.Operations[0].GitHub.Permissions).To(Equal(map[string]string{"administration": "write", "metadata": "read"}))
+		Expect(shown.text).To(ContainSubstring("access github-app create --apply --homepage https://acme.example.com --key-ring " + testRing + " --name acme-runners --namespace access --organization acme --permission administration=write,metadata=read --repository one,two --secret runners"))
+	})
+
+	It("takes a permission by its name, and warns that GitHub may not know it", func() {
+		GinkgoT().Setenv("CLOUDSDK_CORE_PROJECT", "acme")
+		other := strconv.Itoa(len(withoutMetadata()) + 1)
+		shown := inTerminalWith(command(), []string{"github-app", "create", "--organization", "acme", "--name", "runners", "--homepage", "https://acme.example.com", "--repository", "one", "--key-ring", testRing},
+			turn{"What else may the App use?", other}, turn{"Enter a number", "0"}, turn{"Names of the others", "admin"}, turn{"admin is what an App may do", "Records"}, turn{"is not a permission", "records"}, turn{"What may it do with each?", "1"},
+			turn{"Who may sign", ""}, turn{"Namespace of the VaultPolicy", ""}, turn{"Make this?", "n"})
+		Expect(shown.err).NotTo(HaveOccurred(), shown.text)
+		Expect(shown.text).To(ContainSubstring("GitHub does not document records"))
+	})
+
+	It("refuses a level that GitHub does not have, before it makes anything", func() {
+		Expect(run("github-app", "create", "--organization", "acme", "--name", "runners", "--homepage", "https://acme.example.com", "--repository", "one", "--key-ring", testRing, "--permission", "administration=admin", "--apply")).To(MatchError(ContainSubstring("administration can be read or write, not admin")))
+		Expect(calls).To(BeEmpty())
+	})
+
+	It("changes nothing if somebody does not agree to the plan, and asks nothing else that it knows", func() {
+		shown := inTerminalWith(command(), create, turn{"Make this?", "n"})
+		Expect(shown.err).NotTo(HaveOccurred())
+		Expect(shown.text).To(And(ContainSubstring("Nothing was changed"), Not(ContainSubstring("Who may sign")), Not(ContainSubstring("without questions"))))
+		Expect(calls).To(Equal([]string{"GET " + testRing + "/cryptoKeys/runners"}))
+	})
+
+	It("still needs its flags where nobody can answer", func() {
+		Expect(run("github-app", "create")).To(MatchError(ContainSubstring("required flag(s)")))
+		Expect(calls).To(BeEmpty())
+	})
+
 	DescribeTable("makes a GitHub App whose key only the KMS has, and gives its policy", func(change func()) {
 		change()
 		Expect(run(append(create, "--apply")...)).To(Succeed(), "%s", &said)
@@ -256,6 +314,15 @@ var _ = Describe("setting up an access broker", func() {
 		Expect(address).To(Equal("gcpkms://" + testVersion))
 		Expect(made.Spec.Operations[0].GitHub).To(HaveValue(And(HaveField("AppID", "12"), HaveField("InstallationID", "34"))))
 		Expect(calls).To(ContainElement("DELETE /installation/token"))
+		Expect(said.String()).To(And(
+			ContainSubstring("→ Cloud KMS CreateCryptoKey\n    name: "+testRing+"/cryptoKeys/runners\n    purpose: ASYMMETRIC_SIGN\n    algorithm: RSA_SIGN_PKCS1_2048_SHA256\n    protectionLevel: HSM\n    importOnly: true\n"),
+			ContainSubstring("add member: serviceAccount:broker@acme.iam.gserviceaccount.com\n    to role: roles/cloudkms.signer"),
+			ContainSubstring(`"default_permissions":{"administration":"write","metadata":"read"}`),
+			ContainSubstring("→ GitHub POST "+hub.URL+"/app-manifests/<one-time code>/conversions"),
+			ContainSubstring("→ GitHub GET "+hub.URL+"/app/installations"),
+			ContainSubstring("permissions administration=write, metadata=read, private, no webhook"),
+			ContainSubstring("GitHub App manifest:\n  {\n"),
+		))
 		for _, secret := range []string{"PRIVATE KEY", strings.Split(text, "\n")[1], "the-client-secret", "ghs_", "the-code"} {
 			Expect(out.String() + said.String()).NotTo(ContainSubstring(secret))
 		}
@@ -267,7 +334,8 @@ var _ = Describe("setting up an access broker", func() {
 	It("waits until the App is on the repositories that it is for, and no others", func() {
 		covers = []string{"one", "secret"}
 		Expect(run(append(create, "--apply")...)).To(Succeed())
-		Expect(said.String()).To(ContainSubstring("The App is on one, secret, and should be on one, two"))
+		Expect(said.String()).To(And(ContainSubstring("The App is on one, secret, and should be on one, two"), ContainSubstring("/app/installations, again until it is done")))
+		Expect(strings.Count(said.String(), "→ GitHub GET "+hub.URL+"/app/installations\n")).To(Equal(1), "what is repeated is not said each time")
 	})
 
 	Describe("with secrets in a file", func() {
@@ -299,6 +367,36 @@ var _ = Describe("setting up an access broker", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(string(raw) + out.String() + said.String()).NotTo(Or(ContainSubstring("PRIVATE KEY"), ContainSubstring("the-client-secret")))
 			Expect(out.String()).To(ContainSubstring("Iv1.x"))
+			Expect(said.String()).To(And(ContainSubstring("→ sops encrypt --filename-override "+file), ContainSubstring(`→ sops set --value-stdin `+file+` ["stringData"]["GITHUB_CLIENT_SECRET"]`), ContainSubstring("RSA key of 2048 bits")))
+		})
+
+		It("asks where the secret goes, and before it replaces a key", func() {
+			shown := inTerminalWith(command(), []string{"signing-key", "create"}, turn{"File for the secret [secrets.enc.yaml]", file}, turn{"Name of the new Secret", "access"}, turn{"Namespace of the new Secret", "telltale-access"}, turn{"Make this?", "y"})
+			Expect(shown.err).NotTo(HaveOccurred(), shown.text)
+			Expect(shown.text).To(And(ContainSubstring("1. Make an RSA key of 2048 bits"), ContainSubstring("2. Make "+file+" with SOPS: the Kubernetes Secret telltale-access/access"), ContainSubstring("--yes")))
+			first := clear()
+			Expect(first).To(And(ContainSubstring("BEGIN PRIVATE KEY"), ContainSubstring("namespace: telltale-access")))
+
+			shown = inTerminalWith(command(), []string{"signing-key", "create", "--secret-file", file}, turn{"2. Replace SIGNING_KEY in " + file, ""})
+			Expect(shown.err).To(MatchError(errStopped))
+			Expect(clear()).To(Equal(first))
+
+			shown = inTerminalWith(command(), []string{"signing-key", "create", "--secret-file", file}, turn{"2. Replace SIGNING_KEY in " + file, "y"})
+			Expect(shown.err).NotTo(HaveOccurred(), shown.text)
+			Expect(clear()).NotTo(Equal(first))
+		})
+
+		It("asks for a GitHub client's answers, and only a new file's Secret", func() {
+			Expect(run("signing-key", "create", "--secret-file", file, "--secret-name", "access", "--secret-namespace", "telltale-access")).To(Succeed())
+			shown := inTerminalWith(command(), []string{"oauth-client", "create", "github", "--organization", "acme"}, turn{"Name of the App", "Acme"}, turn{"Homepage", "https://acme.example.com"}, turn{"Callbacks", "https://acme.example.com/callback"}, turn{"File for the secret", file}, turn{"Make this?", "n"})
+			Expect(shown.err).To(MatchError(errStopped))
+			Expect(shown.text).To(And(ContainSubstring(`"callback_urls": [`), ContainSubstring("Add the secret to "+file+" with SOPS, as GITHUB_CLIENT_SECRET")))
+			Expect(calls).To(BeEmpty())
+			shown = inTerminalWith(command(), []string{"oauth-client", "create", "github", "--organization", "acme", "--name", "Acme", "--homepage", "https://acme.example.com", "--callback", "https://acme.example.com/callback", "--secret-file", file, "--yes"})
+			Expect(shown.err).NotTo(HaveOccurred(), shown.text)
+			Expect(manifest).To(HaveKeyWithValue("callback_urls", []any{"https://acme.example.com/callback"}))
+			Expect(clear()).To(ContainSubstring("GITHUB_CLIENT_SECRET: the-client-secret"))
+			Expect(shown.text + shown.stdout).NotTo(Or(ContainSubstring("the-client-secret"), ContainSubstring("GitHub organization"), ContainSubstring("new Secret")))
 		})
 
 		It("makes nothing on GitHub that it could not keep", func() {

@@ -12,6 +12,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/flanksource/commons-db/cloud/gcp"
+
+	"github.com/flanksource/telltale/internal/calls"
 )
 
 const signer = "roles/cloudkms.signer"
@@ -29,6 +31,8 @@ type Key struct {
 	Signer string
 	// Poll is how often Cloud KMS is asked whether it is done.
 	Poll time.Duration
+	// Calls says what is called.
+	Calls *calls.Announcer
 }
 
 func (k Key) resource() string { return k.Ring + "/cryptoKeys/" + k.Name }
@@ -36,10 +40,11 @@ func (k Key) resource() string { return k.Ring + "/cryptoKeys/" + k.Name }
 // Plan says what Prepare is going to do.
 func (k Key) Plan(ctx context.Context) ([]string, error) {
 	var steps []string
+	k.Calls.Asked("Cloud KMS GetCryptoKey", calls.Option{Name: "name", Value: k.resource()})
 	key, err := k.KMS.GetCryptoKey(ctx, k.resource())
 	switch {
 	case gcp.IsNotFound(err):
-		steps = append(steps, "Make the key "+k.resource()+" in an HSM, and its key ring if there is none. Neither can ever be deleted")
+		steps = append(steps, fmt.Sprintf("Make the key %s, and its key ring if there is none. Neither can ever be deleted (purpose %s, algorithm %s, protection level %s, imported keys only)", k.resource(), gcp.KeySign, gcp.KeyRS256, gcp.KeyHSM))
 	case err != nil:
 		return nil, err
 	default:
@@ -48,7 +53,7 @@ func (k Key) Plan(ctx context.Context) ([]string, error) {
 		}
 	}
 	if k.Signer != "" {
-		steps = append(steps, "Let "+k.Signer+" sign with the key")
+		steps = append(steps, fmt.Sprintf("Let %s sign with the key (role %s)", k.Signer, signer))
 	}
 	return append(steps, "Make an import job, which ends after three days"), nil
 }
@@ -62,25 +67,32 @@ func usable(key *gcp.CryptoKey) error {
 
 // Prepare makes the place, and gives an import job that is ready for a key.
 func (k Key) Prepare(ctx context.Context) (*gcp.ImportJob, error) {
-	if err := k.KMS.CreateKeyRing(ctx, k.Ring); err != nil && !gcp.IsConflict(err) {
+	k.Calls.Made("Cloud KMS CreateKeyRing", calls.Option{Name: "name", Value: k.Ring})
+	if err := k.made(k.KMS.CreateKeyRing(ctx, k.Ring)); err != nil {
 		return nil, fmt.Errorf("make the key ring: %w", err)
 	}
-	if _, err := k.KMS.CreateCryptoKey(ctx, gcp.CryptoKey{Name: k.resource(), Purpose: gcp.KeySign, ImportOnly: true,
-		Template: &gcp.CryptoKeyVersion{Algorithm: gcp.KeyRS256, ProtectionLevel: gcp.KeyHSM}}); err != nil && !gcp.IsConflict(err) {
+	key := gcp.CryptoKey{Name: k.resource(), Purpose: gcp.KeySign, ImportOnly: true, Template: &gcp.CryptoKeyVersion{Algorithm: gcp.KeyRS256, ProtectionLevel: gcp.KeyHSM}}
+	k.Calls.Made("Cloud KMS CreateCryptoKey", calls.Option{Name: "name", Value: key.Name}, calls.Option{Name: "purpose", Value: key.Purpose}, calls.Option{Name: "algorithm", Value: key.Template.Algorithm}, calls.Option{Name: "protectionLevel", Value: key.Template.ProtectionLevel}, calls.Option{Name: "importOnly", Value: key.ImportOnly})
+	_, err := k.KMS.CreateCryptoKey(ctx, key)
+	if err := k.made(err); err != nil {
 		return nil, fmt.Errorf("make the key: %w", err)
 	}
 	if k.Signer != "" {
+		k.Calls.Made("Cloud KMS GetIamPolicy", calls.Option{Name: "resource", Value: k.resource()})
 		policy, err := k.KMS.GetKeyPolicy(ctx, k.resource())
 		if err != nil {
 			return nil, fmt.Errorf("read who may use the key: %w", err)
 		}
 		if policy.Grant(signer, k.Signer) {
+			k.Calls.Made("Cloud KMS SetIamPolicy", calls.Option{Name: "resource", Value: k.resource()}, calls.Option{Name: "add member", Value: k.Signer}, calls.Option{Name: "to role", Value: signer})
 			if err := k.KMS.SetKeyPolicy(ctx, k.resource(), *policy); err != nil {
 				return nil, fmt.Errorf("let %s sign with the key: %w", k.Signer, err)
 			}
 		}
 	}
-	job, err := k.KMS.CreateImportJob(ctx, fmt.Sprintf("%s/importJobs/telltale-%d", k.Ring, time.Now().UnixNano()), gcp.KeyHSM)
+	name := fmt.Sprintf("%s/importJobs/telltale-%d", k.Ring, time.Now().UnixNano())
+	k.Calls.Made("Cloud KMS CreateImportJob", calls.Option{Name: "name", Value: name}, calls.Option{Name: "protectionLevel", Value: gcp.KeyHSM})
+	job, err := k.KMS.CreateImportJob(ctx, name, gcp.KeyHSM)
 	if err != nil {
 		return nil, fmt.Errorf("make the import job: %w", err)
 	}
@@ -88,11 +100,27 @@ func (k Key) Prepare(ctx context.Context) (*gcp.ImportJob, error) {
 		if err := wait(ctx, k.Poll); err != nil {
 			return nil, err
 		}
+		k.Calls.Asked("Cloud KMS GetImportJob", calls.Option{Name: "name", Value: job.Name})
 		if job, err = k.KMS.GetImportJob(ctx, job.Name); err != nil {
 			return nil, err
 		}
 	}
 	return job, nil
+}
+
+// made takes something that is there already as made.
+func (k Key) made(err error) error {
+	if !gcp.IsConflict(err) {
+		return err
+	}
+	k.Calls.Note("It is there already.")
+	return nil
+}
+
+// Sign signs a digest with a version of the key.
+func (k Key) Sign(ctx context.Context, version string, digest []byte) ([]byte, error) {
+	k.Calls.Asked("Cloud KMS AsymmetricSign", calls.Option{Name: "name", Value: version}, calls.Option{Name: "digest", Value: "SHA-256 of a token that says who the App is"})
+	return k.KMS.Sign(ctx, version, digest)
 }
 
 // Import puts a private key in PEM there, and gives its version. It is not done
@@ -107,6 +135,7 @@ func (k Key) Import(ctx context.Context, job *gcp.ImportJob, text string) (strin
 		return "", err
 	}
 	defer clear(der)
+	k.Calls.Made("Cloud KMS ImportCryptoKeyVersion", calls.Option{Name: "parent", Value: k.resource()}, calls.Option{Name: "importJob", Value: job.Name}, calls.Option{Name: "algorithm", Value: gcp.KeyRS256}, calls.Option{Name: "wrappedKey", Value: "the App's private key, encrypted so that only the HSM can read it"})
 	version, err := k.KMS.ImportCryptoKeyVersion(ctx, gcp.KeyImport{Key: k.resource(), Job: job, Algorithm: gcp.KeyRS256, PKCS8: der})
 	if err != nil {
 		// Its answer may have been lost, and the key be there.
@@ -119,6 +148,7 @@ func (k Key) Import(ctx context.Context, job *gcp.ImportJob, text string) (strin
 		if err := wait(ctx, k.Poll); err != nil {
 			return "", err
 		}
+		k.Calls.Asked("Cloud KMS GetCryptoKeyVersion", calls.Option{Name: "name", Value: version.Name})
 		if version, err = k.KMS.GetCryptoKeyVersion(ctx, version.Name); err != nil {
 			return "", err
 		}
@@ -137,6 +167,7 @@ func (k Key) Import(ctx context.Context, job *gcp.ImportJob, text string) (strin
 }
 
 func (k Key) having(ctx context.Context, public *rsa.PublicKey) (*gcp.CryptoKeyVersion, error) {
+	k.Calls.Made("Cloud KMS ListCryptoKeyVersions", calls.Option{Name: "parent", Value: k.resource()})
 	versions, err := k.KMS.ListCryptoKeyVersions(ctx, k.resource())
 	if err != nil {
 		return nil, err
@@ -153,6 +184,7 @@ func (k Key) having(ctx context.Context, public *rsa.PublicKey) (*gcp.CryptoKeyV
 }
 
 func (k Key) same(ctx context.Context, version string, public *rsa.PublicKey) (bool, error) {
+	k.Calls.Asked("Cloud KMS GetPublicKey", calls.Option{Name: "name", Value: version})
 	text, err := k.KMS.GetPublicKey(ctx, version)
 	if err != nil {
 		return false, err

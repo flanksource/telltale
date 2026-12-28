@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -20,10 +21,13 @@ import (
 	cloudgcp "github.com/flanksource/commons-db/cloud/gcp"
 
 	"github.com/flanksource/telltale/internal/accesssetup"
+	"github.com/flanksource/telltale/internal/calls"
 	"github.com/flanksource/telltale/pkg/access/github"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
 	vaultpolicy "github.com/flanksource/telltale/pkg/vault/policy"
 )
+
+const signingKeyBits = 2048
 
 // accessSetup makes what a broker needs from others.
 type accessSetup struct {
@@ -91,8 +95,11 @@ func (a accessSetup) githubApp() *cobra.Command {
 		Use: "create", Short: "Make a GitHub App whose key only Google Cloud KMS has", Args: cobra.NoArgs,
 		Long: `Makes a GitHub App in your organization, and puts its key into an HSM of Google Cloud KMS. The key is never on a disk, and cannot be read from there again.
 
-You confirm the App and choose its repositories in your browser. It ends with the VaultPolicy for the App. Without --apply, it only shows what it would do.`,
-		Example: `  telltale access github-app create --organization acme --name acme-runners --homepage https://acme.example.com \
+In a terminal, it asks for what you leave out, shows what it would do, and asks whether to do it. Elsewhere it needs the flags, and only does it with --apply.
+
+You confirm the App and choose its repositories in your browser. It ends with the VaultPolicy for the App.`,
+		Example: `  telltale access github-app create
+  telltale access github-app create --organization acme --name acme-runners --homepage https://acme.example.com \
     --repository storefront --permission administration=write --permission metadata=read \
     --key-ring projects/acme-prod/locations/europe-west1/keyRings/telltale-access --apply`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return a.createApp(cmd, flags) },
@@ -110,7 +117,7 @@ You confirm the App and choose its repositories in your browser. It ends with th
 	for _, name := range []string{"organization", "name", "homepage", "repository", "permission", "key-ring"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
-	return cmd
+	return asking(cmd, askApp)
 }
 
 func (a accessSetup) createApp(cmd *cobra.Command, flags appFlags) error {
@@ -122,6 +129,13 @@ func (a accessSetup) createApp(cmd *cobra.Command, flags appFlags) error {
 	if err := role.Validate(); err != nil {
 		return err
 	}
+	unknown, err := github.CheckPermissions(flags.app.Permissions)
+	if err != nil {
+		return err
+	}
+	if len(unknown) > 0 {
+		say("GitHub does not document %s, and refuses the App if there is no such permission.", strings.Join(unknown, ", "))
+	}
 	// Nothing may be wrong with the policy after the App is there.
 	if _, err := flags.policy("1", 1, flags.ring+"/cryptoKeys/"+flags.secret+"/cryptoKeyVersions/1"); err != nil {
 		return err
@@ -130,25 +144,30 @@ func (a accessSetup) createApp(cmd *cobra.Command, flags appFlags) error {
 	if err != nil {
 		return err
 	}
-	key := accesssetup.Key{KMS: client, Ring: flags.ring, Name: flags.secret, Signer: flags.signer, Poll: a.poll}
+	announcer := calls.New(say)
+	key := accesssetup.Key{KMS: client, Ring: flags.ring, Name: flags.secret, Signer: flags.signer, Poll: a.poll, Calls: announcer}
 	steps, err := key.Plan(ctx)
 	if err != nil {
 		return err
 	}
-	steps = append(steps, fmt.Sprintf("Make the GitHub App %q in %s", flags.app.Name, flags.app.Organization), "Move the App's key into Cloud KMS", "Install the App on "+strings.Join(flags.repositories, ", "))
-	for i, step := range steps {
-		say("%d. %s", i+1, step)
+	steps = append(steps, fmt.Sprintf("Make the GitHub App %q in %s (homepage %s, permissions %s, private, no webhook)", flags.app.Name, flags.app.Organization, flags.app.Homepage, listed(flags.app.Permissions)), "Move the App's key into Cloud KMS", "Install the App on "+strings.Join(flags.repositories, ", "))
+	preview, err := manifestOf(flags.app)
+	if err != nil {
+		return err
 	}
+	say("GitHub App manifest:\n%s\n", preview)
+	numbered(cmd, steps)
 	if !flags.apply {
-		say("Nothing was changed. Add --apply to do this.")
-		return nil
+		if agreed, err := agreeToApply(cmd, "", ""); err != nil || !agreed {
+			return err
+		}
 	}
 	job, err := key.Prepare(ctx)
 	if err != nil {
 		return err
 	}
 	service := a.github
-	service.Tell = say
+	service.Tell, service.Calls = say, announcer
 	made, err := service.Create(ctx, flags.app)
 	if err != nil {
 		return err
@@ -160,10 +179,7 @@ func (a accessSetup) createApp(cmd *cobra.Command, flags appFlags) error {
 	}
 	say("The key of the App is %s.", version)
 	id := strconv.FormatInt(made.ID, 10)
-	sign := func(ctx context.Context, name string, digest []byte) ([]byte, error) {
-		return client.Sign(ctx, name, digest)
-	}
-	installation, err := service.Install(ctx, github.Installed{ClientID: id, Key: version}, made.Slug, flags.app.Organization, flags.repositories, sign)
+	installation, err := service.Install(ctx, github.Installed{ClientID: id, Key: version}, made.Slug, flags.app.Organization, flags.repositories, key.Sign)
 	if err != nil {
 		return fmt.Errorf("the App %s with the key %s is there, and is not installed yet; see %s: %w", id, version, settings, err)
 	}
@@ -173,6 +189,32 @@ func (a accessSetup) createApp(cmd *cobra.Command, flags appFlags) error {
 	}
 	_, err = cmd.OutOrStdout().Write(document)
 	return err
+}
+
+// manifestOf is what GitHub gets, but for the address that only a run has.
+func manifestOf(app accesssetup.App) (string, error) {
+	manifest, err := app.Manifest("http://127.0.0.1:<port>/callback")
+	if err != nil {
+		return "", err
+	}
+	var shown bytes.Buffer
+	encoder := json.NewEncoder(&shown)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("  ", "  ")
+	var fields map[string]any
+	if err := json.Unmarshal(manifest, &fields); err != nil {
+		return "", err
+	}
+	err = encoder.Encode(fields)
+	return "  " + strings.TrimSpace(shown.String()), err
+}
+
+func listed(permissions map[string]string) string {
+	var list []string
+	for _, name := range slices.Sorted(maps.Keys(permissions)) {
+		list = append(list, name+"="+permissions[name])
+	}
+	return strings.Join(list, ", ")
 }
 
 // policy is the VaultPolicy of the App.
@@ -211,6 +253,7 @@ func (f appFlags) policy(app string, installation int64, version string) ([]byte
 type secretFlags struct {
 	file accesssetup.Secret
 	key  string
+	yes  bool
 }
 
 func (f *secretFlags) add(cmd *cobra.Command, key string) {
@@ -218,6 +261,7 @@ func (f *secretFlags) add(cmd *cobra.Command, key string) {
 	cmd.Flags().StringVar(&f.key, "secret-key", key, "Key in the Secret")
 	cmd.Flags().StringVar(&f.file.Name, "secret-name", "", "Name of a new Secret")
 	cmd.Flags().StringVar(&f.file.Namespace, "secret-namespace", "", "Namespace of a new Secret")
+	cmd.Flags().BoolVar(&f.yes, "yes", false, "Make it without asking in a terminal. Elsewhere nothing is asked")
 	_ = cmd.MarkFlagRequired("secret-file")
 }
 
@@ -228,11 +272,24 @@ func (a accessSetup) githubClient() *cobra.Command {
 		Use: "github", Short: "Make a GitHub App for people to sign in with", Args: cobra.NoArgs,
 		Long: "Makes a GitHub App without permissions for people to sign in with. GitHub has no way for a tool to make its older OAuth Apps. The access broker cannot use it: it needs OpenID Connect, which GitHub does not have for people.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			announcer := secret.telling(cmd)
 			if err := secret.file.Check(cmd.Context()); err != nil {
 				return err
 			}
 			service := a.github
-			service.Tell = tell(cmd)
+			service.Tell, service.Calls = tell(cmd), announcer
+			step, err := secret.step()
+			if err != nil {
+				return err
+			}
+			preview, err := manifestOf(app)
+			if err != nil {
+				return err
+			}
+			tell(cmd)("GitHub App manifest:\n%s\n", preview)
+			if err := create(cmd, secret.yes, fmt.Sprintf("Make the GitHub App %q in %s, which you confirm in your browser", app.Name, app.Organization), step); err != nil {
+				return err
+			}
 			made, err := service.Create(cmd.Context(), app)
 			if err != nil {
 				return err
@@ -248,7 +305,7 @@ func (a accessSetup) githubClient() *cobra.Command {
 	for _, name := range []string{"organization", "name", "homepage", "callback"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
-	return cmd
+	return asking(cmd, secret.askGitHubClient)
 }
 
 func (a accessSetup) googleClient() *cobra.Command {
@@ -258,11 +315,19 @@ func (a accessSetup) googleClient() *cobra.Command {
 		Use: "google", Short: "Make a Google client for people to sign in with, in a browser window that you sign in to", Args: cobra.NoArgs,
 		Long: "Opens the Google Cloud console in a new Chrome window, where you sign in. It fills in the form and takes the secret from the page. If the page is not as it expects, it says what to enter. The window and its sign-in are gone afterwards.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			announcer := secret.telling(cmd)
 			if err := secret.file.Check(cmd.Context()); err != nil {
 				return err
 			}
 			service := a.google
-			service.Tell = tell(cmd)
+			service.Tell, service.Calls = tell(cmd), announcer
+			step, err := secret.step()
+			if err != nil {
+				return err
+			}
+			if err := create(cmd, secret.yes, fmt.Sprintf("Make the OAuth client %q in the Google Cloud project %s, in a Chrome window where you sign in (type Web application, redirect URI %s)", client.Name, client.Project, client.Redirect), step); err != nil {
+				return err
+			}
 			made, err := service.Create(cmd.Context(), client)
 			if err != nil {
 				return err
@@ -277,7 +342,25 @@ func (a accessSetup) googleClient() *cobra.Command {
 	for _, name := range []string{"project", "name", "redirect"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
-	return cmd
+	return asking(cmd, secret.askGoogleClient)
+}
+
+// step says what becomes of the file.
+func (f secretFlags) step() (string, error) {
+	if !f.file.Exists() {
+		return fmt.Sprintf("Make %s with SOPS: the Kubernetes Secret %s/%s, with the secret as %s", f.file.Path, f.file.Namespace, f.file.Name, f.key), nil
+	}
+	there, err := f.file.Has(f.key)
+	if there {
+		return fmt.Sprintf("Replace %s in %s with SOPS. The one that is there now is lost", f.key, f.file.Path), err
+	}
+	return fmt.Sprintf("Add the secret to %s with SOPS, as %s", f.file.Path, f.key), err
+}
+
+// telling says how the file is written.
+func (f *secretFlags) telling(cmd *cobra.Command) *calls.Announcer {
+	f.file.Calls = calls.New(tell(cmd))
+	return f.file.Calls
 }
 
 func (f secretFlags) keep(cmd *cobra.Command, made accesssetup.Credentials) error {
@@ -295,10 +378,19 @@ func (a accessSetup) signingKey() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "create", Short: "Make a key, and put it into a file that SOPS encrypts", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			secret.telling(cmd)
 			if err := secret.file.Check(cmd.Context()); err != nil {
 				return err
 			}
-			key, err := rsa.GenerateKey(rand.Reader, 2048)
+			step, err := secret.step()
+			if err != nil {
+				return err
+			}
+			if err := create(cmd, secret.yes, fmt.Sprintf("Make an RSA key of %d bits on this computer, in the format PKCS #8", signingKeyBits), step); err != nil {
+				return err
+			}
+			tell(cmd)("→ Make an RSA key of %d bits on this computer", signingKeyBits)
+			key, err := rsa.GenerateKey(rand.Reader, signingKeyBits)
 			if err != nil {
 				return err
 			}
@@ -314,7 +406,7 @@ func (a accessSetup) signingKey() *cobra.Command {
 		},
 	}
 	secret.add(cmd, "SIGNING_KEY")
-	return cmd
+	return asking(cmd, secret.askSigningKey)
 }
 
 // cloudflareClient is Flanksource's, which only members of its account can sign in

@@ -1,5 +1,5 @@
 import type { Route } from "../routes";
-import { UiActivity, UiBranchFlow, UiDatabase, UiLayoutDashboard, UiListChecks, UiPlugsConnected, UiRecord, UiServerProcess } from "@flanksource/clicky-ui/icons";
+import { UiActivity, UiBranchFlow, UiDatabase, UiLayoutDashboard, UiListChecks, UiPlugsConnected, UiRecord, UiServerProcess, UiWrench } from "@flanksource/clicky-ui/icons";
 
 /** One top-level destination: the sidebar item and the ⌘K page command are both made from it. */
 export interface PageEntry {
@@ -38,3 +38,10 @@ export const PAGE_SECTIONS: readonly PageSection[] = [
     { key: "storage", label: "Storage", to: "/storage", icon: UiDatabase, activeOn: ["storage"], keywords: ["record stores", "disk", "ingestion"] },
   ] },
 ];
+
+/** Listed only when the server says that setup is enabled. */
+const SETUP_SECTION: PageSection = { label: "Set up", items: [
+  { key: "setup", label: "Setup", to: "/setup", icon: UiWrench, activeOn: ["setup"], keywords: ["access broker", "vault", "bootstrap"] },
+] };
+
+export const pageSections = (setup: boolean): readonly PageSection[] => (setup ? [...PAGE_SECTIONS, SETUP_SECTION] : PAGE_SECTIONS);

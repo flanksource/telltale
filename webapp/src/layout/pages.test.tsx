@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { matchRoute } from "../routes";
-import { PAGE_SECTIONS } from "./pages";
+import { PAGE_SECTIONS, pageSections } from "./pages";
 
 const pages = PAGE_SECTIONS.flatMap(section => section.items);
 
@@ -26,5 +26,13 @@ describe("the page catalog", () => {
 
   it.each(pages.map(page => [page.label, page.to, page.activeOn] as const))("makes %s the current page at %s", (_, to, activeOn) => {
     expect(activeOn).toContain(matchRoute(to).page);
+  });
+});
+
+describe("the setup destination", () => {
+  it("is listed only when the server says that setup is enabled", () => {
+    expect(pageSections(false)).toEqual(PAGE_SECTIONS);
+    expect(pageSections(true).map(section => section.label)).toEqual(["Observe", "Capture", "Targets", "Explore", "Set up"]);
+    expect(pageSections(true).at(-1)!.items.map(page => [page.to, page.activeOn])).toEqual([["/setup", ["setup"]]]);
   });
 });

@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/flanksource/telltale/internal/calls"
 )
 
 // Secret is a Kubernetes Secret in a file that SOPS encrypts, with the rules of the
@@ -22,11 +24,13 @@ type Secret struct {
 	Path string
 	// Namespace and Name are for a file that is not there yet.
 	Namespace, Name string
+	// Calls says how SOPS is run.
+	Calls *calls.Announcer
 }
 
 // Check finds out whether SOPS can write the file, before there is anything to lose.
 func (s Secret) Check(ctx context.Context) error {
-	if s.exists() {
+	if s.Exists() {
 		_, err := s.sops(ctx, nil, "decrypt", "--extract", `["kind"]`, s.Path)
 		return err
 	}
@@ -42,7 +46,7 @@ func (s Secret) Check(ctx context.Context) error {
 
 // Put sets one key of the Secret, and leaves the others.
 func (s Secret) Put(ctx context.Context, key, value string) error {
-	if s.exists() {
+	if s.Exists() {
 		quoted, err := json.Marshal(value)
 		if err != nil {
 			return err
@@ -66,9 +70,30 @@ func (s Secret) Put(ctx context.Context, key, value string) error {
 	return errors.Join(err, file.Close())
 }
 
-func (s Secret) exists() bool {
+// Exists is whether the file is there.
+func (s Secret) Exists() bool {
 	_, err := os.Stat(s.Path)
 	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// Has is whether the Secret has a key. SOPS leaves the names in the clear, so nothing
+// is decrypted.
+func (s Secret) Has(key string) (bool, error) {
+	data, err := os.ReadFile(s.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var document struct {
+		Data       map[string]any `json:"data"`
+		StringData map[string]any `json:"stringData"`
+	}
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		return false, fmt.Errorf("%s: %w", s.Path, err)
+	}
+	return document.Data[key] != nil || document.StringData[key] != nil, nil
 }
 
 func (s Secret) encrypted(ctx context.Context, key, value string) ([]byte, error) {
@@ -101,6 +126,11 @@ func (s Secret) sops(ctx context.Context, input []byte, args ...string) ([]byte,
 		}
 	}
 	command.Args = append([]string{"sops"}, args...)
+	on := ""
+	if len(input) > 0 {
+		on = "what it encrypts, which is not shown"
+	}
+	s.Calls.Made(strings.Join(command.Args, " "), calls.Option{Name: "in", Value: command.Dir}, calls.Option{Name: "stdin", Value: on})
 	command.Stdin = bytes.NewReader(input)
 	var out, problems bytes.Buffer
 	command.Stdout, command.Stderr = &out, &problems

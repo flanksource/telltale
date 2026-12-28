@@ -1,7 +1,7 @@
 import type { CommandGroup, CommandItem } from "@flanksource/clicky-ui/components";
 import { UiActivity, UiStack, UiTerminal } from "@flanksource/clicky-ui/icons";
 import { isConnectedAgent, type AgentInfo } from "../agents/api";
-import { PAGE_SECTIONS } from "../layout/pages";
+import { pageSections } from "../layout/pages";
 import type { RunTraces } from "../traces/api";
 import type { ProcessSample } from "../top/api";
 
@@ -30,14 +30,16 @@ export interface SearchSources {
   /** The agents the server lists; the connected Java ones get a command per JVM tab once `jvmTabs` is known. */
   agents?: AgentInfo[];
   jvmTabs?: readonly JvmTab[];
+  /** The server says that setup is enabled, so it is a page to go to. */
+  setup?: boolean;
   navigate: (to: string) => void;
 }
 
-function pageGroup(navigate: (to: string) => void): CommandGroup {
+function pageGroup(navigate: (to: string) => void, setup: boolean): CommandGroup {
   return {
     id: "pages",
     heading: "Pages",
-    items: PAGE_SECTIONS.flatMap(section => section.items).map(page => ({ id: `page:${page.to}`, label: page.label, icon: page.icon, keywords: [...page.keywords], onSelect: () => navigate(page.to) })),
+    items: pageSections(setup).flatMap(section => section.items).map(page => ({ id: `page:${page.to}`, label: page.label, icon: page.icon, keywords: [...page.keywords], onSelect: () => navigate(page.to) })),
   };
 }
 
@@ -90,7 +92,7 @@ function programItems(processes: ProcessSample[], navigate: (to: string) => void
 }
 
 /** The palette's groups: a typed pid no live process has, the live processes and programs matching the query, and the trace runs. */
-export function searchGroups({ query, processes, runs, agents, jvmTabs, navigate }: SearchSources): CommandGroup[] {
+export function searchGroups({ query, processes, runs, agents, jvmTabs, setup = false, navigate }: SearchSources): CommandGroup[] {
   const text = query.trim();
   const groups: CommandGroup[] = [];
   if (/^\d+$/.test(text) && !processes?.some(process => String(process.pid) === text)) {
@@ -100,7 +102,7 @@ export function searchGroups({ query, processes, runs, agents, jvmTabs, navigate
       items: [{ id: `pid:${text}`, label: `Process ${text}`, icon: UiTerminal, description: "and the processes under it", keywords: [text], onSelect: () => navigate(`/top/${text}`) }],
     });
   }
-  groups.push(pageGroup(navigate), ...jvmGroups({ agents, jvmTabs, query: text, navigate }));
+  groups.push(pageGroup(navigate, setup), ...jvmGroups({ agents, jvmTabs, query: text, navigate }));
   if (text && processes) {
     groups.push({
       id: "processes",

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/flanksource/clicky"
@@ -18,13 +17,15 @@ import (
 	"github.com/flanksource/telltale/pkg/definition"
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/client"
-	"github.com/flanksource/telltale/pkg/vault/ledger"
-	"github.com/flanksource/telltale/pkg/vault/policy"
 	"github.com/flanksource/telltale/pkg/vault/service"
 )
 
 // vaultCommands are those of `vault`, for one person's settings.
-type vaultCommands struct{ settings string }
+type vaultCommands struct {
+	settings string
+	// share has drafts left at the hub, and not printed.
+	share bool
+}
 
 // newVaultCommand is `vault`: secrets that several organizations keep together,
 // and use without ever seeing them.
@@ -36,7 +37,7 @@ func newVaultCommand() *cobra.Command {
 		v.settings = filepath.Join(home, ".config", "telltale", "vault-identity.yaml")
 	}
 	root.PersistentFlags().StringVar(&v.settings, "identity", v.settings, "File with who you are, your keys and your network")
-	root.AddCommand(v.keys(), v.init(), v.member(), v.policy(), v.sign(), v.record(), v.put(), v.request(), v.result(), v.show(), v.approve(), v.refuse(), v.suspend(), v.clear(), v.log(), newVaultAWSCommand(), newVaultAzureCommand())
+	root.AddCommand(v.keys(), v.init(), v.member(), v.policy(), v.sign(), v.record(), v.put(), v.request(), v.result(), v.show(), v.approve(), v.refuse(), v.suspend(), v.clear(), v.log(), newVaultAWSCommand(), newVaultAzureCommand(), v.hub(), v.drafts(), v.invite(), v.join(), v.network())
 	return root
 }
 
@@ -62,7 +63,7 @@ func (v *vaultCommands) keys() *cobra.Command {
 		}}
 	cmd.Flags().StringVar(&o.Enclave, "enclave", "", "Path of telltale-enclave, to keep the keys in this Mac's Secure Enclave")
 	cmd.Flags().BoolVar(&o.TouchID, "touch-id", true, "Ask for a finger each time that a key in the Secure Enclave is used")
-	return cmd
+	return asking(cmd, v.askKeys)
 }
 
 func printYAML(cmd *cobra.Command, value any) error {
@@ -82,44 +83,31 @@ func printState(cmd *cobra.Command, value any) error {
 	return json.NewEncoder(cmd.OutOrStdout()).Encode(value)
 }
 
-func (v *vaultCommands) init() *cobra.Command {
-	var environment, url, seed string
-	cmd := &cobra.Command{Use: "init <genesis.yaml>", Short: "Begin an organization's ledger, and print what others add to their network", Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			genesis, err := service.Load[vault.Genesis](args[0])
-			if err != nil {
-				return err
-			}
-			key, err := service.EnsureSeed(seed)
-			if err != nil {
-				return err
-			}
-			organization, err := client.Begin{Environment: ledger.Environment(environment), Genesis: *genesis, Seed: key, URL: url, Now: time.Now()}.Make()
-			if err != nil {
-				return err
-			}
-			return printYAML(cmd, vault.Network{Organizations: []vault.Organization{*organization}})
-		}}
-	cmd.Flags().StringVar(&environment, "environment", string(ledger.Test), "test or production, for good")
-	cmd.Flags().StringVar(&url, "url", "", "Address of the ledger")
-	cmd.Flags().StringVar(&seed, "seed", "ledger.seed", "File with the seed of the ledger's key, made if it is not there")
-	return cmd
-}
-
 func (v *vaultCommands) member() *cobra.Command {
-	return &cobra.Command{Use: "enrol <member.yaml>", Short: "Draft a member for the administrators to sign", Args: cobra.ExactArgs(1),
+	var described *vault.Member
+	cmd := &cobra.Command{Use: "enrol <member.yaml>", Short: "Draft a member for the administrators to sign", Args: cobra.ExactArgs(1),
+		Long: "Drafts a member for the administrators to sign. In a terminal without a file, it asks for what the member has. A device joins with telltale vault invite.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			member, err := service.Load[vault.Member](args[0])
-			if err != nil {
-				return err
+			member := described
+			if member == nil {
+				var err error
+				if member, err = service.Load[vault.Member](args[0]); err != nil {
+					return err
+				}
 			}
 			node, _, err := v.open("enrol " + member.Name)
 			if err != nil {
 				return err
 			}
 			draft, err := client.Enrol(node, *member)
-			return printDraft(cmd, draft, err)
+			return v.draft(cmd, node, draft, err)
 		}}
+	return asking(v.sharing(cmd), func(q *questions, cmd *cobra.Command, args []string) (_ []string, err error) {
+		if len(args) == 0 {
+			described, err = v.askMember(q, cmd)
+		}
+		return args, err
+	})
 }
 
 func printDraft(cmd *cobra.Command, draft *client.Draft, err error) error {
@@ -130,21 +118,10 @@ func printDraft(cmd *cobra.Command, draft *client.Draft, err error) error {
 }
 
 func (v *vaultCommands) policy() *cobra.Command {
-	read := func(path string) (*policy.VaultPolicy, error) {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		decoded, err := policy.Decode(data)
-		if err != nil {
-			return nil, err
-		}
-		return decoded, decoded.Validate()
-	}
 	cmd := &cobra.Command{Use: "policy", Short: "Check a vault policy, and draft it for every organization to sign"}
 	cmd.AddCommand(
 		&cobra.Command{Use: "validate <policy.yaml>", Short: "Validate a VaultPolicy with its Cedar rules, and show who has to agree", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-			decoded, err := read(args[0])
+			decoded, err := readPolicy(args[0])
 			if err != nil {
 				return err
 			}
@@ -155,8 +132,8 @@ func (v *vaultCommands) policy() *cobra.Command {
 			}
 			return printRecords(cmd, decoded.Spec.Groups)
 		}},
-		&cobra.Command{Use: "apply <policy.yaml>", Short: "Draft a policy with its members as they are now", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-			decoded, err := read(args[0])
+		v.sharing(&cobra.Command{Use: "apply <policy.yaml>", Short: "Draft a policy with its members as they are now", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+			decoded, err := readPolicy(args[0])
 			if err != nil {
 				return err
 			}
@@ -165,8 +142,8 @@ func (v *vaultCommands) policy() *cobra.Command {
 				return err
 			}
 			draft, err := client.Apply(cmd.Context(), node, decoded)
-			return printDraft(cmd, draft, err)
-		}},
+			return v.draft(cmd, node, draft, err)
+		}}),
 		&cobra.Command{Use: "crd", Short: "Print the VaultPolicy CustomResourceDefinition", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			data, err := definition.VaultPolicyCRD()
 			if err != nil {
@@ -180,24 +157,34 @@ func (v *vaultCommands) policy() *cobra.Command {
 }
 
 func (v *vaultCommands) sign() *cobra.Command {
-	return &cobra.Command{Use: "sign <draft.json>", Short: "Add your signature to a draft, after showing what it says", Args: cobra.ExactArgs(1),
+	return &cobra.Command{Use: "sign <draft.json|ID>", Short: "Add your signature to a draft, after showing what it says", Args: cobra.ExactArgs(1),
+		Long: "Shows a draft, and adds your signature. A file is printed again with it. The ID of one that waits at your hub, or the start of it, leaves the signature there, and records the draft if it was the last one needed.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if isDraftID(args[0]) {
+				node, h, err := v.atHub("sign a draft")
+				if err != nil {
+					return err
+				}
+				signed, err := h.Find(cmd.Context(), args[0])
+				if err != nil {
+					return err
+				}
+				if err := describe(cmd, signed); err != nil {
+					return err
+				}
+				if err := signed.Sign(node.Signer); err != nil {
+					return err
+				}
+				return finish(cmd, h, signed)
+			}
 			draft, err := service.Load[client.Draft](args[0])
 			if err != nil {
 				return err
 			}
-			statement, err := draft.Signed.Statement()
-			if err != nil {
+			if err := describe(cmd, &draft.Signed); err != nil {
 				return err
 			}
-			text, err := yaml.JSONToYAML(statement.Body)
-			if err != nil {
-				return err
-			}
-			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s for %s as of %s, for %s to read:\n%s", statement.Kind, statement.Ledger, statement.At.Format(time.RFC3339), strings.Join(statement.Audience, ", "), text); err != nil {
-				return err
-			}
-			node, _, err := v.open("sign a " + string(statement.Kind))
+			node, _, err := v.open("sign a draft")
 			if err != nil {
 				return err
 			}
@@ -206,8 +193,19 @@ func (v *vaultCommands) sign() *cobra.Command {
 }
 
 func (v *vaultCommands) record() *cobra.Command {
-	return &cobra.Command{Use: "record <draft.json>", Short: "Record a draft that enough administrators signed", Args: cobra.ExactArgs(1),
+	return &cobra.Command{Use: "record <draft.json|ID>", Short: "Record a draft that enough administrators signed", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if isDraftID(args[0]) {
+				node, h, err := v.atHub("record a draft")
+				if err != nil {
+					return err
+				}
+				signed, err := h.Find(cmd.Context(), args[0])
+				if err != nil {
+					return err
+				}
+				return (&client.Draft{Signed: *signed}).Record(cmd.Context(), node)
+			}
 			draft, err := service.Load[client.Draft](args[0])
 			if err != nil {
 				return err
@@ -221,11 +219,15 @@ func (v *vaultCommands) record() *cobra.Command {
 }
 
 func (v *vaultCommands) put() *cobra.Command {
-	return &cobra.Command{Use: "put <secret>", Short: "Split a secret from stdin between the holders of its policy, and draft that for the administrators to sign", Args: cobra.ExactArgs(1),
+	var secret []byte
+	cmd := &cobra.Command{Use: "put <secret>", Short: "Split a secret from stdin between the holders of its policy, and draft that for the administrators to sign", Args: cobra.ExactArgs(1),
+		Long: "Splits a secret between the holders of its policy, and drafts that for the administrators to sign. The secret comes from stdin. In a terminal, you type it without it being shown, or name a file that has it.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			secret, err := io.ReadAll(cmd.InOrStdin())
-			if err != nil {
-				return err
+			if secret == nil {
+				var err error
+				if secret, err = io.ReadAll(cmd.InOrStdin()); err != nil {
+					return err
+				}
 			}
 			defer clear(secret)
 			if len(secret) == 0 {
@@ -236,8 +238,12 @@ func (v *vaultCommands) put() *cobra.Command {
 				return err
 			}
 			draft, err := client.Put(cmd.Context(), node, args[0], secret)
-			return printDraft(cmd, draft, err)
+			return v.draft(cmd, node, draft, err)
 		}}
+	return asking(v.sharing(cmd), func(q *questions, cmd *cobra.Command, args []string) (_ []string, err error) {
+		args, secret, err = v.askSecret(q, cmd, args)
+		return args, err
+	})
 }
 
 func (v *vaultCommands) request() *cobra.Command {
@@ -381,10 +387,10 @@ func (v *vaultCommands) clear() *cobra.Command {
 				return err
 			}
 			draft, err := client.Clear(cmd.Context(), node, args[0], reason)
-			return printDraft(cmd, draft, err)
+			return v.draft(cmd, node, draft, err)
 		}}
 	cmd.Flags().StringVar(&reason, "reason", "", "What was found")
-	return cmd
+	return v.sharing(cmd)
 }
 
 func (v *vaultCommands) log() *cobra.Command {

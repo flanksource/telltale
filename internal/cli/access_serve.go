@@ -28,7 +28,7 @@ func newAccessServeCommand() *cobra.Command {
 		Use: "serve", Short: "Run the access broker on Kubernetes", Args: cobra.NoArgs,
 		Long: `Runs the access broker, with the AccessPolicy and VaultPolicy resources of its namespace. A policy that does not hold grants nothing, and its status says why.
 
-SIGN_IN, ADMINISTRATORS, ISSUERS, CLUSTERS, GCP_PROVIDER, GATEWAY and GOOGLE_GROUPS are environment variables, with the contents that they have for the Worker. SIGNING_KEY, and the client secret that SIGN_IN names, are files in --secrets.`,
+SIGN_IN, ADMINISTRATORS, ISSUERS, GCP_PROVIDER, GATEWAY and GOOGLE_GROUPS are environment variables, with the contents that they have for the Worker. CLUSTER_CONNECTIONS is a list of selectors in JSON, for the Connection resources of type kubernetes that policies can name as a cluster. SIGNING_KEY, and the client secret that SIGN_IN names, are files in --secrets.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			config := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(clientcmd.NewDefaultClientConfigLoadingRules(), &clientcmd.ConfigOverrides{})
 			if namespace == "" {
