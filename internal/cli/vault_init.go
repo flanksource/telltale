@@ -22,8 +22,6 @@ func (v *vaultCommands) init() *cobra.Command {
 Without a file, it asks for what it needs in the terminal, makes your keys, and writes network.yaml and your settings next to the file of --identity. Nothing is written until you agree at the end. Set ACCESSIBLE=1 for plain questions, such as for a screen reader. A very narrow terminal gets them too.
 
 With genesis.yaml, it asks nothing and prints what others add to their network.`,
-		Example: `  telltale vault init
-  telltale vault init genesis.yaml --environment production --url https://ledger.example.com`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				if !cmd.Flags().Changed("seed") {

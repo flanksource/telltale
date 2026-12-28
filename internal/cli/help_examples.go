@@ -69,7 +69,7 @@ func (h helpText) prose(text string) helpText {
 	return helpText{t.NewLine()}
 }
 
-var shellWord = regexp.MustCompile(`"[^"]*"|'[^']*'|\s+|[^\s"']+`)
+var commandWord = regexp.MustCompile(`"[^"]*"|'[^']*'|\s+|[^\s"']+`)
 
 // shell is one line of a script: a comment, or a command with its flags and strings.
 func (h helpText) shell(line string) helpText {
@@ -77,7 +77,7 @@ func (h helpText) shell(line string) helpText {
 		return helpText{h.Append(line, mutedStyle).NewLine()}
 	}
 	t := h.Text
-	for _, word := range shellWord.FindAllString(line, -1) {
+	for _, word := range commandWord.FindAllString(line, -1) {
 		style := codeStyle
 		switch word[0] {
 		case '-':
