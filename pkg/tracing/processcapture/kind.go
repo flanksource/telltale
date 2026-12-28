@@ -19,10 +19,10 @@ import (
 
 type Options struct {
 	process.Options
-	Environment *process.EnvironmentParams `json:"environment,omitempty"`
-	Facets      []string                   `json:"facets,omitempty"`
-	Catalog     string                     `json:"catalog,omitempty"`
-	Net         bool                       `json:"net,omitempty"`
+	Environment *process.EnvironmentParams `json:"environment,omitempty" clicky:"desc=Which environment variables to record of each process"`
+	Facets      []string                   `json:"facets,omitempty" clicky:"desc=What to record that a process has open: files or sockets or connections; empty records none"`
+	Catalog     string                     `json:"catalog,omitempty" clicky:"desc=YAML file with rules that sort processes into tools beside the built-in ones; empty takes groups.yaml of the config directories"`
+	Net         bool                       `json:"net,omitempty" clicky:"desc=Read the network bytes of each process with nettop on macOS; costs over a core"`
 }
 
 type Params struct {

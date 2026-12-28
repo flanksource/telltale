@@ -24,8 +24,10 @@ spec:
       openAPIV3Schema:
         properties:
           apiVersion:
+            description: Always telltale.flanksource.com/v1alpha1
             type: string
           kind:
+            description: Always VaultPolicy
             type: string
           metadata:
             type: object
@@ -37,6 +39,7 @@ spec:
                 title: Accept a single provider
                 type: boolean
               description:
+                description: What the policy is for
                 title: Description
                 type: string
               executors:
@@ -51,6 +54,7 @@ spec:
                     type: array
                     x-kubernetes-list-type: atomic
                   trust:
+                    description: Name of the trust that they have to meet
                     title: Trust
                     type: string
                 required:
@@ -71,6 +75,7 @@ spec:
                       type: array
                       x-kubernetes-list-type: atomic
                     name:
+                      description: Name of the group; each has one of its own
                       title: Name
                       type: string
                     need:
@@ -111,6 +116,8 @@ spec:
                 items:
                   properties:
                     github:
+                      description: The GitHub App whose private key is the secret;
+                        for kind issue
                       nullable: true
                       properties:
                         api:
@@ -118,9 +125,12 @@ spec:
                           title: API
                           type: string
                         appId:
+                          description: ID of the GitHub App
                           title: App ID
                           type: string
                         installationId:
+                          description: ID of the App's installation that tokens are
+                            for
                           title: Installation ID
                           type: string
                         permissions:
@@ -136,9 +146,11 @@ spec:
                       title: GitHub
                       type: object
                     http:
+                      description: Where the secret can be sent; for kind call
                       nullable: true
                       properties:
                         header:
+                          description: Name of the header that the secret is put in
                           title: Header
                           type: string
                         prefix:
@@ -165,6 +177,8 @@ spec:
                       title: Kind
                       type: string
                     name:
+                      description: What a request names it by; each has one of its
+                        own
                       title: Name
                       type: string
                     policy:
@@ -231,6 +245,7 @@ spec:
                             title: PCRs
                             type: object
                           release:
+                            description: Version of the vault that has these values
                             title: Release
                             type: string
                         required:
@@ -246,6 +261,7 @@ spec:
                       title: Minimum retention
                       type: string
                     name:
+                      description: Name that vaults and executors.trust refer to
                       title: Name
                       type: string
                     observers:
@@ -258,6 +274,7 @@ spec:
                           title: Independent
                           type: integer
                         need:
+                          description: How many observers have to agree
                           format: int32
                           title: Need
                           type: integer
@@ -310,23 +327,31 @@ spec:
             - operations
             type: object
           status:
+            description: Whether the resource is in use, and otherwise why not
             properties:
               conditions:
+                description: One condition, of type Ready
                 items:
                   properties:
                     lastTransitionTime:
+                      description: When status last changed
                       format: date-time
                       type: string
                     message:
+                      description: Why, in full
                       type: string
                     observedGeneration:
+                      description: The metadata.generation that this is about
                       format: int64
                       type: integer
                     reason:
+                      description: Why, in one word
                       type: string
                     status:
+                      description: True if it is
                       type: string
                     type:
+                      description: Always Ready
                       type: string
                   required:
                   - type

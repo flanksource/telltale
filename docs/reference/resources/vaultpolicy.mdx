@@ -1,0 +1,157 @@
+---
+description: Every field of the VaultPolicy resource, which says who has to agree before a secret is used.
+---
+
+# VaultPolicy
+
+A `VaultPolicy` says who has to agree before a secret is used, what cloud vaults have to prove, and what the secret can be used for. It can also say where a secret is that never leaves a cloud key service.
+
+For the rules between fields, see the [Policy and CLI reference](/vault/reference). To share a secret, see [Share secrets between organizations](/vault).
+
+## Example
+
+This keeps the key of a GitHub App in Google Cloud's Key Management Service (KMS). It is the shortest kind of policy, because it has no holders, vaults or trust. For one where several organizations hold shares, see [the example for two partners](https://github.com/flanksource/telltale/blob/main/examples/vault/partner-deploy.yaml).
+
+```yaml
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: VaultPolicy
+metadata:
+  name: build-runners
+spec:
+  revision: 1
+  organizations: [acme]
+  secrets: [build-runners]
+  keys:
+    - secret: build-runners
+      kms: gcpkms://projects/acme-prod/locations/europe-west1/keyRings/telltale-access/cryptoKeys/build-runners/cryptoKeyVersions/1
+  operations:
+    - name: github-token
+      kind: issue
+      github:
+        appId: "123456"
+        installationId: "7891011"
+        permissions: {administration: write}
+      policy: |
+        @id("one-repository")
+        permit (principal, action, resource) when { context.repository == "storefront" };
+```
+
+Check a policy with `telltale vault policy validate <file>`.
+
+## Fields
+
+Each heading is a field of `spec`, except for `status`, which the access broker on Kubernetes writes.
+
+<div data-generated="hack/docs-catalog" />
+
+### operations
+
+**Required.** `[]object`. What the secret can be used for.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `operations[].kind` | string | **Required.** sign or issue or call or reshare. One of `sign`, `issue`, `call`, `reshare`. |
+| `operations[].name` | string | **Required.** What a request names it by; each has one of its own |
+| `operations[].github` | object | The GitHub App whose private key is the secret; for kind issue |
+| `operations[].github.appId` | string | **Required.** ID of the GitHub App |
+| `operations[].github.installationId` | string | **Required.** ID of the App's installation that tokens are for |
+| `operations[].github.permissions` | map\[string\]string | **Required.** What a token can do such as contents: read |
+| `operations[].github.api` | string | `https://api.github.com` by default |
+| `operations[].http` | object | Where the secret can be sent; for kind call |
+| `operations[].http.header` | string | **Required.** Name of the header that the secret is put in |
+| `operations[].http.url` | string | **Required.** The https address that requests go below |
+| `operations[].http.prefix` | string | What comes before the secret in the header such as Bearer |
+| `operations[].policy` | string | Cedar policies on requests; the input is the context |
+| `operations[].settle` | string | How long a request stays in the ledger before anybody acts on it such as 20m |
+
+### organizations
+
+**Required.** `[]string`. Those who share the secrets and have to sign this policy.
+
+### revision
+
+**Required.** `integer`. Counts up with every change; the highest that every organization signed is in force.
+
+### secrets
+
+**Required.** `[]string`. Names of the secrets that this policy is for.
+
+### acceptSingleProvider
+
+`boolean`. Accept that one cloud provider could satisfy every group of cloud vaults.
+
+### description
+
+`string`. What the policy is for.
+
+### executors
+
+`object`. Cloud vaults that may use the secret. Needed without keys.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `executors.members` | \[\]string | **Required.** Names of enrolled cloud vaults |
+| `executors.trust` | string | **Required.** Name of the trust that they have to meet |
+
+### groups
+
+`[]object`. Holders of shares; every group is required. Needed without keys.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `groups[].members` | \[\]string | **Required.** Names of enrolled devices or vaults |
+| `groups[].name` | string | **Required.** Name of the group; each has one of its own |
+| `groups[].need` | integer | **Required.** How many of the members have to agree |
+
+### keys
+
+`[]object`. Where each secret is that a cloud key service has; in place of groups and trust and executors.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `keys[].kms` | string | **Required.** Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1 |
+| `keys[].secret` | string | **Required.** Name of the secret as in spec.secrets |
+
+### trust
+
+`[]object`. What cloud vaults must have been seen to be. Needed without keys.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `trust[].checks` | \[\]string | **Required.** identity and measurements and key-policy and worm and log-integrity and canaries |
+| `trust[].maxAge` | string | **Required.** How old an observation can be such as 10m |
+| `trust[].measurements` | \[\]object | **Required.** Accepted releases by their PCR values |
+| `trust[].measurements[].pcrs` | map\[string\]string | **Required.** Values in hexadecimal by register number |
+| `trust[].measurements[].release` | string | **Required.** Version of the vault that has these values |
+| `trust[].name` | string | **Required.** Name that vaults and executors.trust refer to |
+| `trust[].observers` | object | **Required.** Who must have seen it |
+| `trust[].observers.independent` | integer | **Required.** How many must be of another organization than the vault |
+| `trust[].observers.need` | integer | **Required.** How many observers have to agree |
+| `trust[].minRetention` | string | How long logs are kept in compliance mode such as 8760h |
+
+### vaults
+
+`string`. The trust that cloud holders need.
+
+### witnesses
+
+`object`. Cloud vaults that have to have cosigned the ledgers; without them whoever runs a ledger could show two versions of it.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `witnesses.members` | \[\]string | **Required.** Names of enrolled cloud vaults |
+| `witnesses.need` | integer | **Required.** How many have to have cosigned each ledger; vaults of the ledger's own organization do not count |
+
+### status
+
+`object`. Whether the resource is in use, and otherwise why not.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `status.conditions` | \[\]object | One condition, of type Ready |
+| `status.conditions[].lastTransitionTime` | string | **Required.** When status last changed |
+| `status.conditions[].message` | string | **Required.** Why, in full |
+| `status.conditions[].reason` | string | **Required.** Why, in one word |
+| `status.conditions[].status` | string | **Required.** True if it is |
+| `status.conditions[].type` | string | **Required.** Always Ready |
+| `status.conditions[].observedGeneration` | integer | The metadata.generation that this is about |

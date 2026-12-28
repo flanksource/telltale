@@ -15,6 +15,10 @@ describe('trace kind pages', () => {
       .toEqual(expect.arrayContaining(Object.keys(examples[kind])));
   });
 
+  it('have an example of a record for every kind', () => {
+    expect(catalog.map(({ name }) => name).filter((kind) => pages.includes(kind) && !examples[kind])).toEqual([]);
+  });
+
   it('are all in the sidebar, and every kind is in the table', () => {
     const sidebar = readFileSync(`${docs}/rspress.config.ts`, 'utf8');
     expect(pages.filter((kind) => !sidebar.includes(`'${kind}'`))).toEqual([]);

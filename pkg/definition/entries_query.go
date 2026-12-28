@@ -38,7 +38,7 @@ func (a SearchActivity) withActivity(params tracequery.Params) tracequery.Params
 // Read is what every provider entry reads: a connection and a query.
 type Read struct {
 	Connection string `json:"connection,omitempty" clicky:"title=Connection,desc=Empty takes the definition's default connection of the provider's type"`
-	Query      string `json:"query,omitempty" clicky:"title=Query"`
+	Query      string `json:"query,omitempty" clicky:"title=Query,desc=Query in the language of the provider"`
 }
 
 func (r Read) provider(at Located) *tracequery.Provider {
@@ -64,7 +64,7 @@ type SQLQuery struct {
 	Read
 	Type     SQLType `json:"type" clicky:"required,title=Type,desc=postgres mysql sqlserver clickhouse or sqlite"`
 	URL      string  `json:"url,omitempty" clicky:"title=URL,desc=An inline DSN in place of a connection"`
-	Database string  `json:"database,omitempty" clicky:"title=Database"`
+	Database string  `json:"database,omitempty" clicky:"title=Database,desc=Database to read instead of the connection's"`
 	Window
 }
 
@@ -87,7 +87,7 @@ type PrometheusQuery struct {
 	Read
 	URL          string   `json:"url,omitempty" clicky:"title=URL,desc=A Prometheus URL in place of a connection"`
 	Step         string   `json:"step,omitempty" clicky:"title=Step,desc=Range-query step such as 15s; empty reads instants"`
-	SelectLabels []string `json:"selectLabels,omitempty" clicky:"title=Select labels"`
+	SelectLabels []string `json:"selectLabels,omitempty" clicky:"title=Select labels,desc=Labels to keep of each result; empty keeps all"`
 	Window
 }
 
@@ -227,14 +227,14 @@ type CloudWatchMetricsQuery struct {
 	Named
 	Read
 	Language    string                       `json:"language,omitempty" clicky:"title=Language,desc=metrics (the listed metrics) metrics-insights (the query) or sql (metric SQL)"`
-	Region      string                       `json:"region,omitempty" clicky:"title=Region"`
+	Region      string                       `json:"region,omitempty" clicky:"title=Region,desc=AWS region instead of the connection's"`
 	Endpoint    string                       `json:"endpoint,omitempty" clicky:"title=Endpoint,desc=A CloudWatch endpoint in place of the region's"`
 	Namespace   string                       `json:"namespace,omitempty" clicky:"title=Namespace,desc=Such as AWS/EC2"`
 	Statistic   string                       `json:"statistic,omitempty" clicky:"title=Statistic,desc=Each metric's default; Average when empty"`
-	Unit        string                       `json:"unit,omitempty" clicky:"title=Unit"`
+	Unit        string                       `json:"unit,omitempty" clicky:"title=Unit,desc=Unit of the metrics that name none"`
 	Step        string                       `json:"step" clicky:"required,title=Step,desc=The CloudWatch period such as 60s"`
-	Metrics     []providers.CloudWatchMetric `json:"metrics,omitempty" clicky:"title=Metrics"`
-	Dimensions  map[string]string            `json:"dimensions,omitempty" clicky:"title=Dimensions"`
+	Metrics     []providers.CloudWatchMetric `json:"metrics,omitempty" clicky:"title=Metrics,desc=The metrics to read; for language metrics"`
+	Dimensions  map[string]string            `json:"dimensions,omitempty" clicky:"title=Dimensions,desc=Dimensions of the metrics such as InstanceId"`
 	Concurrency int                          `json:"concurrency,omitempty" clicky:"title=Concurrency,desc=Parallel GetMetricData batches 1..32; 4 when empty"`
 	Window
 }

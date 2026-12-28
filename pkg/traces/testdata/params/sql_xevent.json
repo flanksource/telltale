@@ -5,7 +5,8 @@
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Application names to record with * as a wildcard and ! to leave one out"
     },
     "connection": {
       "title": "Connection",
@@ -14,46 +15,55 @@
         "filter": "connection",
         "searchParam": "__lookup_q",
         "url": "/api/v1/connection?types=sql_server"
-      }
+      },
+      "description": "The SQL Server connection to capture on"
     },
     "databases": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Databases to record; empty takes the connection's own and * takes all"
     },
     "events": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Extended Events to capture; add sp_statement_completed for statements inside procedures"
     },
     "hosts": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Client hosts to record with * as a wildcard and ! to leave one out"
     },
     "maxEvents": {
       "type": "integer",
-      "format": "int32"
+      "format": "int32",
+      "description": "Most events that the server holds until they are read"
     },
     "maxMemoryKb": {
       "type": "integer",
-      "format": "int32"
+      "format": "int32",
+      "description": "Most memory in KB that the server uses to hold events"
     },
     "minDuration": {
-      "type": "string"
+      "type": "string",
+      "description": "Leave out statements that were faster than this such as 10ms"
     },
     "poll": {
-      "type": "string"
+      "type": "string",
+      "description": "How often to read the events; 1s when empty"
     },
     "session": {
       "enum": [
         "system_health"
       ],
       "title": "Existing session",
-      "type": "string"
+      "type": "string",
+      "description": "Session that is already there to read instead of making one"
     },
     "sessionName": {
       "title": "Session name",
@@ -64,7 +74,8 @@
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Tables that a statement has to use or the procedure that it runs"
     },
     "target": {
       "properties": {
@@ -116,13 +127,15 @@
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Types of statement to keep such as SELECT or DML"
     },
     "users": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Logins to record with * as a wildcard and ! to leave one out"
     }
   },
   "required": [

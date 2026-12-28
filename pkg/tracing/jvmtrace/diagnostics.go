@@ -19,9 +19,9 @@ const NotificationsKind = "jvm_notifications"
 const ExpressionKind = "jvm_ognl"
 
 type NotificationOptions struct {
-	MBean    string   `json:"mbean" clicky:"required,title=MBean or ObjectName pattern"`
-	Types    []string `json:"types,omitempty" clicky:"title=Notification type prefixes"`
-	Capacity int      `json:"capacity,omitempty" clicky:"title=Buffer capacity"`
+	MBean    string   `json:"mbean" clicky:"required,title=MBean or ObjectName pattern,desc=The MBean to listen to or an ObjectName pattern"`
+	Types    []string `json:"types,omitempty" clicky:"title=Notification type prefixes,desc=Record only the types that start with one of these; empty records all"`
+	Capacity int      `json:"capacity,omitempty" clicky:"title=Buffer capacity,desc=Notifications kept until they are read up to 50000; 500 when zero"`
 }
 
 func (o NotificationOptions) Validate() error {
@@ -55,8 +55,8 @@ type Notification struct {
 	Resource       map[string]string `json:"resource,omitempty"`
 }
 type ExpressionOptions struct {
-	Expression   string `json:"expression" clicky:"required,title=OGNL expression,type=code"`
-	Loader       string `json:"loader,omitempty" clicky:"title=Application loader hash"`
+	Expression   string `json:"expression" clicky:"required,title=OGNL expression,type=code,desc=The expression to evaluate; it can run any code in the JVM"`
+	Loader       string `json:"loader,omitempty" clicky:"title=Application loader hash,desc=Hash of the class loader to use when several have the class; list them with telltale jvm loaders"`
 	IntervalMs   int    `json:"intervalMs,omitempty" clicky:"title=Interval in milliseconds,desc=Defaults to 1000"`
 	UntilStopped bool   `json:"untilStopped,omitempty" clicky:"title=Until stopped,desc=Evaluate at explicit checkpoints only"`
 }

@@ -17,8 +17,10 @@ spec:
       openAPIV3Schema:
         properties:
           apiVersion:
+            description: Always telltale.flanksource.com/v1alpha1
             type: string
           kind:
+            description: Always Deployer
             type: string
           metadata:
             type: object
@@ -50,6 +52,8 @@ spec:
                         title: Mode
                         type: string
                       name:
+                        description: Name of the Secret or ConfigMap in the selector's
+                          namespace
                         title: Name
                         type: string
                     title: JWKS
@@ -95,32 +99,45 @@ spec:
                     title: Name
                     type: string
                   namespace:
+                    description: Namespace of the workloads and their pods
                     title: Namespace
                     type: string
                 title: Selector
                 type: object
             type: object
           status:
+            description: What became of each pod that the selector picked
             properties:
               targets:
+                description: The pods that were picked the last time it was deployed
                 items:
                   properties:
                     agentAPIVersion:
+                      description: Version of the agent API that the pod answered
+                        with
                       format: int32
                       type: integer
                     container:
+                      description: Container with the JVM
                       type: string
                     endpoint:
+                      description: Address of the agent before a port-forward or proxy
+                        is made for it
                       type: string
                     error:
+                      description: Why it is outdated or failed
                       type: string
                     namespace:
+                      description: Namespace of the pod
                       type: string
                     pod:
+                      description: Name of the pod
                       type: string
                     state:
+                      description: selected or deployed or outdated or failed
                       type: string
                     target:
+                      description: ID to name the pod by in --agent as deployer/<name>/<namespace>/<pod>
                       type: string
                   required:
                   - target

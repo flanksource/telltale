@@ -24,8 +24,10 @@ spec:
       openAPIV3Schema:
         properties:
           apiVersion:
+            description: Always telltale.flanksource.com/v1alpha1
             type: string
           kind:
+            description: Always AccessPolicy
             type: string
           metadata:
             type: object
@@ -40,6 +42,7 @@ spec:
                 title: Callers
                 type: string
               description:
+                description: Who the policy is for and why
                 title: Description
                 type: string
               policy:
@@ -156,6 +159,8 @@ spec:
                       nullable: true
                       properties:
                         region:
+                          description: Region whose address the session is asked from
+                            such as eu-west-1
                           title: Region
                           type: string
                         role:
@@ -198,6 +203,7 @@ spec:
                       title: Cloudflare
                       type: object
                     description:
+                      description: What the role is for
                       title: Description
                       type: string
                     emergency:
@@ -218,6 +224,7 @@ spec:
                           title: Organization
                           type: string
                         project:
+                          description: ID of the project
                           title: Project
                           type: string
                         roles:
@@ -233,6 +240,8 @@ spec:
                           nullable: true
                           properties:
                             email:
+                              description: Email of the service account that the tokens
+                                are for
                               title: Email
                               type: string
                             scopes:
@@ -287,6 +296,7 @@ spec:
                           nullable: true
                           properties:
                             org:
+                              description: Organization that the role is in
                               title: Organization
                               type: string
                             role:
@@ -303,6 +313,7 @@ spec:
                           nullable: true
                           properties:
                             org:
+                              description: Organization that the team is in
                               title: Organization
                               type: string
                             team:
@@ -359,6 +370,8 @@ spec:
                           title: Cluster
                           type: string
                         clusterRole:
+                          description: The ClusterRole that the cluster gives to the
+                            group of this role; set this or role
                           title: Cluster role
                           type: string
                         namespaces:
@@ -563,23 +576,31 @@ spec:
             - roles
             type: object
           status:
+            description: Whether the resource is in use, and otherwise why not
             properties:
               conditions:
+                description: One condition, of type Ready
                 items:
                   properties:
                     lastTransitionTime:
+                      description: When status last changed
                       format: date-time
                       type: string
                     message:
+                      description: Why, in full
                       type: string
                     observedGeneration:
+                      description: The metadata.generation that this is about
                       format: int64
                       type: integer
                     reason:
+                      description: Why, in one word
                       type: string
                     status:
+                      description: True if it is
                       type: string
                     type:
+                      description: Always Ready
                       type: string
                   required:
                   - type

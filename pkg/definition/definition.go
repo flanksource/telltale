@@ -40,7 +40,7 @@ type TraceDefinition struct {
 // Spec is a definition's captures. Nothing in it is about one run: the
 // command, the pid and the duration are the execution's.
 type Spec struct {
-	Description string `json:"description,omitempty" clicky:"title=Description"`
+	Description string `json:"description,omitempty" clicky:"title=Description,desc=What the definition records"`
 	// Every is how often checkpointed captures are read; a run may override it.
 	Every string `json:"every,omitempty" clicky:"title=Every,desc=How often checkpointed captures are read such as 30s"`
 	// Connections are the defaults an entry that names no connection takes,

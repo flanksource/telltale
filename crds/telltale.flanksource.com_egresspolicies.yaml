@@ -17,8 +17,10 @@ spec:
       openAPIV3Schema:
         properties:
           apiVersion:
+            description: Always telltale.flanksource.com/v1alpha1
             type: string
           kind:
+            description: Always EgressPolicy
             type: string
           metadata:
             type: object
@@ -30,6 +32,7 @@ spec:
                 title: Definition reference
                 type: string
               description:
+                description: What the policy is for
                 title: Description
                 type: string
               endpoints:

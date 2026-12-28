@@ -17,7 +17,7 @@ const Type = "aws"
 // Role is an IAM role, assumed with a token that telltale signs.
 type Role struct {
 	Role          string `json:"role" clicky:"required,title=Role,desc=ARN of the IAM role"`
-	Region        string `json:"region" clicky:"required,title=Region"`
+	Region        string `json:"region" clicky:"required,title=Region,desc=Region whose address the session is asked from such as eu-west-1"`
 	SessionPolicy string `json:"sessionPolicy,omitempty" clicky:"title=Session policy,desc=IAM policy as JSON that limits the session further"`
 }
 

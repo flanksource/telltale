@@ -39,7 +39,7 @@ type AccessPolicy struct {
 
 // Spec offers Roles to Principals. Policy and Transform apply to each of them.
 type Spec struct {
-	Description string `json:"description,omitempty" clicky:"title=Description"`
+	Description string `json:"description,omitempty" clicky:"title=Description,desc=Who the policy is for and why"`
 	// Callers says whether the principals are people or workloads. A policy for
 	// one never matches the other, whatever its principals say.
 	Callers    Callers            `json:"callers,omitempty" clicky:"title=Callers,desc=people (default) who sign in or workloads such as GitHub Actions jobs"`
@@ -56,7 +56,7 @@ type Spec struct {
 type Role struct {
 	// Name is the role's identity in tokens, groups and logs.
 	Name        string `json:"name" clicky:"required,title=Name,desc=Unique name in lowercase letters and digits and hyphens"`
-	Description string `json:"description,omitempty" clicky:"title=Description"`
+	Description string `json:"description,omitempty" clicky:"title=Description,desc=What the role is for"`
 	Target      `json:",inline"`
 	// Privileged marks access that can change the security, availability or
 	// data of production.

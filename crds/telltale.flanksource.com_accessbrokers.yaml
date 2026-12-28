@@ -24,8 +24,10 @@ spec:
       openAPIV3Schema:
         properties:
           apiVersion:
+            description: Always telltale.flanksource.com/v1alpha1
             type: string
           kind:
+            description: Always AccessBroker
             type: string
           metadata:
             type: object
@@ -73,8 +75,11 @@ spec:
                 additionalProperties:
                   properties:
                     ca:
+                      description: The certificate in PEM of who signed the server's;
+                        empty needs a public one
                       type: string
                     server:
+                      description: The https address of its API server
                       type: string
                   required:
                   - server
@@ -148,6 +153,7 @@ spec:
                     title: Annotations
                     type: object
                   gatewayClassName:
+                    description: The GatewayClass that the Gateway is made with
                     title: Gateway class
                     type: string
                 required:
@@ -174,6 +180,7 @@ spec:
                 description: Who people sign in with
                 properties:
                   clientID:
+                    description: The client that you registered with the provider
                     title: Client ID
                     type: string
                   clientSecret:
@@ -224,23 +231,31 @@ spec:
             - secretName
             type: object
           status:
+            description: Whether the resource is in use, and otherwise why not
             properties:
               conditions:
+                description: One condition, of type Ready
                 items:
                   properties:
                     lastTransitionTime:
+                      description: When status last changed
                       format: date-time
                       type: string
                     message:
+                      description: Why, in full
                       type: string
                     observedGeneration:
+                      description: The metadata.generation that this is about
                       format: int64
                       type: integer
                     reason:
+                      description: Why, in one word
                       type: string
                     status:
+                      description: True if it is
                       type: string
                     type:
+                      description: Always Ready
                       type: string
                   required:
                   - type

@@ -17,23 +17,23 @@ import (
 const Kind = "jvm_trace"
 
 type MethodTarget struct {
-	Class  string `json:"class" clicky:"required,title=Class"`
-	Method string `json:"method" clicky:"required,title=Method"`
-	Loader string `json:"loader,omitempty" clicky:"title=Class loader"`
+	Class  string `json:"class" clicky:"required,title=Class,desc=Full name of the class"`
+	Method string `json:"method" clicky:"required,title=Method,desc=Name of the method"`
+	Loader string `json:"loader,omitempty" clicky:"title=Class loader,desc=Hash of the class loader to use when several have the class; list them with telltale jvm loaders"`
 }
 
 type Options struct {
-	Targets   []MethodTarget `json:"targets" clicky:"required,title=Methods"`
-	Args      bool           `json:"args,omitempty" clicky:"title=Arguments"`
-	Return    bool           `json:"return,omitempty" clicky:"title=Return values"`
-	Exception bool           `json:"exception,omitempty" clicky:"title=Exceptions"`
-	Calls     bool           `json:"calls,omitempty" clicky:"title=Nested calls"`
-	Platform  bool           `json:"platform,omitempty" clicky:"title=Platform calls"`
-	Events    int            `json:"events,omitempty" clicky:"title=Event limit"`
-	Expand    int            `json:"expand,omitempty" clicky:"title=Object graph depth"`
-	Chars     int            `json:"arg-chars,omitempty" clicky:"title=String character limit"`
-	GC        bool           `json:"gc,omitempty" clicky:"title=GC counters"`
-	Alloc     bool           `json:"alloc,omitempty" clicky:"title=Allocation counters"`
+	Targets   []MethodTarget `json:"targets" clicky:"required,title=Methods,desc=The one to eight methods to watch"`
+	Args      bool           `json:"args,omitempty" clicky:"title=Arguments,desc=Record the arguments of each call"`
+	Return    bool           `json:"return,omitempty" clicky:"title=Return values,desc=Record what each call returns"`
+	Exception bool           `json:"exception,omitempty" clicky:"title=Exceptions,desc=Record what each call throws"`
+	Calls     bool           `json:"calls,omitempty" clicky:"title=Nested calls,desc=Also record the calls that a method makes"`
+	Platform  bool           `json:"platform,omitempty" clicky:"title=Platform calls,desc=Also record calls into the JDK; needs calls"`
+	Events    int            `json:"events,omitempty" clicky:"title=Event limit,desc=Stop after this many events; 1000 when zero"`
+	Expand    int            `json:"expand,omitempty" clicky:"title=Object graph depth,desc=How deep to record objects up to 10; 3 when zero"`
+	Chars     int            `json:"arg-chars,omitempty" clicky:"title=String character limit,desc=Longest text to record of one value; 16384 characters when zero"`
+	GC        bool           `json:"gc,omitempty" clicky:"title=GC counters,desc=Count garbage collections during each call"`
+	Alloc     bool           `json:"alloc,omitempty" clicky:"title=Allocation counters,desc=Count the bytes that each call allocates"`
 	// Root-call filters: the agent holds each outermost call on its thread and
 	// publishes it, with everything nested in it, only when it qualifies.
 	MinCost        string       `json:"minCost,omitempty" clicky:"title=Minimum cost,desc=Keep only root calls that ran at least this long such as 250ms"`
@@ -44,11 +44,11 @@ type Options struct {
 // ValueMatch tests one rendered value of a root call: argument Index, or the
 // return value, optionally narrowed by a dotted Path of child labels.
 type ValueMatch struct {
-	On    MatchOn `json:"on" clicky:"required,title=Subject"`
-	Index int     `json:"index" clicky:"title=Argument index"`
+	On    MatchOn `json:"on" clicky:"required,title=Subject,desc=The value to test: arg needs args and return needs return"`
+	Index int     `json:"index" clicky:"title=Argument index,desc=Which argument to test counted from 0; for on arg"`
 	Path  string  `json:"path,omitempty" clicky:"title=Path,desc=Dotted child labels inside the value such as customer.name"`
 	Op    MatchOp `json:"op" clicky:"required,title=Operator,desc=regex is a Java regular expression found anywhere in the value"`
-	Value string  `json:"value" clicky:"required,title=Value"`
+	Value string  `json:"value" clicky:"required,title=Value,desc=What to compare it with"`
 }
 
 // MatchOn is which value of a root call a ValueMatch tests.

@@ -35,7 +35,7 @@ type VaultPolicy struct {
 }
 
 type Spec struct {
-	Description string `json:"description,omitempty" clicky:"title=Description"`
+	Description string `json:"description,omitempty" clicky:"title=Description,desc=What the policy is for"`
 	// Revision orders the versions of a policy. A higher one replaces a lower.
 	Revision int `json:"revision" clicky:"required,title=Revision,desc=Counts up with every change; the highest that every organization signed is in force"`
 	// Organizations share the secrets. Administrators of each sign the policy.
@@ -67,7 +67,7 @@ type Key struct {
 
 // Group is holders, of whom Need have to agree.
 type Group struct {
-	Name    string   `json:"name" clicky:"required,title=Name"`
+	Name    string   `json:"name" clicky:"required,title=Name,desc=Name of the group; each has one of its own"`
 	Need    int      `json:"need" clicky:"required,title=Need,desc=How many of the members have to agree"`
 	Members []string `json:"members" clicky:"required,title=Members,desc=Names of enrolled devices or vaults"`
 }
@@ -88,7 +88,7 @@ var Checks = []string{CheckIdentity, CheckMeasurements, CheckKeyPolicy, CheckWOR
 // Trust is what a cloud vault must have been seen to be, by whom and how
 // recently.
 type Trust struct {
-	Name   string   `json:"name" clicky:"required,title=Name"`
+	Name   string   `json:"name" clicky:"required,title=Name,desc=Name that vaults and executors.trust refer to"`
 	Checks []string `json:"checks" clicky:"required,title=Checks,desc=identity and measurements and key-policy and worm and log-integrity and canaries"`
 	// Measurements are the releases that are accepted: for each, its PCRs in
 	// hexadecimal by their number.
@@ -101,14 +101,14 @@ type Trust struct {
 
 // Measurement is one release of the vault.
 type Measurement struct {
-	Release string            `json:"release" clicky:"required,title=Release"`
+	Release string            `json:"release" clicky:"required,title=Release,desc=Version of the vault that has these values"`
 	PCRs    map[string]string `json:"pcrs" clicky:"required,title=PCRs,desc=Values in hexadecimal by register number"`
 }
 
 // Observers says how many have to agree on what they saw. Independent of them
 // must be of an organization other than the vault's own.
 type Observers struct {
-	Need        int `json:"need" clicky:"required,title=Need"`
+	Need        int `json:"need" clicky:"required,title=Need,desc=How many observers have to agree"`
 	Independent int `json:"independent" clicky:"required,title=Independent,desc=How many must be of another organization than the vault"`
 }
 
@@ -121,7 +121,7 @@ type Witnesses struct {
 }
 
 type Executors struct {
-	Trust   string   `json:"trust" clicky:"required,title=Trust"`
+	Trust   string   `json:"trust" clicky:"required,title=Trust,desc=Name of the trust that they have to meet"`
 	Members []string `json:"members" clicky:"required,title=Members,desc=Names of enrolled cloud vaults"`
 }
 
@@ -145,7 +145,7 @@ func (OperationKind) JSONSchema() map[string]any {
 
 // Operation is one use of the secret.
 type Operation struct {
-	Name string        `json:"name" clicky:"required,title=Name"`
+	Name string        `json:"name" clicky:"required,title=Name,desc=What a request names it by; each has one of its own"`
 	Kind OperationKind `json:"kind" clicky:"required,title=Kind,desc=sign or issue or call or reshare"`
 	// Settle is how long a request must have been in the ledger, and seen by an
 	// observation, before anybody acts on it.
@@ -154,23 +154,23 @@ type Operation struct {
 	// that permits, a request is refused. Only administrators can ask to reshare.
 	Policy string `json:"policy,omitempty" clicky:"title=Policy,desc=Cedar policies on requests; the input is the context"`
 	// GitHub is for issue.
-	GitHub *GitHub `json:"github,omitempty" clicky:"title=GitHub"`
+	GitHub *GitHub `json:"github,omitempty" clicky:"title=GitHub,desc=The GitHub App whose private key is the secret; for kind issue"`
 	// HTTP is for call.
-	HTTP *HTTP `json:"http,omitempty" clicky:"title=HTTP"`
+	HTTP *HTTP `json:"http,omitempty" clicky:"title=HTTP,desc=Where the secret can be sent; for kind call"`
 }
 
 // GitHub is an app whose private key is the secret.
 type GitHub struct {
 	API            string            `json:"api,omitempty" clicky:"title=API,desc=https://api.github.com by default"`
-	AppID          string            `json:"appId" clicky:"required,title=App ID"`
-	InstallationID string            `json:"installationId" clicky:"required,title=Installation ID"`
+	AppID          string            `json:"appId" clicky:"required,title=App ID,desc=ID of the GitHub App"`
+	InstallationID string            `json:"installationId" clicky:"required,title=Installation ID,desc=ID of the App's installation that tokens are for"`
 	Permissions    map[string]string `json:"permissions" clicky:"required,title=Permissions,desc=What a token can do such as contents: read"`
 }
 
 // HTTP is where the secret can be sent, in one header.
 type HTTP struct {
 	URL    string `json:"url" clicky:"required,title=URL,desc=The https address that requests go below"`
-	Header string `json:"header" clicky:"required,title=Header"`
+	Header string `json:"header" clicky:"required,title=Header,desc=Name of the header that the secret is put in"`
 	Prefix string `json:"prefix,omitempty" clicky:"title=Prefix,desc=What comes before the secret in the header such as Bearer"`
 }
 

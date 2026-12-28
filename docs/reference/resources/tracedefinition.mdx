@@ -1,0 +1,1051 @@
+---
+description: Every field of the TraceDefinition resource, which says what Telltale records.
+---
+
+# TraceDefinition
+
+A `TraceDefinition` says what to record: which proxies a command goes through, what changes in the running application, and what is only read. It says nothing of one run, such as the command, the process or how long to record.
+
+To write and run one, see [Trace definitions](/concepts/definitions).
+
+## Example
+
+```yaml
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: TraceDefinition
+metadata:
+  name: checkout
+spec:
+  proxy:
+    http: [{mode: mitm, hosts: [api.example.com]}]
+  collect:
+    process: {resources: [{interval: 1s}]}
+```
+
+Save it as `.telltale/traces/checkout.yaml`, and check it with `telltale definitions validate .telltale/traces/checkout.yaml`.
+
+## Fields
+
+Each heading is a field of `spec`. `proxy`, `instrument` and `collect` hold groups, and each group has lists of captures. Every capture in a list takes the fields below it.
+
+<div data-generated="hack/docs-catalog" />
+
+### collect
+
+`object`. Captures that only read.
+
+#### collect.clicky
+
+`object`. A process built with clicky.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `collect.clicky.entity` | \[\]object | Record operations on its entities |
+| `collect.clicky.entity[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.clicky.entity[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.clicky.entity[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.clicky.entity[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.clicky.entity[].entity` | string | Entity name glob |
+| `collect.clicky.entity[].errorsOnly` | boolean | Record failed operations only |
+| `collect.clicky.entity[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.clicky.entity[].verb` | string | Verb glob |
+| `collect.clicky.exec` | \[\]object | Record the commands that it runs |
+| `collect.clicky.exec[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.clicky.exec[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.clicky.exec[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.clicky.exec[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.clicky.exec[].executable` | string | Executable name glob |
+| `collect.clicky.exec[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.clicky.exec[].tailBytes` | integer | Maximum bytes of each output tail |
+| `collect.clicky.http` | \[\]object | Record HTTP requests |
+| `collect.clicky.http[].features` | \[\]string | **Required.** Telltale's transports to observe by their HAR level: http prometheus loki opensearch git ... |
+| `collect.clicky.http[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.clicky.http[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.clicky.http[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.clicky.http[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.clicky.http[].bodies` | string | Retained bytes of each body default 256KiB maximum 4MiB; zero keeps none |
+| `collect.clicky.http[].dedupWindow` | string | Store an identical exchange only once within this duration such as 1h |
+| `collect.clicky.http[].direction` | string | Incoming requests outgoing clients or both. One of `incoming`, `outgoing`, `both`. Default `both`. |
+| `collect.clicky.http[].hosts` | \[\]string | Host globs to record |
+| `collect.clicky.http[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.clicky.http[].paths` | \[\]string | URL path globs to record |
+| `collect.clicky.http[].redact` | \[\]string | Additional header names to redact |
+| `collect.clicky.logs` | \[\]object | Record what it logs |
+| `collect.clicky.logs[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.clicky.logs[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.clicky.logs[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.clicky.logs[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.clicky.logs[].levels` | map\[string\]string | Logger names and the levels to apply in instrument.go.logs |
+| `collect.clicky.logs[].match` | string | Keep only messages that contain this text |
+| `collect.clicky.logs[].minLevel` | string | Keep only messages at this level or above such as warn |
+| `collect.clicky.logs[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.clicky.pprof` | \[\]object | Heap cpu allocs or goroutine profiles read through the agent at each checkpoint |
+| `collect.clicky.pprof[].profile` | string | **Required.** What to read: memory in use or CPU or all allocations or goroutines. One of `heap`, `cpu`, `allocs`, `goroutine`. |
+| `collect.clicky.pprof[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.clicky.pprof[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.clicky.pprof[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.clicky.pprof[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.clicky.pprof[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.clicky.pprof[].seconds` | integer | Duration of a CPU profile window in seconds |
+| `collect.clicky.pprof[].source` | string | gops (default) or pprof. One of `gops`, `pprof`. |
+| `collect.clicky.task` | \[\]object | Record its tasks and their progress |
+| `collect.clicky.task[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.clicky.task[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.clicky.task[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.clicky.task[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.clicky.task[].group` | string | Parent group name glob |
+| `collect.clicky.task[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.clicky.task[].progressIntervalMs` | integer | Minimum milliseconds between progress records of a task |
+| `collect.clicky.task[].taskName` | string | Task name glob |
+
+#### collect.go
+
+`object`. A Go process.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `collect.go.exec` | \[\]object | Record the commands that it runs |
+| `collect.go.exec[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.go.exec[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.go.exec[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.go.exec[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.go.exec[].executable` | string | Executable name glob |
+| `collect.go.exec[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.go.exec[].tailBytes` | integer | Maximum bytes of each output tail |
+| `collect.go.gops` | \[\]object | Goroutine dumps over the process's gops agent |
+| `collect.go.gops[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.go.http` | \[\]object | Record HTTP requests |
+| `collect.go.http[].features` | \[\]string | **Required.** Telltale's transports to observe by their HAR level: http prometheus loki opensearch git ... |
+| `collect.go.http[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.go.http[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.go.http[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.go.http[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.go.http[].bodies` | string | Retained bytes of each body default 256KiB maximum 4MiB; zero keeps none |
+| `collect.go.http[].dedupWindow` | string | Store an identical exchange only once within this duration such as 1h |
+| `collect.go.http[].direction` | string | Incoming requests outgoing clients or both. One of `incoming`, `outgoing`, `both`. Default `both`. |
+| `collect.go.http[].hosts` | \[\]string | Host globs to record |
+| `collect.go.http[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.go.http[].paths` | \[\]string | URL path globs to record |
+| `collect.go.http[].redact` | \[\]string | Additional header names to redact |
+| `collect.go.llm` | \[\]object | Record calls to AI models |
+| `collect.go.llm[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.go.llm[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.go.llm[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.go.llm[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.go.llm[].includePrompts` | boolean | Include prompts |
+| `collect.go.llm[].includeResponses` | boolean | Include responses |
+| `collect.go.llm[].models` | string | Model glob |
+| `collect.go.llm[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.go.logs` | \[\]object | Record what it logs |
+| `collect.go.logs[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.go.logs[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.go.logs[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.go.logs[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.go.logs[].levels` | map\[string\]string | Logger names and the levels to apply in instrument.go.logs |
+| `collect.go.logs[].match` | string | Keep only messages that contain this text |
+| `collect.go.logs[].minLevel` | string | Keep only messages at this level or above such as warn |
+| `collect.go.logs[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.go.pprof` | \[\]object | Heap cpu allocs or goroutine profiles |
+| `collect.go.pprof[].profile` | string | **Required.** What to read: memory in use or CPU or all allocations or goroutines. One of `heap`, `cpu`, `allocs`, `goroutine`. |
+| `collect.go.pprof[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.go.pprof[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.go.pprof[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.go.pprof[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.go.pprof[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.go.pprof[].seconds` | integer | Duration of a CPU profile window in seconds |
+| `collect.go.pprof[].source` | string | gops (default) or pprof. One of `gops`, `pprof`. |
+| `collect.go.spans` | \[\]object | Record the spans that it makes |
+| `collect.go.spans[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.go.spans[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.go.spans[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.go.spans[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.go.spans[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.go.sql` | \[\]object | Record SQL statements |
+| `collect.go.sql[].connections` | \[\]string | **Required.** Connections to observe: names; \* for every one; or self for telltale's own database |
+| `collect.go.sql[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.go.sql[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.go.sql[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.go.sql[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.go.sql[].minDuration` | string | Record only statements that ran at least this long such as 100ms |
+| `collect.go.sql[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.go.sql[].tables` | \[\]string | Keep statements that name any of these tables. Use unqualified names such as orders. Matching is case insensitive. |
+| `collect.go.sql[].types` | \[\]string | Keep statements of any selected type |
+
+#### collect.host
+
+`object`. Everything that runs on the host.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `collect.host.processes` | \[\]object | Record the processes of the host with their resources |
+| `collect.host.processes[].catalog` | string | YAML file with rules that sort processes into tools beside the built-in ones; empty takes groups.yaml of the config directories |
+| `collect.host.processes[].environment` | object | Which environment variables to record of each process |
+| `collect.host.processes[].environment.keys` | \[\]string | Environment variables to read onto each process |
+| `collect.host.processes[].environment.prefixes` | \[\]string | Prefixes of the environment variables to read onto each process |
+| `collect.host.processes[].facets` | \[\]string | What to record that a process has open: files or sockets or connections; empty records none |
+| `collect.host.processes[].interval` | string | How often the tree is sampled such as 1s (at least 250ms) |
+| `collect.host.processes[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.host.processes[].net` | boolean | Read the network bytes of each process with nettop on macOS; costs over a core |
+
+#### collect.logs
+
+`object`. Logs from outside the process.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `collect.logs.azureLogAnalytics` | \[\]object | Read Azure Log Analytics |
+| `collect.logs.azureLogAnalytics[].connection` | string | Empty takes the definition's default connection of the backend's type |
+| `collect.logs.azureLogAnalytics[].match` | string | Keep only messages that contain this text |
+| `collect.logs.azureLogAnalytics[].minLevel` | string | Keep only messages at this level or above such as warn |
+| `collect.logs.azureLogAnalytics[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.logs.azureLogAnalytics[].options` | object | The backend's own options |
+| `collect.logs.azureLogAnalytics[].query` | string | Query in the language of the backend |
+| `collect.logs.azureLogAnalytics[].timeField` | string | Column with the time that records are read in order of |
+| `collect.logs.cloudwatch` | \[\]object | Read Amazon CloudWatch Logs |
+| `collect.logs.cloudwatch[].connection` | string | Empty takes the definition's default connection of the backend's type |
+| `collect.logs.cloudwatch[].match` | string | Keep only messages that contain this text |
+| `collect.logs.cloudwatch[].minLevel` | string | Keep only messages at this level or above such as warn |
+| `collect.logs.cloudwatch[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.logs.cloudwatch[].options` | object | The backend's own options |
+| `collect.logs.cloudwatch[].query` | string | Query in the language of the backend |
+| `collect.logs.cloudwatch[].timeField` | string | Column with the time that records are read in order of |
+| `collect.logs.container` | \[\]object | Follow the logs of a local container |
+| `collect.logs.container[].container` | string | **Required.** Name or ID of the container |
+| `collect.logs.container[].match` | string | Keep only messages that contain this text |
+| `collect.logs.container[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.logs.gcpCloudLogging` | \[\]object | Read Google Cloud Logging |
+| `collect.logs.gcpCloudLogging[].connection` | string | Empty takes the definition's default connection of the backend's type |
+| `collect.logs.gcpCloudLogging[].match` | string | Keep only messages that contain this text |
+| `collect.logs.gcpCloudLogging[].minLevel` | string | Keep only messages at this level or above such as warn |
+| `collect.logs.gcpCloudLogging[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.logs.gcpCloudLogging[].options` | object | The backend's own options |
+| `collect.logs.gcpCloudLogging[].query` | string | Query in the language of the backend |
+| `collect.logs.gcpCloudLogging[].timeField` | string | Column with the time that records are read in order of |
+| `collect.logs.kubernetes` | \[\]object | Follow the logs of pods |
+| `collect.logs.kubernetes[].namespace` | string | **Required.** Namespace of the pods |
+| `collect.logs.kubernetes[].podSelector` | string | **Required.** Label selector such as app=checkout |
+| `collect.logs.kubernetes[].connection` | string | Saved Kubernetes connection; empty uses the server kubeconfig |
+| `collect.logs.kubernetes[].container` | string | Container to read when a pod has several |
+| `collect.logs.kubernetes[].match` | string | Keep only messages that contain this text |
+| `collect.logs.kubernetes[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.logs.loki` | \[\]object | Read Grafana Loki |
+| `collect.logs.loki[].connection` | string | Empty takes the definition's default connection of the backend's type |
+| `collect.logs.loki[].match` | string | Keep only messages that contain this text |
+| `collect.logs.loki[].minLevel` | string | Keep only messages at this level or above such as warn |
+| `collect.logs.loki[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.logs.loki[].options` | object | The backend's own options |
+| `collect.logs.loki[].query` | string | Query in the language of the backend |
+| `collect.logs.loki[].timeField` | string | Column with the time that records are read in order of |
+| `collect.logs.opensearch` | \[\]object | Read an OpenSearch index |
+| `collect.logs.opensearch[].connection` | string | Empty takes the definition's default connection of the backend's type |
+| `collect.logs.opensearch[].match` | string | Keep only messages that contain this text |
+| `collect.logs.opensearch[].minLevel` | string | Keep only messages at this level or above such as warn |
+| `collect.logs.opensearch[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.logs.opensearch[].options` | object | The backend's own options |
+| `collect.logs.opensearch[].query` | string | Query in the language of the backend |
+| `collect.logs.opensearch[].timeField` | string | Column with the time that records are read in order of |
+
+#### collect.opensearch
+
+`object`. An OpenSearch cluster.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `collect.opensearch.spans` | \[\]object | Read spans from an index |
+| `collect.opensearch.spans[].connection` | string | The opentelemetry connection whose index has the spans |
+| `collect.opensearch.spans[].dateField` | string | Field with the time of a span instead of the connection's or @timestamp |
+| `collect.opensearch.spans[].followIndex` | boolean | Go on reading new spans until the run stops |
+| `collect.opensearch.spans[].format` | string | How spans are stored: flat or jaeger; empty takes the connection's or flat |
+| `collect.opensearch.spans[].from` | string | Start of the window as a time or date math such as now-1h |
+| `collect.opensearch.spans[].index` | string | Index to read instead of the connection's or otel-traces-\* |
+| `collect.opensearch.spans[].lag` | string | How far behind now to read such as 2s so that late spans are not missed |
+| `collect.opensearch.spans[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.opensearch.spans[].poll` | string | How often to look for new spans such as 2s |
+| `collect.opensearch.spans[].search` | object | Query that narrows the spans |
+| `collect.opensearch.spans[].search.aggregations` | object | — |
+| `collect.opensearch.spans[].search.fields` | \[\]string | — |
+| `collect.opensearch.spans[].search.from` | integer | — |
+| `collect.opensearch.spans[].search.query` | object | — |
+| `collect.opensearch.spans[].search.query.op` | string | **Required.** — |
+| `collect.opensearch.spans[].search.query.analyzer` | string | — |
+| `collect.opensearch.spans[].search.query.boost` | number | — |
+| `collect.opensearch.spans[].search.query.caseInsensitive` | boolean | — |
+| `collect.opensearch.spans[].search.query.conditions` | \[\]any | — |
+| `collect.opensearch.spans[].search.query.escape` | boolean | — |
+| `collect.opensearch.spans[].search.query.field` | string | — |
+| `collect.opensearch.spans[].search.query.fields` | \[\]string | — |
+| `collect.opensearch.spans[].search.query.format` | string | — |
+| `collect.opensearch.spans[].search.query.fuzziness` | string | — |
+| `collect.opensearch.spans[].search.query.gt` | object | — |
+| `collect.opensearch.spans[].search.query.gte` | object | — |
+| `collect.opensearch.spans[].search.query.lt` | object | — |
+| `collect.opensearch.spans[].search.query.lte` | object | — |
+| `collect.opensearch.spans[].search.query.matchOperator` | string | — |
+| `collect.opensearch.spans[].search.query.minimumShouldMatch` | string | — |
+| `collect.opensearch.spans[].search.query.multiMatchType` | string | — |
+| `collect.opensearch.spans[].search.query.occur` | string | — |
+| `collect.opensearch.spans[].search.query.optional` | boolean | — |
+| `collect.opensearch.spans[].search.query.path` | string | — |
+| `collect.opensearch.spans[].search.query.scoreMode` | string | — |
+| `collect.opensearch.spans[].search.query.slop` | integer | — |
+| `collect.opensearch.spans[].search.query.timeZone` | string | — |
+| `collect.opensearch.spans[].search.query.value` | object | — |
+| `collect.opensearch.spans[].search.query.values` | \[\]object | — |
+| `collect.opensearch.spans[].search.query.when` | string | — |
+| `collect.opensearch.spans[].search.size` | integer | — |
+| `collect.opensearch.spans[].search.sort` | \[\]object | — |
+| `collect.opensearch.spans[].search.sort[].field` | string | **Required.** — |
+| `collect.opensearch.spans[].search.sort[].missing` | string | — |
+| `collect.opensearch.spans[].search.sort[].mode` | string | — |
+| `collect.opensearch.spans[].search.sort[].order` | string | — |
+| `collect.opensearch.spans[].search.sort[].unmappedType` | string | — |
+| `collect.opensearch.spans[].search.source` | object | — |
+| `collect.opensearch.spans[].search.source.enabled` | boolean | — |
+| `collect.opensearch.spans[].search.source.excludes` | \[\]string | — |
+| `collect.opensearch.spans[].search.source.includes` | \[\]string | — |
+| `collect.opensearch.spans[].search.storedFields` | \[\]string | — |
+| `collect.opensearch.spans[].search.timeField` | string | — |
+| `collect.opensearch.spans[].search.timeFieldFormat` | string | — |
+| `collect.opensearch.spans[].search.trackTotalHits` | object | — |
+| `collect.opensearch.spans[].search.trackTotalHits.enabled` | boolean | — |
+| `collect.opensearch.spans[].search.trackTotalHits.threshold` | integer | — |
+| `collect.opensearch.spans[].to` | string | End of the window as a time or date math; not with followIndex |
+| `collect.opensearch.top` | \[\]object | Sample the searches that are running |
+| `collect.opensearch.top[].connection` | string | Saved OpenSearch connection to monitor |
+| `collect.opensearch.top[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.opensearch.top[].params` | object | Values for the saved query profile |
+| `collect.opensearch.top[].poll` | string | Interval for connection monitoring; defaults to 5s |
+| `collect.opensearch.top[].profile` | string | Saved OpenSearch-backed query profile to run once |
+| `collect.opensearch.top[].queryId` | string | Match this exact X-Opaque-Id on the connection |
+| `collect.opensearch.top[].runId` | string | Telltale query run started with --opensearch-activity |
+| `collect.opensearch.top[].stream` | string | Activity stream to follow when a source run contains several |
+| `collect.opensearch.top[].top` | integer | Number of active searches to retain per cluster sample; defaults to 50 |
+
+#### collect.postgres
+
+`object`. A PostgreSQL server.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `collect.postgres.top` | \[\]object | Samples pg\_stat\_activity top style |
+| `collect.postgres.top[].connection` | string | Postgres or SQL Server connection reference for the database seam |
+| `collect.postgres.top[].databases` | \[\]string | Database patterns with \* wildcards and ! exclusions; empty keeps every database |
+| `collect.postgres.top[].idle` | boolean | Also record idle sessions; sessions holding an open transaction are always recorded |
+| `collect.postgres.top[].minElapsed` | string | Only record requests running at least this long such as 500ms |
+| `collect.postgres.top[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.postgres.top[].poll` | string | Poll interval such as 5s |
+| `collect.postgres.top[].text` | \[\]string | SQL text patterns with \* wildcards and ! exclusions; bare values match substrings |
+| `collect.postgres.top[].top` | integer | Maximum requests per poll ranked by elapsed time; defaults to 50 |
+
+#### collect.process
+
+`object`. The run's process tree.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `collect.process.nativeStacks` | \[\]object | Thread stacks of any process: sample (darwin) eu-stack or gdb (linux) |
+| `collect.process.nativeStacks[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.process.resources` | \[\]object | Startup metadata resource changes and metrics |
+| `collect.process.resources[].catalog` | string | YAML file with rules that sort processes into tools beside the built-in ones; empty takes groups.yaml of the config directories |
+| `collect.process.resources[].environment` | object | Which environment variables to record of each process |
+| `collect.process.resources[].environment.keys` | \[\]string | Environment variables to read onto each process |
+| `collect.process.resources[].environment.prefixes` | \[\]string | Prefixes of the environment variables to read onto each process |
+| `collect.process.resources[].facets` | \[\]string | What to record that a process has open: files or sockets or connections; empty records none |
+| `collect.process.resources[].interval` | string | How often the tree is sampled such as 1s (at least 250ms) |
+| `collect.process.resources[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.process.resources[].net` | boolean | Read the network bytes of each process with nettop on macOS; costs over a core |
+| `collect.process.tree` | object | What the run-wide process tree reads of each process |
+| `collect.process.tree.environment` | object | Environment variables read onto each process |
+| `collect.process.tree.environment.keys` | \[\]string | Environment variables to read onto each process |
+| `collect.process.tree.environment.prefixes` | \[\]string | Prefixes of the environment variables to read onto each process |
+| `collect.process.tree.facets` | boolean | Read every process's open files sockets and environment into the process tree |
+
+#### collect.prometheus
+
+`object`. Prometheus endpoints.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `collect.prometheus.scrape` | \[\]object | Scrape endpoints into the Prometheus store that Telltale runs |
+| `collect.prometheus.scrape[].endpoints` | \[\]string | Metrics URLs using http:// or https:// or Kubernetes portforward:// (also port-forward://) or proxy:// |
+| `collect.prometheus.scrape[].interval` | string | How often each endpoint is scraped such as 15s (at least 1s) |
+| `collect.prometheus.scrape[].labels` | map\[string\]string | Extra labels every scraped sample is stored with such as env=dev |
+| `collect.prometheus.scrape[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.prometheus.scrape[].timeout` | string | How long one scrape may take such as 5s (at most the interval; default the shorter of 10s and the interval) |
+
+#### collect.query
+
+`object`. Rows from a database or metrics store or API.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `collect.query.bigquery` | \[\]object | Rows of a BigQuery query |
+| `collect.query.bigquery[].connection` | string | Empty takes the definition's default connection of the provider's type |
+| `collect.query.bigquery[].every` | string | Re-read the rows written since the last read at this interval such as 30s |
+| `collect.query.bigquery[].from` | string | Start of the window; a time or date math such as now-1h |
+| `collect.query.bigquery[].limit` | integer | Most rows one read keeps; 0 keeps all |
+| `collect.query.bigquery[].mapping` | object | — |
+| `collect.query.bigquery[].mapping.host` | \[\]string | — |
+| `collect.query.bigquery[].mapping.id` | \[\]string | — |
+| `collect.query.bigquery[].mapping.ignore` | \[\]string | — |
+| `collect.query.bigquery[].mapping.message` | \[\]string | — |
+| `collect.query.bigquery[].mapping.severity` | \[\]string | — |
+| `collect.query.bigquery[].mapping.source` | \[\]string | — |
+| `collect.query.bigquery[].mapping.timestamp` | \[\]string | — |
+| `collect.query.bigquery[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.query.bigquery[].params` | object | The query's params by name |
+| `collect.query.bigquery[].project` | string | — |
+| `collect.query.bigquery[].query` | string | Query in the language of the provider |
+| `collect.query.bigquery[].to` | string | End of the window; empty is now |
+| `collect.query.bigquery[].untilStopped` | boolean | Read once when the run stops over the whole run |
+| `collect.query.cloudwatchMetrics` | \[\]object | Metrics in Amazon CloudWatch |
+| `collect.query.cloudwatchMetrics[].step` | string | **Required.** The CloudWatch period such as 60s |
+| `collect.query.cloudwatchMetrics[].concurrency` | integer | Parallel GetMetricData batches 1..32; 4 when empty |
+| `collect.query.cloudwatchMetrics[].connection` | string | Empty takes the definition's default connection of the provider's type |
+| `collect.query.cloudwatchMetrics[].dimensions` | map\[string\]string | Dimensions of the metrics such as InstanceId |
+| `collect.query.cloudwatchMetrics[].endpoint` | string | A CloudWatch endpoint in place of the region's |
+| `collect.query.cloudwatchMetrics[].every` | string | Re-read the rows written since the last read at this interval such as 30s |
+| `collect.query.cloudwatchMetrics[].from` | string | Start of the window; a time or date math such as now-1h |
+| `collect.query.cloudwatchMetrics[].language` | string | metrics (the listed metrics) metrics-insights (the query) or sql (metric SQL) |
+| `collect.query.cloudwatchMetrics[].limit` | integer | Most rows one read keeps; 0 keeps all |
+| `collect.query.cloudwatchMetrics[].metrics` | \[\]object | The metrics to read; for language metrics |
+| `collect.query.cloudwatchMetrics[].metrics[].name` | string | **Required.** — |
+| `collect.query.cloudwatchMetrics[].metrics[].namespace` | string | **Required.** — |
+| `collect.query.cloudwatchMetrics[].metrics[].dimensions` | map\[string\]string | — |
+| `collect.query.cloudwatchMetrics[].metrics[].statistic` | string | — |
+| `collect.query.cloudwatchMetrics[].metrics[].unit` | string | — |
+| `collect.query.cloudwatchMetrics[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.query.cloudwatchMetrics[].namespace` | string | Such as AWS/EC2 |
+| `collect.query.cloudwatchMetrics[].params` | object | The query's params by name |
+| `collect.query.cloudwatchMetrics[].query` | string | Query in the language of the provider |
+| `collect.query.cloudwatchMetrics[].region` | string | AWS region instead of the connection's |
+| `collect.query.cloudwatchMetrics[].statistic` | string | Each metric's default; Average when empty |
+| `collect.query.cloudwatchMetrics[].to` | string | End of the window; empty is now |
+| `collect.query.cloudwatchMetrics[].unit` | string | Unit of the metrics that name none |
+| `collect.query.cloudwatchMetrics[].untilStopped` | boolean | Read once when the run stops over the whole run |
+| `collect.query.http` | \[\]object | Rows of a JSON response |
+| `collect.query.http[].body` | string | — |
+| `collect.query.http[].connection` | string | Empty takes the definition's default connection of the provider's type |
+| `collect.query.http[].every` | string | Re-read the rows written since the last read at this interval such as 30s |
+| `collect.query.http[].from` | string | Start of the window; a time or date math such as now-1h |
+| `collect.query.http[].jsonpath` | string | — |
+| `collect.query.http[].limit` | integer | Most rows one read keeps; 0 keeps all |
+| `collect.query.http[].method` | string | — |
+| `collect.query.http[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.query.http[].params` | object | The query's params by name |
+| `collect.query.http[].query` | string | Query in the language of the provider |
+| `collect.query.http[].to` | string | End of the window; empty is now |
+| `collect.query.http[].untilStopped` | boolean | Read once when the run stops over the whole run |
+| `collect.query.http[].url` | string | — |
+| `collect.query.jaeger` | \[\]object | Traces in Jaeger |
+| `collect.query.jaeger[].connection` | string | Empty takes the definition's default connection of the provider's type |
+| `collect.query.jaeger[].end` | string | — |
+| `collect.query.jaeger[].every` | string | Re-read the rows written since the last read at this interval such as 30s |
+| `collect.query.jaeger[].from` | string | Start of the window; a time or date math such as now-1h |
+| `collect.query.jaeger[].limit` | integer | Most rows one read keeps; 0 keeps all |
+| `collect.query.jaeger[].lookback` | string | — |
+| `collect.query.jaeger[].maxDuration` | string | — |
+| `collect.query.jaeger[].minDuration` | string | — |
+| `collect.query.jaeger[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.query.jaeger[].operation` | string | — |
+| `collect.query.jaeger[].params` | object | The query's params by name |
+| `collect.query.jaeger[].query` | string | Query in the language of the provider |
+| `collect.query.jaeger[].service` | string | — |
+| `collect.query.jaeger[].start` | string | — |
+| `collect.query.jaeger[].tags` | string | — |
+| `collect.query.jaeger[].to` | string | End of the window; empty is now |
+| `collect.query.jaeger[].untilStopped` | boolean | Read once when the run stops over the whole run |
+| `collect.query.jaeger[].url` | string | — |
+| `collect.query.opensearch` | \[\]object | Documents of an OpenSearch index |
+| `collect.query.opensearch[].address` | string | — |
+| `collect.query.opensearch[].connection` | string | Empty takes the definition's default connection of the provider's type |
+| `collect.query.opensearch[].every` | string | Re-read the rows written since the last read at this interval such as 30s |
+| `collect.query.opensearch[].from` | string | Start of the window; a time or date math such as now-1h |
+| `collect.query.opensearch[].index` | string | — |
+| `collect.query.opensearch[].limit` | integer | Most rows one read keeps; 0 keeps all |
+| `collect.query.opensearch[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.query.opensearch[].opensearchActivity` | boolean | Retain task samples and progress for OpenSearch-backed reads |
+| `collect.query.opensearch[].pagingMode` | string | — |
+| `collect.query.opensearch[].pagingThreshold` | integer | — |
+| `collect.query.opensearch[].params` | object | The query's params by name |
+| `collect.query.opensearch[].query` | string | Query in the language of the provider |
+| `collect.query.opensearch[].search` | object | — |
+| `collect.query.opensearch[].search.aggregations` | object | — |
+| `collect.query.opensearch[].search.fields` | \[\]string | — |
+| `collect.query.opensearch[].search.from` | integer | — |
+| `collect.query.opensearch[].search.query` | object | — |
+| `collect.query.opensearch[].search.query.op` | string | **Required.** — |
+| `collect.query.opensearch[].search.query.analyzer` | string | — |
+| `collect.query.opensearch[].search.query.boost` | number | — |
+| `collect.query.opensearch[].search.query.caseInsensitive` | boolean | — |
+| `collect.query.opensearch[].search.query.conditions` | \[\]any | — |
+| `collect.query.opensearch[].search.query.escape` | boolean | — |
+| `collect.query.opensearch[].search.query.field` | string | — |
+| `collect.query.opensearch[].search.query.fields` | \[\]string | — |
+| `collect.query.opensearch[].search.query.format` | string | — |
+| `collect.query.opensearch[].search.query.fuzziness` | string | — |
+| `collect.query.opensearch[].search.query.gt` | object | — |
+| `collect.query.opensearch[].search.query.gte` | object | — |
+| `collect.query.opensearch[].search.query.lt` | object | — |
+| `collect.query.opensearch[].search.query.lte` | object | — |
+| `collect.query.opensearch[].search.query.matchOperator` | string | — |
+| `collect.query.opensearch[].search.query.minimumShouldMatch` | string | — |
+| `collect.query.opensearch[].search.query.multiMatchType` | string | — |
+| `collect.query.opensearch[].search.query.occur` | string | — |
+| `collect.query.opensearch[].search.query.optional` | boolean | — |
+| `collect.query.opensearch[].search.query.path` | string | — |
+| `collect.query.opensearch[].search.query.scoreMode` | string | — |
+| `collect.query.opensearch[].search.query.slop` | integer | — |
+| `collect.query.opensearch[].search.query.timeZone` | string | — |
+| `collect.query.opensearch[].search.query.value` | object | — |
+| `collect.query.opensearch[].search.query.values` | \[\]object | — |
+| `collect.query.opensearch[].search.query.when` | string | — |
+| `collect.query.opensearch[].search.size` | integer | — |
+| `collect.query.opensearch[].search.sort` | \[\]object | — |
+| `collect.query.opensearch[].search.sort[].field` | string | **Required.** — |
+| `collect.query.opensearch[].search.sort[].missing` | string | — |
+| `collect.query.opensearch[].search.sort[].mode` | string | — |
+| `collect.query.opensearch[].search.sort[].order` | string | — |
+| `collect.query.opensearch[].search.sort[].unmappedType` | string | — |
+| `collect.query.opensearch[].search.source` | object | — |
+| `collect.query.opensearch[].search.source.enabled` | boolean | — |
+| `collect.query.opensearch[].search.source.excludes` | \[\]string | — |
+| `collect.query.opensearch[].search.source.includes` | \[\]string | — |
+| `collect.query.opensearch[].search.storedFields` | \[\]string | — |
+| `collect.query.opensearch[].search.timeField` | string | — |
+| `collect.query.opensearch[].search.timeFieldFormat` | string | — |
+| `collect.query.opensearch[].search.trackTotalHits` | object | — |
+| `collect.query.opensearch[].search.trackTotalHits.enabled` | boolean | — |
+| `collect.query.opensearch[].search.trackTotalHits.threshold` | integer | — |
+| `collect.query.opensearch[].tailLag` | string | — |
+| `collect.query.opensearch[].tailPoll` | string | — |
+| `collect.query.opensearch[].to` | string | End of the window; empty is now |
+| `collect.query.opensearch[].untilStopped` | boolean | Read once when the run stops over the whole run |
+| `collect.query.opentelemetry` | \[\]object | Spans that an OpenSearch index has in OpenTelemetry form |
+| `collect.query.opentelemetry[].connection` | string | Empty takes the definition's default connection of the provider's type |
+| `collect.query.opentelemetry[].dateField` | string | — |
+| `collect.query.opentelemetry[].every` | string | Re-read the rows written since the last read at this interval such as 30s |
+| `collect.query.opentelemetry[].format` | string | — |
+| `collect.query.opentelemetry[].from` | string | Start of the window; a time or date math such as now-1h |
+| `collect.query.opentelemetry[].index` | string | — |
+| `collect.query.opentelemetry[].limit` | integer | Most rows one read keeps; 0 keeps all |
+| `collect.query.opentelemetry[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.query.opentelemetry[].opensearchActivity` | boolean | Retain task samples and progress for OpenSearch-backed reads |
+| `collect.query.opentelemetry[].operationField` | string | — |
+| `collect.query.opentelemetry[].pagingMode` | string | — |
+| `collect.query.opentelemetry[].pagingThreshold` | integer | — |
+| `collect.query.opentelemetry[].params` | object | The query's params by name |
+| `collect.query.opentelemetry[].parentIdField` | string | — |
+| `collect.query.opentelemetry[].parentRefType` | string | — |
+| `collect.query.opentelemetry[].query` | string | Query in the language of the provider |
+| `collect.query.opentelemetry[].search` | object | — |
+| `collect.query.opentelemetry[].search.aggregations` | object | — |
+| `collect.query.opentelemetry[].search.fields` | \[\]string | — |
+| `collect.query.opentelemetry[].search.from` | integer | — |
+| `collect.query.opentelemetry[].search.query` | object | — |
+| `collect.query.opentelemetry[].search.query.op` | string | **Required.** — |
+| `collect.query.opentelemetry[].search.query.analyzer` | string | — |
+| `collect.query.opentelemetry[].search.query.boost` | number | — |
+| `collect.query.opentelemetry[].search.query.caseInsensitive` | boolean | — |
+| `collect.query.opentelemetry[].search.query.conditions` | \[\]any | — |
+| `collect.query.opentelemetry[].search.query.escape` | boolean | — |
+| `collect.query.opentelemetry[].search.query.field` | string | — |
+| `collect.query.opentelemetry[].search.query.fields` | \[\]string | — |
+| `collect.query.opentelemetry[].search.query.format` | string | — |
+| `collect.query.opentelemetry[].search.query.fuzziness` | string | — |
+| `collect.query.opentelemetry[].search.query.gt` | object | — |
+| `collect.query.opentelemetry[].search.query.gte` | object | — |
+| `collect.query.opentelemetry[].search.query.lt` | object | — |
+| `collect.query.opentelemetry[].search.query.lte` | object | — |
+| `collect.query.opentelemetry[].search.query.matchOperator` | string | — |
+| `collect.query.opentelemetry[].search.query.minimumShouldMatch` | string | — |
+| `collect.query.opentelemetry[].search.query.multiMatchType` | string | — |
+| `collect.query.opentelemetry[].search.query.occur` | string | — |
+| `collect.query.opentelemetry[].search.query.optional` | boolean | — |
+| `collect.query.opentelemetry[].search.query.path` | string | — |
+| `collect.query.opentelemetry[].search.query.scoreMode` | string | — |
+| `collect.query.opentelemetry[].search.query.slop` | integer | — |
+| `collect.query.opentelemetry[].search.query.timeZone` | string | — |
+| `collect.query.opentelemetry[].search.query.value` | object | — |
+| `collect.query.opentelemetry[].search.query.values` | \[\]object | — |
+| `collect.query.opentelemetry[].search.query.when` | string | — |
+| `collect.query.opentelemetry[].search.size` | integer | — |
+| `collect.query.opentelemetry[].search.sort` | \[\]object | — |
+| `collect.query.opentelemetry[].search.sort[].field` | string | **Required.** — |
+| `collect.query.opentelemetry[].search.sort[].missing` | string | — |
+| `collect.query.opentelemetry[].search.sort[].mode` | string | — |
+| `collect.query.opentelemetry[].search.sort[].order` | string | — |
+| `collect.query.opentelemetry[].search.sort[].unmappedType` | string | — |
+| `collect.query.opentelemetry[].search.source` | object | — |
+| `collect.query.opentelemetry[].search.source.enabled` | boolean | — |
+| `collect.query.opentelemetry[].search.source.excludes` | \[\]string | — |
+| `collect.query.opentelemetry[].search.source.includes` | \[\]string | — |
+| `collect.query.opentelemetry[].search.storedFields` | \[\]string | — |
+| `collect.query.opentelemetry[].search.timeField` | string | — |
+| `collect.query.opentelemetry[].search.timeFieldFormat` | string | — |
+| `collect.query.opentelemetry[].search.trackTotalHits` | object | — |
+| `collect.query.opentelemetry[].search.trackTotalHits.enabled` | boolean | — |
+| `collect.query.opentelemetry[].search.trackTotalHits.threshold` | integer | — |
+| `collect.query.opentelemetry[].selectFields` | \[\]string | — |
+| `collect.query.opentelemetry[].serviceField` | string | — |
+| `collect.query.opentelemetry[].sourceExcludes` | \[\]string | — |
+| `collect.query.opentelemetry[].spanIdField` | string | — |
+| `collect.query.opentelemetry[].statusFields` | \[\]string | — |
+| `collect.query.opentelemetry[].to` | string | End of the window; empty is now |
+| `collect.query.opentelemetry[].traceIdField` | string | — |
+| `collect.query.opentelemetry[].untilStopped` | boolean | Read once when the run stops over the whole run |
+| `collect.query.opentelemetry[].unwrap` | \[\]object | — |
+| `collect.query.opentelemetry[].unwrap[].as` | string | **Required.** — |
+| `collect.query.opentelemetry[].unwrap[].field` | string | **Required.** — |
+| `collect.query.postgrest` | \[\]object | Rows of a PostgREST API |
+| `collect.query.postgrest[].connection` | string | Empty takes the definition's default connection of the provider's type |
+| `collect.query.postgrest[].every` | string | Re-read the rows written since the last read at this interval such as 30s |
+| `collect.query.postgrest[].from` | string | Start of the window; a time or date math such as now-1h |
+| `collect.query.postgrest[].jsonpath` | string | — |
+| `collect.query.postgrest[].limit` | integer | Most rows one read keeps; 0 keeps all |
+| `collect.query.postgrest[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.query.postgrest[].params` | object | The query's params by name |
+| `collect.query.postgrest[].query` | string | Query in the language of the provider |
+| `collect.query.postgrest[].to` | string | End of the window; empty is now |
+| `collect.query.postgrest[].untilStopped` | boolean | Read once when the run stops over the whole run |
+| `collect.query.postgrest[].url` | string | — |
+| `collect.query.profile` | \[\]object | Rows of a query profile that you saved |
+| `collect.query.profile[].profile` | string | **Required.** A saved profile of the config dirs' profile store |
+| `collect.query.profile[].every` | string | Re-read the rows written since the last read at this interval such as 30s |
+| `collect.query.profile[].from` | string | Start of the window; a time or date math such as now-1h |
+| `collect.query.profile[].limit` | integer | Most rows one read keeps; 0 keeps all |
+| `collect.query.profile[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.query.profile[].opensearchActivity` | boolean | Retain task samples and progress for OpenSearch-backed reads |
+| `collect.query.profile[].params` | object | The query's params by name |
+| `collect.query.profile[].to` | string | End of the window; empty is now |
+| `collect.query.profile[].untilStopped` | boolean | Read once when the run stops over the whole run |
+| `collect.query.prometheus` | \[\]object | Results of PromQL |
+| `collect.query.prometheus[].connection` | string | Empty takes the definition's default connection of the provider's type |
+| `collect.query.prometheus[].every` | string | Re-read the rows written since the last read at this interval such as 30s |
+| `collect.query.prometheus[].from` | string | Start of the window; a time or date math such as now-1h |
+| `collect.query.prometheus[].limit` | integer | Most rows one read keeps; 0 keeps all |
+| `collect.query.prometheus[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.query.prometheus[].params` | object | The query's params by name |
+| `collect.query.prometheus[].query` | string | Query in the language of the provider |
+| `collect.query.prometheus[].selectLabels` | \[\]string | Labels to keep of each result; empty keeps all |
+| `collect.query.prometheus[].step` | string | Range-query step such as 15s; empty reads instants |
+| `collect.query.prometheus[].to` | string | End of the window; empty is now |
+| `collect.query.prometheus[].untilStopped` | boolean | Read once when the run stops over the whole run |
+| `collect.query.prometheus[].url` | string | A Prometheus URL in place of a connection |
+| `collect.query.sql` | \[\]object | Rows of a SQL query |
+| `collect.query.sql[].type` | string | **Required.** postgres mysql sqlserver clickhouse or sqlite. One of `postgres`, `mysql`, `sqlserver`, `clickhouse`, `sqlite`. |
+| `collect.query.sql[].connection` | string | Empty takes the definition's default connection of the provider's type |
+| `collect.query.sql[].database` | string | Database to read instead of the connection's |
+| `collect.query.sql[].every` | string | Re-read the rows written since the last read at this interval such as 30s |
+| `collect.query.sql[].from` | string | Start of the window; a time or date math such as now-1h |
+| `collect.query.sql[].limit` | integer | Most rows one read keeps; 0 keeps all |
+| `collect.query.sql[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.query.sql[].params` | object | The query's params by name |
+| `collect.query.sql[].query` | string | Query in the language of the provider |
+| `collect.query.sql[].to` | string | End of the window; empty is now |
+| `collect.query.sql[].untilStopped` | boolean | Read once when the run stops over the whole run |
+| `collect.query.sql[].url` | string | An inline DSN in place of a connection |
+
+#### collect.sqlserver
+
+`object`. A SQL Server.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `collect.sqlserver.deadlockReport` | \[\]object | Read the deadlocks that the server recorded |
+| `collect.sqlserver.deadlockReport[].connection` | string | The SQL Server connection to read from |
+| `collect.sqlserver.deadlockReport[].databases` | \[\]string | Participant database patterns; empty selects the connected database |
+| `collect.sqlserver.deadlockReport[].from` | string | Historical window start as a timestamp or date math; empty follows from now |
+| `collect.sqlserver.deadlockReport[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.sqlserver.deadlockReport[].poll` | string | Follow poll interval |
+| `collect.sqlserver.deadlockReport[].to` | string | Historical window end as a timestamp or date math; empty uses server time |
+| `collect.sqlserver.planCache` | \[\]object | Sample what each cached plan costs |
+| `collect.sqlserver.planCache[].connection` | string | SQL Server connection reference |
+| `collect.sqlserver.planCache[].databases` | \[\]string | Database patterns with \* wildcards and ! exclusions; empty selects the connected database |
+| `collect.sqlserver.planCache[].minExecutions` | integer | Minimum interval executions to record |
+| `collect.sqlserver.planCache[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.sqlserver.planCache[].poll` | string | Poll interval such as 30s |
+| `collect.sqlserver.planCache[].text` | \[\]string | SQL text patterns with \* wildcards and ! exclusions; bare values match substrings |
+| `collect.sqlserver.planCache[].top` | integer | Maximum cost samples per poll ranked by interval CPU; defaults to 200 |
+| `collect.sqlserver.systemHealth` | \[\]object | Attach read-only to the system\_health session |
+| `collect.sqlserver.systemHealth[].apps` | \[\]string | Application names to record with \* as a wildcard and ! to leave one out |
+| `collect.sqlserver.systemHealth[].connection` | string | The SQL Server connection to capture on |
+| `collect.sqlserver.systemHealth[].databases` | \[\]string | Databases to record; empty takes the connection's own and \* takes all |
+| `collect.sqlserver.systemHealth[].events` | \[\]string | Extended Events to capture; add sp\_statement\_completed for statements inside procedures |
+| `collect.sqlserver.systemHealth[].hosts` | \[\]string | Client hosts to record with \* as a wildcard and ! to leave one out |
+| `collect.sqlserver.systemHealth[].maxEvents` | integer | Most events that the server holds until they are read |
+| `collect.sqlserver.systemHealth[].maxMemoryKb` | integer | Most memory in KB that the server uses to hold events |
+| `collect.sqlserver.systemHealth[].minDuration` | string | Leave out statements that were faster than this such as 10ms |
+| `collect.sqlserver.systemHealth[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.sqlserver.systemHealth[].poll` | string | How often to read the events; 1s when empty |
+| `collect.sqlserver.systemHealth[].session` | string | Session that is already there to read instead of making one. One of `system_health`. |
+| `collect.sqlserver.systemHealth[].sessionName` | string | Start of the name of the session that is made; a unique suffix is added |
+| `collect.sqlserver.systemHealth[].tables` | \[\]string | Tables that a statement has to use or the procedure that it runs |
+| `collect.sqlserver.systemHealth[].types` | \[\]string | Types of statement to keep such as SELECT or DML |
+| `collect.sqlserver.systemHealth[].users` | \[\]string | Logins to record with \* as a wildcard and ! to leave one out |
+| `collect.sqlserver.top` | \[\]object | Samples sys.dm\_exec\_requests top style |
+| `collect.sqlserver.top[].connection` | string | Postgres or SQL Server connection reference for the database seam |
+| `collect.sqlserver.top[].databases` | \[\]string | Database patterns with \* wildcards and ! exclusions; empty keeps every database |
+| `collect.sqlserver.top[].idle` | boolean | Also record idle sessions; sessions holding an open transaction are always recorded |
+| `collect.sqlserver.top[].minElapsed` | string | Only record requests running at least this long such as 500ms |
+| `collect.sqlserver.top[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.sqlserver.top[].poll` | string | Poll interval such as 5s |
+| `collect.sqlserver.top[].text` | \[\]string | SQL text patterns with \* wildcards and ! exclusions; bare values match substrings |
+| `collect.sqlserver.top[].top` | integer | Maximum requests per poll ranked by elapsed time; defaults to 50 |
+
+#### collect.telltale
+
+`object`. Telltale itself.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `collect.telltale.exec` | \[\]object | Record the commands that it runs |
+| `collect.telltale.exec[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.telltale.exec[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.telltale.exec[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.telltale.exec[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.telltale.exec[].executable` | string | Executable name glob |
+| `collect.telltale.exec[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.telltale.exec[].tailBytes` | integer | Maximum bytes of each output tail |
+| `collect.telltale.http` | \[\]object | Record HTTP requests |
+| `collect.telltale.http[].features` | \[\]string | **Required.** Telltale's transports to observe by their HAR level: http prometheus loki opensearch git ... |
+| `collect.telltale.http[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.telltale.http[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.telltale.http[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.telltale.http[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.telltale.http[].bodies` | string | Retained bytes of each body default 256KiB maximum 4MiB; zero keeps none |
+| `collect.telltale.http[].dedupWindow` | string | Store an identical exchange only once within this duration such as 1h |
+| `collect.telltale.http[].direction` | string | Incoming requests outgoing clients or both. One of `incoming`, `outgoing`, `both`. Default `both`. |
+| `collect.telltale.http[].hosts` | \[\]string | Host globs to record |
+| `collect.telltale.http[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.telltale.http[].paths` | \[\]string | URL path globs to record |
+| `collect.telltale.http[].redact` | \[\]string | Additional header names to redact |
+| `collect.telltale.llm` | \[\]object | Record calls to AI models |
+| `collect.telltale.llm[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.telltale.llm[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.telltale.llm[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.telltale.llm[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.telltale.llm[].includePrompts` | boolean | Include prompts |
+| `collect.telltale.llm[].includeResponses` | boolean | Include responses |
+| `collect.telltale.llm[].models` | string | Model glob |
+| `collect.telltale.llm[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.telltale.logs` | \[\]object | Record what it logs |
+| `collect.telltale.logs[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.telltale.logs[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.telltale.logs[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.telltale.logs[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.telltale.logs[].levels` | map\[string\]string | Logger names and the levels to apply in instrument.go.logs |
+| `collect.telltale.logs[].match` | string | Keep only messages that contain this text |
+| `collect.telltale.logs[].minLevel` | string | Keep only messages at this level or above such as warn |
+| `collect.telltale.logs[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.telltale.spans` | \[\]object | Record the spans that it makes |
+| `collect.telltale.spans[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.telltale.spans[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.telltale.spans[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.telltale.spans[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.telltale.spans[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.telltale.sql` | \[\]object | Record SQL statements |
+| `collect.telltale.sql[].connections` | \[\]string | **Required.** Connections to observe: names; \* for every one; or self for telltale's own database |
+| `collect.telltale.sql[].agent` | object | Read through a connected agent instead of the execution's process |
+| `collect.telltale.sql[].agent.id` | string | ID of the agent; set this or selector |
+| `collect.telltale.sql[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `collect.telltale.sql[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `collect.telltale.sql[].minDuration` | string | Record only statements that ran at least this long such as 100ms |
+| `collect.telltale.sql[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.telltale.sql[].tables` | \[\]string | Keep statements that name any of these tables. Use unqualified names such as orders. Matching is case insensitive. |
+| `collect.telltale.sql[].types` | \[\]string | Keep statements of any selected type |
+| `collect.telltale.terminal` | \[\]object | Record the terminals that it runs |
+| `collect.telltale.terminal[].command` | \[\]string | Command line named in the cast's header |
+| `collect.telltale.terminal[].height` | integer | Terminal height in cells |
+| `collect.telltale.terminal[].maxBytes` | string | Most output recorded as events such as 4MiB |
+| `collect.telltale.terminal[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `collect.telltale.terminal[].snapshotInterval` | string | How often the settled screen is recorded such as 100ms |
+| `collect.telltale.terminal[].width` | integer | Terminal width in cells |
+
+### connections
+
+`[]any`. Default connections: connection:// references or inline connections.
+
+### description
+
+`string`. What the definition records.
+
+### every
+
+`string`. How often checkpointed captures are read such as 30s.
+
+### instrument
+
+`object`. Captures that change the target's runtime.
+
+#### instrument.go
+
+`object`. Captures that change a Go process.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `instrument.go.logs` | \[\]object | Record logs with temporary logger levels |
+| `instrument.go.logs[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.go.logs[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.go.logs[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.go.logs[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.go.logs[].levels` | map\[string\]string | Logger names and the levels to apply in instrument.go.logs |
+| `instrument.go.logs[].match` | string | Keep only messages that contain this text |
+| `instrument.go.logs[].minLevel` | string | Keep only messages at this level or above such as warn |
+| `instrument.go.logs[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.go.pprof` | \[\]object | Mutex and block profiles: sets the Go runtime's profile rate |
+| `instrument.go.pprof[].profile` | string | **Required.** mutex for contended locks or block for waits. One of `mutex`, `block`. |
+| `instrument.go.pprof[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.go.pprof[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.go.pprof[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.go.pprof[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.go.pprof[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.go.pprof[].source` | string | gops (default) or pprof. One of `gops`, `pprof`. |
+
+#### instrument.jvm
+
+`object`. Captures that change a JVM.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `instrument.jvm.asyncProfiler` | \[\]object | Attaches async-profiler |
+| `instrument.jvm.asyncProfiler[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.asyncProfiler[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.asyncProfiler[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.asyncProfiler[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.asyncProfiler[].asyncProfiler` | string | Local asprof executable for process captures |
+| `instrument.jvm.asyncProfiler[].event` | string | What to sample. One of `cpu`, `wall`, `alloc`, `lock`. |
+| `instrument.jvm.asyncProfiler[].interval` | string | Time between samples such as 10ms; empty takes async-profiler's own |
+| `instrument.jvm.asyncProfiler[].maxStackDepth` | integer | Keep this many of the innermost frames; 0 keeps all |
+| `instrument.jvm.asyncProfiler[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.asyncProfiler[].threads` | boolean | Keep the samples of each thread apart |
+| `instrument.jvm.expressions` | \[\]object | Evaluate an OGNL expression at an interval |
+| `instrument.jvm.expressions[].expression` | string | **Required.** The expression to evaluate; it can run any code in the JVM |
+| `instrument.jvm.expressions[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.expressions[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.expressions[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.expressions[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.expressions[].intervalMs` | integer | Defaults to 1000 |
+| `instrument.jvm.expressions[].loader` | string | Hash of the class loader to use when several have the class; list them with telltale jvm loaders |
+| `instrument.jvm.expressions[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.expressions[].untilStopped` | boolean | Evaluate at explicit checkpoints only |
+| `instrument.jvm.flightRecorder` | \[\]object | Starts a JFR recording |
+| `instrument.jvm.flightRecorder[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.flightRecorder[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.flightRecorder[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.flightRecorder[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.flightRecorder[].maxStackDepth` | integer | Keep this many of the innermost frames; 0 keeps all |
+| `instrument.jvm.flightRecorder[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.flightRecorder[].settings` | string | profile (default) or default or a .jfc file |
+| `instrument.jvm.flightRecorder[].threads` | boolean | Keep the samples of each thread apart |
+| `instrument.jvm.http` | \[\]object | Record HTTP requests that the JVM receives and makes |
+| `instrument.jvm.http[].features` | \[\]string | **Required.** Telltale's transports to observe by their HAR level: http prometheus loki opensearch git ... |
+| `instrument.jvm.http[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.http[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.http[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.http[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.http[].bodies` | string | Retained bytes of each body default 256KiB maximum 4MiB; zero keeps none |
+| `instrument.jvm.http[].dedupWindow` | string | Store an identical exchange only once within this duration such as 1h |
+| `instrument.jvm.http[].direction` | string | Incoming requests outgoing clients or both. One of `incoming`, `outgoing`, `both`. Default `both`. |
+| `instrument.jvm.http[].hosts` | \[\]string | Host globs to record |
+| `instrument.jvm.http[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.http[].paths` | \[\]string | URL path globs to record |
+| `instrument.jvm.http[].redact` | \[\]string | Additional header names to redact |
+| `instrument.jvm.httpTop` | \[\]object | Sample the HTTP requests that are running |
+| `instrument.jvm.httpTop[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.httpTop[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.httpTop[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.httpTop[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.httpTop[].direction` | string | Incoming requests outgoing clients or both. One of `incoming`, `outgoing`, `both`. Default `both`. |
+| `instrument.jvm.httpTop[].hosts` | \[\]string | Host globs to record |
+| `instrument.jvm.httpTop[].minElapsed` | string | Only show requests running at least this long |
+| `instrument.jvm.httpTop[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.httpTop[].paths` | \[\]string | URL path globs to record |
+| `instrument.jvm.httpTop[].poll` | string | Sampling interval such as 5s |
+| `instrument.jvm.httpTop[].top` | integer | Maximum active requests per sample; default 50 |
+| `instrument.jvm.jms` | \[\]object | Record the JMS messages that the JVM sends and receives |
+| `instrument.jvm.jms[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.jms[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.jms[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.jms[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.jms[].body` | boolean | Capture bounded text bodies without consuming stream cursors or deserializing objects |
+| `instrument.jvm.jms[].capacity` | integer | Operations kept until they are read up to 50000; 4096 when zero |
+| `instrument.jvm.jms[].destinations` | \[\]string | Exact queue or topic names to observe; empty observes all |
+| `instrument.jvm.jms[].direction` | string | Record what the JVM sends or receives or both; both when empty |
+| `instrument.jvm.jms[].maxBodyBytes` | integer | Longest body to keep up to 1048576 bytes; 65536 when zero; needs body |
+| `instrument.jvm.jms[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.jmsTop` | \[\]object | Sample the handlers that wait for JMS messages |
+| `instrument.jvm.jmsTop[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.jmsTop[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.jmsTop[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.jmsTop[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.jmsTop[].destinations` | \[\]string | Only map handlers for these JMS destinations |
+| `instrument.jvm.jmsTop[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.jmsTop[].poll` | string | Sampling interval such as 5s |
+| `instrument.jvm.jmsTop[].top` | integer | Maximum handler mappings per sample; default 50 |
+| `instrument.jvm.methods` | \[\]object | Record the arguments and results and nested calls of methods |
+| `instrument.jvm.methods[].targets` | \[\]object | **Required.** The one to eight methods to watch |
+| `instrument.jvm.methods[].targets[].class` | string | **Required.** Full name of the class |
+| `instrument.jvm.methods[].targets[].method` | string | **Required.** Name of the method |
+| `instrument.jvm.methods[].targets[].loader` | string | Hash of the class loader to use when several have the class; list them with telltale jvm loaders |
+| `instrument.jvm.methods[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.methods[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.methods[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.methods[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.methods[].alloc` | boolean | Count the bytes that each call allocates |
+| `instrument.jvm.methods[].arg-chars` | integer | Longest text to record of one value; 16384 characters when zero |
+| `instrument.jvm.methods[].args` | boolean | Record the arguments of each call |
+| `instrument.jvm.methods[].calls` | boolean | Also record the calls that a method makes |
+| `instrument.jvm.methods[].events` | integer | Stop after this many events; 1000 when zero |
+| `instrument.jvm.methods[].exception` | boolean | Record what each call throws |
+| `instrument.jvm.methods[].exceptionsOnly` | boolean | Keep only root calls that threw |
+| `instrument.jvm.methods[].expand` | integer | How deep to record objects up to 10; 3 when zero |
+| `instrument.jvm.methods[].gc` | boolean | Count garbage collections during each call |
+| `instrument.jvm.methods[].match` | \[\]object | Keep only root calls whose rendered argument or return value matches every predicate |
+| `instrument.jvm.methods[].match[].on` | string | **Required.** The value to test: arg needs args and return needs return. One of `arg`, `return`. |
+| `instrument.jvm.methods[].match[].op` | string | **Required.** regex is a Java regular expression found anywhere in the value. One of `equals`, `contains`, `regex`. |
+| `instrument.jvm.methods[].match[].value` | string | **Required.** What to compare it with |
+| `instrument.jvm.methods[].match[].index` | integer | Which argument to test counted from 0; for on arg |
+| `instrument.jvm.methods[].match[].path` | string | Dotted child labels inside the value such as customer.name |
+| `instrument.jvm.methods[].minCost` | string | Keep only root calls that ran at least this long such as 250ms |
+| `instrument.jvm.methods[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.methods[].platform` | boolean | Also record calls into the JDK; needs calls |
+| `instrument.jvm.methods[].return` | boolean | Record what each call returns |
+| `instrument.jvm.notifications` | \[\]object | Record JMX notifications and garbage collections |
+| `instrument.jvm.notifications[].mbean` | string | **Required.** The MBean to listen to or an ObjectName pattern |
+| `instrument.jvm.notifications[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.notifications[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.notifications[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.notifications[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.notifications[].capacity` | integer | Notifications kept until they are read up to 50000; 500 when zero |
+| `instrument.jvm.notifications[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.notifications[].types` | \[\]string | Record only the types that start with one of these; empty records all |
+| `instrument.jvm.redefine` | \[\]object | Replace a class or method while the run lasts |
+| `instrument.jvm.redefine[].class` | string | **Required.** Full name of the class to change |
+| `instrument.jvm.redefine[].source` | string | **Required.** Java source of the class or of the method alone |
+| `instrument.jvm.redefine[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.redefine[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.redefine[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.redefine[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.redefine[].classpath` | string | Classpath to compile against instead of the one worked out from the class |
+| `instrument.jvm.redefine[].loader` | string | Hash of the class loader to use when several have the class; list them with telltale jvm loaders |
+| `instrument.jvm.redefine[].method` | string | Empty replaces the whole class |
+| `instrument.jvm.redefine[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.spans` | \[\]object | Record the OpenTelemetry spans that the application already makes |
+| `instrument.jvm.spans[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.spans[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.spans[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.spans[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.spans[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.sql` | \[\]object | Record the SQL that the JVM runs |
+| `instrument.jvm.sql[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.sql[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.sql[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.sql[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.sql[].connections` | \[\]string | JVM connection identities to observe; \* selects every observed connection. Default `[*]`. |
+| `instrument.jvm.sql[].minDuration` | string | Record only statements that ran at least this long such as 100ms |
+| `instrument.jvm.sql[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.sql[].tables` | \[\]string | Keep statements that name any of these tables. Use unqualified names such as orders. Matching is case insensitive. |
+| `instrument.jvm.sql[].types` | \[\]string | Keep statements of any selected type |
+| `instrument.jvm.sqlTop` | \[\]object | Sample the SQL that is running |
+| `instrument.jvm.sqlTop[].agent` | object | Read through a connected agent instead of the execution's process |
+| `instrument.jvm.sqlTop[].agent.id` | string | ID of the agent; set this or selector |
+| `instrument.jvm.sqlTop[].agent.selector` | map\[string\]string | Agent resource attributes to match |
+| `instrument.jvm.sqlTop[].agent.wait` | boolean | Wait for a matching agent to connect |
+| `instrument.jvm.sqlTop[].connection` | string | Postgres or SQL Server connection reference for the database seam |
+| `instrument.jvm.sqlTop[].databases` | \[\]string | Database patterns with \* wildcards and ! exclusions; empty keeps every database |
+| `instrument.jvm.sqlTop[].idle` | boolean | Also record idle sessions; sessions holding an open transaction are always recorded |
+| `instrument.jvm.sqlTop[].minElapsed` | string | Only record requests running at least this long such as 500ms |
+| `instrument.jvm.sqlTop[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.jvm.sqlTop[].poll` | string | Poll interval such as 5s |
+| `instrument.jvm.sqlTop[].text` | \[\]string | SQL text patterns with \* wildcards and ! exclusions; bare values match substrings |
+| `instrument.jvm.sqlTop[].top` | integer | Maximum requests per poll ranked by elapsed time; defaults to 50 |
+
+#### instrument.sqlserver
+
+`object`. Captures that make a session on a SQL Server.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `instrument.sqlserver.xevent` | \[\]object | Creates a server-scoped Extended Events session |
+| `instrument.sqlserver.xevent[].apps` | \[\]string | Application names to record with \* as a wildcard and ! to leave one out |
+| `instrument.sqlserver.xevent[].connection` | string | The SQL Server connection to capture on |
+| `instrument.sqlserver.xevent[].databases` | \[\]string | Databases to record; empty takes the connection's own and \* takes all |
+| `instrument.sqlserver.xevent[].events` | \[\]string | Extended Events to capture; add sp\_statement\_completed for statements inside procedures |
+| `instrument.sqlserver.xevent[].hosts` | \[\]string | Client hosts to record with \* as a wildcard and ! to leave one out |
+| `instrument.sqlserver.xevent[].maxEvents` | integer | Most events that the server holds until they are read |
+| `instrument.sqlserver.xevent[].maxMemoryKb` | integer | Most memory in KB that the server uses to hold events |
+| `instrument.sqlserver.xevent[].minDuration` | string | Leave out statements that were faster than this such as 10ms |
+| `instrument.sqlserver.xevent[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `instrument.sqlserver.xevent[].poll` | string | How often to read the events; 1s when empty |
+| `instrument.sqlserver.xevent[].session` | string | Session that is already there to read instead of making one. One of `system_health`. |
+| `instrument.sqlserver.xevent[].sessionName` | string | Start of the name of the session that is made; a unique suffix is added |
+| `instrument.sqlserver.xevent[].tables` | \[\]string | Tables that a statement has to use or the procedure that it runs |
+| `instrument.sqlserver.xevent[].types` | \[\]string | Types of statement to keep such as SELECT or DML |
+| `instrument.sqlserver.xevent[].users` | \[\]string | Logins to record with \* as a wildcard and ! to leave one out |
+
+### proxy
+
+`object`. Proxies the command is routed through.
+
+#### proxy.http
+
+`[]object`. Proxies that record HTTP and can authenticate requests.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `proxy.http[].auth` | object | How the proxy identifies its callers |
+| `proxy.http[].auth.mode` | string | passthrough (default) or oidc |
+| `proxy.http[].auth.oidc` | \[\]object | Issuers whose workload identity tokens callers may present |
+| `proxy.http[].auth.oidc[].audience` | string | An aud the caller's token must carry |
+| `proxy.http[].auth.oidc[].issuer` | string | The iss a caller's token must carry |
+| `proxy.http[].auth.oidc[].jwks` | string | URL or file of the issuer's keys or the key set itself as JSON; empty discovers them from the issuer |
+| `proxy.http[].auth.oidc[].name` | string | Name EgressPolicy principals refer to this issuer by; defaults to the issuer |
+| `proxy.http[].auth.oidc[].require` | map\[string\]string | Claims a token must carry with exactly these values |
+| `proxy.http[].bodies` | string | How much of each body to keep such as 64KiB (at most 4MiB; 0 keeps none) |
+| `proxy.http[].ca` | object | PEM CA certificate and key files to sign with instead of a per-run CA |
+| `proxy.http[].ca.cert` | string | PEM file with the certificate |
+| `proxy.http[].ca.key` | string | PEM file with the private key |
+| `proxy.http[].dedupWindow` | string | Store identical exchanges only once within this duration |
+| `proxy.http[].endpoints` | \[\]object | Routes to connections that authenticate the requests they forward |
+| `proxy.http[].endpoints[].inject` | object | **Required.** When a request gets the credential |
+| `proxy.http[].endpoints[].inject.mode` | string | placeholder (default) needs the placeholder; add also takes requests without a credential; replace takes every request |
+| `proxy.http[].endpoints[].name` | string | **Required.** Name that EgressPolicies refer to it by |
+| `proxy.http[].endpoints[].connection` | string | The connection whose address and credential it uses |
+| `proxy.http[].endpoints[].match` | \[\]string | The targets to route within the address of the connection; empty routes all |
+| `proxy.http[].endpoints[].placeholder` | string | What a client sends in place of the credential; required unless inject.mode is add or replace |
+| `proxy.http[].endpoints[].scope` | object | Limits of a credential that the connection mints such as a token of a GitHub App |
+| `proxy.http[].endpoints[].scope.permissions` | map\[string\]string | What the credential can do such as issues: read; empty keeps all of the installation's |
+| `proxy.http[].endpoints[].scope.repositories` | \[\]string | Repository names without the owner; empty keeps all of the installation's |
+| `proxy.http[].export` | object | Variable names the proxy and its CA are exported under |
+| `proxy.http[].export.ca` | string | Variable the mitm CA file is exported under instead of SSL\_CERT\_FILE and the other trust variables |
+| `proxy.http[].export.noProxy` | string | Variable the bypass list is exported under instead of NO\_PROXY |
+| `proxy.http[].export.proxy` | string | Variable the proxy URL is exported under instead of HTTP(S)\_PROXY |
+| `proxy.http[].hosts` | \[\]string | Host globs without a port to record and decrypt; empty records every host |
+| `proxy.http[].listen` | string | host:port the proxy listens on such as 127.0.0.1:18080; empty takes a free loopback port |
+| `proxy.http[].mode` | string | connect records HTTPS tunnels by host; mitm decrypts and records each exchange. One of `connect`, `mitm`. |
+| `proxy.http[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `proxy.http[].noProxy` | \[\]string | host:port addresses the command reaches directly |
+| `proxy.http[].paths` | \[\]string | URL path globs to record; empty records every path |
+| `proxy.http[].redact` | \[\]string | Headers to blank beside the credential headers that are always blanked |
+| `proxy.http[].tls` | boolean | Serve the proxy over TLS with a certificate signed by its CA |
+| `proxy.http[].transform` | object | CEL expressions that change the requests no endpoint routes and their responses |
+| `proxy.http[].transform.request` | string | CEL expression whose value is the request to send. It has request and caller |
+| `proxy.http[].transform.response` | string | CEL expression whose value is the response to give. It has response and request and caller |
+| `proxy.http[].upstreamCA` | string | PEM file of authorities the proxy trusts beside the system roots under mitm |
+
+#### proxy.postgres
+
+`[]object`. Proxies that record the SQL sent to a PostgreSQL server.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `proxy.postgres[].connection` | string | Label the statements are recorded under |
+| `proxy.postgres[].dsn` | string | The postgres:// URL to proxy with $VAR references expanded; empty reads the named DSN variable or GAVEL\_DB\_DSN then DATABASE\_URL |
+| `proxy.postgres[].env` | string | Variable the command reads its DSN from; the upstream is read from it and the proxied DSN exported under it |
+| `proxy.postgres[].export` | \[\]string | The only variables the proxied DSN is exported under instead of GAVEL\_DB\_DSN DATABASE\_URL and the PG\* variables |
+| `proxy.postgres[].listen` | string | host:port the proxy listens on such as 127.0.0.1:15432; empty takes a free loopback port |
+| `proxy.postgres[].maxStatements` | integer | Most statements one capture stores before it is marked truncated |
+| `proxy.postgres[].minDuration` | string | Record statements that ran at least this long |
+| `proxy.postgres[].name` | string | Names the capture's session; empty takes \<definition\>-\<section\>-\<group\>-\<type\>-\<n\> |
+| `proxy.postgres[].params` | boolean | Keep bind parameter values which carry row data and may hold secrets |

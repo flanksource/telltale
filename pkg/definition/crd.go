@@ -164,14 +164,19 @@ func VaultPolicyCRD() ([]byte, error) {
 // withStatus adds what whoever uses a resource says about it: whether it is ready, and
 // otherwise why not.
 func withStatus(schema map[string]any) map[string]any {
-	text := func() map[string]any { return map[string]any{"type": "string"} }
-	schema["properties"].(map[string]any)["status"] = map[string]any{"type": "object", "properties": map[string]any{
-		"conditions": map[string]any{"type": "array", "x-kubernetes-list-type": "map", "x-kubernetes-list-map-keys": []any{"type"}, "items": map[string]any{
+	text := func(description string) map[string]any {
+		return map[string]any{"type": "string", "description": description}
+	}
+	changed := text("When status last changed")
+	changed["format"] = "date-time"
+	schema["properties"].(map[string]any)["status"] = map[string]any{"type": "object", "description": "Whether the resource is in use, and otherwise why not", "properties": map[string]any{
+		"conditions": map[string]any{"type": "array", "description": "One condition, of type Ready", "x-kubernetes-list-type": "map", "x-kubernetes-list-map-keys": []any{"type"}, "items": map[string]any{
 			"type": "object", "required": []any{"type", "status", "reason", "message", "lastTransitionTime"},
 			"properties": map[string]any{
-				"type": text(), "status": text(), "reason": text(), "message": text(),
-				"lastTransitionTime": map[string]any{"type": "string", "format": "date-time"},
-				"observedGeneration": map[string]any{"type": "integer", "format": "int64"},
+				"type": text("Always Ready"), "status": text("True if it is"),
+				"reason": text("Why, in one word"), "message": text("Why, in full"),
+				"lastTransitionTime": changed,
+				"observedGeneration": map[string]any{"type": "integer", "format": "int64", "description": "The metadata.generation that this is about"},
 			},
 		}},
 	}}
@@ -193,6 +198,9 @@ func CRDOf(r Resource) ([]byte, error) {
 	if r.Status {
 		r.Schema = withStatus(r.Schema)
 	}
+	properties := r.Schema["properties"].(map[string]any)
+	properties["apiVersion"].(map[string]any)["description"] = "Always " + APIVersion
+	properties["kind"].(map[string]any)["description"] = "Always " + r.Kind
 	version := map[string]any{
 		"name": Version, "served": true, "storage": true,
 		"schema": map[string]any{"openAPIV3Schema": r.Schema},

@@ -16,11 +16,11 @@ import (
 const RedefineKind = "jvm_redefine"
 
 type RedefineOptions struct {
-	Class     string `json:"class" clicky:"required,title=Class"`
+	Class     string `json:"class" clicky:"required,title=Class,desc=Full name of the class to change"`
 	Method    string `json:"method,omitempty" clicky:"title=Method,desc=Empty replaces the whole class"`
-	Loader    string `json:"loader,omitempty" clicky:"title=Class loader"`
-	Source    string `json:"source" clicky:"required,title=Source,type=code"`
-	Classpath string `json:"classpath,omitempty" clicky:"title=Compile classpath"`
+	Loader    string `json:"loader,omitempty" clicky:"title=Class loader,desc=Hash of the class loader to use when several have the class; list them with telltale jvm loaders"`
+	Source    string `json:"source" clicky:"required,title=Source,type=code,desc=Java source of the class or of the method alone"`
+	Classpath string `json:"classpath,omitempty" clicky:"title=Compile classpath,desc=Classpath to compile against instead of the one worked out from the class"`
 }
 
 func (o RedefineOptions) Validate() error {

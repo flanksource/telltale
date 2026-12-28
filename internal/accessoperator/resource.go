@@ -63,7 +63,7 @@ type Spec struct {
 type SignIn struct {
 	Name         string `json:"name" clicky:"required,title=Name,desc=How policies name this provider"`
 	Issuer       string `json:"issuer" clicky:"required,title=Issuer,desc=The issuer of its ID tokens such as https://accounts.google.com"`
-	ClientID     string `json:"clientID" clicky:"required,title=Client ID"`
+	ClientID     string `json:"clientID" clicky:"required,title=Client ID,desc=The client that you registered with the provider"`
 	ClientSecret string `json:"clientSecret" clicky:"required,title=Client secret,desc=The key of the client secret in the Secret; not the secret itself"`
 	// Require says whose people may sign in: anybody has an account with a public
 	// provider.
@@ -89,7 +89,7 @@ type ServiceAccount struct {
 
 // Route is how the Gateway API reaches the broker.
 type Route struct {
-	GatewayClassName string            `json:"gatewayClassName" clicky:"required,title=Gateway class"`
+	GatewayClassName string            `json:"gatewayClassName" clicky:"required,title=Gateway class,desc=The GatewayClass that the Gateway is made with"`
 	Annotations      map[string]string `json:"annotations,omitempty" clicky:"title=Annotations,desc=For the Gateway such as cert-manager.io/cluster-issuer"`
 }
 

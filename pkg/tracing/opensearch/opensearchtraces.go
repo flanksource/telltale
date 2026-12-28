@@ -21,23 +21,23 @@ import (
 type Params struct {
 	// Connection is the opentelemetry connection whose OpenSearch index holds
 	// the spans.
-	Connection string `json:"connection" clicky:"required,title=Connection"`
+	Connection string `json:"connection" clicky:"required,title=Connection,desc=The opentelemetry connection whose index has the spans"`
 	// Index, Format and DateField override the connection's defaults:
 	// otel-traces-*, flat, and @timestamp.
-	Index     string `json:"index,omitempty" clicky:"title=Index"`
-	Format    string `json:"format,omitempty" clicky:"title=Format"`
-	DateField string `json:"dateField,omitempty" clicky:"title=Date field"`
+	Index     string `json:"index,omitempty" clicky:"title=Index,desc=Index to read instead of the connection's or otel-traces-*"`
+	Format    string `json:"format,omitempty" clicky:"title=Format,desc=How spans are stored: flat or jaeger; empty takes the connection's or flat"`
+	DateField string `json:"dateField,omitempty" clicky:"title=Date field,desc=Field with the time of a span instead of the connection's or @timestamp"`
 	// Search narrows the spans read.
-	Search *esdsl.Search `json:"search,omitempty" clicky:"format=json,title=Structured search"`
+	Search *esdsl.Search `json:"search,omitempty" clicky:"format=json,title=Structured search,desc=Query that narrows the spans"`
 	// From and To bound the window, as date math such as now-1h or RFC3339.
-	From string `json:"from,omitempty" clicky:"title=From"`
-	To   string `json:"to,omitempty" clicky:"title=To"`
+	From string `json:"from,omitempty" clicky:"title=From,desc=Start of the window as a time or date math such as now-1h"`
+	To   string `json:"to,omitempty" clicky:"title=To,desc=End of the window as a time or date math; not with followIndex"`
 	// FollowIndex goes on reading the spans indexed after the window, until the
 	// session stops; it has no To.
-	FollowIndex bool `json:"followIndex,omitempty" clicky:"title=Follow index"`
+	FollowIndex bool `json:"followIndex,omitempty" clicky:"title=Follow index,desc=Go on reading new spans until the run stops"`
 	// Poll and Lag, durations such as 2s, pace a follow and hold it behind now.
-	Poll string `json:"poll,omitempty" clicky:"title=Poll"`
-	Lag  string `json:"lag,omitempty" clicky:"title=Lag"`
+	Poll string `json:"poll,omitempty" clicky:"title=Poll,desc=How often to look for new spans such as 2s"`
+	Lag  string `json:"lag,omitempty" clicky:"title=Lag,desc=How far behind now to read such as 2s so that late spans are not missed"`
 }
 
 func (p Params) Validate() error {

@@ -27,7 +27,7 @@ type Deployer struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	Spec              Spec   `json:"spec"`
-	Status            Status `json:"status,omitzero"`
+	Status            Status `json:"status,omitzero" clicky:"desc=What became of each pod that the selector picked"`
 }
 
 // Spec is what a deployer installs where, and who signs its executions.
@@ -50,7 +50,7 @@ const (
 // workloads its labels match.
 type Selector struct {
 	Kind      WorkloadKind `json:"kind" clicky:"title=Kind,desc=Deployment StatefulSet or Pod"`
-	Namespace string       `json:"namespace" clicky:"title=Namespace"`
+	Namespace string       `json:"namespace" clicky:"title=Namespace,desc=Namespace of the workloads and their pods"`
 	// Name selects one workload (or pod) of Kind, in place of Labels.
 	Name   string            `json:"name,omitempty" clicky:"title=Name,desc=The one workload (or pod) to select instead of labels"`
 	Labels map[string]string `json:"labels,omitempty" clicky:"title=Labels,desc=Labels of the workloads (or pods) to select"`
@@ -87,7 +87,7 @@ const (
 type JWKSSource struct {
 	Mode JWKSMode `json:"mode" clicky:"title=Mode,desc=read or publish"`
 	Kind string   `json:"kind" clicky:"title=Kind,desc=ConfigMap or Secret"`
-	Name string   `json:"name" clicky:"title=Name"`
+	Name string   `json:"name" clicky:"title=Name,desc=Name of the Secret or ConfigMap in the selector's namespace"`
 	// Key is the data key; jwks.json when unset.
 	Key string `json:"key,omitempty" clicky:"title=Key,desc=Data key holding the JWKS (default jwks.json)"`
 }
@@ -105,21 +105,21 @@ const (
 
 // Status is every selected target's state.
 type Status struct {
-	Targets []TargetStatus `json:"targets,omitempty"`
+	Targets []TargetStatus `json:"targets,omitempty" clicky:"desc=The pods that were picked the last time it was deployed"`
 }
 
 // TargetStatus is one selected pod's deployment.
 type TargetStatus struct {
-	Target          string `json:"target"`
-	Namespace       string `json:"namespace"`
-	Pod             string `json:"pod"`
-	Container       string `json:"container"`
-	State           State  `json:"state"`
-	AgentAPIVersion int    `json:"agentAPIVersion,omitempty"`
+	Target          string `json:"target" clicky:"required,desc=ID to name the pod by in --agent as deployer/<name>/<namespace>/<pod>"`
+	Namespace       string `json:"namespace" clicky:"required,desc=Namespace of the pod"`
+	Pod             string `json:"pod" clicky:"required,desc=Name of the pod"`
+	Container       string `json:"container" clicky:"required,desc=Container with the JVM"`
+	State           State  `json:"state" clicky:"required,desc=selected or deployed or outdated or failed"`
+	AgentAPIVersion int    `json:"agentAPIVersion,omitempty" clicky:"desc=Version of the agent API that the pod answered with"`
 	// Endpoint is the rendered execution URL before workload resolution, so
 	// a later process resolves it (a port-forward) again.
-	Endpoint string `json:"endpoint,omitempty"`
-	Error    string `json:"error,omitempty"`
+	Endpoint string `json:"endpoint,omitempty" clicky:"desc=Address of the agent before a port-forward or proxy is made for it"`
+	Error    string `json:"error,omitempty" clicky:"desc=Why it is outdated or failed"`
 }
 
 // Decode reads a deployer from YAML or JSON, refusing unknown fields.

@@ -132,10 +132,10 @@ func sqlServerSlot(field *string) connectionSlot {
 type KubernetesLogs struct {
 	Named
 	Connection  string `json:"connection,omitempty" clicky:"title=Kubeconfig connection,desc=Saved Kubernetes connection; empty uses the server kubeconfig"`
-	Namespace   string `json:"namespace" clicky:"required,title=Namespace"`
+	Namespace   string `json:"namespace" clicky:"required,title=Namespace,desc=Namespace of the pods"`
 	PodSelector string `json:"podSelector" clicky:"required,title=Pod selector,desc=Label selector such as app=checkout"`
-	Container   string `json:"container,omitempty" clicky:"title=Container"`
-	Match       string `json:"match,omitempty" clicky:"title=Match"`
+	Container   string `json:"container,omitempty" clicky:"title=Container,desc=Container to read when a pod has several"`
+	Match       string `json:"match,omitempty" clicky:"title=Match,desc=Keep only messages that contain this text"`
 }
 
 func (k *KubernetesLogs) options(Located) (any, any, error) {
@@ -149,8 +149,8 @@ func (k *KubernetesLogs) connection(Located) connectionSlot {
 // ContainerLogs follows a local container's logs.
 type ContainerLogs struct {
 	Named
-	Container string `json:"container" clicky:"required,title=Container"`
-	Match     string `json:"match,omitempty" clicky:"title=Match"`
+	Container string `json:"container" clicky:"required,title=Container,desc=Name or ID of the container"`
+	Match     string `json:"match,omitempty" clicky:"title=Match,desc=Keep only messages that contain this text"`
 }
 
 func (c *ContainerLogs) options(Located) (any, any, error) {
@@ -161,10 +161,10 @@ func (c *ContainerLogs) options(Located) (any, any, error) {
 type CloudLogs struct {
 	Named
 	Connection string         `json:"connection,omitempty" clicky:"title=Connection,desc=Empty takes the definition's default connection of the backend's type"`
-	Query      string         `json:"query,omitempty" clicky:"title=Query"`
-	MinLevel   string         `json:"minLevel,omitempty" clicky:"title=Minimum level"`
-	Match      string         `json:"match,omitempty" clicky:"title=Match"`
-	TimeField  string         `json:"timeField,omitempty" clicky:"title=Time field"`
+	Query      string         `json:"query,omitempty" clicky:"title=Query,desc=Query in the language of the backend"`
+	MinLevel   string         `json:"minLevel,omitempty" clicky:"title=Minimum level,desc=Keep only messages at this level or above such as warn"`
+	Match      string         `json:"match,omitempty" clicky:"title=Match,desc=Keep only messages that contain this text"`
+	TimeField  string         `json:"timeField,omitempty" clicky:"title=Time field,desc=Column with the time that records are read in order of"`
 	Options    map[string]any `json:"options,omitempty" clicky:"title=Options,desc=The backend's own options"`
 }
 

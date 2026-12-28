@@ -142,8 +142,8 @@ func (a Auth) identifies() bool { return a.Mode == AuthOIDC }
 
 // CAFiles are the PEM files of a CA a mitm proxy keeps across starts.
 type CAFiles struct {
-	Cert string `json:"cert,omitempty" clicky:"title=Certificate file"`
-	Key  string `json:"key,omitempty" clicky:"title=Key file"`
+	Cert string `json:"cert,omitempty" clicky:"title=Certificate file,desc=PEM file with the certificate"`
+	Key  string `json:"key,omitempty" clicky:"title=Key file,desc=PEM file with the private key"`
 }
 
 // Export names the variables a proxy capture exports. An empty name keeps the
