@@ -89,6 +89,7 @@ export default defineConfig({
             { text: 'Overview', link: '/access-proxy/' },
             { text: 'Concepts', link: '/access-proxy/concepts' },
             { text: 'Set up your computer', link: '/access-proxy/setup' },
+            { text: 'Give jobs and workloads access', link: '/access-proxy/jobs' },
             { text: 'Run a broker', link: '/access-proxy/broker' },
             { text: 'Run a broker on Cloudflare', link: '/access-proxy/broker-cloudflare' },
             { text: 'Run a broker on Kubernetes', link: '/access-proxy/broker-kubernetes' },

@@ -30,7 +30,7 @@ Validation prints the policy. Compare these fields from the role summary.
 
 ### Use the role
 
-The job [exchanges the token](/access-proxy/setup#give-a-ci-job-access) that GitHub signs for it for one from the broker, and sends its requests to the gateway. There is no key in the repository's secrets.
+The job [exchanges the token](/access-proxy/jobs) that GitHub signs for it for one from the broker, and sends its requests to the gateway. There is no key in the repository's secrets.
 
 1. **Match the job.** The provider is `github-actions` and the subject is `repo:example/docs:ref:refs/heads/main`. A job on the `preview` branch has another subject, so it is refused. A person signed in through a client also falls outside this workload policy.
 2. **Review the model.** The job can use `text-embedding-3-small`. The gateway refuses `text-embedding-3-large`. Changing it to `"text-embedding-*"` would broaden the scope.
