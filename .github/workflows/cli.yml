@@ -1,6 +1,7 @@
 name: CLI downloads
 
-# Builds the CLI for every platform, and starts each on its own system.
+# Builds the CLI for every platform, and starts each on its own system. The Mac one is started
+# only when the calling workflow is run by hand, because macOS runners are expensive.
 on:
   workflow_call:
     inputs:
@@ -71,10 +72,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, archive: telltale_linux_amd64.tar.gz }
-          - { os: ubuntu-24.04-arm, archive: telltale_linux_arm64.tar.gz }
-          - { os: macos-latest, archive: telltale_darwin_arm64.tar.gz }
+        include: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch'
+          && '[{"os":"ubuntu-latest","archive":"telltale_linux_amd64.tar.gz"},{"os":"ubuntu-24.04-arm","archive":"telltale_linux_arm64.tar.gz"},{"os":"macos-latest","archive":"telltale_darwin_arm64.tar.gz"}]'
+          || '[{"os":"ubuntu-latest","archive":"telltale_linux_amd64.tar.gz"},{"os":"ubuntu-24.04-arm","archive":"telltale_linux_arm64.tar.gz"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     env:

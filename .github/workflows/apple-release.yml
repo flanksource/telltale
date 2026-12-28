@@ -1,7 +1,7 @@
 name: Apple apps
 
-# A pull request that changes the apps builds and tests them. "Run workflow" on main
-# also publishes them, under the next version:
+# Started only by hand, because macOS runners are expensive. "check only" builds and tests
+# the apps of any branch. The others also publish them from main, under the next version:
 #   apple-v1.2.3-rc.1  a pre-release, of whatever can be signed
 #   apple-v1.2.3       a full release, refused unless both apps can be signed
 # clients/apple/README.md lists the secrets.
@@ -10,23 +10,19 @@ on:
     inputs:
       kind:
         description: What to publish
-        default: pre-release
+        default: check only
         type: choice
         options:
+          - check only
           - pre-release
           - full release
-  pull_request:
-    paths:
-      - clients/apple/**
-      - cmd/telltale-vault-ios/**
-      - .github/workflows/apple-release.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: apple-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: apple-${{ inputs.kind == 'check only' && github.ref || 'release' }}
+  cancel-in-progress: ${{ inputs.kind == 'check only' }}
 
 env:
   GOWORK: ${{ github.workspace }}/go.work.ci
@@ -46,7 +42,7 @@ jobs:
       iphone: ${{ steps.signing.outputs.iphone }}
     steps:
       - name: Release only from main
-        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        if: inputs.kind != 'check only' && github.ref != 'refs/heads/main'
         run: |
           echo "::error::Release from main, not from $GITHUB_REF_NAME"
           exit 1
@@ -56,7 +52,7 @@ jobs:
       # Only whether each is set.
       - name: Find what can be signed
         id: signing
-        if: github.event_name == 'workflow_dispatch'
+        if: inputs.kind != 'check only'
         env:
           KIND: ${{ inputs.kind }}
           MACOS_CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES != '' }}
@@ -94,7 +90,7 @@ jobs:
           KIND: ${{ inputs.kind }}
         run: |
           tag=apple-v0.0.0-dev
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ "$KIND" != "check only" ]; then
             tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/apple-v" --jq '.[].ref | ltrimstr("refs/tags/")')
             tag=$(clients/apple/release/next-version.sh "$KIND" <<< "$tags")
           fi
@@ -118,7 +114,7 @@ jobs:
       # The tests of VaultKeys need a Secure Enclave, which GitHub's virtual Macs lack.
       - run: swift test --package-path clients/apple --scratch-path .tmp/swift --filter VaultUITests
       - name: Load the signing certificate
-        if: github.event_name == 'workflow_dispatch' && needs.version.outputs.mac == 'true'
+        if: inputs.kind != 'check only' && needs.version.outputs.mac == 'true'
         env:
           CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES }}
           CERTIFICATES_PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD }}
@@ -169,7 +165,7 @@ jobs:
 
   # Last before publishing: what TestFlight has cannot be taken back.
   testflight:
-    if: github.event_name == 'workflow_dispatch' && needs.version.outputs.iphone == 'true'
+    if: inputs.kind != 'check only' && needs.version.outputs.iphone == 'true'
     needs: [version, mac, iphone]
     runs-on: macos-26
     timeout-minutes: 45
@@ -205,7 +201,7 @@ jobs:
   publish:
     # testflight is skipped where the iPhone app cannot be signed.
     if: >-
-      !cancelled() && github.event_name == 'workflow_dispatch' && needs.mac.result == 'success' && needs.iphone.result == 'success' &&
+      !cancelled() && inputs.kind != 'check only' && needs.mac.result == 'success' && needs.iphone.result == 'success' &&
       (needs.testflight.result == 'success' || needs.testflight.result == 'skipped')
     needs: [version, mac, iphone, testflight]
     runs-on: ubuntu-latest

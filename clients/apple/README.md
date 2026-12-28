@@ -9,12 +9,13 @@
 
 ## Release
 
-On GitHub, open **Actions › Apple apps › Run workflow**, keep the branch on `main`, and choose:
+On GitHub, open **Actions › Apple apps › Run workflow**, and choose what to publish. The two releases need the branch to be `main`:
 
+- **check only** builds and tests the apps of the chosen branch, without any secret. Run it before merging a change to the apps, because pull requests don't.
 - **pre-release** (`apple-v1.2.3-rc.1`) publishes whatever can be signed. Without the Mac secrets the Mac app is unsigned, and macOS blocks it at first. Without the iPhone secrets there is no iPhone app.
 - **full release** (`apple-v1.2.3`) stops unless both apps can be signed.
 
-The Mac app goes to a GitHub release, which never becomes the repository's latest one. The iPhone app goes to TestFlight. A pull request that changes the apps builds and tests them, without any secret.
+The Mac app goes to a GitHub release, which never becomes the repository's latest one. The iPhone app goes to TestFlight.
 
 **A production ledger refuses phones that have the app from TestFlight.** It accepts only the App Store's evidence. For production, submit the TestFlight build to the App Store in App Store Connect.
 
