@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
@@ -45,7 +46,7 @@ var _ = Describe("where a key is", func() {
 	It("says how to make one where there is none", func() {
 		person, err := load("")
 		Expect(err).NotTo(HaveOccurred())
-		_, _, err = person.Open("")
+		_, _, err = person.Open(context.Background(), "")
 		Expect(err).To(MatchError(ContainSubstring("telltale vault keys makes keys")))
 	})
 
@@ -57,12 +58,12 @@ var _ = Describe("where a key is", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect([][]byte{moved.SignKey, moved.ShareKey}).To(Equal([][]byte{files.SignKey, files.ShareKey}))
 
-		keys, err := moved.Key.Open("")
+		keys, err := moved.Key.Open(context.Background(), "")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(keys.Point()).To(Equal(files.SignKey))
 		other, err := ecdh.P256().GenerateKey(rand.Reader)
 		Expect(err).NotTo(HaveOccurred())
-		plain, err := files.Key.Open("")
+		plain, err := files.Key.Open(context.Background(), "")
 		Expect(err).NotTo(HaveOccurred())
 		expected, err := plain.Share.ECDH(other.PublicKey())
 		Expect(err).NotTo(HaveOccurred())
@@ -77,7 +78,7 @@ var _ = Describe("where a key is", func() {
 		moved, err := NewKeys{In: InKeychain, Directory: "alice", From: directory}.Make()
 		Expect(err).NotTo(HaveOccurred())
 		Expect(moved.ShareKey).To(BeNil())
-		keys, err := moved.Key.Open("")
+		keys, err := moved.Key.Open(context.Background(), "")
 		Expect(err).NotTo(HaveOccurred())
 		// A nil key of a type would pass for one that is there.
 		Expect(keys.Share == nil).To(BeTrue())
@@ -85,7 +86,7 @@ var _ = Describe("where a key is", func() {
 
 	It("never quotes an item of the keychain that it cannot read", func() {
 		Expect(keychain.Items.Set("alice", base64.StdEncoding.EncodeToString([]byte("a password")))).To(Succeed())
-		_, err := (&Key{Keychain: &KeychainKey{Item: "alice"}}).Open("")
+		_, err := (&Key{Keychain: &KeychainKey{Item: "alice"}}).Open(context.Background(), "")
 		Expect(err).To(MatchError(And(ContainSubstring("was not made by telltale"), Not(ContainSubstring("YSBw")))))
 	})
 })

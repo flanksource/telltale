@@ -322,6 +322,9 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) ([
 	if err != nil {
 		return nil, fmt.Errorf("the ledger at %s: %w", c.URL, err)
 	}
+	if status == http.StatusUnauthorized && bytes.Contains(answer, []byte("unknown field")) {
+		return nil, fmt.Errorf("the ledger at %s is of an older version than this program, and doesn't know how it reads: upgrade the ledger first", c.URL)
+	}
 	if status != http.StatusOK {
 		return nil, fmt.Errorf("the ledger at %s: status %d: %s", c.URL, status, bytes.TrimSpace(answer))
 	}

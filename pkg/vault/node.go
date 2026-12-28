@@ -22,6 +22,7 @@ type Node struct {
 	client   *http.Client
 	member   *Signed
 	replicas map[string]*ledger.Replica
+	hourly   *hourly
 
 	mu        sync.Mutex
 	witnessed map[string]time.Time
@@ -35,8 +36,10 @@ type NodeOptions struct {
 	// every ledger knows already, needs none.
 	Member    *Signed
 	Directory string
-	Client    *http.Client
-	Now       func() time.Time
+	// ReadHourly has the signer sign once an hour to read, and not each time.
+	ReadHourly bool
+	Client     *http.Client
+	Now        func() time.Time
 }
 
 // NewNode opens the copies in a directory, which has to stay: they are what
@@ -49,6 +52,9 @@ func NewNode(options NodeOptions) (*Node, error) {
 		options.Client = &http.Client{Timeout: 30 * time.Second}
 	}
 	n := &Node{Network: options.Network, Signer: options.Signer, Now: options.Now, client: options.Client, member: options.Member, replicas: map[string]*ledger.Replica{}, witnessed: map[string]time.Time{}}
+	if options.ReadHourly {
+		n.hourly = &hourly{}
+	}
 	for i := range n.Network.Organizations {
 		o := &n.Network.Organizations[i]
 		_, name, err := ledger.ParseOrigin(o.Ledger.Origin)
@@ -75,16 +81,24 @@ func (n *Node) Reads(organization string) *ledger.Client {
 // reader is what the header of a request to a ledger has. By is a member, an
 // administrator or another ledger.
 type reader struct {
-	By        string  `json:"by"`
-	At        int64   `json:"at"`
-	Member    *Signed `json:"member,omitempty"`
-	Signature []byte  `json:"signature"`
+	By     string  `json:"by"`
+	At     int64   `json:"at"`
+	Member *Signed `json:"member,omitempty"`
+	// Reading is there if another key than that of By signed the request.
+	Reading   *Reading `json:"reading,omitempty"`
+	Signature []byte   `json:"signature"`
 }
 
 func (n *Node) introduce(text func(at int64) []byte) (*reader, error) {
 	who := &reader{By: n.Signer.Name, At: n.Now().Unix(), Member: n.member}
+	key := n.Signer.Key
 	var err error
-	who.Signature, err = n.Signer.Key.Sign(rand.Reader, signedHash("reader", text(who.At)), crypto.SHA256)
+	if n.hourly != nil {
+		if key, who.Reading, err = n.hourly.current(n.Signer, n.Origin(), n.Now()); err != nil {
+			return nil, err
+		}
+	}
+	who.Signature, err = key.Sign(rand.Reader, signedHash("reader", text(who.At)), crypto.SHA256)
 	return who, err
 }
 

@@ -107,8 +107,8 @@ type Person struct {
 
 // Open makes the node of an identity, and the key for its shares if it has one. Reason
 // is what a Mac shows when it asks for a finger.
-func (i Identity) Open(reason string) (*vault.Node, ecdh.KeyExchanger, error) {
-	keys, err := i.Key.Open(reason)
+func (i Identity) Open(ctx context.Context, reason string) (*vault.Node, ecdh.KeyExchanger, error) {
+	keys, err := i.Key.Open(ctx, reason)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -121,7 +121,10 @@ func (i Identity) open(key crypto.Signer) (*vault.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	options := vault.NodeOptions{Network: network, Signer: vault.Signer{Name: i.Name, Key: key}, Directory: i.Directory}
+	options := vault.NodeOptions{Network: network, Signer: vault.Signer{Name: i.Name, Key: key}, Directory: i.Directory, ReadHourly: i.Key.cloudKey() != ""}
+	if network.Environment() == ledger.Production && i.Key.Insecure != nil {
+		return nil, errors.New("a production network takes no key that is a plain file (key.insecure): a person keeps theirs with telltale vault keys, and a service or job in awsKMS or gcpKMS")
+	}
 	if i.Member != "" {
 		if options.Member, err = ReadSigned(i.Member); err != nil {
 			return nil, err
@@ -220,7 +223,7 @@ func (s *Vault) Run(ctx context.Context, log *slog.Logger) error {
 
 // openMachine makes a vault on AWS, which can also witness ledgers.
 func (s *Vault) openMachine(ctx context.Context, v *executor.Vault) (err error) {
-	if v.Node, _, err = s.Open("run a vault"); err != nil {
+	if v.Node, _, err = s.Open(ctx, "run a vault"); err != nil {
 		return err
 	}
 	platform := nitro.Platform{Machine: attest.NitroTPM}
@@ -255,7 +258,7 @@ func (s *Observer) Run(ctx context.Context, log *slog.Logger) error {
 			return fmt.Errorf("the cluster of %s: %w", name, err)
 		}
 	}
-	node, _, err := s.Open("observe the vaults")
+	node, _, err := s.Open(ctx, "observe the vaults")
 	if err != nil {
 		return err
 	}

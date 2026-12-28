@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,12 +42,12 @@ func newVaultCommand() *cobra.Command {
 	return root
 }
 
-func (v *vaultCommands) open(reason string) (*vault.Node, *service.Person, error) {
+func (v *vaultCommands) open(ctx context.Context, reason string) (*vault.Node, *service.Person, error) {
 	person, err := service.Load[service.Person](v.settings)
 	if err != nil {
 		return nil, nil, err
 	}
-	node, _, err := person.Open(reason)
+	node, _, err := person.Open(ctx, reason)
 	return node, person, err
 }
 
@@ -114,7 +115,7 @@ func (v *vaultCommands) member() *cobra.Command {
 					return err
 				}
 			}
-			node, _, err := v.open("enrol " + member.Name)
+			node, _, err := v.open(cmd.Context(), "enrol "+member.Name)
 			if err != nil {
 				return err
 			}
@@ -156,7 +157,7 @@ func (v *vaultCommands) policy() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			node, _, err := v.open("sign policy " + decoded.Name)
+			node, _, err := v.open(cmd.Context(), "sign policy "+decoded.Name)
 			if err != nil {
 				return err
 			}
@@ -180,7 +181,7 @@ func (v *vaultCommands) sign() *cobra.Command {
 		Long: "Shows a draft, and adds your signature. A file is printed again with it. The ID of one that waits at your hub, or the start of it, leaves the signature there, and records the draft if it was the last one needed.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if isDraftID(args[0]) {
-				node, h, err := v.atHub("sign a draft")
+				node, h, err := v.atHub(cmd.Context(), "sign a draft")
 				if err != nil {
 					return err
 				}
@@ -203,7 +204,7 @@ func (v *vaultCommands) sign() *cobra.Command {
 			if err := describe(cmd, &draft.Signed); err != nil {
 				return err
 			}
-			node, _, err := v.open("sign a draft")
+			node, _, err := v.open(cmd.Context(), "sign a draft")
 			if err != nil {
 				return err
 			}
@@ -215,7 +216,7 @@ func (v *vaultCommands) record() *cobra.Command {
 	return &cobra.Command{Use: "record <draft.json|ID>", Short: "Record a draft that enough administrators signed", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if isDraftID(args[0]) {
-				node, h, err := v.atHub("record a draft")
+				node, h, err := v.atHub(cmd.Context(), "record a draft")
 				if err != nil {
 					return err
 				}
@@ -229,7 +230,7 @@ func (v *vaultCommands) record() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			node, _, err := v.open("record a draft")
+			node, _, err := v.open(cmd.Context(), "record a draft")
 			if err != nil {
 				return err
 			}
@@ -252,7 +253,7 @@ func (v *vaultCommands) put() *cobra.Command {
 			if len(secret) == 0 {
 				return errors.New("there is no secret on stdin")
 			}
-			node, _, err := v.open("put " + args[0])
+			node, _, err := v.open(cmd.Context(), "put "+args[0])
 			if err != nil {
 				return err
 			}
@@ -285,7 +286,7 @@ func (v *vaultCommands) request() *cobra.Command {
 				}
 				wish.Input[name] = string(text)
 			}
-			node, person, err := v.open("ask for " + args[1])
+			node, person, err := v.open(cmd.Context(), "ask for "+args[1])
 			if err != nil {
 				return err
 			}
@@ -330,7 +331,7 @@ func printResult(cmd *cobra.Command, kept service.Requests, id string, result []
 func (v *vaultCommands) result() *cobra.Command {
 	return &cobra.Command{Use: "result <request>", Short: "Print the result of a request that you made here before", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			node, person, err := v.open("read a result")
+			node, person, err := v.open(cmd.Context(), "read a result")
 			if err != nil {
 				return err
 			}
@@ -350,7 +351,7 @@ func (v *vaultCommands) result() *cobra.Command {
 func (v *vaultCommands) show() *cobra.Command {
 	return &cobra.Command{Use: "show <request>", Short: "Show a request, and whether you can approve it now", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			node, _, err := v.open("read a request")
+			node, _, err := v.open(cmd.Context(), "read a request")
 			if err != nil {
 				return err
 			}
@@ -369,7 +370,7 @@ func (v *vaultCommands) approve() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			node, share, err := person.Open("approve request " + args[0][:min(8, len(args[0]))])
+			node, share, err := person.Open(cmd.Context(), "approve request "+args[0][:min(8, len(args[0]))])
 			if err != nil {
 				return err
 			}
@@ -384,7 +385,7 @@ func (v *vaultCommands) refuse() *cobra.Command {
 	var reason string
 	cmd := &cobra.Command{Use: "refuse <request>", Short: "Record that you do not agree", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			node, _, err := v.open("refuse a request")
+			node, _, err := v.open(cmd.Context(), "refuse a request")
 			if err != nil {
 				return err
 			}
@@ -398,7 +399,7 @@ func (v *vaultCommands) suspend() *cobra.Command {
 	var reason string
 	cmd := &cobra.Command{Use: "suspend <organization/member>", Short: "Take a member out at once, such as a lost phone", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			node, _, err := v.open("suspend " + args[0])
+			node, _, err := v.open(cmd.Context(), "suspend "+args[0])
 			if err != nil {
 				return err
 			}
@@ -412,7 +413,7 @@ func (v *vaultCommands) clear() *cobra.Command {
 	var reason string
 	cmd := &cobra.Command{Use: "clear <trip>", Short: "Draft the end of a tripped canary, for every affected organization to sign", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			node, _, err := v.open("clear a canary")
+			node, _, err := v.open(cmd.Context(), "clear a canary")
 			if err != nil {
 				return err
 			}
@@ -426,7 +427,7 @@ func (v *vaultCommands) clear() *cobra.Command {
 func (v *vaultCommands) log() *cobra.Command {
 	return &cobra.Command{Use: "log", Short: "Check every ledger, and show open requests, tripped canaries and what was ignored", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			node, _, err := v.open("read the ledgers")
+			node, _, err := v.open(cmd.Context(), "read the ledgers")
 			if err != nil {
 				return err
 			}

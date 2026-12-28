@@ -245,7 +245,7 @@ Without a hub, it changes your own network.yaml, and everybody has to do the sam
 
 Do this before you enrol anybody: a new organization cannot read who was enrolled before it came, until they are enrolled again.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			node, person, err := v.open("change the network")
+			node, person, err := v.open(cmd.Context(), "change the network")
 			if err != nil {
 				return err
 			}
@@ -278,7 +278,7 @@ Do this before you enrol anybody: a new organization cannot read who was enrolle
 	cmd.AddCommand(add,
 		&cobra.Command{Use: "update", Short: "Take the network that your administrators changed, from your hub", Args: cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
-				node, h, err := v.atHub("read the network")
+				node, h, err := v.atHub(cmd.Context(), "read the network")
 				if err != nil {
 					return err
 				}
