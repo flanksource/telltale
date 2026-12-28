@@ -338,6 +338,56 @@ var _ = Describe("an offline hub's secrets", func() {
 		Expect(send("POST", "/v1/secrets/list", HeaderValue, "{}").Code).To(Equal(http.StatusForbidden))
 	})
 
+	Describe("with the workloads of a broker beside a tailnet", func() {
+		reader := func(role, issuer, subject string) *identity.Caller {
+			return &identity.Caller{Provider: Broker, Subject: "workload:" + role + ":" + issuer + "/" + subject, Claims: jwt.MapClaims{"role": role, "issuer": issuer, "subject": subject}}
+		}
+		gateway := "system:serviceaccount:ai:gateway"
+		use := func(document string) {
+			GinkgoHelper()
+			Expect(service.Close()).To(Succeed())
+			write(settings.Rules, document)
+			open()
+		}
+
+		It("does not start with rules that let both in alike", func() {
+			Expect(service.ForBroker()).To(MatchError(ContainSubstring("callers on the tailnet and to those of the broker alike")))
+			use(`@id("a") permit (principal is Workload, action == Action::"get", resource);
+@id("b") permit (principal is BrokerWorkload, action == Action::"get", resource);
+@id("c") forbid (principal, action == Action::"delete", resource);`)
+			Expect(service.ForBroker()).To(Succeed())
+		})
+
+		It("tells one from the other whatever its name is, in rules and in the log", func() {
+			put("acme/database", "one")
+			use(`@id("tailnet") permit (principal is Workload, action == Action::"get", resource) when { principal.subject == "` + gateway + `" || principal.groups.contains("tag:app") };
+@id("broker") permit (principal is BrokerWorkload, action == Action::"list", resource)
+when { principal.role == "reader" && principal.issuer == "cluster" && principal.subject == "` + gateway + `" };`)
+			before := len(entries())
+			ofBroker := reader("reader", "cluster", gateway)
+			ofBroker.Claims["groups"] = []any{"tag:app"}
+			_, err := do(ofBroker, Get, Ask{Name: "acme/database"})
+			Expect(err).To(MatchError(ErrRefused))
+			Expect(do(ofBroker, List, Ask{})).To(HaveLen(1))
+			for _, other := range []*identity.Caller{reader("other", "cluster", gateway), reader("reader", "elsewhere", gateway), reader("reader", "cluster", "system:serviceaccount:ai:other"), person(gateway)} {
+				Expect(do(other, List, Ask{})).To(BeEmpty())
+			}
+			Expect(do(person(gateway), Get, Ask{Name: "acme/database"})).To(HaveField("Value", []byte("one")))
+			Expect(entries()[before]).To(And(HaveField("Who", "broker/workload:reader:cluster/"+gateway), HaveField("Allowed", false)))
+			Expect(entries()[len(entries())-1]).To(And(HaveField("Who", "tailnet/"+gateway), HaveField("Allowed", true)))
+		})
+
+		It("refuses a token over plain HTTP, whoever the caller is", func() {
+			r := httptest.NewRequest("POST", "/v1/secrets/list", strings.NewReader("{}"))
+			r.Header.Set(Header, HeaderValue)
+			r.Header.Set("Authorization", "Bearer x")
+			w := httptest.NewRecorder()
+			service.ServeHTTP(w, r)
+			Expect(w.Code).To(Equal(http.StatusBadRequest))
+			Expect(w.Body.String()).To(ContainSubstring("must not go over plain HTTP"))
+		})
+	})
+
 	DescribeTable("refuses rules that cannot be meant", func(document, why string) {
 		_, err := ParseRules("rules", []byte(document))
 		Expect(err).To(MatchError(ContainSubstring(why)))

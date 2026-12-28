@@ -43,6 +43,33 @@ func Needs(vault string, policies ...*policy.VaultPolicy) (*Need, error) {
 	return need, nil
 }
 
+// Vaults are the names that every policy has as a cloud vault. A holder in one of the
+// groups can also be a phone, which a policy does not tell apart.
+func Vaults(policies ...*policy.VaultPolicy) []string {
+	var names []string
+	for i, p := range policies {
+		if i == 0 {
+			names = p.Members()
+		}
+		names = slices.DeleteFunc(names, func(name string) bool {
+			_, err := trustsOf(p, name)
+			return err != nil
+		})
+	}
+	// Those that use a secret, or witness a ledger, are never phones.
+	slices.SortStableFunc(names, func(a, b string) int { return cloudOnly(policies, b) - cloudOnly(policies, a) })
+	return names
+}
+
+func cloudOnly(policies []*policy.VaultPolicy, name string) int {
+	for _, p := range policies {
+		if slices.Contains(p.Spec.Executors.Members, name) || p.Spec.Witnesses != nil && slices.Contains(p.Spec.Witnesses.Members, name) {
+			return 1
+		}
+	}
+	return 0
+}
+
 func trustsOf(p *policy.VaultPolicy, vault string) (found []*policy.Trust, err error) {
 	trusts := map[string]bool{}
 	if slices.Contains(p.Spec.Executors.Members, vault) {
@@ -60,6 +87,9 @@ func trustsOf(p *policy.VaultPolicy, vault string) (found []*policy.Trust, err e
 		trust := p.FindTrust(name)
 		if trust == nil {
 			return nil, fmt.Errorf("policy %s has no trust %s", p.Name, name)
+		}
+		if trust.On() != policy.AWSNitro {
+			return nil, fmt.Errorf("trust %s is for a vault on %s, and this makes only what one on %s needs: install a vault in a cluster with the chart", name, trust.On(), policy.AWSNitro)
 		}
 		if !slices.Contains(trust.Checks, policy.CheckWORM) {
 			return nil, fmt.Errorf("trust %s does not check %s, so the policy does not say how long to keep the logs", name, policy.CheckWORM)

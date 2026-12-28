@@ -30,7 +30,7 @@ func newSecretsCommand() *cobra.Command {
 		if address == "" {
 			return errors.New("--hub is required")
 		}
-		h, err := client.New(address, nil)
+		h, err := client.New(client.Options{Address: address})
 		if err != nil {
 			return err
 		}

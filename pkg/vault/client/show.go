@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/flanksource/telltale/pkg/vault"
+	"github.com/flanksource/telltale/pkg/vault/envelope"
 	"github.com/flanksource/telltale/pkg/vault/ledger"
 	"github.com/flanksource/telltale/pkg/vault/policy"
 )
@@ -58,6 +59,8 @@ type Shown struct {
 	// Refused are those who did not, and why.
 	Refused map[string]string `json:"refused,omitempty"`
 	Done    bool              `json:"done"`
+	// Cautions are what somebody has to know of who else could get at the secret.
+	Cautions []string `json:"cautions,omitempty"`
 	// Problem is why it cannot be approved here now.
 	Problem string `json:"problem,omitempty"`
 }
@@ -81,6 +84,7 @@ func shown(state *vault.State, r *vault.Record[vault.Request]) Shown {
 		}
 	}
 	sealed := state.Envelopes[r.Body.Secret]
+	s.Cautions = cautions(state, r, sealed)
 	if sealed == nil || sealed.ID != r.Body.Envelope {
 		return s
 	}
@@ -94,6 +98,35 @@ func shown(state *vault.State, r *vault.Record[vault.Request]) Shown {
 		}
 	}
 	return s
+}
+
+// cautions are of everybody who has a part in a request: who does it, who holds
+// shares, and for a reshare who will.
+func cautions(state *vault.State, r *vault.Record[vault.Request], sealed *vault.Record[envelope.Envelope]) (list []string) {
+	members := map[string]*vault.Enrolled{}
+	add := func(member *vault.Enrolled) {
+		if member != nil && member.Caution() != "" {
+			members[member.ID()] = member
+		}
+	}
+	add(state.Members[r.Body.Executor])
+	policies := []string{r.Body.Policy}
+	if sealed != nil {
+		policies = append(policies, sealed.Body.Policy)
+	}
+	for _, digest := range policies {
+		if p := state.Policies[digest]; p != nil {
+			for _, g := range p.Body.Policy.Spec.Groups {
+				for _, name := range g.Members {
+					add(state.Holder(&p.Body, name))
+				}
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(members)) {
+		list = append(list, members[id].Caution())
+	}
+	return list
 }
 
 // Show checks a request as its holders do, and says what is wrong with it.

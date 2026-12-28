@@ -41,6 +41,7 @@ import (
 	cloudaws "github.com/flanksource/commons-db/cloud/aws"
 	"github.com/flanksource/commons/http/middlewares/awssigv4"
 
+	"github.com/flanksource/telltale/internal/cli"
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/attest"
 	"github.com/flanksource/telltale/pkg/vault/client"
@@ -65,6 +66,20 @@ func TestMain(m *testing.M) {
 	switch {
 	case filepath.Base(os.Args[0]) == "nitro-tpm-attest":
 		if err := attestFrom(os.Getenv(attestDevice), os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case filepath.Base(os.Args[0]) == "apple-attest":
+		if err := vouchFor(os.Getenv(appleAt)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case os.Getenv(runTelltale) != "":
+		if err := cli.NewRoot("test").Execute(); err != nil {
+			os.Exit(1)
+		}
+	case os.Getenv(runHub) != "":
+		if err := serveHub(os.Args[1]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

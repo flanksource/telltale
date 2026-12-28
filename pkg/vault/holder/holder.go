@@ -199,17 +199,57 @@ func (c *Case) Executor(ctx context.Context, offer *vault.Record[vault.Offer]) e
 		return fmt.Errorf("%s is not as it was when the policy was signed", offer.By)
 	}
 	trust := c.Quorum.Policy.FindTrust(c.Quorum.Policy.Spec.Executors.Trust)
-	document, err := attest.Nitro(offer.Body.Document, c.Roots.Nitro, attest.Window{From: c.Recorded.Add(-clocks), To: c.Now.Add(time.Minute)})
-	if err != nil {
-		return fmt.Errorf("the offer of %s: %w", offer.By, err)
+	if err := meant(member, trust); err != nil {
+		return err
 	}
-	if string(document.UserData) != string(vault.OfferData(r.ID, offer.Body.Key, member.SignKey)) {
-		return fmt.Errorf("the document of %s is not for this offer", offer.By)
+	prove := c.machine
+	if trust.On() == policy.Kubernetes {
+		prove = c.pod
+	}
+	instance, err := prove(offer, member, trust)
+	if err != nil {
+		return err
+	}
+	return c.Trusted(ctx, member, trust, instance)
+}
+
+// meant checks that a trust is for what a vault runs on, so that no evidence of one
+// platform is ever looked at for the other.
+func meant(member *vault.Enrolled, trust *policy.Trust) error {
+	if member.On() != trust.On() {
+		return fmt.Errorf("%s runs on %s, and trust %s is for %s", member.ID(), member.On(), trust.Name, trust.On())
+	}
+	return nil
+}
+
+// window is when the evidence of an offer must have been made.
+func (c *Case) window() attest.Window {
+	return attest.Window{From: c.Recorded.Add(-clocks), To: c.Now.Add(time.Minute)}
+}
+
+// machine checks what the hypervisor signed for an offer, and gives its instance.
+func (c *Case) machine(offer *vault.Record[vault.Offer], member *vault.Enrolled, trust *policy.Trust) (string, error) {
+	document, err := attest.Nitro(offer.Body.Document, c.Roots.Nitro, c.window())
+	if err != nil {
+		return "", fmt.Errorf("the offer of %s: %w", offer.By, err)
+	}
+	if string(document.UserData) != string(vault.OfferData(c.Request.ID, offer.Body.Key, member.SignKey)) {
+		return "", fmt.Errorf("the document of %s is not for this offer", offer.By)
 	}
 	if !slices.ContainsFunc(trust.Measurements, func(m policy.Measurement) bool { return document.Matches(m.PCRs) }) {
-		return fmt.Errorf("%s does not run a release that the policy accepts", offer.By)
+		return "", fmt.Errorf("%s does not run a release that the policy accepts", offer.By)
 	}
-	return c.Trusted(ctx, member, trust, document.Instance())
+	return document.Instance(), nil
+}
+
+// pod checks what a cluster signed for an offer, and gives the pod's UID. That says
+// nothing of what the pod runs, which only observations of this very pod do.
+func (c *Case) pod(offer *vault.Record[vault.Offer], member *vault.Enrolled, _ *policy.Trust) (string, error) {
+	pod, err := member.Kubernetes.Pod(offer.Body.Document, vault.OfferData(c.Request.ID, offer.Body.Key, member.SignKey), c.window())
+	if err != nil {
+		return "", fmt.Errorf("the offer of %s: %w", offer.By, err)
+	}
+	return pod.UID, nil
 }
 
 // Vault checks a cloud vault that holds a share.
@@ -220,6 +260,9 @@ func (c *Case) Vault(ctx context.Context, member *vault.Enrolled) error {
 // Trusted checks that nobody suspended a vault, that none of its canaries were
 // used, and that enough observers saw it to be as the policy says.
 func (c *Case) Trusted(ctx context.Context, member *vault.Enrolled, trust *policy.Trust, instance string) error {
+	if err := meant(member, trust); err != nil {
+		return err
+	}
 	if member.Suspended != "" {
 		return fmt.Errorf("%s is suspended: %s", member.ID(), member.Suspended)
 	}
@@ -271,6 +314,11 @@ func (c *Case) observation(ctx context.Context, o *vault.Record[vault.Observatio
 			return fmt.Errorf("%s: %s", check, problem)
 		}
 	}
+	if trust.On() == policy.Kubernetes {
+		if err := o.Body.Reported.Accepted(trust); err != nil {
+			return err
+		}
+	}
 	if age := c.Now.Sub(o.At); age > trust.Age() || age < -clocks {
 		return fmt.Errorf("it is of %s, and may be %s old", o.At.Format(time.RFC3339), trust.MaxAge)
 	}
@@ -282,6 +330,9 @@ func (c *Case) observation(ctx context.Context, o *vault.Record[vault.Observatio
 		return errors.New("it was not recorded when it says")
 	}
 	if instance != "" && o.Body.Instance != instance {
+		if trust.On() == policy.Kubernetes {
+			return fmt.Errorf("it is of pod %s, not %s", o.Body.Instance, instance)
+		}
 		return fmt.Errorf("it is of instance %s, not %s", o.Body.Instance, instance)
 	}
 	// Only a log that shows everything up to the request says that nobody

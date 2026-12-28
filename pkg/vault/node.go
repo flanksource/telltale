@@ -88,6 +88,30 @@ func (n *Node) introduce(text func(at int64) []byte) (*reader, error) {
 	return who, err
 }
 
+// FindEnrolment looks in the ledger of its own organization for the statement that
+// enrolled this node, which other organizations need to know it at once. It is for
+// who was not given that.
+func (n *Node) FindEnrolment(ctx context.Context) error {
+	if n.member != nil {
+		return nil
+	}
+	organization := n.Signer.Organization()
+	entries, err := n.Reads(organization).Entries(ctx, 0)
+	if err != nil {
+		return err
+	}
+	state, err := newMembership(n.Network, map[string]Books{organization: {Entries: entries, Fresh: n.Now()}})
+	if err != nil {
+		return err
+	}
+	member := state.Members[n.Signer.Name]
+	if member == nil || member.Suspended != "" {
+		return fmt.Errorf("%s is not enrolled", n.Signer.Name)
+	}
+	n.member = member.signed
+	return nil
+}
+
 // Sync brings every copy up to date, and gives the state that follows. It fails
 // if any ledger cannot be read or does not add up.
 func (n *Node) Sync(ctx context.Context) (*State, error) {

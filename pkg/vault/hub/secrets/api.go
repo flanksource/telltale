@@ -66,6 +66,11 @@ type Service struct {
 	now        func() time.Time
 }
 
+// ForBroker refuses a service whose rules do not tell the workloads of an access broker
+// from the callers on a tailnet. It has to be asked before either gets in by the
+// broker's door.
+func (s *Service) ForBroker() error { return s.rules.sayWhose() }
+
 // Close ends the use of its files.
 func (s *Service) Close() error { return errors.Join(s.store.Close(), s.journal.Close()) }
 
@@ -178,6 +183,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.Header.Get(Header) != HeaderValue:
 		http.Error(w, "it needs the header "+Header, http.StatusForbidden)
+		return
+	case r.TLS == nil && r.Header.Get("Authorization") != "":
+		// On a tailnet WireGuard says who calls, and nobody needs one.
+		http.Error(w, "a token must not go over plain HTTP, and this address takes none: it may be known to others now", http.StatusBadRequest)
 		return
 	}
 	var ask Ask

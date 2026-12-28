@@ -3,7 +3,6 @@ package accessgrants_test
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,8 +13,10 @@ import (
 
 	"github.com/flanksource/telltale/pkg/access/broker"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
+	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/accessgrants"
 	"github.com/flanksource/telltale/pkg/vault/client"
+	"github.com/flanksource/telltale/pkg/vault/hub/remote"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/network"
 )
 
@@ -74,18 +75,26 @@ var _ = Describe("a device as the broker's second factor", func() {
 		Expect(verify(ctx, step)).To(MatchError(ContainSubstring("is suspended: lost")))
 	})
 
-	It("tells a push service nothing but the grant's ID", func() {
-		var got []byte
-		status := http.StatusAccepted
+	It("has the hub tell people, with nothing but the grant's ID", func() {
+		o := network.Start(ctx, "acme")
+		var got vault.Signed
+		status := http.StatusOK
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			got, _ = io.ReadAll(r.Body)
+			_ = json.NewDecoder(r.Body).Decode(&got)
 			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{}`))
 		}))
 		DeferCleanup(server.Close)
-		alert := accessgrants.Alert(server.Client(), server.URL)
+		who := []string{"alice"}
+		alert := accessgrants.Alert(remote.Hub{URL: server.URL, HTTP: server.Client(), Node: o.Admin}, func(broker.Grant) []string { return who })
 		Expect(alert(ctx, grant)).To(Succeed())
-		Expect(json.RawMessage(got)).To(MatchJSON(`{"grant":"grant-1"}`))
+		statement, err := got.Statement()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(statement.Kind).To(Equal(vault.KindAlert))
+		Expect(statement.Body).To(MatchJSON(`{"grant":"grant-1","people":["alice"]}`))
 		status = http.StatusBadGateway
-		Expect(alert(ctx, grant)).To(MatchError(ContainSubstring("status 502")))
+		Expect(alert(ctx, grant)).To(HaveOccurred())
+		status, who = http.StatusOK, nil
+		Expect(alert(ctx, grant)).To(MatchError(ContainSubstring("nobody is there")), "an emergency that nobody hears of")
 	})
 })

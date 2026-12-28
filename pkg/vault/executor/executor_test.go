@@ -32,9 +32,11 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/executor"
 	"github.com/flanksource/telltale/pkg/vault/holder"
 	"github.com/flanksource/telltale/pkg/vault/ledger"
+	"github.com/flanksource/telltale/pkg/vault/platform/nitro"
 	"github.com/flanksource/telltale/pkg/vault/policy"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/awsfront"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/awsfront/memory"
+	"github.com/flanksource/telltale/pkg/vault/vaulttest/kubefront"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/network"
 )
 
@@ -183,7 +185,7 @@ func (s *scene) start() {
 	config.Credentials = credentials.NewStaticCredentialsProvider(access, "test", "")
 	config.Retryer = func() aws.Retryer { return aws.NopRetryer{} }
 	node := must(vault.NewNode(vault.NodeOptions{Network: s.org.Network, Signer: vault.Signer{Name: self, Key: s.key}, Member: s.member, Directory: s.directory, Client: &http.Client{Transport: s.wire}}))
-	next := &executor.Vault{Node: node, Machine: device(s.front.URL), Config: config, HTTP: http.DefaultClient, Log: slog.New(slog.NewTextHandler(GinkgoWriter, nil))}
+	next := &executor.Vault{Node: node, Platform: nitro.Platform{Machine: device(s.front.URL), Config: config}, HTTP: http.DefaultClient, Log: slog.New(slog.NewTextHandler(GinkgoWriter, nil))}
 	if s.vault != nil {
 		next.Outside = s.vault.Outside
 	}
@@ -251,6 +253,18 @@ var _ = Describe("a vault that does operations", func() {
 		s.approve(asked, "carol")
 		Expect(s.vault.Step(s.ctx)).To(Succeed())
 		Expect(s.result(asked)).To(MatchJSON(done))
+	})
+
+	It("gets no share for the token of a cluster when the policy wants a measured machine", func() {
+		s := newScene(people(2, "alice-1", "bob"))
+		asked := must(client.Ask(s.ctx, s.org.Admin, client.Wish{Secret: "api-key", Operation: "call", Input: map[string]any{"method": "POST", "path": "/pay"}, Reason: "a payment"}))
+		front := must(kubefront.New())
+		DeferCleanup(front.Close)
+		key := must(ecdh.P256().GenerateKey(rand.Reader)).PublicKey().Bytes()
+		claim := vault.OfferData(asked.ID, key, must(vault.Point(s.key.Public())))
+		token := front.Sign(kubefront.Token{Pod: attest.Pod{Namespace: "vaults", ServiceAccount: "vault", Name: "vault-0", UID: instance}, Audiences: []string{vault.ClusterAudience(claim)}, Until: time.Now().Add(time.Hour)})
+		must(s.vault.Node.State(s.ctx, vault.KindOffer, []string{"acme"}, vault.Offer{Request: asked.ID, Key: key, Document: []byte(token)}))
+		Expect(client.Approve(s.ctx, s.people["bob"].node, http.DefaultClient, s.people["bob"].share, asked.ID)).To(MatchError(ContainSubstring("the attestation document: ")))
 	})
 
 	It("records no refusal for what can go right the next time", func() {

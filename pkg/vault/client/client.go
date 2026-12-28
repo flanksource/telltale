@@ -293,3 +293,12 @@ func Refuse(ctx context.Context, node *vault.Node, id, reason string) error {
 	}
 	return c.Refuse(ctx, node, reason)
 }
+
+// ChangeNetwork drafts another network for the organization's own people, which
+// a hub gives them once enough administrators signed. It is in no ledger.
+func ChangeNetwork(node *vault.Node, next *vault.Network) (*Draft, error) {
+	if err := node.Network.Becomes(next); err != nil {
+		return nil, err
+	}
+	return draft(node, vault.KindNetwork, nil, next)
+}

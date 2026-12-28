@@ -28,6 +28,7 @@ import (
 	"github.com/flanksource/commons-db/secret/keeper"
 
 	"github.com/flanksource/telltale/cmd/telltale-vault-hub/tailnet"
+	"github.com/flanksource/telltale/pkg/vault/hub/brokered"
 	"github.com/flanksource/telltale/pkg/vault/hub/client"
 	"github.com/flanksource/telltale/pkg/vault/hub/internet"
 	"github.com/flanksource/telltale/pkg/vault/hub/secrets"
@@ -91,7 +92,7 @@ var _ = Describe("an offline hub", func() {
 			case <-spec.Done():
 				Fail("the hub did not start in time", 1)
 			}
-			h, err := client.New("http://"+address, machine.HTTPClient())
+			h, err := client.New(client.Options{Address: "http://" + address, Through: machine.HTTPClient()})
 			ExpectWithOffset(1, err).NotTo(HaveOccurred())
 			return h, func() {
 				stop()
@@ -118,11 +119,26 @@ var _ = Describe("an offline hub", func() {
 		Expect(os.ReadFile(s.Secrets.Log)).To(And(ContainSubstring(`"who":"tailnet/`+login+`"`), ContainSubstring(`"action":"get","secret":"telltale/apns","allowed":false`)))
 	}, SpecTimeout(3*time.Minute))
 
+	It("does not start for a broker with rules that were written for a tailnet", func(spec SpecContext) {
+		key := make([]byte, 32)
+		_, _ = rand.Read(key)
+		s := &settings{Broker: &brokered.Place{}, Secrets: &secrets.Settings{
+			File: filepath.Join(directory, "secrets"), Log: filepath.Join(directory, "log"),
+			Key:   json.RawMessage(`{"insecure":{"file":"` + write("key", base64.URLEncoding.EncodeToString(key)) + `"}}`),
+			Rules: write("rules", `@id("all") permit (principal, action == Action::"get", resource);`),
+		}}
+		Expect(s.serve(spec, slog.New(slog.DiscardHandler))).To(MatchError(ContainSubstring(`@id "all" permits it to callers on the tailnet and to those of the broker alike`)))
+	})
+
 	DescribeTable("refuses settings that cannot work", func(s settings, why string) {
 		Expect(s.validate()).To(MatchError(ContainSubstring(why)))
 	},
 		Entry("secrets on the internet", settings{Internet: &internet.Place{}, Tailnet: &tailnet.Place{}, Secrets: &secrets.Settings{}}, "does not answer on the internet"),
-		Entry("secrets nowhere", settings{Secrets: &secrets.Settings{}}, "needs a tailnet"),
+		Entry("secrets nowhere", settings{Secrets: &secrets.Settings{}}, "needs a tailnet or a broker"),
+		Entry("a broker without secrets", settings{Broker: &brokered.Place{}}, "for a hub with secrets"),
+		Entry("a broker beside organizations", settings{Broker: &brokered.Place{}, Organizations: []string{"a"}, Secrets: &secrets.Settings{}}, "has no organizations"),
+		Entry("a broker without TLS", settings{Broker: &brokered.Place{Listen: ":0"}, Secrets: &secrets.Settings{}}, "must not go over plain HTTP"),
+		Entry("secrets on the internet beside a broker", settings{Broker: &brokered.Place{}, Internet: &internet.Place{}, Secrets: &secrets.Settings{}}, "does not answer on the internet"),
 		Entry("secrets without anything", settings{Tailnet: &tailnet.Place{}, Secrets: &secrets.Settings{}}, "it needs a file"),
 	)
 })

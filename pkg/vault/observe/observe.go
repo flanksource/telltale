@@ -1,6 +1,7 @@
 // Package observe checks a cloud vault from outside. The vault is taken for a
 // possible liar: what to look at comes from its enrolment, the answers come
-// from AWS itself, and an answer that AWS refuses is a failed check.
+// from AWS itself, and an answer that AWS refuses is a failed check. For a vault in
+// a pod they come from its cluster, whose administrator could lie as well.
 package observe
 
 import (
@@ -27,6 +28,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/attest"
+	"github.com/flanksource/telltale/pkg/vault/cluster"
 	"github.com/flanksource/telltale/pkg/vault/envelope"
 	"github.com/flanksource/telltale/pkg/vault/policy"
 )
@@ -49,6 +51,9 @@ type Observer struct {
 	Delivery time.Duration
 	// Directory keeps how far each vault's log was read, and what was in it.
 	Directory string
+	// Clusters are where this observer may read the pods of vaults, by the vault's
+	// organization/name.
+	Clusters map[string]cluster.API
 
 	mu     sync.Mutex
 	probes map[string]map[string]time.Time
@@ -114,36 +119,28 @@ func tasksOf(state *vault.State, digest string) (tasks []Task) {
 func (o *Observer) Observe(ctx context.Context, state *vault.State, task Task) (*vault.Observation, error) {
 	recorded := state.Policies[task.Policy]
 	member := state.Members[task.Vault]
-	if recorded == nil || member == nil || member.AWS == nil {
+	if recorded == nil || member == nil || member.On() == "" {
 		return nil, fmt.Errorf("there is no vault %s to observe", task.Vault)
 	}
 	t := &target{state: state, member: member, trust: recorded.Body.Policy.FindTrust(task.Trust)}
 	if t.trust == nil {
 		return nil, fmt.Errorf("the policy has no trust %s", task.Trust)
 	}
-	if err := o.begin(t); err != nil {
-		return nil, err
-	}
 	heads, err := o.Node.Heads()
 	if err != nil {
 		return nil, err
 	}
 	seen := vault.Observation{Vault: task.Vault, Member: member.Digest, Policy: task.Policy, Trust: task.Trust, Checks: map[string]string{}, Heads: heads}
-	if identified := o.identify(ctx, t); identified != nil {
-		for _, name := range t.trust.Checks {
-			seen.Checks[name] = "not checked, since the vault did not prove who it is"
+	switch {
+	case member.On() != t.trust.On():
+		seen.Checks = unproven(t.trust, fmt.Errorf("the vault runs on %s, and the trust is for %s", member.On(), t.trust.On()))
+	case member.On() == policy.Kubernetes:
+		o.pod(ctx, t, &seen)
+	default:
+		if err := o.machine(ctx, t, &seen); err != nil {
+			return nil, err
 		}
-		seen.Checks[policy.CheckIdentity] = identified.Error()
-	} else {
-		seen.Checks = o.look(ctx, t)
 	}
-	if err := t.history.save(); err != nil {
-		return nil, err
-	}
-	if t.document != nil {
-		seen.Instance = t.document.Instance()
-	}
-	seen.Covers = t.covers
 	organizations := recorded.Body.Policy.Spec.Organizations
 	for _, trip := range t.trips {
 		if _, err := o.Node.State(ctx, vault.KindTrip, organizations, trip); err != nil {
@@ -152,6 +149,36 @@ func (o *Observer) Observe(ctx context.Context, state *vault.State, task Task) (
 	}
 	_, err = o.Node.State(ctx, vault.KindObservation, organizations, seen)
 	return &seen, err
+}
+
+// unproven are the checks of a vault that did not prove who it is.
+func unproven(trust *policy.Trust, reason error) map[string]string {
+	checks := map[string]string{}
+	for _, name := range trust.Checks {
+		checks[name] = "not checked, since the vault did not prove who it is"
+	}
+	checks[policy.CheckIdentity] = reason.Error()
+	return checks
+}
+
+// machine looks at a vault on AWS.
+func (o *Observer) machine(ctx context.Context, t *target, seen *vault.Observation) error {
+	if err := o.begin(t); err != nil {
+		return err
+	}
+	if identified := o.identify(ctx, t); identified != nil {
+		seen.Checks = unproven(t.trust, identified)
+	} else {
+		seen.Checks = o.look(ctx, t)
+	}
+	if err := t.history.save(); err != nil {
+		return err
+	}
+	if t.document != nil {
+		seen.Instance = t.document.Instance()
+	}
+	seen.Covers = t.covers
+	return nil
 }
 
 // begin takes up what is known of a vault from before.

@@ -24,6 +24,22 @@ import (
 //go:embed azure.json
 var azureTemplate []byte
 
+// azureBicep and azureVaultBicep are what azureTemplate was compiled from.
+//
+//go:embed azure.bicep
+var azureBicep string
+
+//go:embed azure-vault.bicep
+var azureVaultBicep string
+
+// AzureSource are the files that say what is made, for a person to read.
+func AzureSource() []Source {
+	return []Source{{Name: "azure.bicep", Text: azureBicep}, {Name: "azure-vault.bicep", Text: azureVaultBicep}}
+}
+
+// Source is a file of a template.
+type Source struct{ Name, Text string }
+
 // Azure is a vault's part of an Azure subscription. Vaults can't run there yet: no
 // observer checks what this makes.
 type Azure struct {
@@ -74,15 +90,20 @@ func ParseReleasePolicy(data []byte) (ReleasePolicy, error) {
 	return compact.Bytes(), nil
 }
 
-func (a Azure) deployment() cloudazure.Deployment {
+// Parameters are the values that the template gets.
+func (a Azure) Parameters() map[string]any {
 	state := "Unlocked"
 	if a.Lock {
 		state = "Locked"
 	}
-	return cloudazure.Deployment{Name: a.ResourceGroup, Location: a.Location, Template: azureTemplate, Parameters: map[string]any{
+	return map[string]any{
 		"resourceGroupName": a.ResourceGroup, "location": a.Location, "days": a.Need.Days, "retentionState": state,
 		"releasePolicy": base64.RawURLEncoding.EncodeToString(a.Release),
-	}}
+	}
+}
+
+func (a Azure) deployment() cloudazure.Deployment {
+	return cloudazure.Deployment{Name: a.ResourceGroup, Location: a.Location, Template: azureTemplate, Parameters: a.Parameters()}
 }
 
 // Plan has Azure work out what would change, and changes nothing.

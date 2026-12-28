@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -19,7 +20,8 @@ import (
 // Party is what a policy has to know of an enrolled holder or vault.
 type Party struct {
 	Organization string
-	// Provider is the cloud that a vault is in. A device has none.
+	// Provider is the cloud that a vault is in, or kubernetes for a pod, whatever its
+	// cluster: nothing proves that two are run by different people. A device has none.
 	Provider string
 	// Person is whose device it is. A vault has none.
 	Person string
@@ -50,7 +52,7 @@ func (p *VaultPolicy) Validate() error {
 	if len(p.Spec.Keys) > 0 {
 		errs = append(errs, p.validateKeys())
 	} else {
-		errs = append(errs, p.validateGroups(), p.validateTrust(), p.validateWitnesses())
+		errs = append(errs, p.validateGroups(), p.validateTrust(), p.validateSettling(), p.validateWitnesses())
 	}
 	if len(p.Spec.Operations) == 0 {
 		fail("spec.operations is empty")
@@ -138,6 +140,10 @@ func (p *VaultPolicy) validateWitnessParties(parties map[string]Party) error {
 		if parties[name].Provider == "" {
 			return fmt.Errorf("%s is a device, and only a cloud vault can be a witness", name)
 		}
+		// It could run beside the ledger, where one administrator has the keys of both.
+		if parties[name].Provider == string(Kubernetes) {
+			return fmt.Errorf("%s runs on kubernetes, so it can't be a witness: whoever administers its cluster could sign two versions of a ledger", name)
+		}
 	}
 	var errs []error
 	for _, organization := range p.Spec.Organizations {
@@ -173,6 +179,7 @@ func (p *VaultPolicy) validateTrust() error {
 	}
 	for i := range p.Spec.Trust {
 		t := &p.Spec.Trust[i]
+		errs = append(errs, t.validatePlatform())
 		for _, check := range t.Checks {
 			if !slices.Contains(Checks, check) {
 				fail("trust %s: there is no check %q: use one of %s", t.Name, check, strings.Join(Checks, ", "))
@@ -196,7 +203,7 @@ func (p *VaultPolicy) validateTrust() error {
 			fail("trust %s accepts no measurements", t.Name)
 		}
 		for _, m := range t.Measurements {
-			if err := m.validate(); err != nil {
+			if err := m.validate(t.On()); err != nil {
 				fail("trust %s: release %s: %w", t.Name, m.Release, err)
 			}
 		}
@@ -213,7 +220,60 @@ func (p *VaultPolicy) validateTrust() error {
 	return errors.Join(errs...)
 }
 
-func (m Measurement) validate() error {
+// validatePlatform refuses what nobody could ever prove of the platform.
+func (t *Trust) validatePlatform() error {
+	switch t.On() {
+	case AWSNitro:
+		return nil
+	case Kubernetes:
+	default:
+		return fmt.Errorf("trust %s: there is no platform %q: use %s or %s", t.Name, t.Platform, AWSNitro, Kubernetes)
+	}
+	var errs []error
+	for _, check := range t.Checks {
+		if slices.Contains(Checks, check) && !slices.Contains(InCluster, check) {
+			errs = append(errs, fmt.Errorf("trust %s: a cluster can't prove %s: on %s the checks are %s", t.Name, check, Kubernetes, strings.Join(InCluster, " and ")))
+		}
+	}
+	if t.MinRetention != "" {
+		errs = append(errs, fmt.Errorf("trust %s: a cluster can't prove how long logs are kept: leave out minRetention", t.Name))
+	}
+	return errors.Join(errs...)
+}
+
+// validateSettling refuses to wait for logs that would never vouch for the time
+// before a request.
+func (p *VaultPolicy) validateSettling() error {
+	var errs []error
+	for _, name := range []string{p.Spec.Vaults, p.Spec.Executors.Trust} {
+		trust := p.FindTrust(name)
+		if trust == nil || trust.On() != Kubernetes {
+			continue
+		}
+		for i := range p.Spec.Operations {
+			if o := &p.Spec.Operations[i]; o.Settling() > 0 {
+				errs = append(errs, fmt.Errorf("operation %s: settle needs logs that show the time before a request, which a cluster can't prove for trust %s: leave it out", o.Name, name))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+var imageDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+func (m Measurement) validate(platform Platform) error {
+	if platform == Kubernetes {
+		if len(m.PCRs) > 0 {
+			return errors.New("a release for kubernetes names an image and no PCRs, which only a machine has")
+		}
+		if !imageDigest.MatchString(m.Image) {
+			return fmt.Errorf("the image %q is not sha256: and 64 hexadecimal digits: a tag could become another image", m.Image)
+		}
+		return nil
+	}
+	if m.Image != "" {
+		return errors.New("a release for aws-nitro names PCRs and no image, which AWS does not measure")
+	}
 	// PCR4 is the boot code of an EC2 instance, PCR7 its Secure Boot policy, and
 	// PCR0 the image of an enclave.
 	if m.PCRs["0"] == "" && m.PCRs["4"] == "" && m.PCRs["7"] == "" {
@@ -380,7 +440,7 @@ func (p *VaultPolicy) ValidateParties(find func(name string) (Party, bool)) erro
 			return fmt.Errorf("%s is a device, and only a cloud vault can be an executor", name)
 		}
 	}
-	var errs []error
+	errs := []error{p.validatePlatforms(parties)}
 	if len(p.Spec.Organizations) > 1 {
 		if name := p.alone(p.Spec.Groups, parties, func(party Party) string { return party.Organization }); name != "" {
 			errs = append(errs, fmt.Errorf("organization %s could satisfy every group alone", name))
@@ -390,6 +450,23 @@ func (p *VaultPolicy) ValidateParties(find func(name string) (Party, bool)) erro
 	if p.Spec.Vaults == "" && slices.ContainsFunc(p.holders(), func(name string) bool { return parties[name].Provider != "" }) {
 		errs = append(errs, errors.New("spec.vaults is required, since a cloud vault holds a share"))
 	}
+	return errors.Join(errs...)
+}
+
+// validatePlatforms checks that each vault runs on what its trust is for. What one
+// platform says could never meet a trust for the other.
+func (p *VaultPolicy) validatePlatforms(parties map[string]Party) error {
+	var errs []error
+	check := func(names []string, trust *Trust) {
+		for _, name := range names {
+			provider := parties[name].Provider
+			if trust != nil && provider != "" && (provider == string(Kubernetes)) != (trust.On() == Kubernetes) {
+				errs = append(errs, fmt.Errorf("%s runs on %s, and trust %s is for %s", name, provider, trust.Name, trust.On()))
+			}
+		}
+	}
+	check(p.Spec.Executors.Members, p.FindTrust(p.Spec.Executors.Trust))
+	check(p.holders(), p.FindTrust(p.Spec.Vaults))
 	return errors.Join(errs...)
 }
 

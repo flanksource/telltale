@@ -40,6 +40,7 @@ type Enrolled struct {
 	Since     time.Time
 	First     time.Time
 	Suspended string
+	signed    *Signed
 }
 
 // Books are a copy of one organization's ledger.
@@ -383,7 +384,7 @@ func (s *State) enrol(p pending) error {
 	if err != nil {
 		return err
 	}
-	enrolled := &Enrolled{Member: member, Digest: digest, Since: p.statement.At, First: first}
+	enrolled := &Enrolled{Member: member, Digest: digest, Since: p.statement.At, First: first, signed: p.signed}
 	s.Members[member.ID()], s.enrolled[digest] = enrolled, enrolled
 	return nil
 }
@@ -515,8 +516,11 @@ func (s *State) CheckPolicy(body *Policy) error {
 			return policy.Party{}, false
 		}
 		party := policy.Party{Organization: member.Organization, Person: member.Person}
-		if member.AWS != nil {
+		switch member.On() {
+		case policy.AWSNitro:
 			party.Provider = "aws"
+		case policy.Kubernetes:
+			party.Provider = string(policy.Kubernetes)
 		}
 		return party, true
 	})

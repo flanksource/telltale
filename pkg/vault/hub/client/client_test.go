@@ -46,7 +46,7 @@ var _ = Describe("a program that uses an offline hub", func() {
 		}))
 		DeferCleanup(server.Close)
 		var err error
-		h, err = New(server.URL, nil)
+		h, err = New(Options{Address: server.URL})
 		Expect(err).NotTo(HaveOccurred())
 	})
 
@@ -159,6 +159,44 @@ var _ = Describe("a program that uses an offline hub", func() {
 		Expect(h.Do(ctx, secrets.Get, secrets.Ask{Name: "a"}, nil)).To(MatchError(secrets.ErrNotFound))
 	})
 
+	It("brings the token of a broker over TLS alone, and another once where the hub does not take it", func() {
+		var brought []string
+		good := "second"
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			brought = append(brought, r.Header.Get("Authorization"))
+			if brought[len(brought)-1] != "Bearer "+good {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			var ask secrets.Ask
+			_ = json.NewDecoder(r.Body).Decode(&ask)
+			_ = json.NewEncoder(w).Encode(secrets.Changed{Version: ask.Version})
+		}))
+		defer server.Close()
+		token := func(_ context.Context, refused string) (string, error) {
+			return map[string]string{"": "first", "first": "second"}[refused], nil
+		}
+		h, err := New(Options{Address: server.URL, Through: server.Client(), Token: token})
+		Expect(err).NotTo(HaveOccurred())
+		var changed secrets.Changed
+		Expect(h.Do(ctx, secrets.Activate, secrets.Ask{Name: "a", Version: 3}, &changed)).To(Succeed())
+		Expect(changed.Version).To(Equal(3))
+		good = "none"
+		Expect(h.Do(ctx, secrets.Get, secrets.Ask{Name: "a"}, nil)).To(MatchError(ErrToken))
+		Expect(brought).To(Equal([]string{"Bearer first", "Bearer second", "Bearer first", "Bearer second"}))
+
+		// Nobody vouches for this certificate.
+		h, err = New(Options{Address: server.URL, Token: token})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(h.Do(ctx, secrets.Get, secrets.Ask{Name: "a"}, nil)).To(MatchError(ContainSubstring("certificate")))
+		Expect(brought).To(HaveLen(4))
+
+		for _, address := range []string{"http://127.0.0.1:1", "http://telltale-offline"} {
+			_, err := New(Options{Address: address, Token: token})
+			Expect(err).To(MatchError(ContainSubstring("must not go over plain HTTP")))
+		}
+	})
+
 	It("sends nothing to an address that is not on a tailnet", func() {
 		for address, allowed := range map[string]bool{
 			"100.100.1.2:80": true, "[fd7a:115c:a1e0::1]:80": true, "127.0.0.1:80": true, "[::ffff:100.64.0.1]:80": true,
@@ -167,7 +205,7 @@ var _ = Describe("a program that uses an offline hub", func() {
 			Expect(private("tcp", address, nil) == nil).To(Equal(allowed), address)
 		}
 		for _, address := range []string{"https://telltale-offline", "telltale-offline", "http://a:b@telltale-offline", "http://telltale-offline/x"} {
-			_, err := New(address, nil)
+			_, err := New(Options{Address: address})
 			Expect(err).To(HaveOccurred(), address)
 		}
 	})

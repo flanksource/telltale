@@ -18,6 +18,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/vault/attest"
 	"github.com/flanksource/telltale/pkg/vault/executor"
+	"github.com/flanksource/telltale/pkg/vault/platform/nitro"
 	"github.com/flanksource/telltale/pkg/vault/policy"
 )
 
@@ -60,9 +61,7 @@ func (w *world) as(access string) aws.Config {
 func (w *world) lie(name string, machine attest.Machine, access string) (stop func()) {
 	GinkgoHelper()
 	p := w.people[name]
-	config := w.front.Config(access)
-	config.Credentials = credentials.NewStaticCredentialsProvider(access, "test", "")
-	liar := &executor.Vault{Node: p.node, Machine: machine, Config: w.as(access), HTTP: http.DefaultClient, Outside: http.DefaultClient, Log: slog.New(slog.NewTextHandler(GinkgoWriter, nil))}
+	liar := &executor.Vault{Node: p.node, Platform: nitro.Platform{Machine: machine, Config: w.as(access)}, HTTP: http.DefaultClient, Outside: http.DefaultClient, Log: slog.New(slog.NewTextHandler(GinkgoWriter, nil))}
 	listener := must(net.Listen("tcp", strings.TrimPrefix(p.member.URL, "http://")))
 	server := &http.Server{Handler: liar}
 	go func() { _ = server.Serve(listener) }()

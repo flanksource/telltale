@@ -75,5 +75,6 @@ var _ = Describe("two organizations with one secret", Ordered, ContinueOnFailure
 
 	attackSpecs(ctx, func() *world { return w })
 	Describe("a vault that lies", func() { liarSpecs(ctx, func() *world { return w }) })
+	Describe("a hub", Ordered, func() { hubSpecs(ctx, func() *world { return w }) })
 	upgradeSpecs(ctx, func() *world { return w })
 })

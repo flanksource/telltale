@@ -52,7 +52,7 @@ func (n NewKeys) Make() (*Made, error) {
 			return nil, err
 		}
 		path := filepath.Join(n.Directory, "enclave.json")
-		return &Made{SignKey: pair.Sign.Public, ShareKey: pair.Share.Public, Files: []string{path}}, writeNew(path, data)
+		return &Made{SignKey: pair.Sign.Public, ShareKey: pair.Share.Public, Files: []string{path}}, WriteNew(path, data)
 	}
 	made := &Made{}
 	for _, key := range []struct {
@@ -71,7 +71,7 @@ func (n NewKeys) Make() (*Made, error) {
 			return nil, err
 		}
 		path := filepath.Join(n.Directory, key.name)
-		if err := writeNew(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})); err != nil {
+		if err := WriteNew(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})); err != nil {
 			return nil, err
 		}
 		made.Files = append(made.Files, path)
@@ -79,7 +79,8 @@ func (n NewKeys) Make() (*Made, error) {
 	return made, nil
 }
 
-func writeNew(path string, data []byte) (err error) {
+// WriteNew writes a file that only its owner can read, and never over another.
+func WriteNew(path string, data []byte) (err error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -89,6 +90,18 @@ func writeNew(path string, data []byte) (err error) {
 	return err
 }
 
+// Replace puts new content in a file at once, so that nobody reads half of it.
+func Replace(path string, data []byte) error {
+	next := path + ".new"
+	if err := os.Remove(next); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := WriteNew(next, data); err != nil {
+		return err
+	}
+	return os.Rename(next, path)
+}
+
 // EnsureSeed reads a seed, or makes it where there is none.
 func EnsureSeed(path string) ([]byte, error) {
 	seed, err := ReadSeed(path)
@@ -96,5 +109,24 @@ func EnsureSeed(path string) ([]byte, error) {
 		return seed, err
 	}
 	seed = ledger.NewSeed()
-	return seed, writeNew(path, []byte(base64.StdEncoding.EncodeToString(seed)+"\n"))
+	return seed, WriteNew(path, []byte(base64.StdEncoding.EncodeToString(seed)+"\n"))
+}
+
+// PublicKey is the public half of a signing key: of one in PEM, or of one that
+// telltale-enclave made. The second answer says whether it is in an enclave.
+func PublicKey(path string) (point []byte, inEnclave bool, err error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false, err
+	}
+	var pair enclave.Pair
+	if json.Unmarshal(data, &pair) == nil && len(pair.Sign.Public) > 0 {
+		return pair.Sign.Public, true, nil
+	}
+	key, err := ReadKey(path)
+	if err != nil {
+		return nil, false, err
+	}
+	point, err = vault.Point(key.Public())
+	return point, false, err
 }
