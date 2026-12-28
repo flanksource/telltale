@@ -1,0 +1,32 @@
+<!doctype html><title>Create OAuth client ID</title>
+<!-- A stand-in for the Google Cloud console, with the same labels and none of its code. -->
+<div id="sign-in">Sign in</div>
+<main hidden>
+  <div role="combobox" aria-labelledby="type" tabindex="0" id="open"><span id="type">Application type</span><span id="chosen"></span></div>
+  <div id="options" hidden><div role="option">Android</div><div role="option">Web application</div></div>
+  <form-fields></form-fields>
+  <button id="create" disabled>Finish</button>
+</main>
+<div id="done" hidden></div>
+<script>
+  const at = (id) => document.getElementById(id);
+  setTimeout(() => { at("sign-in").remove(); document.querySelector("main").hidden = false; }, 200);
+  const root = document.querySelector("form-fields").attachShadow({ mode: "open" });
+  root.innerHTML = `<label for="n">Name *</label><input id="n" value="Web client 1">
+    <h3>Authorized JavaScript origins</h3><button>Add URI</button>
+    <h3>Authorized redirect URIs</h3><button id="add">Add URI</button><div id="uris"></div>`;
+  root.getElementById("add").onclick = () => setTimeout(() => {
+    root.getElementById("uris").innerHTML = '<label for="u">URIs 1 *</label><input id="u">';
+    root.getElementById("u").oninput = () => { at("create").disabled = false; };
+  }, 100);
+  at("open").onclick = () => { at("options").hidden = false; };
+  at("options").onclick = (event) => { at("chosen").textContent = event.target.textContent; at("options").hidden = true; };
+  const plain = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  at("create").onclick = () => {
+    const parts = [at("chosen").textContent, root.getElementById("n").value, root.getElementById("u").value].map(plain);
+    at("done").hidden = false;
+    at("done").innerHTML = `<p>Client ID</p><p>123-${parts.join("0")}.apps.googleusercontent.com</p><p>Client secret</p><input readonly value="GOCSPX-fake-secret-of-a-test">`;
+  };
+  // The person, once they have read what to do.
+  setTimeout(() => at("create").click(), 6000);
+</script>

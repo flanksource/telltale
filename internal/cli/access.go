@@ -63,6 +63,7 @@ func newAccessCommand(signIn accessSignIn) *cobra.Command {
 	})
 	root.AddCommand(inTerminal(newAccessServeCommand(), "is a server of its own on this device"))
 	root.AddCommand(signIn.commands()...)
+	root.AddCommand(defaultAccessSetup(signIn.browse).commands()...)
 	return root
 }
 
