@@ -74,7 +74,12 @@ func build() (http.Handler, error) {
 		return nil, err
 	}
 	if !js.Global().Get(checked).Truthy() {
-		if err := errors.Join(access.Validate(policies), served.Check()); err != nil {
+		held := access.Validate(policies)
+		// A publisher may have found no role that can be served. By hand, it is a mistake.
+		if len(policies) == 0 && cloudflare.Getenv("RELEASE") != "" {
+			held = nil
+		}
+		if err := errors.Join(held, served.Check()); err != nil {
 			return nil, fmt.Errorf("policies.yaml: %w", err)
 		}
 		js.Global().Set(checked, true)

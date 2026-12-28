@@ -102,26 +102,43 @@ func APIServers(ctx context.Context, config *rest.Config) ([]netip.Addr, error) 
 	return found, nil
 }
 
-// Server answers for the gateway.
-type Server struct {
+// reading is what a gateway knows of its resources, wherever it runs.
+type reading struct {
 	log         func(any)
 	broker      []identity.Config
-	keys        *callers.Environment
 	policies    []policy.Selector
 	follower    *accessresources.Follower
 	connections *Connections
 	plugins     *plugin.Registry
 	status      *status
+	// before is what was logged last.
+	before map[string]string
+}
 
+// Server answers for the gateway.
+type Server struct {
+	*reading
+	keys    *callers.Environment
 	current atomic.Pointer[gateway.Gateway]
 	// stopping is set once no more requests are to come here.
 	stopping atomic.Bool
-	// before is what was logged and written last.
-	before map[string]string
 }
 
 // New is a server that knows its policies once it runs.
 func New(o Options) (*Server, error) {
+	r, err := read(o, false)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := o.Client(reach.TLS{})
+	if err != nil {
+		return nil, err
+	}
+	return &Server{reading: r, keys: &callers.Environment{Documents: accessresources.NewDocuments(keys)}}, nil
+}
+
+// read has the settings that every gateway needs. away is for one outside the cluster.
+func read(o Options, away bool, more ...accessresources.Source) (*reading, error) {
 	for _, name := range []string{"GATEWAY", "BROKER", "POLICIES_NAMESPACE", "CONNECTIONS", "NAMESPACE", "NAME"} {
 		if o.Setting(name) == "" {
 			return nil, fmt.Errorf("%s is not set", name)
@@ -145,15 +162,11 @@ func New(o Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys, err := o.Client(reach.TLS{})
-	if err != nil {
-		return nil, err
-	}
-	s := &Server{log: o.Log, broker: broker, policies: policies, keys: &callers.Environment{Documents: accessresources.NewDocuments(keys)},
+	s := &reading{log: o.Log, broker: broker, policies: policies,
 		status: &status{resource: o.Resources.Resource(AccessGateways).Namespace(o.Setting("NAMESPACE")), name: o.Setting("NAME")}, before: map[string]string{}}
-	if s.follower, err = accessresources.New(o.Resources,
+	if s.follower, err = accessresources.New(o.Resources, append(more,
 		accessresources.Source{Kind: accessresources.AccessPolicies, Namespace: o.Setting("POLICIES_NAMESPACE")},
-		accessresources.Source{Kind: accessresources.Connections, Namespace: o.Setting("NAMESPACE")}); err != nil {
+		accessresources.Source{Kind: accessresources.Connections, Namespace: o.Setting("NAMESPACE")})...); err != nil {
 		return nil, err
 	}
 	// Never $PATH: whoever can put a program there would get the credentials.
@@ -161,7 +174,7 @@ func New(o Options) (*Server, error) {
 		s.plugins = plugin.Open(plugin.Options{Host: "telltale-access-gateway", Timeout: loading, Binaries: plugin.Discover(plugin.SearchPath{Dirs: directory})})
 	}
 	s.connections = NewConnections(ConnectionsOptions{
-		Selectors: picks, Plugins: s.plugins, Client: o.Client, Broker: o.Setting("BROKER"), Tokens: o.Tokens, Now: o.Now,
+		Selectors: picks, Plugins: s.plugins, Client: o.Client, Broker: o.Setting("BROKER"), Tokens: o.Tokens, Now: o.Now, Away: away,
 		Cluster: dutyKubernetes.NewKubeClient(logger.GetLogger("k8s"), o.Kubernetes, o.Config),
 	})
 	return s, nil
@@ -173,7 +186,7 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 // Close releases the leases of plugins, and stops them.
-func (s *Server) Close(ctx context.Context) error {
+func (s *reading) Close(ctx context.Context) error {
 	if err := s.plugins.Close(ctx); err != nil {
 		// Its text can be a plugin's own.
 		return errors.New("a lease could not be released, or a plugin not stopped")
@@ -182,25 +195,7 @@ func (s *Server) Close(ctx context.Context) error {
 }
 
 func (s *Server) reconcile(ctx context.Context) {
-	if s.follower.Read(accessresources.Connections) {
-		s.connections.Take(s.follower.Objects(accessresources.Connections))
-	}
-	objects := s.follower.Objects(accessresources.AccessPolicies)
-	accepted, refused := accessresources.Accept(objects, refusedByBroker)
-	labels := map[string]map[string]string{}
-	seen := map[string]string{}
-	for i, object := range objects {
-		if labels[object.GetName()] = object.GetLabels(); refused[i] != nil {
-			seen["policy "+object.GetName()] = oneLine(refused[i])
-		}
-	}
-	// After Accept, which has to see what the broker sees: a role's name is taken also by a
-	// policy that this gateway does not serve.
-	served := slices.DeleteFunc(slices.Clone(accepted), func(one access.AccessPolicy) bool {
-		return s.policies != nil && !slices.ContainsFunc(s.policies, func(selector policy.Selector) bool {
-			return selector.Matches(policy.Selectable{Name: one.Name, Labels: labels[one.Name]})
-		})
-	})
+	served, seen := s.take()
 	made, err := s.gateway(served)
 	if err != nil {
 		s.log(event{Event: "gateway", Error: err.Error()})
@@ -208,6 +203,34 @@ func (s *Server) reconcile(ctx context.Context) {
 	}
 	now := servingOf(made.Roles(), s.connections.used())
 	s.current.Store(made)
+	s.say(ctx, now, seen)
+}
+
+// take has the connections and the policies as they are now, and why others are left out.
+func (s *reading) take() (served []access.AccessPolicy, seen map[string]string) {
+	if s.follower.Read(accessresources.Connections) {
+		s.connections.Take(s.follower.Objects(accessresources.Connections))
+	}
+	objects := s.follower.Objects(accessresources.AccessPolicies)
+	accepted, refused := accessresources.Accept(objects, refusedByBroker)
+	labels := map[string]map[string]string{}
+	seen = map[string]string{}
+	for i, object := range objects {
+		if labels[object.GetName()] = object.GetLabels(); refused[i] != nil {
+			seen["policy "+object.GetName()] = oneLine(refused[i])
+		}
+	}
+	// After Accept, which has to see what the broker sees: a role's name is taken also by a
+	// policy that this gateway does not serve.
+	return slices.DeleteFunc(slices.Clone(accepted), func(one access.AccessPolicy) bool {
+		return s.policies != nil && !slices.ContainsFunc(s.policies, func(selector policy.Selector) bool {
+			return selector.Matches(policy.Selectable{Name: one.Name, Labels: labels[one.Name]})
+		})
+	}), seen
+}
+
+// say logs what is left out, and writes what is served into the status.
+func (s *reading) say(ctx context.Context, now serving, seen map[string]string) {
 	for _, role := range now.Roles {
 		if !role.Ready {
 			seen["role "+role.Name] = role.Reason
@@ -251,7 +274,7 @@ type event struct {
 }
 
 // tell logs what is left out, once for each reason.
-func (s *Server) tell(seen map[string]string) {
+func (s *reading) tell(seen map[string]string) {
 	for name, why := range seen {
 		if s.before[name] != why {
 			s.log(event{Event: "left-out", Name: name, Reason: why})

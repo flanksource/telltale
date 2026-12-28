@@ -34,6 +34,12 @@ func aGateway(in, name, broker string) *unstructured.Unstructured {
 	return made
 }
 
+// atCloudflare has a gateway published in place of run in pods.
+func atCloudflare(spec map[string]any) {
+	delete(spec, "kubernetes")
+	spec["cloudflare"] = map[string]any{"accountId": "acme", "zone": "example.com", "connectionRef": map[string]any{"name": "cloudflare-api"}, "secretStore": "telltale"}
+}
+
 func gatewayObject(in, name string) *unstructured.Unstructured {
 	made := &unstructured.Unstructured{}
 	made.SetAPIVersion("telltale.flanksource.com/v1alpha1")
@@ -71,6 +77,17 @@ var _ = Describe("an AccessGateway", func() {
 		Entry("nothing in a hub on a tailnet", func(s map[string]any) { s["vault"] = map[string]any{"hub": "http://telltale-offline"} }),
 		Entry("the address", func(s map[string]any) { s["address"] = "http://ai.example.com" }, "spec.address"),
 		Entry("a port with a route", func(s map[string]any) { s["address"] = "https://ai.example.com:8443" }, "spec.address"),
+		Entry("nothing at Cloudflare", atCloudflare),
+		Entry("two platforms", func(s map[string]any) {
+			pods := s["kubernetes"]
+			atCloudflare(s)
+			s["kubernetes"] = pods
+		}, "exactly one of [spec.kubernetes spec.cloudflare]"),
+		Entry("what Cloudflare needs", func(s map[string]any) {
+			s["address"] = "https://ai.example.org:8443"
+			atCloudflare(s)
+			s["cloudflare"] = map[string]any{"accountId": "", "zone": "example.com", "connectionRef": map[string]any{"name": ""}, "secretStore": "", "worker": "Not_a-name"}
+		}, "spec.address", "is not in spec.cloudflare.zone", "spec.cloudflare.accountId", "spec.cloudflare.connectionRef.name", "spec.cloudflare.secretStore", "spec.cloudflare.worker"),
 		Entry("no platform", func(s map[string]any) { delete(s, "kubernetes") }, "spec.kubernetes"),
 		Entry("no pods", func(s map[string]any) { s["kubernetes"] = map[string]any{"replicas": int64(0)} }, "spec.kubernetes.replicas"),
 		Entry("no broker", func(s map[string]any) { s["brokerRef"] = map[string]any{"name": ""} }, "spec.brokerRef.name", "spec.brokerRef.namespace"),
@@ -450,6 +467,96 @@ func gatewaySpecs(w *operating) {
 		for _, one := range []client.Object{ofGatewayAPI("Gateway"), ofGatewayAPI("HTTPRoute"), &policyv1.PodDisruptionBudget{}} {
 			Eventually(func() bool { return apierrors.IsNotFound(get(elsewhere, "steady-access-gateway", one)) }, patience).Should(BeTrue())
 		}
+	})
+
+	Describe("at Cloudflare", func() {
+		// says is what the publisher writes, as the pod does.
+		says := func(gateway *unstructured.Unstructured, status string) {
+			GinkgoHelper()
+			Expect(w.admin.Status().Patch(w.ctx, gateway, client.RawPatch(types.MergePatchType, []byte(`{"status":`+status+`}`)))).To(Succeed())
+		}
+		published := `{"cloudflare":{"account":"acme","worker":"w","store":"s","address":"https://ai.example.com","version":"1","release":"a","before":"","beforeRelease":"","answered":true,"credentials":[{"name":"writing","secret":"w-writing","origin":"https://api.anthropic.com","header":"X-Api-Key"}],"problem":""}}`
+		publish := func(name string) (broker, gateway *unstructured.Unstructured) {
+			GinkgoHelper()
+			broker, gateway = example(name), aGateway(elsewhere, name, name)
+			atCloudflare(gateway.Object["spec"].(map[string]any))
+			create(broker)
+			started(gateway)
+			says(gateway, published)
+			return broker, gateway
+		}
+		gone := func(name string) func() bool {
+			return func() bool { return apierrors.IsNotFound(get(elsewhere, name, gatewayObject(elsewhere, name))) }
+		}
+
+		It("runs one pod that publishes, and says what keeps it from that", func() {
+			_, gateway := publish("published")
+			var deployment appsv1.Deployment
+			Expect(get(elsewhere, "published-access-gateway", &deployment)).To(Succeed())
+			Expect(*deployment.Spec.Replicas).To(Equal(int32(1)))
+			Expect(deployment.Spec.Strategy.Type).To(Equal(appsv1.RecreateDeploymentStrategyType), "two at once would undo each other's work")
+			pod := deployment.Spec.Template.Spec
+			Expect(pod.Containers[0].Args).To(Equal([]string{"access", "gateway", "publish"}))
+			settings := settingsOf(pod)
+			for name, value := range map[string]string{"CLOUDFLARE_ACCOUNT": "acme", "CLOUDFLARE_ZONE": "example.com", "CLOUDFLARE_CONNECTION": "cloudflare-api", "CLOUDFLARE_STORE": "telltale", "WORKER": "ai-gateway-published-access-gateway", "GATEWAY": "https://ai.example.com"} {
+				Expect(settings).To(HaveKeyWithValue(name, value))
+			}
+			Expect(apierrors.IsNotFound(get(elsewhere, "published-access-gateway", &corev1.Service{}))).To(BeTrue())
+			for _, verb := range []string{"get", "list", "watch"} {
+				Expect(may(elsewhere, "published", verb, elsewhere, "telltale.flanksource.com/accessgateways")).To(BeTrue(), verb)
+			}
+			says(gateway, `{"cloudflare":{"problem":"the account has no zone example.com"}}`)
+			Eventually(ready(elsewhere, "published"), patience).Should(Equal("False NotPublished the account has no zone example.com"))
+
+			change(gateway, func() {
+				delete(gateway.Object["spec"].(map[string]any), "cloudflare")
+				set(gateway, "kubernetes", map[string]any{})
+			})
+			Eventually(ready(elsewhere, "published"), patience).Should(HavePrefix("False Refused spec.kubernetes: the gateway still runs at Cloudflare, as the Worker w"))
+		})
+
+		It("waits for its publisher before it lets a gateway go", func() {
+			_, gateway := publish("deleted")
+			Expect(w.admin.Delete(w.ctx, gateway)).To(Succeed())
+			Eventually(ready(elsewhere, "deleted"), patience).Should(HavePrefix("False Ending The Worker w is being deleted"))
+			Expect(readsPolicies(elsewhere, "deleted")()).To(BeTrue(), "its publisher has its rights until then")
+			says(gateway, `{"cloudflare":null}`)
+			Eventually(gone("deleted"), patience).Should(BeTrue())
+			Expect(readsPolicies(elsewhere, "deleted")()).To(BeFalse())
+		})
+
+		It("says how to let one go that cannot be deleted at Cloudflare", func() {
+			_, gateway := publish("stuck")
+			Expect(w.admin.Delete(w.ctx, gateway)).To(Succeed())
+			says(gateway, `{"cloudflare":{"problem":"HTTP 403"}}`)
+			Eventually(ready(elsewhere, "stuck"), patience).Should(And(ContainSubstring("could not be deleted at Cloudflare: HTTP 403"), ContainSubstring(accessoperator.Leave+"=true")))
+			change(gateway, func() { gateway.SetAnnotations(map[string]string{accessoperator.Leave: "true"}) })
+			Eventually(gone("stuck"), patience).Should(BeTrue())
+		})
+
+		It("gives a gateway without consent some time to be taken down, and not for ever", func() {
+			broker, gateway := publish("unwelcome")
+			readsSecrets := func() bool { return may(elsewhere, "unwelcome", "get", elsewhere, "/secrets") }
+			since := func() string {
+				Expect(get(elsewhere, "unwelcome", gateway)).To(Succeed())
+				text, _, _ := unstructured.NestedString(gateway.Object, "status", "withdrawn")
+				return text
+			}
+			change(broker, func() { set(broker, "accessGateway", "https://new.example.com") })
+			Eventually(since, patience).ShouldNot(BeEmpty())
+			Eventually(readsPolicies(elsewhere, "unwelcome"), patience).Should(BeFalse())
+			Eventually(ready(elsewhere, "unwelcome"), patience).Should(HavePrefix("False Refused spec.address"))
+			Expect(readsSecrets()).To(BeTrue(), "it needs its API token")
+			Expect(replicas(elsewhere, "unwelcome")()).To(Equal(int32(1)))
+
+			says(gateway, `{"withdrawn":"2020-01-01T00:00:00Z"}`)
+			Eventually(readsSecrets, patience).Should(BeFalse())
+			Eventually(replicas(elsewhere, "unwelcome"), patience).Should(BeZero())
+
+			change(broker, func() { set(broker, "accessGateway", "https://ai.example.com") })
+			Eventually(replicas(elsewhere, "unwelcome"), patience).Should(Equal(int32(1)))
+			Eventually(since, patience).Should(BeEmpty())
+		})
 	})
 
 	It("keeps what the pods say in the status, and does not go on writing", func() {

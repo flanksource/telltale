@@ -22,7 +22,7 @@ var _ = Describe("a kept credential", func() {
 	BeforeEach(func() {
 		now.Store(0)
 		asked.Store(0)
-		l = newLoader(func() time.Time { return start.Add(time.Duration(now.Load())) }, func(context.Context) (*loaded, error) { asked.Add(1); return given() })
+		l = newLoader(func() time.Time { return start.Add(time.Duration(now.Load())) }, time.Minute, func(context.Context) (*loaded, error) { asked.Add(1); return given() })
 	})
 	at := func(after time.Duration) int32 {
 		GinkgoHelper()

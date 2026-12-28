@@ -251,6 +251,9 @@ func (c *Connections) token(name string) (string, error) {
 func (r *resolving) connect(model *models.Connection) error {
 	of := model.Properties
 	settings := reach.TLS{CA: cmp.Or(of["ca"], model.Certificate), Cert: of["cert"], Key: of["key"]}
+	if r.Away && settings != (reach.TLS{}) {
+		return says(errors.New("it has a certificate of its own, which a gateway outside the cluster cannot use"))
+	}
 	if r.client == nil || r.settings != settings {
 		client, err := r.Client(settings)
 		if err != nil {
@@ -268,6 +271,10 @@ func (r *resolving) connect(model *models.Connection) error {
 		delete(of, used)
 	}
 	model.Certificate = ""
+	if r.Away {
+		r.got.header, err = headerOf(r.ctx, *model, r.got.address)
+		return err
+	}
 	ctx := dbcontext.NewContext(r.ctx).WithHTTPTransport(r.client)
 	if r.got.transport, err = connections.Authenticated(ctx, *model, nil); err != nil {
 		// commons-db could quote a value.

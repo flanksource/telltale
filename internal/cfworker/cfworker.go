@@ -36,7 +36,12 @@ func Serve(build func() (http.Handler, error), ready func() error) {
 			http.Error(w, "the gateway cannot start; see its log", http.StatusInternalServerError)
 		case r.URL.Path == "/health":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"ok":true}`)
+			said := struct {
+				OK bool `json:"ok"`
+				// Release tells whoever published the Worker which of its versions answers.
+				Release string `json:"release,omitempty"`
+			}{true, cloudflare.Getenv("RELEASE")}
+			_ = json.NewEncoder(w).Encode(said)
 		default:
 			handler.ServeHTTP(w, r)
 		}

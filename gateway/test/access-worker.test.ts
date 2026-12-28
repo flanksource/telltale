@@ -523,6 +523,23 @@ it("does not open a role that is another at the gateway", async () => {
   }, {}, policies.replace("paths: [/v2/**]", "paths: [/**]"));
 });
 
+it("runs as its publisher deploys it, with a header of its own and without the roles that it cannot serve", async () => {
+  const published = { RELEASE: "r1", CREDENTIALS: JSON.stringify({ ...held, billing: { ...held.billing, header: "Authorization" } }), HELD: "Basic YTpi" };
+  await withGateway(async (go) => {
+    expect(await (await go("/health")).json()).toEqual({ ok: true, release: "r1" });
+    expect((await go("/invoices/v2/7", { headers: { authorization: `Bearer ${(await pass("invoices")).token}` } })).status).toBe(200);
+    expect(sent!.bearer).toBe("Basic YTpi");
+  }, published);
+  const { token } = await pass("invoices");
+  const none = "# The policies of an AccessGateway, by its publisher.\n";
+  await withGateway(async (go) => {
+    expect((await go("/health")).status).toBe(200);
+    expect((await go("/invoices/v2/7", { headers: { authorization: `Bearer ${token}` } })).status).toBe(403);
+    expect(sent).toBeUndefined();
+  }, published, none);
+  await withGateway(async (go) => expect((await go("/health")).status).toBe(500), {}, none);
+});
+
 it.each([
   ["a credential that nobody described", { CREDENTIALS: JSON.stringify({ ...held, docs: undefined }) }, policies],
   ["a policy that does not hold", {}, policies.replace("privileged: true, ", "")],
