@@ -86,7 +86,7 @@ jobs:
       matrix:
         include:
           - shard: root
-            args: test --framework go,ginkgo --ignore pkg --ignore tailnet
+            args: test --framework go,ginkgo --ignore pkg
           - shard: tracing
             args: test --framework go,ginkgo ./pkg/tracing
             java: true
@@ -98,6 +98,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # Gavel tests every module that it finds, and --ignore only leaves out packages in
+          # one. The hub is in no workspace, so it builds only in its own job below.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/cmd/telltale-vault-hub/
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
