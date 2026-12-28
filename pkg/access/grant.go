@@ -115,7 +115,7 @@ func (p *AccessPolicy) allows(ask Ask) (*Role, error) {
 		return nil, fmt.Errorf("role %q is not offered to them", ask.Role)
 	}
 	role := offers[at]
-	limit := role.longest()
+	limit := role.Longest()
 	switch {
 	case ask.Duration <= 0 || ask.Duration > limit:
 		return nil, fmt.Errorf("role %s can last up to %s, not %s", role.Name, limit, ask.Duration)

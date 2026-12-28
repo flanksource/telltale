@@ -51,11 +51,11 @@ func build() (http.Handler, error) {
 		origins[name] = one.Origin
 	}
 	options := gateway.Options{
-		Policies: policies, Origins: origins, Transport: cfworker.Outside{}, Log: cfworker.Log[any],
+		Policies: policies, Log: cfworker.Log[any],
 		Verify: func(_ context.Context, raw string) (*identity.Caller, error) {
 			return cfworker.Environment().Workload(broker, raw)
 		},
-		Credential: func(_ context.Context, name, kind string) (mcp.Header, error) {
+		Upstreams: gateway.Headers{Origins: origins, Transport: cfworker.Outside{}, Read: func(_ context.Context, name, kind string) (mcp.Header, error) {
 			one, known := listed[name]
 			if !known {
 				return mcp.Header{}, errors.New("CREDENTIALS does not have it")
@@ -64,7 +64,7 @@ func build() (http.Handler, error) {
 				one.Header = "X-Api-Key"
 			}
 			return one.Read()
-		},
+		}},
 	}
 	if !cloudflare.GetBinding("TRANSFORMS").IsUndefined() {
 		options.Transform = cfworker.Transform

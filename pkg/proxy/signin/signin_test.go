@@ -715,6 +715,35 @@ var _ = Describe("Signing in", func() {
 		Expect(do(http.MethodGet, "/authorize?"+request().Encode(), nil).Header).NotTo(HaveKey("Access-Control-Allow-Origin"))
 	})
 
+	It("leaves an exchange to whoever has one, says so, and otherwise knows no such thing", func() {
+		form := url.Values{"grant_type": {oauth.GrantTypeExchange}, "subject_token": {"x"}}
+		status, answer := exchange(form)
+		Expect(status).To(Equal(http.StatusBadRequest))
+		Expect(answer).To(Equal(map[string]any{"error": "unsupported_grant_type", "error_description": "grant_type must be one of authorization_code, refresh_token"}))
+		Expect(text(do(http.MethodGet, "/.well-known/oauth-authorization-server", nil))).To(ContainSubstring(`"grant_types_supported":["authorization_code","refresh_token"]`))
+
+		var got url.Values
+		options.Exchange = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = r.PostForm
+			_, _ = w.Write([]byte(`{}`))
+		})
+		// It has no device to prove.
+		options.Proof = func(*http.Request) (string, error) { return "", errors.New("there is none") }
+		var err error
+		server, err = signin.New(options)
+		Expect(err).NotTo(HaveOccurred())
+		status, _ = exchange(form)
+		Expect(status).To(Equal(200))
+		Expect(got).To(Equal(form))
+		Expect(text(do(http.MethodGet, "/.well-known/oauth-authorization-server", nil))).To(ContainSubstring(`"grant_types_supported":["authorization_code","refresh_token","urn:ietf:params:oauth:grant-type:token-exchange"]`))
+
+		got = nil
+		status, answer = exchange(url.Values{"grant_type": {oauth.GrantTypeExchange}, "audience": {"role:a", "role:b"}})
+		Expect(status).To(Equal(http.StatusBadRequest))
+		Expect(answer).To(HaveKeyWithValue("error", "invalid_request"))
+		Expect(got).To(BeNil())
+	})
+
 	It("is ready once its tables and provider are there", func() {
 		Expect(server.Ready(context.Background())).To(Succeed())
 		_, err := database.Exec("DROP TABLE tokens")

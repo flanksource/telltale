@@ -23,9 +23,13 @@ spec:
       audience: https://access.example.com
       require:
         repository_owner_id: "1234567"
+  # The Connections of type kubernetes in this namespace that kubernetes roles can name.
   clusters:
-    staging:
-      server: https://staging.example.com:6443
+    - matchLabels:
+        access: clusters
+  # The gateway in gateway.yaml: its address, and its namespace so that nobody can copy it.
+  accessGateway: https://ai.example.com
+  accessGatewayNamespace: ai-gateway
   gcpProvider: projects/123456789012/locations/global/workloadIdentityPools/telltale/providers/broker
   googleGroups:
     account: group-reader@example-prod.iam.gserviceaccount.com

@@ -43,6 +43,8 @@ type Options struct {
 	Transform func(ctx context.Context, expression string, variables map[string]jsontext.Value) (jsontext.Value, error)
 	// GitHub makes the tokens of GitHub Apps.
 	GitHub credential.Issuer
+	// Clusters finds one by its name. Without it, CLUSTERS has them.
+	Clusters func(name string) (kubernetes.Cluster, error)
 }
 
 // Broker is the access broker as an http.Handler.
@@ -123,6 +125,23 @@ func New(o Options) (*Broker, error) {
 	return b, err
 }
 
+// workload is whose token one of the platforms signed, for the API.
+func (o Options) workload(platforms []identity.Config, token string) (*identity.Caller, error) {
+	caller, err := o.Workload(platforms, token)
+	return caller, unavailable(err)
+}
+
+func unavailable(err error) error {
+	if errors.Is(err, callers.ErrOutage) {
+		return api.Unavailable(err)
+	}
+	return err
+}
+
+func (b *Broker) deliver(ctx context.Context, caller *identity.Caller, lease *broker.Lease) (*credential.Issued, error) {
+	return b.Issuers.Issue(ctx, access.Wanted{Role: &lease.Role, Rules: lease.Rules, Access: lease.Grant.Access, Holder: caller, Until: lease.Until})
+}
+
 // signIn is the sign-in of people, for the broker's API alone.
 func signIn(options *signin.Options, grants *broker.Broker) (*signin.Server, error) {
 	commandLine := api.CommandLine(options.Address)
@@ -151,18 +170,16 @@ func signIn(options *signin.Options, grants *broker.Broker) (*signin.Server, err
 func (b *Broker) serve(o Options, address string, platforms []identity.Config) (http.Handler, error) {
 	return api.New(api.Options{
 		Broker: b.grants, Address: address, Challenge: b.people.Challenge(api.Audience), Log: func(entry api.Entry) { o.Log(entry) },
-		Deliver: func(ctx context.Context, caller *identity.Caller, lease *broker.Lease) (*credential.Issued, error) {
-			return b.Issuers.Issue(ctx, access.Wanted{Role: &lease.Role, Access: lease.Grant.Access, Holder: caller, Until: lease.Until})
-		},
+		Deliver: b.deliver,
 		Verify: func(ctx context.Context, token string) (*identity.Caller, string, error) {
-			verify := func() (*identity.Caller, error) { return o.Workload(platforms, token) }
+			verify := func() (*identity.Caller, error) { return o.workload(platforms, token) }
 			if signin.Issued(token) {
-				verify = func() (*identity.Caller, error) { return b.people.Caller(ctx, token, api.Audience) }
+				verify = func() (*identity.Caller, error) {
+					caller, err := b.people.Caller(ctx, token, api.Audience)
+					return caller, unavailable(err)
+				}
 			}
 			caller, err := verify()
-			if errors.Is(err, callers.ErrOutage) {
-				err = api.Unavailable(err)
-			}
 			if err != nil {
 				return nil, "", err
 			}
@@ -190,21 +207,30 @@ func signing(e *callers.Environment, address string) (*issuer.Issuer, error) {
 		}
 		keys = append(keys, key)
 	}
-	return issuer.New(issuer.Options{Address: address, Keys: keys})
+	// The sign-in server is beside the issuer, and has the exchange of New.
+	endpoint := oauth.NewServerMetadata(address, false)
+	return issuer.New(issuer.Options{Address: address, Keys: keys, TokenEndpoint: endpoint.TokenEndpoint, GrantTypes: append(endpoint.GrantTypes, oauth.GrantTypeExchange)})
 }
 
-// issuers make credentials for each type that can be given away. CLUSTERS describes
-// those that policies name, and GCP_PROVIDER is who trusts the broker in Google
-// Cloud.
-func issuers(o Options, signer *issuer.Issuer) (access.Issuers, error) {
-	var none access.Issuers
+// clusters make tokens for those that policies name, which CLUSTERS describes.
+func (o Options) clusters(signer *issuer.Issuer) (*kubernetes.Issuer, error) {
+	if o.Clusters != nil {
+		return &kubernetes.Issuer{Signer: signer, Find: o.Clusters}, nil
+	}
 	clusters := map[string]kubernetes.Cluster{}
 	if raw := o.Setting("CLUSTERS"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &clusters, json.RejectUnknownMembers(true)); err != nil {
-			return none, fmt.Errorf("CLUSTERS: %w", err)
+			return nil, err
 		}
 	}
-	tokens, err := kubernetes.NewIssuer(signer, clusters)
+	return kubernetes.NewIssuer(signer, clusters)
+}
+
+// issuers make credentials for each type that can be given away. GCP_PROVIDER is who
+// trusts the broker in Google Cloud.
+func issuers(o Options, signer *issuer.Issuer) (access.Issuers, error) {
+	var none access.Issuers
+	tokens, err := o.clusters(signer)
 	if err != nil {
 		return none, fmt.Errorf("CLUSTERS: %w", err)
 	}

@@ -62,10 +62,22 @@ type Cluster struct {
 	CA string `json:"ca,omitempty" clicky:"desc=The certificate in PEM of who signed the server's; empty needs a public one"`
 }
 
+// Validate refuses a cluster that no token could be sent to safely.
+func (c Cluster) Validate() error {
+	if at, err := url.Parse(c.Server); err != nil || at.Scheme != "https" || at.Host == "" || at.User != nil {
+		return errors.New("its server must be an https address")
+	}
+	if c.CA != "" && !x509.NewCertPool().AppendCertsFromPEM([]byte(c.CA)) {
+		return errors.New("its ca is not a certificate in PEM")
+	}
+	return nil
+}
+
 // Issuer signs tokens for the clusters that it knows.
 type Issuer struct {
-	Signer   *issuer.Issuer
-	Clusters map[string]Cluster
+	Signer *issuer.Issuer
+	// Find is a cluster by its name, as it is now, which has been validated.
+	Find func(name string) (Cluster, error)
 }
 
 // token is what one cluster takes.
@@ -76,35 +88,35 @@ type token struct {
 	Token   string `json:"token"`
 }
 
-// NewIssuer refuses clusters that no token could be sent to safely.
+// NewIssuer knows the same clusters for as long as it runs.
 func NewIssuer(signer *issuer.Issuer, clusters map[string]Cluster) (*Issuer, error) {
 	for name, cluster := range clusters {
-		if at, err := url.Parse(cluster.Server); err != nil || at.Scheme != "https" || at.Host == "" || at.User != nil {
-			return nil, fmt.Errorf("cluster %q: its server must be an https address", name)
-		}
-		if cluster.CA != "" && !x509.NewCertPool().AppendCertsFromPEM([]byte(cluster.CA)) {
-			return nil, fmt.Errorf("cluster %q: its ca is not a certificate in PEM", name)
+		if err := cluster.Validate(); err != nil {
+			return nil, fmt.Errorf("cluster %q: %w", name, err)
 		}
 	}
-	return &Issuer{Signer: signer, Clusters: clusters}, nil
+	return &Issuer{Signer: signer, Find: func(name string) (Cluster, error) {
+		cluster, found := clusters[name]
+		if !found {
+			return Cluster{}, Unknown(name)
+		}
+		return cluster, nil
+	}}, nil
+}
+
+// Unknown is the error for a cluster that there is not.
+func Unknown(name string) error {
+	return fmt.Errorf("cluster %q is not one that this broker knows", name)
 }
 
 func (i *Issuer) Check(role credential.Role) error {
-	_, err := i.cluster(role)
+	_, err := i.Find(role.(*Role).Cluster)
 	return err
 }
 
-func (i *Issuer) cluster(role credential.Role) (Cluster, error) {
-	name := role.(*Role).Cluster
-	cluster, found := i.Clusters[name]
-	if !found {
-		return Cluster{}, fmt.Errorf("cluster %q is not one that this broker knows", name)
-	}
-	return cluster, nil
-}
-
 func (i *Issuer) Issue(_ context.Context, lease credential.Lease) (*credential.Issued, error) {
-	cluster, err := i.cluster(lease.Role)
+	name := lease.Role.(*Role).Cluster
+	cluster, err := i.Find(name)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +124,6 @@ func (i *Issuer) Issue(_ context.Context, lease credential.Lease) (*credential.I
 	if err != nil {
 		return nil, err
 	}
-	name := lease.Role.(*Role).Cluster
 	// For that cluster alone, or a token for staging would open production too.
 	signed, err := i.Signer.Sign(issuer.Token{Subject: subject, Audience: issuer.AudienceOwn + name, Groups: []string{"telltale:" + lease.Name}, Until: lease.Until})
 	if err != nil {

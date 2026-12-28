@@ -204,13 +204,21 @@ unless { context.query.hasTag("name") || context.path like "d1/insights/*" };`
 @id("c") forbid (principal, action, resource);
 @id("a") permit (principal, action == Action::"one", resource);
 @id("b") permit (principal, action in [Action::"two", Action::"three"], resource);
-@id("d") forbid (principal, action in Action::"group", resource);`))
+@id("d") forbid (principal, action in Action::"group", resource);
+@id("e") permit (principal is Person, action == Action::"one", resource);
+@id("f") permit (principal is Person in Group::"g", action == Action::"one", resource);
+@id("g") permit (principal == Workload::"w", action == Action::"one", resource);
+@id("h") permit (principal in Group::"g", action == Action::"one", resource);`))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(loaded.Scopes()).To(Equal([]cedar.Scope{
 			{ID: "a", Permit: true, Actions: []string{"one"}},
 			{ID: "b", Permit: true, Actions: []string{"two", "three"}},
 			{ID: "c", Every: true},
 			{ID: "d", Actions: []string{"group"}},
+			{ID: "e", Permit: true, Actions: []string{"one"}, Principal: "Person"},
+			{ID: "f", Permit: true, Actions: []string{"one"}, Principal: "Person"},
+			{ID: "g", Permit: true, Actions: []string{"one"}, Principal: "Workload"},
+			{ID: "h", Permit: true, Actions: []string{"one"}},
 		}))
 	})
 

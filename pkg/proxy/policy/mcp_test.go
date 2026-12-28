@@ -136,3 +136,23 @@ spec:
 		Expect(p.ValidateAgainst(nil, github)).To(MatchError(ContainSubstring(`provider "https://issuer.example.com" is not in any`)))
 	})
 })
+
+var _ = Describe("the address of an upstream", func() {
+	DescribeTable("may be", func(address string) { Expect(policy.UpstreamAddress(address)).To(Succeed()) },
+		Entry("public", "https://api.example.com/v1"),
+		Entry("a service", "https://orders.shop.svc:8443"),
+		Entry("a service without TLS", "http://orders.shop.svc.cluster.local:8080/v1"),
+	)
+	DescribeTable("may not be", func(address, want string) {
+		Expect(policy.UpstreamAddress(address)).To(MatchError(ContainSubstring(want)))
+	},
+		Entry("public without TLS", "http://api.example.com", "https"),
+		Entry("the API server", "https://kubernetes.default.svc", "API server"),
+		Entry("the API server by its long name", "https://KUBERNETES.default.svc.cluster.local.", "API server"),
+		Entry("a service with a password", "http://a:b@orders.shop.svc", "plain"),
+		Entry("a service by another protocol", "ftp://orders.shop.svc", "http or https"),
+		Entry("a pod of a service", "https://0.orders.shop.svc", "public internet"),
+		Entry("a name of the cluster that is no service", "https://orders.shop.pod.cluster.local", "public internet"),
+		Entry("an address of this network", "http://10.0.0.1", "https"),
+	)
+})

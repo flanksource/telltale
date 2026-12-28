@@ -177,6 +177,9 @@ type Wish struct {
 	Reason   string
 	Duration time.Duration
 	Access   credential.Access
+	// Fixed refuses a grant whose access transform.grant changes, for who can use no
+	// other.
+	Fixed bool
 	// Device is what a person's credentials are bound to, such as the thumbprint
 	// of its key. The caller of this package must have checked that they hold it.
 	Device string
@@ -219,6 +222,9 @@ func (b *Broker) Request(ctx context.Context, caller *identity.Caller, wish Wish
 	}
 	if err := b.transform(ctx, policy, role, g); err != nil {
 		return nil, err
+	}
+	if wish.Fixed && g.Access != wish.Access {
+		return nil, refuse("transform.grant changes the access of role %s to %q, and they can only use %q", role.Name, g.Access, wish.Access)
 	}
 	if g.Duration < time.Minute {
 		return nil, refuse("a grant lasts at least a minute")

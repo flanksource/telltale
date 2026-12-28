@@ -57,7 +57,10 @@ func (i Issuers) Check(policies []AccessPolicy) error {
 
 // Wanted is one credential to make.
 type Wanted struct {
-	Role   *Role
+	Role *Role
+	// Rules is the RulesDigest of the role's policy, which a gateway holds a pass to.
+	// Nothing else needs it.
+	Rules  string
 	Access credential.Access
 	Holder *identity.Caller
 	Until  time.Time
@@ -72,11 +75,11 @@ func (i Issuers) Issue(ctx context.Context, want Wanted) (*credential.Issued, er
 	if !slices.Contains(i.Opens(want.Role), want.Access) {
 		return nil, fmt.Errorf("this broker cannot open role %s by access %q", want.Role.Name, want.Access)
 	}
-	lease := credential.Lease{Name: want.Role.Name, Role: target, Caller: want.Holder, Until: want.Until, Longest: want.Role.longest()}
+	lease := credential.Lease{Name: want.Role.Name, Role: target, Caller: want.Holder, Until: want.Until, Longest: want.Role.Longest()}
 	if want.Access == credential.Install {
 		return i.Install[name].Issue(ctx, lease)
 	}
-	session, err := i.Gateway.pass(want.Role, want.Holder, want.Until)
+	session, err := i.Gateway.pass(want)
 	if err != nil {
 		return nil, err
 	}

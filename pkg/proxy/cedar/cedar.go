@@ -127,6 +127,9 @@ type Scope struct {
 	Permit  bool
 	Every   bool
 	Actions []string
+	// Principal is the only type of caller that the rule is for, or empty if its scope
+	// does not say one.
+	Principal string
 }
 
 // Scopes are the scopes of all rules, in the order of their ids.
@@ -146,11 +149,21 @@ func (p *Policies) Scopes() ([]Scope, error) {
 				Entity   *action  `json:"entity"`
 				Entities []action `json:"entities"`
 			} `json:"action"`
+			Principal struct {
+				Op     string `json:"op"`
+				Type   string `json:"entity_type"`
+				Entity *struct {
+					Type string `json:"type"`
+				} `json:"entity"`
+			} `json:"principal"`
 		}
 		if err := json.Unmarshal(text, &rule); err != nil {
 			return nil, fmt.Errorf("@id %q: %w", id, err)
 		}
-		scope := Scope{ID: string(id), Permit: policy.Effect() == cedargo.Permit, Every: rule.Action.Op == "All"}
+		scope := Scope{ID: string(id), Permit: policy.Effect() == cedargo.Permit, Every: rule.Action.Op == "All", Principal: rule.Principal.Type}
+		if rule.Principal.Op == "==" && rule.Principal.Entity != nil {
+			scope.Principal = rule.Principal.Entity.Type
+		}
 		if rule.Action.Entity != nil {
 			scope.Actions = append(scope.Actions, rule.Action.Entity.ID)
 		}

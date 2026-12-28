@@ -133,19 +133,16 @@ func CORS(next http.Handler) http.Handler {
 	})
 }
 
-// Token exchange (RFC 8693), by which a workload trades the token of its platform.
-const (
-	GrantTypeExchange    = "urn:ietf:params:oauth:grant-type:token-exchange"
-	TokenTypeJWT         = "urn:ietf:params:oauth:token-type:jwt"
-	TokenTypeAccessToken = "urn:ietf:params:oauth:token-type:access_token"
-)
-
-type tokenResponse struct {
-	AccessToken  string `json:"access_token"`
-	TokenType    string `json:"token_type"`
-	ExpiresIn    int64  `json:"expires_in"`
-	RefreshToken string `json:"refresh_token,omitempty"`
-	IssuedType   string `json:"issued_token_type,omitempty"`
+// Tokens are what a client gets.
+type Tokens struct {
+	Access string `json:"access_token"`
+	// Issued is what Access is, for an exchange alone (RFC 8693).
+	Issued string `json:"issued_token_type,omitempty"`
+	// Type is Bearer or DPoP.
+	Type string `json:"token_type"`
+	// Seconds is how long Access lasts.
+	Seconds int64  `json:"expires_in"`
+	Refresh string `json:"refresh_token,omitempty"`
 }
 
 // How a client must send its access token: by itself, or with a proof of the key
@@ -155,16 +152,21 @@ const (
 	DPoP   = "DPoP"
 )
 
-// WriteTokens answers with tokens of a type. An empty refresh token is left out.
-func WriteTokens(w http.ResponseWriter, tokenType, access, refresh string, seconds int64) {
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, tokenResponse{AccessToken: access, TokenType: tokenType, ExpiresIn: seconds, RefreshToken: refresh})
-}
+// The names of RFC 8693, for exchanging one token for another.
+const (
+	GrantTypeExchange    = "urn:ietf:params:oauth:grant-type:token-exchange"
+	TokenTypeJWT         = "urn:ietf:params:oauth:token-type:jwt"
+	TokenTypeAccessToken = "urn:ietf:params:oauth:token-type:access_token"
+)
 
-// WriteExchanged answers a token exchange.
-func WriteExchanged(w http.ResponseWriter, access string, seconds int64) {
+// RoleAudience is how the audience of an exchange with the access broker starts, before
+// the name of a role.
+const RoleAudience = "role:"
+
+// WriteTokens answers with tokens.
+func WriteTokens(w http.ResponseWriter, tokens Tokens) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, tokenResponse{AccessToken: access, TokenType: Bearer, ExpiresIn: seconds, IssuedType: TokenTypeAccessToken})
+	writeJSON(w, http.StatusOK, tokens)
 }
 
 type errorResponse struct {

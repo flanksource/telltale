@@ -4,7 +4,6 @@
 package accessserver
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -18,13 +17,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
-	"time"
 
 	"k8s.io/client-go/dynamic"
 	_ "modernc.org/sqlite"
 
 	"github.com/flanksource/telltale/internal/accessbroker"
+	"github.com/flanksource/telltale/internal/accessresources"
 	"github.com/flanksource/telltale/internal/callers"
 	"github.com/flanksource/telltale/pkg/access/broker"
 	"github.com/flanksource/telltale/pkg/access/github"
@@ -64,25 +62,36 @@ func New(o Options) (*Server, error) {
 	if o.Setting("GITHUB_APPS") != "" {
 		return nil, errors.New("GITHUB_APPS is for the Worker: here a VaultPolicy with spec.keys says where the key of a GitHub App is")
 	}
+	if o.Setting("CLUSTERS") != "" {
+		return nil, errors.New("CLUSTERS is for the Worker: here CLUSTER_CONNECTIONS picks Connection resources of type kubernetes")
+	}
+	clusters, err := newClusters(o)
+	if err != nil {
+		return nil, err
+	}
 	database, err := open(o.Database)
 	if err != nil {
 		return nil, fmt.Errorf("the database %s: %w", o.Database, err)
 	}
-	policies, err := newPolicies(o.Resources, o.Namespace, o.Log)
+	policies, err := newPolicies(o.Resources, o.Namespace, clusters, o.Log)
 	if err != nil {
 		return nil, err
 	}
-	made, err := accessbroker.New(accessbroker.Options{
+	options := accessbroker.Options{
 		Environment: &callers.Environment{
 			Setting: o.Setting, Secret: o.secret, Has: o.has, Value: value, Log: o.Log,
 			Database:  func() (driver.Connector, error) { return database, nil },
-			Documents: &documents{transport: o.Transport, kept: map[string]document{}}, Outside: o.Transport,
+			Documents: accessresources.NewDocuments(o.Transport), Outside: o.Transport,
 		},
 		Policies: policies.current, GitHub: &apps{policies: policies, sign: o.Sign, mounted: github.Secrets(o.secret), transport: o.Transport},
 		Transform: func(_ context.Context, expression string, variables map[string]jsontext.Value) (jsontext.Value, error) {
 			return transform.Evaluate(expression, variables)
 		},
-	})
+	}
+	if clusters != nil {
+		options.Clusters = clusters.find
+	}
+	made, err := accessbroker.New(options)
 	if err != nil {
 		return nil, err
 	}
@@ -157,44 +166,4 @@ func open(path string) (driver.Connector, error) {
 		return nil, err
 	}
 	return connector{database.Driver(), source}, nil
-}
-
-const (
-	keep        = time.Minute
-	maxDocument = 1 << 20
-)
-
-// documents reads what issuers publish, and keeps what it got for a minute.
-type documents struct {
-	transport http.RoundTripper
-	mu        sync.Mutex
-	kept      map[string]document
-}
-
-type document struct {
-	body []byte
-	read time.Time
-}
-
-func (d *documents) RoundTrip(r *http.Request) (*http.Response, error) {
-	address := r.URL.String()
-	d.mu.Lock()
-	had, found := d.kept[address]
-	d.mu.Unlock()
-	if !found || time.Since(had.read) > keep {
-		response, err := d.transport.RoundTrip(r)
-		if err != nil || response.StatusCode != http.StatusOK {
-			return response, err
-		}
-		defer func() { _ = response.Body.Close() }()
-		body, err := io.ReadAll(io.LimitReader(response.Body, maxDocument))
-		if err != nil {
-			return nil, err
-		}
-		had = document{body, time.Now()}
-		d.mu.Lock()
-		d.kept[address] = had
-		d.mu.Unlock()
-	}
-	return &http.Response{Status: "200 OK", StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(had.body)), ContentLength: int64(len(had.body)), Request: r}, nil
 }

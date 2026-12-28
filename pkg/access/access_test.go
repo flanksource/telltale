@@ -206,7 +206,7 @@ var _ = Describe("an access policy", func() {
 		Entry("with a role that can keep itself", "roles/container.admin", "roles/resourcemanager.projectIamAdmin", "could keep it"),
 		Entry("with a project and a folder", "{project: example-prod,", "{folder: \"1\", project: example-prod,", "exactly one of project, folder or organization"),
 		Entry("with an AWS account's user", ":role/staging-admin", ":user/ada", "not the ARN of an IAM role"),
-		Entry("with an MCP server in a cluster", "https://docs.example.com/mcp", "https://docs.agents.svc.cluster.local/mcp", "public internet"),
+		Entry("with an MCP server that is the API server of a cluster", "https://docs.example.com/mcp", "https://kubernetes.default.svc.cluster.local/mcp", "API server"),
 		Entry("with an address in a cluster", "https://billing.example.com", "https://billing.internal", "public internet"),
 		Entry("with an approval that is none", "approval: two-man", "approval: maybe", `"maybe" is not one of auto, self, self-2fa, two-man`),
 		Entry("with nobody to approve", "      approvers: [{claims: {groups: platform-owners@example.com}}]\n", "", "approvers is required"),

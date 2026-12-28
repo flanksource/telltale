@@ -46,20 +46,23 @@ type kind struct {
 	installer credential.Installer
 	// gated is whether a gateway opens it, and not the broker.
 	gated bool
+	// token is whether what it gives away is one token, as the field "token" of its
+	// data.
+	token bool
 }
 
 // kinds are all types of target, in the order of Target's fields.
 var kinds = []kind{
-	{github.Type, github.Type, func(t *Target) credential.Role { return present(t.GitHub) }, github.Installer{}, false},
-	{aws.Type, aws.Type, func(t *Target) credential.Role { return present(t.AWS) }, aws.Installer{}, false},
-	{gcp.Type, gcp.Type, func(t *Target) credential.Role { return present(t.GCP) }, gcp.Installer{}, false},
-	{kubernetes.Type, kubernetes.Field, func(t *Target) credential.Role { return present(t.Kubernetes) }, kubernetes.Installer{}, false},
-	{ai.Anthropic, ai.Anthropic, func(t *Target) credential.Role { return present(t.Anthropic) }, ai.AnthropicInstaller{}, true},
-	{ai.OpenAI, ai.OpenAI, func(t *Target) credential.Role { return present(t.OpenAI) }, ai.OpenAIInstaller{}, true},
-	{cloudflare.Type, cloudflare.Type, func(t *Target) credential.Role { return present(t.Cloudflare) }, cloudflare.Installer{}, true},
-	{mcp.Type, mcp.Type, func(t *Target) credential.Role { return present(t.MCP) }, mcp.Installer(), true},
-	{http.Type, http.Type, func(t *Target) credential.Role { return present(t.HTTP) }, http.Installer(), true},
-	{oidc.Type, oidc.Type, func(t *Target) credential.Role { return present(t.OIDC) }, oidc.Installer{}, false},
+	{github.Type, github.Type, func(t *Target) credential.Role { return present(t.GitHub) }, github.Installer{}, false, true},
+	{aws.Type, aws.Type, func(t *Target) credential.Role { return present(t.AWS) }, aws.Installer{}, false, false},
+	{gcp.Type, gcp.Type, func(t *Target) credential.Role { return present(t.GCP) }, gcp.Installer{}, false, true},
+	{kubernetes.Type, kubernetes.Field, func(t *Target) credential.Role { return present(t.Kubernetes) }, kubernetes.Installer{}, false, true},
+	{ai.Anthropic, ai.Anthropic, func(t *Target) credential.Role { return present(t.Anthropic) }, ai.AnthropicInstaller{}, true, false},
+	{ai.OpenAI, ai.OpenAI, func(t *Target) credential.Role { return present(t.OpenAI) }, ai.OpenAIInstaller{}, true, false},
+	{cloudflare.Type, cloudflare.Type, func(t *Target) credential.Role { return present(t.Cloudflare) }, cloudflare.Installer{}, true, false},
+	{mcp.Type, mcp.Type, func(t *Target) credential.Role { return present(t.MCP) }, mcp.Installer(), true, false},
+	{http.Type, http.Type, func(t *Target) credential.Role { return present(t.HTTP) }, http.Installer(), true, false},
+	{oidc.Type, oidc.Type, func(t *Target) credential.Role { return present(t.OIDC) }, oidc.Installer{}, false, true},
 }
 
 // present keeps a nil pointer from becoming a role that is not nil.
@@ -89,6 +92,26 @@ func (t *Target) Chosen() (string, credential.Role, error) {
 		return "", nil, errors.New("it opens nothing: set one target, such as github or aws")
 	}
 	return "", nil, fmt.Errorf("it opens %s: set one target, and make a role for each", strings.Join(names, " and "))
+}
+
+// OneToken reports whether the credential that a role gives away is a single token,
+// which Token reads.
+func (t *Target) OneToken() bool {
+	return slices.ContainsFunc(kinds, func(kind kind) bool { return kind.token && kind.of(t) != nil })
+}
+
+// Token is that of a credential which is a single one. Its error holds nothing of it.
+func Token(issued credential.Issued) (string, error) {
+	if !slices.ContainsFunc(kinds, func(kind kind) bool { return kind.token && kind.field == issued.Type }) {
+		return "", fmt.Errorf("a credential of type %s is not one token", issued.Type)
+	}
+	made, err := credential.Read[struct {
+		Token string `json:"token"`
+	}](issued)
+	if err == nil && made.Token == "" {
+		err = fmt.Errorf("the credential of %s has no token", issued.Role)
+	}
+	return made.Token, err
 }
 
 // Installer is how a command gets credentials of a type.

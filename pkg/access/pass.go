@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
@@ -26,6 +25,9 @@ type Pass struct {
 	Role string `json:"role"`
 	// Digest is that of the role as the broker granted it.
 	Digest string `json:"digest"`
+	// Rules is the RulesDigest of the broker's policy. It is empty from v0.0.52 and
+	// before, whose passes say nothing of the rules.
+	Rules string `json:"rules,omitempty"`
 	// The caller, as they came to the broker.
 	Issuer  string         `json:"issuer"`
 	Subject string         `json:"subject"`
@@ -49,8 +51,12 @@ func NewGateway(signer *issuer.Issuer, address string) (*Gateway, error) {
 }
 
 // pass signs that a caller may use a role until a moment, for this gateway alone.
-func (g *Gateway) pass(role *Role, holder *identity.Caller, until time.Time) (*credential.Session, error) {
-	digest, err := role.Digest()
+func (g *Gateway) pass(want Wanted) (*credential.Session, error) {
+	role, holder := want.Role, want.Holder
+	if want.Rules == "" {
+		return nil, errors.New("a pass must say which rules it was given by")
+	}
+	opens, err := role.Digest()
 	if err != nil {
 		return nil, err
 	}
@@ -58,8 +64,8 @@ func (g *Gateway) pass(role *Role, holder *identity.Caller, until time.Time) (*c
 	if err != nil {
 		return nil, err
 	}
-	signed, err := g.Signer.Sign(issuer.Token{Subject: subject, Audience: g.Address, Until: until, Claims: map[string]any{
-		PassClaim: Pass{Role: role.Name, Digest: digest, Issuer: holder.Provider, Subject: holder.Subject, Client: holder.Client, Claims: holder.Claims},
+	signed, err := g.Signer.Sign(issuer.Token{Subject: subject, Audience: g.Address, Until: want.Until, Claims: map[string]any{
+		PassClaim: Pass{Role: role.Name, Digest: opens, Rules: want.Rules, Issuer: holder.Provider, Subject: holder.Subject, Client: holder.Client, Claims: holder.Claims},
 	}})
 	if err != nil {
 		return nil, err
@@ -88,7 +94,17 @@ func ReadPass(verified *identity.Caller) (*Pass, *identity.Caller, error) {
 // Digest is what people agree to when they approve a role: what it opens, and who
 // had to agree. Another encoder would give every grant there is another one.
 func (r *Role) Digest() (string, error) {
-	text, err := jsonv1.Marshal([]any{r.Target, r.Privileged, r.Emergency, r.Approval, r.Approvers})
+	return digest(r.Target, r.Privileged, r.Emergency, r.Approval, r.Approvers)
+}
+
+// RulesDigest is that of the rules and expressions that a role of the policy is held
+// to: its own and those of every role. Unlike Digest, a grant outlives a change of it.
+func (p *AccessPolicy) RulesDigest(role *Role) (string, error) {
+	return digest(p.Spec.Policy, p.Spec.Transform, role.Policy, role.Transform)
+}
+
+func digest(of ...any) (string, error) {
+	text, err := jsonv1.Marshal(of)
 	if err != nil {
 		return "", err
 	}

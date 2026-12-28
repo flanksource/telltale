@@ -50,6 +50,10 @@ type Options struct {
 	// Keys are published, and the first of them signs. To change it, add the new
 	// key as the second, wait until everybody has read it, and then swap them.
 	Keys []*rsa.PrivateKey
+	// TokenEndpoint is where the tokens of others can be exchanged by GrantTypes, for
+	// clients that find out by the issuer's address alone.
+	TokenEndpoint string
+	GrantTypes    []string
 	// Now is time.Now, but for tests.
 	Now func() time.Time
 }
@@ -96,10 +100,14 @@ func New(options Options) (*Issuer, error) {
 	if err != nil {
 		return nil, err
 	}
-	configuration, err := json.Marshal(map[string]any{
+	described := map[string]any{
 		"issuer": options.Address, "jwks_uri": options.Address + KeysPath, "response_types_supported": []string{"id_token"},
 		"subject_types_supported": []string{"public"}, "id_token_signing_alg_values_supported": []string{algorithm},
-	})
+	}
+	if options.TokenEndpoint != "" {
+		described["token_endpoint"], described["grant_types_supported"] = options.TokenEndpoint, options.GrantTypes
+	}
+	configuration, err := json.Marshal(described)
 	if err != nil {
 		return nil, err
 	}
@@ -209,6 +217,27 @@ var (
 	roleName = regexp.MustCompile(`^[^\s:]+$`)
 	email    = regexp.MustCompile(`^[^\s@:]+@[^\s@:]+$`)
 )
+
+// Workload is one that holds a role.
+type Workload struct {
+	Role string
+	// Issuer is the name of its platform in the broker's policies, and Subject who it
+	// is there.
+	Issuer, Subject string
+}
+
+// ParseWorkload reads the Subject of a workload. It is false for a person's, and for
+// anything else that the broker signs.
+func ParseWorkload(subject string) (Workload, bool) {
+	rest, is := strings.CutPrefix(subject, "workload:")
+	role, holder, named := strings.Cut(rest, ":")
+	provider, who, whole := strings.Cut(holder, "/")
+	provider, err := url.PathUnescape(provider)
+	if !is || !named || !whole || err != nil || !roleName.MatchString(role) || provider == "" || who == "" {
+		return Workload{}, false
+	}
+	return Workload{Role: role, Issuer: provider, Subject: who}, true
+}
 
 // Subject is who holds a role: role:<role>:<email> for a person, and
 // workload:<role>:<issuer>/<subject> for a workload, with the issuer escaped. So

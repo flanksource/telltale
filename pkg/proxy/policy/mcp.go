@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/util/validation"
+
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
 )
@@ -64,6 +66,30 @@ func (p *EgressPolicy) CedarPolicies() (*cedar.Policies, error) {
 	return policies, nil
 }
 
+// IsService is whether a host is written as a service of a Kubernetes cluster:
+// <service>.<namespace>.svc, with cluster.local after it or not.
+func IsService(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	labels := strings.Split(strings.TrimSuffix(host, ".cluster.local"), ".")
+	return len(labels) == 3 && labels[2] == "svc" && !slices.ContainsFunc(labels, func(label string) bool { return len(validation.IsDNS1123Label(label)) > 0 })
+}
+
+// UpstreamAddress refuses an address that is neither public nor that of a service in
+// the gateway's cluster. A service may be without TLS, as most are.
+func UpstreamAddress(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || !IsService(u.Hostname()) {
+		return PublicAddress(raw)
+	}
+	if (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.Fragment != "" {
+		return errors.New("the address of a service must be plain, with http or https")
+	}
+	if host := strings.TrimSuffix(strings.ToLower(u.Hostname()), "."); strings.HasPrefix(host, "kubernetes.default.svc") {
+		return errors.New("the API server of the cluster is not a service that a role can open")
+	}
+	return nil
+}
+
 // PublicAddress refuses an address that is not https on the public internet as
 // far as its name tells. What a name resolves to is for who connects to check.
 func PublicAddress(raw string) error {
@@ -80,7 +106,7 @@ func PublicAddress(raw string) error {
 	switch {
 	case len(labels) < 2, last == "", last[0] >= '0' && last[0] <= '9':
 		return fmt.Errorf("%q is not a host on the public internet", host)
-	case last == "local", last == "localhost", last == "internal", last == "arpa":
+	case last == "local", last == "localhost", last == "internal", last == "arpa", last == "svc":
 		return fmt.Errorf("%q is not a host on the public internet", host)
 	}
 	return nil
