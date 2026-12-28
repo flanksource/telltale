@@ -104,6 +104,24 @@ The result has a signature for each name, in the same order, and the public key:
 - **A rule reads the list as one text**, `context.digests`. It can't look at one line at a time, so limit who may ask rather than what is in the list.
 - **Update every member first.** Older versions of `telltale`, `telltale-vault` and the apps don't know this kind, and ignore a policy that has it.
 
+#### Sign a Mac app
+
+A Mac app has a signature for each program in it and each architecture. `telltale vault app` finds what they are over, so that one approval signs the whole app with a Developer ID key that no build machine ever has:
+
+```sh
+codesign --force --sign - --options runtime Example.app
+telltale vault app prepare Example.app --certificates developer-id.pem --request request.json > digests.txt
+telltale vault request developer-id sign-files --input-file digests=digests.txt --reason "Example v1.4.0" > signatures.json
+telltale vault app finish Example.app --request request.json --signatures signatures.json
+```
+
+- **The app needs an ad hoc signature first**, of each program and then of the app, with the hardened runtime. The new signatures keep its identifiers and entitlements.
+- **`developer-id.pem` has three certificates, and no key**: the Developer ID Application certificate, the one that issued it and Apple's root.
+- **`prepare` doesn't change the app.** Keep the app and `request.json` as they are until `finish`. It changes nothing if a signature is missing or by another key, or if the app changed since.
+- **`finish` asks Apple's server for the time of each signature**, which Apple needs to notarize the app. The server gets a digest of the signature. The app isn't notarized yet: use `notarytool` and `stapler` as before.
+- **Approve only a build that you trust.** The digests are of the signatures' contents, so they aren't what `shasum` prints for the programs, and they don't show what a program does.
+- **Not yet:** frameworks, plug-ins and apps inside the app, and disk images.
+
 | Field | Meaning |
 | --- | --- |
 | `settle` | How long a request waits before anybody acts, such as `20m`. It then also needs observations whose logs cover the time of the request, so it is refused with a trust for `kubernetes` |
