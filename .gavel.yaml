@@ -1,3 +1,5 @@
+test:
+  timeout: 20m
 lint:
   ignore:
   - file: internal/cli/**
