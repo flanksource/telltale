@@ -76,9 +76,6 @@ func newJavaDeployCommand(use, short, route string) *cobra.Command {
 			"pods the selector picks.\n\n" +
 			"Otherwise it attaches the agent to one --pid at a local, SSH or Kubernetes --destination, verified by local discovery or by a hub " +
 			"(--hub-url and --token-file). --dry-run previews the artifact and its path without changing the target.",
-		Example: "  telltale agents install java --namespace shop sts/orders\n" +
-			"  telltale jvm deploy orders-0 --dry-run\n" +
-			"  telltale agents install java --pid 1234 --directory ~/.local/share/telltale",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {

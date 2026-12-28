@@ -10,6 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/flanksource/telltale/internal/cli"
 )
 
 var flagColumns = []string{"Flag", "Type", "Description"}
@@ -76,8 +78,7 @@ func (p *commandPages) describe(c *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	// The help of a command with examples of its own has nothing that is not also here.
-	if c.Example != "" {
+	if c.Annotations[cli.HelpPage] == "" {
 		sections = nil
 	}
 	usage, example := "", ""

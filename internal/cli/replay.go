@@ -17,8 +17,7 @@ func newTraceReplayCommand() *cobra.Command {
 	var dataDir string
 	cmd := &cobra.Command{
 		Use: "replay <run-id> [run-id...]", Short: "Replay recorded captures without rerunning their commands", Args: cobra.MinimumNArgs(1),
-		Long:    "Read the saved captures of one or more trace/run IDs. Records are merged in sequence or timestamp order. --ui opens a local viewer with a run selector; --tui opens the interactive terminal. Replay never executes recorded commands.",
-		Example: "  telltale trace replay buildhost20261107T123000Z\n  telltale trace replay <run-id> <other-run-id> --ui\n  telltale trace replay <run-id> --format ndjson --sort timestamp",
+		Long: "Read the saved captures of one or more trace/run IDs. Records are merged in sequence or timestamp order. --ui opens a local viewer with a run selector; --tui opens the interactive terminal. Replay never executes recorded commands.",
 		RunE: func(cmd *cobra.Command, ids []string) (err error) {
 			follow, tui, ui, order, err := followOptions(cmd)
 			if err != nil {

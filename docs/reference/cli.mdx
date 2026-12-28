@@ -678,12 +678,29 @@ telltale access types --format markdown
 
 Manage agents and their credentials.
 
+**Examples:**
+
+```sh
+telltale agents list
+telltale agents install java --pid 1234 --directory /opt/telltale --service orders
+```
+
 ### telltale agents get
 
 Show a discovered, connected or deployed agent.
 
 ```text
 telltale agents get <id> [flags]
+```
+
+**Examples:**
+
+```sh
+# An agent by its ID in telltale agents list
+telltale agents get orders
+
+# From a server, with TELLTALE_API_TOKEN
+telltale agents get orders --server https://telltale.example.com --format json
 ```
 
 | Flag | Type | Description |
@@ -693,6 +710,12 @@ telltale agents get <id> [flags]
 ### telltale agents install
 
 Install a runtime agent.
+
+**Examples:**
+
+```sh
+telltale agents install java --namespace shop sts/orders
+```
 
 #### telltale agents install java
 
@@ -709,9 +732,21 @@ telltale agents install java [target] [flags]
 **Examples:**
 
 ```sh
+# Every running pod of a StatefulSet
 telltale agents install java --namespace shop sts/orders
-telltale jvm deploy orders-0 --dry-run
-telltale agents install java --pid 1234 --directory ~/.local/share/telltale
+
+# Only list the pods
+telltale agents install java --namespace shop sts/orders --dry-run
+
+# A process on this computer, which operations may change
+telltale agents install java --pid 1234 --directory /opt/telltale --service orders --allow-mutation
+
+# A newer agent, without a restart of the JVM
+telltale agents install java --pid 1234 --directory /opt/telltale --service orders --upgrade
+
+# Over SSH, to connect to a server
+telltale agents install java --destination ssh --host app-host --pid 1234 --directory /opt/telltale \
+  --hub-url https://telltale.example.com --token-file /home/example/.config/agent-token
 ```
 
 | Flag | Type | Description |
@@ -758,6 +793,16 @@ List discovered, connected and deployed agents.
 telltale agents list [flags]
 ```
 
+**Examples:**
+
+```sh
+# On this computer, and those that were deployed
+telltale agents list
+
+# On a server, with TELLTALE_API_TOKEN
+telltale agents list --server https://telltale.example.com
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--server` | string | Telltale server URL for agent inventory |
@@ -766,12 +811,28 @@ telltale agents list [flags]
 
 Manage hub credentials.
 
+**Examples:**
+
+```sh
+telltale agents token create checkout
+```
+
 #### telltale agents token create
 
 Create a hub token in the global config dir and print it once.
 
 ```text
 telltale agents token create <name> [flags]
+```
+
+**Examples:**
+
+```sh
+# For an agent. Run it on the server, as the user that runs telltale serve
+telltale agents token create checkout
+
+# For a person or a script that calls the API
+telltale agents token create ops --scope api
 ```
 
 | Flag | Type | Description |
@@ -956,12 +1017,27 @@ telltale completion zsh [flags]
 
 Show the connections traces can name: ~/.config/flanksource/connections, ~/.config/telltale/connections, then ./.connections.
 
+**Examples:**
+
+```sh
+telltale connection list
+telltale connection get connection://shop/orders
+```
+
 ### telltale connection get
 
 Show the connection a reference resolves to.
 
 ```text
 telltale connection get <name | connection://[namespace/]name> [flags]
+```
+
+**Examples:**
+
+```sh
+# By name, or as a trace refers to it
+telltale connection get orders
+telltale connection get connection://shop/orders
 ```
 
 ### telltale connection list
@@ -972,6 +1048,15 @@ List the connections in effect, each from the last layer that defines it.
 telltale connection list [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale connection list
+
+# Of one type
+telltale connection list --type sql_server
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--type` | string | Keep connections of this type, e.g. sql\_server or loki |
@@ -980,12 +1065,25 @@ telltale connection list [flags]
 
 Show and check trace definitions: .telltale/traces, ~/.config/telltale/traces, then the built-ins.
 
+**Examples:**
+
+```sh
+telltale definitions list
+telltale definitions validate .telltale/traces/checkout.yaml
+```
+
 ### telltale definitions crd
 
 Print the TraceDefinition CustomResourceDefinition.
 
 ```text
 telltale definitions crd [flags]
+```
+
+**Examples:**
+
+```sh
+telltale definitions crd | kubectl apply --server-side -f -
 ```
 
 ### telltale definitions get
@@ -996,6 +1094,14 @@ Show a definition, its file and its resolved entries.
 telltale definitions get <name> [flags]
 ```
 
+**Examples:**
+
+```sh
+# With its file and what its entries resolve to
+telltale definitions get gops
+telltale definitions get gops --format yaml
+```
+
 ### telltale definitions list
 
 List the definitions in effect, each from the first layer that has it.
@@ -1004,12 +1110,27 @@ List the definitions in effect, each from the first layer that has it.
 telltale definitions list [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale definitions list
+```
+
 ### telltale definitions validate
 
 Check a definition file statically and show its resolved entries.
 
 ```text
 telltale definitions validate <file> [flags]
+```
+
+**Examples:**
+
+```sh
+telltale definitions validate .telltale/traces/checkout.yaml
+
+# With egress policies that are not in a config directory
+telltale definitions validate agent-egress.yaml --policy policies/
 ```
 
 | Flag | Type | Description |
@@ -1022,6 +1143,16 @@ Describe trace kinds and their schemas.
 
 ```text
 telltale explain [kind] [flags]
+```
+
+**Examples:**
+
+```sh
+# Every trace kind, then the settings of one
+telltale explain
+telltale explain http
+
+telltale explain http --format json
 ```
 
 ## telltale gops
@@ -1070,12 +1201,35 @@ telltale gops 1234 --every 5s --duration 1m
 
 Inspect and operate a connected Java runtime.
 
+**Examples:**
+
+```sh
+# The only Java agent there is, or one by a short name
+telltale jvm status
+telltale jvm metrics --agent orders
+
+# What takes time, then the arguments and results of a method
+telltale jvm top --agent orders
+telltale jvm watch --agent orders --allow-mutation --duration 10s \
+  --targets '[{"class":"example.Worker","method":"compute"}]'
+```
+
 ### telltale jvm call
 
 Invoke any operation from the live catalog, including extension operations.
 
 ```text
 telltale jvm call [flags]
+```
+
+**Examples:**
+
+```sh
+# An operation of an extension
+telltale jvm call --agent orders --operation extension.example.greet --params '{"name":"operator"}'
+
+# Parameters from a file, for an operation that changes the JVM
+telltale jvm call --agent orders --operation jvm.classes.restore --params-file restore.json --allow-mutation
 ```
 
 | Flag | Type | Description |
@@ -1096,6 +1250,12 @@ Runs the jvm.catalog operation.
 telltale jvm catalog [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm catalog --agent orders
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1108,6 +1268,15 @@ Runs the jvm.classes operation.
 
 ```text
 telltale jvm classes [flags]
+```
+
+**Examples:**
+
+```sh
+telltale jvm classes --agent orders --query example.Worker
+
+# The second page of 50, with the classes of the JDK
+telltale jvm classes --agent orders --include-platform --limit 50 --offset 50
 ```
 
 | Flag | Type | Description |
@@ -1129,6 +1298,15 @@ Runs the jvm.classes.source operation.
 telltale jvm decompile [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm decompile --agent orders --class example.Worker
+
+# One method
+telltale jvm decompile --agent orders --class example.Worker --method compute
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1144,6 +1322,12 @@ Runs the jvm.classes.bytecode operation.
 
 ```text
 telltale jvm decompile bytecode [flags]
+```
+
+**Examples:**
+
+```sh
+telltale jvm decompile bytecode --agent orders --class example.Worker --format json
 ```
 
 | Flag | Type | Description |
@@ -1168,9 +1352,18 @@ telltale jvm deploy [target] [flags]
 **Examples:**
 
 ```sh
-telltale agents install java --namespace shop sts/orders
+# Every running pod of a StatefulSet
+telltale jvm deploy --namespace shop sts/orders
+
+# Only show what would be done to one pod
 telltale jvm deploy orders-0 --dry-run
-telltale agents install java --pid 1234 --directory ~/.local/share/telltale
+
+# From a Deployer file: list the pods, then do it
+telltale jvm deploy --file deployers/orders.yaml --dry-run
+telltale jvm deploy --file deployers/orders.yaml
+
+# A newer agent, without a restart of the JVMs
+telltale jvm deploy --file deployers/orders.yaml --upgrade
 ```
 
 | Flag | Type | Description |
@@ -1217,9 +1410,21 @@ List the deployed targets jvm commands can reach, by deployer.
 telltale jvm deployers [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm deployers
+```
+
 ### telltale jvm extensions
 
-extensions commands.
+Add operations of your own to a running JVM.
+
+**Examples:**
+
+```sh
+telltale jvm extensions list --agent orders
+```
 
 #### telltale jvm extensions install
 
@@ -1229,6 +1434,12 @@ Runs the jvm.extensions.install operation. It changes the runtime, so it needs -
 
 ```text
 telltale jvm extensions install [flags]
+```
+
+**Examples:**
+
+```sh
+telltale jvm extensions install --agent orders --jar-file example-extension.jar --allow-mutation
 ```
 
 | Flag | Type | Description |
@@ -1248,6 +1459,12 @@ Runs the jvm.extensions.list operation.
 telltale jvm extensions list [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm extensions list --agent orders
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1260,6 +1477,12 @@ Runs the jvm.extensions.replace operation. It changes the runtime, so it needs -
 
 ```text
 telltale jvm extensions replace [flags]
+```
+
+**Examples:**
+
+```sh
+telltale jvm extensions replace --agent orders --jar-file example-extension.jar --allow-mutation
 ```
 
 | Flag | Type | Description |
@@ -1279,6 +1502,13 @@ Runs the jvm.extensions.unload operation. It changes the runtime, so it needs --
 telltale jvm extensions unload [flags]
 ```
 
+**Examples:**
+
+```sh
+# By its ID in telltale jvm extensions list
+telltale jvm extensions unload --agent orders --id example --allow-mutation
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1295,13 +1525,26 @@ Runs the jvm.flags operation.
 telltale jvm flags [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm flags --agent orders
+telltale jvm flags --agent orders --format json
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
 
 ### telltale jvm groovy
 
-groovy commands.
+Run Groovy inside the application.
+
+**Examples:**
+
+```sh
+telltale jvm groovy eval --agent orders --allow-mutation --source 'return 3 + 4'
+```
 
 #### telltale jvm groovy eval
 
@@ -1311,6 +1554,15 @@ Runs the jvm.groovy.eval operation. It changes the runtime, so it needs --allow-
 
 ```text
 telltale jvm groovy eval [flags]
+```
+
+**Examples:**
+
+```sh
+telltale jvm groovy eval --agent orders --allow-mutation --source 'println args.name; return 3 + 4' --args '{"name":"example"}'
+
+# From a file, for at most 30 seconds
+telltale jvm groovy eval --agent orders --allow-mutation --source-file inspect.groovy --timeout-seconds 30
 ```
 
 | Flag | Type | Description |
@@ -1325,7 +1577,13 @@ telltale jvm groovy eval [flags]
 
 ### telltale jvm heap
 
-heap commands.
+See what is on the heap.
+
+**Examples:**
+
+```sh
+telltale jvm heap histogram --agent orders --top 20
+```
 
 #### telltale jvm heap histogram
 
@@ -1337,6 +1595,16 @@ Runs the jvm.heap.histogram operation.
 telltale jvm heap histogram [flags]
 ```
 
+**Examples:**
+
+```sh
+# The 20 classes that hold the most
+telltale jvm heap histogram --agent orders --top 20
+
+# Of one package. --live first forces a full garbage collection, which pauses the JVM
+telltale jvm heap histogram --agent orders --class-pattern 'com.example.*' --live
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1346,7 +1614,14 @@ telltale jvm heap histogram [flags]
 
 ### telltale jvm jmx
 
-jmx commands.
+Read, write and call MBeans.
+
+**Examples:**
+
+```sh
+telltale jvm jmx search --agent orders --pattern 'java.lang:*'
+telltale jvm jmx read --agent orders --object-name java.lang:type=Memory
+```
 
 #### telltale jvm jmx info
 
@@ -1356,6 +1631,12 @@ Runs the jvm.jmx.info operation.
 
 ```text
 telltale jvm jmx info [flags]
+```
+
+**Examples:**
+
+```sh
+telltale jvm jmx info --agent orders --object-name java.lang:type=Memory
 ```
 
 | Flag | Type | Description |
@@ -1371,6 +1652,17 @@ Runs the jvm.jmx.invoke operation. It changes the runtime, so it needs --allow-m
 
 ```text
 telltale jvm jmx invoke [flags]
+```
+
+**Examples:**
+
+```sh
+# Without arguments
+telltale jvm jmx invoke --agent orders --allow-mutation --object-name java.lang:type=Memory --operation gc
+
+# With arguments and their types
+telltale jvm jmx invoke --agent orders --allow-mutation --object-name java.util.logging:type=Logging \
+  --operation setLoggerLevel --signature java.lang.String,java.lang.String --args '["com.example","FINE"]'
 ```
 
 | Flag | Type | Description |
@@ -1392,6 +1684,14 @@ Runs the jvm.jmx.read operation.
 telltale jvm jmx read [flags]
 ```
 
+**Examples:**
+
+```sh
+# One attribute, or all
+telltale jvm jmx read --agent orders --object-name java.lang:type=Memory --attribute HeapMemoryUsage
+telltale jvm jmx read --agent orders --object-name java.lang:type=Runtime --format json
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1408,6 +1708,12 @@ Runs the jvm.jmx.search operation.
 telltale jvm jmx search [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm jmx search --agent orders --pattern 'java.lang:*'
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1421,6 +1727,13 @@ Runs the jvm.jmx.write operation. It changes the runtime, so it needs --allow-mu
 
 ```text
 telltale jvm jmx write [flags]
+```
+
+**Examples:**
+
+```sh
+# The value is JSON
+telltale jvm jmx write --agent orders --allow-mutation --object-name java.lang:type=Memory --attribute Verbose --value true
 ```
 
 | Flag | Type | Description |
@@ -1441,13 +1754,26 @@ Runs the jvm.loaders operation.
 telltale jvm loaders [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm loaders --agent orders
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
 
 ### telltale jvm logging
 
-logging commands.
+Read and change the levels of java.util.logging.
+
+**Examples:**
+
+```sh
+telltale jvm logging list --agent orders
+telltale jvm logging set --agent orders --allow-mutation --name com.example --level FINE
+```
 
 #### telltale jvm logging list
 
@@ -1457,6 +1783,12 @@ Runs the jvm.logging.list operation.
 
 ```text
 telltale jvm logging list [flags]
+```
+
+**Examples:**
+
+```sh
+telltale jvm logging list --agent orders
 ```
 
 | Flag | Type | Description |
@@ -1471,6 +1803,15 @@ Runs the jvm.logging.set operation. It changes the runtime, so it needs --allow-
 
 ```text
 telltale jvm logging set [flags]
+```
+
+**Examples:**
+
+```sh
+telltale jvm logging set --agent orders --allow-mutation --name com.example --level FINE
+
+# Back to the level of its parent
+telltale jvm logging set --agent orders --allow-mutation --name com.example --level null
 ```
 
 | Flag | Type | Description |
@@ -1490,13 +1831,28 @@ Runs the jvm.metrics operation.
 telltale jvm metrics [flags]
 ```
 
+**Examples:**
+
+```sh
+# The only agent there is, a service, or a pod by the start of its name
+telltale jvm metrics
+telltale jvm metrics --agent orders
+telltale jvm metrics --agent orders-7d --format json
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
 
 ### telltale jvm notifications
 
-notifications commands.
+Look at JMX notification subscriptions.
+
+**Examples:**
+
+```sh
+telltale jvm notifications list --agent orders
+```
 
 #### telltale jvm notifications list
 
@@ -1508,13 +1864,25 @@ Runs the jvm.notifications.list operation.
 telltale jvm notifications list [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm notifications list --agent orders
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
 
 ### telltale jvm ognl
 
-ognl commands.
+Evaluate OGNL expressions inside the application.
+
+**Examples:**
+
+```sh
+telltale jvm ognl eval --agent orders --allow-mutation --expression '@java.lang.Runtime@getRuntime().availableProcessors()'
+```
 
 #### telltale jvm ognl eval
 
@@ -1524,6 +1892,15 @@ Runs the jvm.ognl.eval operation. It changes the runtime, so it needs --allow-mu
 
 ```text
 telltale jvm ognl eval [flags]
+```
+
+**Examples:**
+
+```sh
+telltale jvm ognl eval --agent orders --allow-mutation --expression '@java.lang.Runtime@getRuntime().availableProcessors()'
+
+# From a file
+telltale jvm ognl eval --agent orders --allow-mutation --expression-file inspect.ognl
 ```
 
 | Flag | Type | Description |
@@ -1536,7 +1913,16 @@ telltale jvm ognl eval [flags]
 
 ### telltale jvm patch
 
-patch commands.
+Replace the code of a class for a while.
+
+**Examples:**
+
+```sh
+# See whether it compiles, use it for five minutes, and take it back
+telltale jvm patch compile --agent orders --class example.Worker --source-file Worker.java
+telltale jvm patch apply --agent orders --allow-mutation --class example.Worker --source-file Worker.java --lease-seconds 300
+telltale jvm patch restore --agent orders --allow-mutation --class example.Worker
+```
 
 #### telltale jvm patch apply
 
@@ -1546,6 +1932,13 @@ Runs the jvm.classes.patch operation. It changes the runtime, so it needs --allo
 
 ```text
 telltale jvm patch apply [flags]
+```
+
+**Examples:**
+
+```sh
+# The original is back after five minutes, unless the lease is renewed
+telltale jvm patch apply --agent orders --allow-mutation --class example.Worker --source-file Worker.java --lease-seconds 300
 ```
 
 | Flag | Type | Description |
@@ -1570,6 +1963,13 @@ Runs the jvm.classes.compile operation.
 telltale jvm patch compile [flags]
 ```
 
+**Examples:**
+
+```sh
+# Changes nothing
+telltale jvm patch compile --agent orders --class example.Worker --source-file Worker.java
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1588,6 +1988,13 @@ Runs the jvm.classes.lease operation. It changes the runtime, so it needs --allo
 
 ```text
 telltale jvm patch lease [flags]
+```
+
+**Examples:**
+
+```sh
+# Keep a patch for ten more minutes
+telltale jvm patch lease --agent orders --allow-mutation --class example.Worker --seconds 600
 ```
 
 | Flag | Type | Description |
@@ -1609,6 +2016,12 @@ Runs the jvm.classes.patches operation.
 telltale jvm patch list [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm patch list --agent orders
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1621,6 +2034,16 @@ Runs the jvm.classes.restore operation. It changes the runtime, so it needs --al
 
 ```text
 telltale jvm patch restore [flags]
+```
+
+**Examples:**
+
+```sh
+# The original class
+telltale jvm patch restore --agent orders --allow-mutation --class example.Worker
+
+# Only remove one probe
+telltale jvm patch restore --agent orders --allow-mutation --class example.Worker --probe '{"key":"compute"}'
 ```
 
 | Flag | Type | Description |
@@ -1642,6 +2065,16 @@ The same capture as `telltale run jvm_jfr` with these defaults.
 
 ```text
 telltale jvm profiler [flags]
+```
+
+**Examples:**
+
+```sh
+# With Flight Recorder
+telltale jvm profiler --agent orders --duration 30s
+
+# What allocates memory, with async-profiler, in the browser
+telltale jvm profiler --agent orders --engine async-profiler --event alloc --duration 30s --ui
 ```
 
 | Flag | Type | Description |
@@ -1677,6 +2110,12 @@ Runs the jvm.resources operation.
 telltale jvm resources [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm resources --agent orders
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1691,6 +2130,12 @@ Runs the jvm.settings operation.
 telltale jvm settings [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm settings --agent orders
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1701,6 +2146,19 @@ Build a redacted JVM support ZIP.
 
 ```text
 telltale jvm snapshot [flags]
+```
+
+**Examples:**
+
+```sh
+# Of a process on this computer
+telltale jvm snapshot --pid 1234 --output support.zip
+
+# With a recording and what is on the heap, which can pause the JVM
+telltale jvm snapshot --agent orders --jfr 30s --heap-histogram --output support.zip
+
+# Of an agent that is connected to a server
+telltale jvm snapshot --server https://telltale.example.com --agent hub/orders --output support.zip
 ```
 
 | Flag | Type | Description |
@@ -1724,6 +2182,12 @@ Runs the jvm.status operation.
 telltale jvm status [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm status --agent orders
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1738,6 +2202,12 @@ Runs the jvm.telemetry operation.
 telltale jvm telemetry [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm telemetry --agent orders
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1750,6 +2220,13 @@ Runs the jvm.threads operation.
 
 ```text
 telltale jvm threads [flags]
+```
+
+**Examples:**
+
+```sh
+# What each thread does, over half a second
+telltale jvm threads --agent orders --sample-ms 500
 ```
 
 | Flag | Type | Description |
@@ -1767,6 +2244,12 @@ Runs the jvm.threads.dump operation.
 telltale jvm threads dump [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm threads dump --agent orders
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1781,6 +2264,13 @@ Runs the jvm.threads.stack operation.
 telltale jvm threads stack [flags]
 ```
 
+**Examples:**
+
+```sh
+# By its ID in telltale jvm threads
+telltale jvm threads stack --agent orders --id 14
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1792,6 +2282,18 @@ Monitor one JVM's CPU, memory, GC and busiest threads.
 
 ```text
 telltale jvm top [flags]
+```
+
+**Examples:**
+
+```sh
+telltale jvm top --agent orders --every 5s
+
+# Once, for a script
+telltale jvm top --agent orders --once --format json
+
+# Through a server, with TELLTALE_API_TOKEN
+telltale jvm top --agent orders --server https://telltale.example.com
 ```
 
 | Flag | Type | Description |
@@ -1811,6 +2313,18 @@ The same capture as `telltale run jvm_trace` with these defaults.
 
 ```text
 telltale jvm trace [flags]
+```
+
+**Examples:**
+
+```sh
+# A method and the calls that it makes
+telltale jvm trace --agent orders --allow-mutation --duration 10s --follow \
+  --targets '[{"class":"example.Worker","method":"compute"}]'
+
+# Only calls that took 250 ms or more
+telltale jvm trace --agent orders --allow-mutation --duration 1m --min-cost 250ms \
+  --targets '[{"class":"example.Worker","method":"compute"}]'
 ```
 
 | Flag | Type | Description |
@@ -1853,6 +2367,12 @@ Runs the jvm.probes.freeze operation. It changes the runtime, so it needs --allo
 telltale jvm trace freeze [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm trace freeze --agent orders --allow-mutation --key compute
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1867,6 +2387,14 @@ Runs the jvm.classes.instrument operation. It changes the runtime, so it needs -
 
 ```text
 telltale jvm trace instrument [flags]
+```
+
+**Examples:**
+
+```sh
+# For five minutes. Read it with telltale jvm trace read --key compute
+telltale jvm trace instrument --agent orders --allow-mutation --class example.Worker --method compute \
+  --probe '{"key":"compute","return":true}' --lease-seconds 300
 ```
 
 | Flag | Type | Description |
@@ -1889,6 +2417,12 @@ Runs the jvm.probes.list operation.
 telltale jvm trace probes [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale jvm trace probes --agent orders
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
@@ -1901,6 +2435,13 @@ Runs the jvm.probes.read operation.
 
 ```text
 telltale jvm trace read [flags]
+```
+
+**Examples:**
+
+```sh
+# By its key in telltale jvm trace probes
+telltale jvm trace read --agent orders --key compute --limit 50
 ```
 
 | Flag | Type | Description |
@@ -1920,6 +2461,18 @@ The same capture as `telltale run jvm_trace` with these defaults.
 
 ```text
 telltale jvm watch [flags]
+```
+
+**Examples:**
+
+```sh
+# Arguments, results and exceptions, as they happen
+telltale jvm watch --agent orders --allow-mutation --duration 10s --follow \
+  --targets '[{"class":"example.Worker","method":"compute"}]'
+
+# Only calls that failed
+telltale jvm watch --agent orders --allow-mutation --duration 5m --exceptions-only \
+  --targets '[{"class":"example.Worker","method":"compute"}]'
 ```
 
 | Flag | Type | Description |
@@ -1956,12 +2509,25 @@ telltale jvm watch [flags]
 
 Show and check egress policies: .telltale/policies, then ~/.config/telltale/policies.
 
+**Examples:**
+
+```sh
+telltale policies list
+telltale policies validate policies/browser-use.yaml
+```
+
 ### telltale policies crd
 
 Print the EgressPolicy CustomResourceDefinition.
 
 ```text
 telltale policies crd [flags]
+```
+
+**Examples:**
+
+```sh
+telltale policies crd | kubectl apply --server-side -f -
 ```
 
 ### telltale policies get
@@ -1972,6 +2538,12 @@ Show one egress policy.
 telltale policies get <name> [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale policies get browser-use --format yaml
+```
+
 ### telltale policies list
 
 List effective egress policies across config layers.
@@ -1980,12 +2552,26 @@ List effective egress policies across config layers.
 telltale policies list [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale policies list
+```
+
 ### telltale policies validate
 
 Validate one or more EgressPolicy files statically; definitions validate --policy checks them against a TraceDefinition.
 
 ```text
 telltale policies validate <path> [flags]
+```
+
+**Examples:**
+
+```sh
+# A file, or all in a directory
+telltale policies validate policies/browser-use.yaml
+telltale policies validate policies/
 ```
 
 ## telltale profile
@@ -2100,15 +2686,26 @@ telltale records <kind> [flags]
 **Examples:**
 
 ```sh
+# The newest run that has the kind
+telltale records http
 telltale records process --json
+
+# Filter by columns, or with CEL
 telltale records process --result metrics --since 2h --filter 'rssBytes=>=1048576' --where 'row.cpuPercent > 10' --all
-telltale records process --result facets --run <run-id> --follow --format ndjson
+
+# Numbers by group, or how many rows each has
 telltale records process --result metrics --stats cpuPercent,rssBytes --group-by entity
 telltale records process --result metrics --group-by entity --format csv
+
+# The traces that telltale serve --otlp received
 telltale records spans --run receiver --filter service=checkout --limit 5
 telltale records spans --run receiver --stats durationMs --group-by operation
-telltale records spans --run receiver --follow
+
+# SQL statements that a run repeats
 telltale records sql --view repeats
+
+# Follow one run
+telltale records process --result facets --run buildhost20261107T123000Z --follow --format ndjson
 ```
 
 | Flag | Type | Description |
@@ -2142,6 +2739,13 @@ telltale records sql --view repeats
 
 Validate, preview and inspect CEL resource rules.
 
+**Examples:**
+
+```sh
+telltale rules validate --rules rules.yaml
+telltale rules preview --rules rules.yaml
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--rules` | string | Rules YAML file. The commands below take it too. |
@@ -2153,6 +2757,16 @@ Read rules events from the running server.
 
 ```text
 telltale rules events [flags]
+```
+
+**Examples:**
+
+```sh
+# From a server on this computer
+telltale rules events --rule agent-cpu --limit 20
+
+# Since a time, from another one
+telltale rules events --server https://telltale.example.com --since 2026-12-28T08:00:00Z
 ```
 
 | Flag | Type | Description |
@@ -2171,6 +2785,13 @@ Preview resource conditions and exact hook targets without enforcing.
 telltale rules preview [flags]
 ```
 
+**Examples:**
+
+```sh
+# What would match now, and what the hooks would do to it
+telltale rules preview --rules rules.yaml
+```
+
 ### telltale rules status
 
 Read rules status from the running server.
@@ -2179,12 +2800,25 @@ Read rules status from the running server.
 telltale rules status [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale rules status
+telltale rules status --server https://telltale.example.com --format json
+```
+
 ### telltale rules validate
 
 Compile and type-check every rule and target expression.
 
 ```text
 telltale rules validate [flags]
+```
+
+**Examples:**
+
+```sh
+telltale rules validate --rules rules.yaml
 ```
 
 ## telltale run
@@ -2350,6 +2984,22 @@ Start the HTTP API and web UI.
 telltale serve [flags]
 ```
 
+**Examples:**
+
+```sh
+# The web UI and the API at http://localhost:8080
+telltale serve
+
+# Also receive OpenTelemetry traces, and keep them for three days
+telltale serve --otlp --otlp-retention 72h
+
+# For others on the network, with data of its own. This needs a token
+telltale serve --host 0.0.0.0 --port 8080 --data-dir /srv/telltale
+
+# Watch resource rules, and run their hooks
+telltale serve --rules rules.yaml --enforce-rules
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--allowed-host` | list | Name that a server on localhost also answers to, such as host.docker.internal. It refuses others, since any site can point its name at your computer |
@@ -2381,6 +3031,13 @@ Show active and historical record stores.
 telltale storage [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale storage
+telltale storage --data-dir /srv/telltale
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir). The commands below take it too. |
@@ -2391,6 +3048,15 @@ Show ingestion and query rate history.
 
 ```text
 telltale storage history <store-id> [flags]
+```
+
+**Examples:**
+
+```sh
+# A store by its ID in telltale storage
+telltale storage history receiver:v6
+
+telltale storage history receiver:v6 --from 2026-12-28T04:00:00Z --until 2026-12-28T05:00:00Z --json
 ```
 
 | Flag | Type | Description |
@@ -2413,9 +3079,16 @@ telltale top [flags]
 **Examples:**
 
 ```sh
+# Live, and nothing is kept
 telltale top
-telltale top --groups claude --sort mem
+
+# Only some tools, by memory
+telltale top --groups claude,vitest --sort mem
+
+# Keep ten minutes as a run, with network traffic
 telltale top --record --duration 10m --net
+
+# Once, for a script
 telltale top --once --format json
 ```
 
@@ -2437,6 +3110,14 @@ telltale top --once --format json
 ## telltale trace
 
 Record what a command does.
+
+**Examples:**
+
+```sh
+telltale trace run --http -- curl -sS https://example.com
+telltale trace list --since 2h
+telltale trace replay buildhost20261107T123000Z --ui
+```
 
 ### telltale trace attach
 
@@ -2515,8 +3196,13 @@ telltale trace list [flags]
 **Examples:**
 
 ```sh
+# What failed in the last two hours
 telltale trace list --status failed --since 2h
-telltale trace list --kind spans
+
+# By kind, and by a word of the command
+telltale trace list --kind http --query checkout --limit 5
+
+# Those that still run
 telltale trace list --status running,standing
 ```
 
@@ -2541,8 +3227,12 @@ telltale trace replay <run-id> [run-id...] [flags]
 
 ```sh
 telltale trace replay buildhost20261107T123000Z
-telltale trace replay <run-id> <other-run-id> --ui
-telltale trace replay <run-id> --format ndjson --sort timestamp
+
+# Two runs side by side, in the browser
+telltale trace replay buildhost20261107T123000Z buildhost20261107T123000Z_2 --ui
+
+# For a script, by time
+telltale trace replay buildhost20261107T123000Z --format ndjson --sort timestamp
 ```
 
 | Flag | Type | Description |
@@ -2636,6 +3326,18 @@ telltale trace run --facets -- make build
 
 Use secrets that nobody can open alone.
 
+**Examples:**
+
+```sh
+# Ask for something that others have to agree to
+telltale vault request github-app-key github-token --input repository=deploy --reason "deploy v1.4.0"
+
+# As one of them: see what is open, look at it, and agree
+telltale vault log
+telltale vault show b028a5d1
+telltale vault approve b028a5d1
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--identity` | string | File with who you are, your keys and your network. The commands below take it too. Default `~/.config/telltale/vault-identity.yaml`. |
@@ -2648,9 +3350,23 @@ Check a request on this device, and give your share for it.
 telltale vault approve <request> [flags]
 ```
 
+**Examples:**
+
+```sh
+# Look at it first
+telltale vault show b028a5d1
+telltale vault approve b028a5d1
+```
+
 ### telltale vault aws
 
 Run a vault in an AWS account.
+
+**Examples:**
+
+```sh
+telltale vault aws init partner-deploy.yaml --vault acme-aws-1 --organization acme --region eu-west-1
+```
 
 #### telltale vault aws init
 
@@ -2660,6 +3376,17 @@ It ends with the vault's member.yaml. Add the vault's signKey and url to it, and
 
 ```text
 telltale vault aws init <policy.yaml>... [flags]
+```
+
+**Examples:**
+
+```sh
+# Only shows what it would make
+telltale vault aws init partner-deploy.yaml --vault acme-aws-1 --organization acme --region eu-west-1
+
+# Makes it, with every policy that names the vault
+telltale vault aws init partner-deploy.yaml partner-release.yaml --vault acme-aws-1 --organization acme \
+  --region eu-west-1 --account 123456789012 --apply
 ```
 
 | Flag | Type | Description |
@@ -2675,6 +3402,13 @@ telltale vault aws init <policy.yaml>... [flags]
 
 Prepare an Azure subscription for a vault.
 
+**Examples:**
+
+```sh
+telltale vault azure init partner-deploy.yaml --vault partner-azure --location westeurope \
+  --subscription 00000000-0000-0000-0000-000000000000 --release-policy release.json
+```
+
 #### telltale vault azure init
 
 Shows what a vault will need in an Azure subscription, and makes it with --apply: a key that only a machine with the right measurements gets, identities, logs that nobody can delete, a canary and a probe.
@@ -2685,6 +3419,18 @@ A vault can't run in Azure yet, and nothing here can be enrolled. This only prep
 
 ```text
 telltale vault azure init <policy.yaml>... [flags]
+```
+
+**Examples:**
+
+```sh
+# Only shows what it would make
+telltale vault azure init partner-deploy.yaml --vault partner-azure --location westeurope \
+  --subscription 00000000-0000-0000-0000-000000000000 --release-policy release.json
+
+# Makes it
+telltale vault azure init partner-deploy.yaml --vault partner-azure --location westeurope \
+  --subscription 00000000-0000-0000-0000-000000000000 --release-policy release.json --apply
 ```
 
 | Flag | Type | Description |
@@ -2706,6 +3452,15 @@ Draft the end of a tripped canary, for every affected organization to sign.
 telltale vault clear <trip> [flags]
 ```
 
+**Examples:**
+
+```sh
+# A canary by its ID in telltale vault log. Every affected organization signs the draft
+telltale vault clear 5e21c7 --reason "a test of ours" > draft.json
+telltale vault sign draft.json > signed.json
+telltale vault record signed.json
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--reason` | string | What was found |
@@ -2718,12 +3473,31 @@ Draft a member for the administrators to sign.
 telltale vault enrol <member.yaml> [flags]
 ```
 
+**Examples:**
+
+```sh
+# Draft a member, sign it as an administrator, and record it
+telltale vault enrol alice-mac.yaml > draft.json
+telltale vault sign draft.json > signed.json
+telltale vault record signed.json
+```
+
 ### telltale vault init
 
 Begin an organization's ledger, and print what others add to their network.
 
 ```text
 telltale vault init <genesis.yaml> [flags]
+```
+
+**Examples:**
+
+```sh
+# A ledger to try things with
+telltale vault init genesis.yaml
+
+# One for production, which it stays
+telltale vault init genesis.yaml --environment production --seed ledger.seed --url https://ledger.example.com
 ```
 
 | Flag | Type | Description |
@@ -2740,6 +3514,16 @@ Make keys to sign and to open shares with, and print their public halves.
 telltale vault keys <directory> [flags]
 ```
 
+**Examples:**
+
+```sh
+# In files
+telltale vault keys ~/.config/telltale/keys
+
+# In this Mac's Secure Enclave, with a finger for each use
+telltale vault keys ~/.config/telltale/keys --enclave /usr/local/bin/telltale-enclave
+```
+
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--enclave` | string | Path of telltale-enclave, to keep the keys in this Mac's Secure Enclave |
@@ -2753,9 +3537,23 @@ Check every ledger, and show open requests, tripped canaries and what was ignore
 telltale vault log [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale vault log
+telltale vault log --format json
+```
+
 ### telltale vault policy
 
 Check a vault policy, and draft it for every organization to sign.
+
+**Examples:**
+
+```sh
+telltale vault policy validate partner-deploy.yaml
+telltale vault policy apply partner-deploy.yaml > draft.json
+```
 
 #### telltale vault policy apply
 
@@ -2763,6 +3561,15 @@ Draft a policy with its members as they are now.
 
 ```text
 telltale vault policy apply <policy.yaml> [flags]
+```
+
+**Examples:**
+
+```sh
+# Draft it, sign it for each organization, and record it
+telltale vault policy apply partner-deploy.yaml > draft.json
+telltale vault sign draft.json > signed.json
+telltale vault record signed.json
 ```
 
 #### telltale vault policy crd
@@ -2773,12 +3580,24 @@ Print the VaultPolicy CustomResourceDefinition.
 telltale vault policy crd [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale vault policy crd | kubectl apply --server-side -f -
+```
+
 #### telltale vault policy validate
 
 Validate a VaultPolicy with its Cedar rules, and show who has to agree.
 
 ```text
 telltale vault policy validate <policy.yaml> [flags]
+```
+
+**Examples:**
+
+```sh
+telltale vault policy validate partner-deploy.yaml
 ```
 
 ### telltale vault put
@@ -2789,6 +3608,15 @@ Split a secret from stdin between the holders of its policy, and draft that for 
 telltale vault put <secret> [flags]
 ```
 
+**Examples:**
+
+```sh
+# From a file, so that it is not in your shell's history. Then sign and record the draft
+telltale vault put github-app-key < key.pem > draft.json
+telltale vault sign draft.json > signed.json
+telltale vault record signed.json
+```
+
 ### telltale vault record
 
 Record a draft that enough administrators signed.
@@ -2797,12 +3625,24 @@ Record a draft that enough administrators signed.
 telltale vault record <draft.json> [flags]
 ```
 
+**Examples:**
+
+```sh
+telltale vault record signed.json
+```
+
 ### telltale vault refuse
 
 Record that you do not agree.
 
 ```text
 telltale vault refuse <request> [flags]
+```
+
+**Examples:**
+
+```sh
+telltale vault refuse b028a5d1 --reason "not during the freeze"
 ```
 
 | Flag | Type | Description |
@@ -2815,6 +3655,17 @@ Ask for an operation, and print its result once enough agreed.
 
 ```text
 telltale vault request <secret> <operation> [flags]
+```
+
+**Examples:**
+
+```sh
+# Ask, and wait for the result
+telltale vault request github-app-key github-token --input repository=deploy --reason "deploy v1.4.0"
+
+# From one vault, and wait for at most ten minutes
+telltale vault request github-app-key github-token --input repository=deploy --reason "deploy v1.4.0" \
+  --executor acme/acme-aws-1 --wait 10m
 ```
 
 | Flag | Type | Description |
@@ -2832,12 +3683,25 @@ Print the result of a request that you made here before.
 telltale vault result <request> [flags]
 ```
 
+**Examples:**
+
+```sh
+# On the computer that asked. It can be read once
+telltale vault result b028a5d1
+```
+
 ### telltale vault show
 
 Show a request, and whether you can approve it now.
 
 ```text
 telltale vault show <request> [flags]
+```
+
+**Examples:**
+
+```sh
+telltale vault show b028a5d1
 ```
 
 ### telltale vault sign
@@ -2848,12 +3712,26 @@ Add your signature to a draft, after showing what it says.
 telltale vault sign <draft.json> [flags]
 ```
 
+**Examples:**
+
+```sh
+# Shows what the draft says before you sign it
+telltale vault sign draft.json > signed.json
+```
+
 ### telltale vault suspend
 
 Take a member out at once, such as a lost phone.
 
 ```text
 telltale vault suspend <organization/member> [flags]
+```
+
+**Examples:**
+
+```sh
+# A lost phone. One administrator is enough
+telltale vault suspend acme/alice-iphone --reason lost
 ```
 
 | Flag | Type | Description |

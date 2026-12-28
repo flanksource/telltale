@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
 
+	"github.com/flanksource/telltale/internal/cli"
 	"github.com/flanksource/telltale/pkg/tracing"
 )
 
@@ -37,7 +38,7 @@ func exampleRoot() *cobra.Command {
 	Expect(request.Flags().MarkHidden("internal")).To(Succeed())
 	vault.AddCommand(request, &cobra.Command{Use: "secret", Short: "Hidden", Hidden: true, Run: run})
 
-	runs := &cobra.Command{Use: "run", Short: "Trace a command", Run: run}
+	runs := &cobra.Command{Use: "run", Short: "Trace a command", Run: run, Annotations: map[string]string{cli.HelpPage: "true"}}
 	kind := &cobra.Command{Use: "http", Short: "Record HTTP", Run: run}
 	kind.Flags().String("mode", "", "Repeated on the page of the kind")
 	runs.AddCommand(kind)
