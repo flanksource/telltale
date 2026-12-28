@@ -1,8 +1,7 @@
-// telltale-enclave makes and uses P-256 keys in this Mac's Secure Enclave. It
-// reads one request as JSON from stdin, and answers with JSON. What it gives as
-// a key is encrypted by the Secure Enclave, and of no use on another Mac.
+// telltale-enclave makes and uses P-256 keys in this Mac's Secure Enclave, for
+// telltale. It reads one request as JSON from stdin, and answers with JSON. What it
+// gives as a key is encrypted by the Secure Enclave, and of no use on another Mac.
 import Foundation
-import Security
 import VaultKeys
 
 struct Request: Decodable {
@@ -12,45 +11,73 @@ struct Request: Decodable {
     var peer: Data?
     var reason: String?
     var access: Access?
+    var fingers: Data?
 }
 
 struct Response: Encodable {
     var key: Data?
     var publicKey: Data?
+    var fingers: Data?
     var signature: Data?
     var secret: Data?
+    /// Only of a request that failed.
+    var code: KeyFailure.Code?
+    var message: String?
 }
 
 func required<T>(_ value: T?, _ name: String) throws -> T {
-    guard let value else { throw KeyFailure("the request needs \(name)") }
+    guard let value else { throw KeyFailure(.badRequest, "the request needs \(name)") }
     return value
 }
 
 func answer(_ request: Request) throws -> Response {
     let reason = request.reason ?? "use your vault key"
     switch request.op {
+    case "check":
+        try EnclaveKey.available(required(request.access, "access"))
+        return Response()
     case "create-signing":
         let made = try EnclaveKey.signing(required(request.access, "access"))
-        return Response(key: made.stored, publicKey: made.point)
+        return Response(key: made.stored, publicKey: made.point, fingers: made.fingers)
     case "create-agreement":
         let made = try EnclaveKey.agreement(required(request.access, "access"))
-        return Response(key: made.stored, publicKey: made.point)
+        return Response(key: made.stored, publicKey: made.point, fingers: made.fingers)
     case "sign":
         return Response(signature: try EnclaveKey.sign(digest: required(request.digest, "digest"), with: required(request.key, "key"), reason: reason))
     case "agree":
         return Response(secret: try EnclaveKey.agree(with: required(request.peer, "peer"), using: required(request.key, "key"), reason: reason))
     default:
-        throw KeyFailure("there is no operation \(request.op)")
+        throw KeyFailure(.badRequest, "there is no operation \(request.op)")
     }
 }
 
+func respond(_ response: Response) {
+    // Every part of it can be encoded.
+    FileHandle.standardOutput.write(try! JSONEncoder().encode(response))
+}
+
+if CommandLine.arguments.count > 1 || isatty(STDIN_FILENO) == 1 {
+    print("""
+    telltale-enclave keeps vault keys in this Mac's Secure Enclave. telltale starts it
+    when it needs one, so there is nothing to run by hand. Make your keys with:
+
+      telltale vault keys
+    """)
+    exit(CommandLine.arguments.dropFirst().allSatisfy { ["-h", "--help"].contains($0) } ? 0 : 2)
+}
+
+var fingers: Data?
 do {
-    let request = try JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile())
-    FileHandle.standardOutput.write(try JSONEncoder().encode(answer(request)))
-} catch let error as NSError where error.domain == NSOSStatusErrorDomain && error.code == Int(errSecInteractionNotAllowed) {
-    FileHandle.standardError.write(Data("telltale-enclave: unlock this Mac first: its keys work only while it is unlocked, or for a service once it was\n".utf8))
-    exit(1)
+    let request: Request
+    do {
+        request = try JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile())
+    } catch {
+        throw KeyFailure(.badRequest, "the request is not what this telltale-enclave knows: \(error)")
+    }
+    fingers = request.fingers
+    respond(try answer(request))
 } catch {
-    FileHandle.standardError.write(Data("telltale-enclave: \(error)\n".utf8))
+    let failure = KeyFailure(error, fingers: fingers)
+    respond(Response(code: failure.code, message: failure.description))
     exit(1)
 }

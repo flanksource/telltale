@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -25,9 +26,11 @@ import (
 type keyChoice string
 
 const (
-	newKeyFiles  keyChoice = "files"
-	newInEnclave keyChoice = "enclave"
-	keyFromFile  keyChoice = "there"
+	newInEnclave  = keyChoice(service.InEnclave)
+	newInKeychain = keyChoice(service.InKeychain)
+	// keyThere is one that telltale vault keys made where new ones would go.
+	keyThere    keyChoice = "there"
+	keyFromFile keyChoice = "file"
 )
 
 // vaultAnswers are what somebody says of an organization that begins.
@@ -38,6 +41,7 @@ type vaultAnswers struct {
 	Admin        string
 	Key          keyChoice
 	KeyFile      string
+	There        service.Key
 	Others       []vault.Admin
 	Need         int
 }
@@ -46,8 +50,8 @@ type vaultAnswers struct {
 type vaultWizard struct {
 	// settings is the file with who the person is. Everything else is next to it.
 	settings, seed string
-	// enclave is the path of telltale-enclave, or empty.
-	enclave string
+	// in is where a flag says that new keys go, or empty.
+	in service.Place
 	questions
 	answers vaultAnswers
 }
@@ -118,15 +122,22 @@ func (w *vaultWizard) askAdmin(ctx context.Context) error {
 	a := &w.answers
 	w.step(2, vaultSteps, "You, its first administrator")
 	var choices []huh.Option[keyChoice]
-	if made := w.madeKeys(); made != "" {
-		a.Key, a.KeyFile = keyFromFile, made
+	if a.There = w.madeKeys(); !a.There.IsZero() {
+		choices = append(choices, huh.NewOption("Use the key that I made, in "+keyPlace(a.There), keyThere))
 	} else {
-		choices = append(choices, huh.NewOption("Make new keys, in files that only you can read", newKeyFiles))
-		if w.enclave != "" {
-			choices = append(choices, huh.NewOption("Make new keys in this Mac's Secure Enclave, with Touch ID", newInEnclave))
+		offered, err := w.offerPlaces(w.in)
+		if err != nil {
+			return err
 		}
+		for _, place := range offered {
+			choices = append(choices, huh.NewOption("Make new keys "+place.label, keyChoice(place.in)))
+		}
+		w.sayPlaces(offered)
 	}
-	choices = append(choices, huh.NewOption("Use a key that I have", keyFromFile))
+	choices = append(choices, huh.NewOption("Use a key of this Mac's Secure Enclave, from its file", keyFromFile))
+	if !slices.ContainsFunc(choices, func(o huh.Option[keyChoice]) bool { return o.Value == a.Key }) {
+		a.Key = choices[0].Value
+	}
 	err := w.ask(ctx,
 		huh.NewInput().Title("Your name").Description("Without spaces, such as alice.").Placeholder("alice").
 			Value(&a.Admin).Validate(w.keeping(a.Admin, setup.CheckMemberName)),
@@ -138,7 +149,7 @@ func (w *vaultWizard) askAdmin(ctx context.Context) error {
 		return setup.CheckMemberName(a.Admin)
 	}
 	if a.Key == keyFromFile {
-		if err := w.ask(ctx, huh.NewInput().Title("File with your key").Description("sign.pem or enclave.json, as telltale vault keys made it.").
+		if err := w.ask(ctx, huh.NewInput().Title("File with your key").Description("enclave.json, as telltale vault keys made it.").
 			Value(&a.KeyFile).Validate(w.keeping(a.KeyFile, checkKeyFile))); err != nil {
 			return err
 		}
@@ -153,14 +164,15 @@ func (w *vaultWizard) askAdmin(ctx context.Context) error {
 	return nil
 }
 
-// madeKeys is a key that is where new ones would go, or empty.
-func (w *vaultWizard) madeKeys() string {
-	for _, name := range []string{"enclave.json", "sign.pem"} {
-		if path := w.beside("keys", name); checkKeyFile(path) == nil {
-			return path
+// madeKeys is a key that is where new ones would go, or none.
+func (w *vaultWizard) madeKeys() service.Key {
+	for _, in := range []service.Place{service.InEnclave, service.InKeychain} {
+		key := service.NewKeys{In: in, Directory: w.beside("keys")}.Where()
+		if _, err := key.Open(""); err == nil {
+			return key
 		}
 	}
-	return ""
+	return service.Key{}
 }
 
 func (w *vaultWizard) askOthers(ctx context.Context) error {
@@ -274,35 +286,22 @@ func (w *vaultWizard) create() error {
 // person are the settings of who answered, whose keys it makes if they have none.
 func (w *vaultWizard) person() (*service.Person, []byte, error) {
 	a := w.answers
-	path := a.KeyFile
-	if a.Key != keyFromFile {
-		keys := service.NewKeys{Directory: w.beside("keys"), TouchID: true}
-		if a.Key == newInEnclave {
-			keys.Enclave = w.enclave
-		}
-		made, err := keys.Make()
+	key := a.There
+	switch a.Key {
+	case keyFromFile:
+		key = service.Key{Enclave: &service.EnclaveKey{File: a.KeyFile}}
+	case newInEnclave, newInKeychain:
+		made, err := service.NewKeys{In: service.Place(a.Key), Directory: w.beside("keys"), TouchID: true}.Make()
 		if err != nil {
 			return nil, nil, err
 		}
-		path = made.Files[0]
+		key = made.Key
 	}
-	point, inEnclave, err := service.PublicKey(path)
+	point, err := pointOf(key)
 	if err != nil {
 		return nil, nil, err
 	}
-	person := &service.Person{Identity: service.Identity{Name: a.Organization + "/" + a.Admin, Network: w.beside("network.yaml"), Directory: w.beside("ledgers")}}
-	if inEnclave {
-		person.Enclave = path
-		return person, point, nil
-	}
-	person.Key = path
-	share := filepath.Join(filepath.Dir(path), "share.pem")
-	if _, err := os.Stat(share); err == nil {
-		person.Share = share
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, nil, err
-	}
-	return person, point, nil
+	return &service.Person{Identity: service.Identity{Name: a.Organization + "/" + a.Admin, Key: key, Network: w.beside("network.yaml"), Directory: w.beside("ledgers")}}, point, nil
 }
 
 func (a *vaultAnswers) admins() []string {
@@ -328,15 +327,39 @@ func (a *vaultAnswers) readSignKey(text string) ([]byte, error) {
 	if slices.ContainsFunc(a.Others, func(o vault.Admin) bool { return string(o.Key) == string(point) }) {
 		return nil, errors.New("another administrator has that key")
 	}
+	own := a.There
 	if a.Key == keyFromFile {
-		if own, _, err := service.PublicKey(a.KeyFile); err != nil || string(own) == string(point) {
-			return nil, errors.Join(err, errors.New("that is your own key"))
+		own = service.Key{Enclave: &service.EnclaveKey{File: a.KeyFile}}
+	}
+	if a.Key == keyFromFile || a.Key == keyThere {
+		mine, err := pointOf(own)
+		if err != nil {
+			return nil, err
+		}
+		if string(mine) == string(point) {
+			return nil, errors.New("that is your own key")
 		}
 	}
 	return point, nil
 }
 
+// pointOf is the public half of the key that signs. It asks nobody for a finger.
+func pointOf(key service.Key) ([]byte, error) {
+	keys, err := key.Open("")
+	if err != nil {
+		return nil, err
+	}
+	return keys.Point()
+}
+
 func checkKeyFile(path string) error {
-	_, _, err := service.PublicKey(path)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if block, _ := pem.Decode(data); block != nil {
+		return fmt.Errorf("that is a plain file, which whoever copies it can use: move it with telltale vault keys --in keychain --from %s", filepath.Dir(path))
+	}
+	_, err = pointOf(service.Key{Enclave: &service.EnclaveKey{File: path}})
 	return err
 }

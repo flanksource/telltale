@@ -80,14 +80,14 @@ func (p *Pod) ensure() (*podKeys, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return keys, err
 	}
-	if _, err := (NewKeys{Directory: p.Keys}).Make(); err != nil {
+	if _, err := (NewKeys{In: InFiles, Directory: p.Keys}).Make(); err != nil {
 		return nil, err
 	}
 	return p.load()
 }
 
 func (s *Vault) checkPod() error {
-	if s.Key != "" || s.Attest != "" {
+	if !s.Key.IsZero() || s.Attest != "" {
 		return errors.New("key and attest are for a vault on a machine: one with the setting kubernetes makes its own keys")
 	}
 	if s.Pod.URL == "" || s.Pod.Keys == "" {

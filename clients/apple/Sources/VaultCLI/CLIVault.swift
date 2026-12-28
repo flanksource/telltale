@@ -29,11 +29,10 @@ public actor CLIVault: VaultClient {
 
     let telltale: URL
     let identity: URL
-    let helper: URL
     private var last: Task<Void, Never>?
 
-    public init(telltale: URL, identity: URL, helper: URL) {
-        (self.telltale, self.identity, self.helper) = (telltale, identity, helper)
+    public init(telltale: URL, identity: URL) {
+        (self.telltale, self.identity) = (telltale, identity)
         source = identity.path
     }
 
@@ -62,7 +61,7 @@ public actor CLIVault: VaultClient {
     }
 
     public func makeKeys(in directory: String) async throws -> String {
-        let made = try await run("keys", ["--enclave=" + helper.path], [(directory as NSString).expandingTildeInPath])
+        let made = try await run("keys", ["--in=enclave"], [(directory as NSString).expandingTildeInPath])
         return String(decoding: made, as: UTF8.self)
     }
 

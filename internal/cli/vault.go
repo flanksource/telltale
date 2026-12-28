@@ -52,16 +52,35 @@ func (v *vaultCommands) open(reason string) (*vault.Node, *service.Person, error
 
 func (v *vaultCommands) keys() *cobra.Command {
 	var o service.NewKeys
-	cmd := &cobra.Command{Use: "keys <directory>", Short: "Make keys to sign and to open shares with, and print their public halves", Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			o.Directory = args[0]
+	var in string
+	cmd := &cobra.Command{Use: "keys [directory]", Short: "Make your keys to sign and to open shares with, and print their public halves", Args: cobra.MaximumNArgs(1),
+		Long: `Makes your keys in this Mac's Secure Enclave or in the keychain of your computer, and never in files. In a terminal, it asks which. It prints the public halves, which others need, and the key setting for the file of --identity.
+
+The directory is keys, next to the file of --identity, unless you give another. A key in the Secure Enclave has a file there, which is of no use on another Mac. A key in the keychain has the directory's path as its name.
+
+With --from, it moves keys that an earlier version made as files. It leaves the files: delete them once the keychain has the keys.`,
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			if o.In, err = readPlace(in); err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("touch-id") && o.In != service.InEnclave {
+				return errors.New("--touch-id is for --in enclave: a key in the keychain has no Touch ID")
+			}
+			o.Directory = v.beside("keys")
+			if len(args) > 0 {
+				o.Directory = args[0]
+			}
+			if o.Directory, err = filepath.Abs(o.Directory); err != nil {
+				return err
+			}
 			made, err := o.Make()
 			if err != nil {
 				return err
 			}
 			return printYAML(cmd, made)
 		}}
-	cmd.Flags().StringVar(&o.Enclave, "enclave", "", "Path of telltale-enclave, to keep the keys in this Mac's Secure Enclave")
+	inFlag(cmd, &in)
+	cmd.Flags().StringVar(&o.From, "from", "", "Directory with sign.pem and share.pem, to move those keys into the keychain")
 	cmd.Flags().BoolVar(&o.TouchID, "touch-id", true, "Ask for a finger each time that a key in the Secure Enclave is used")
 	return asking(cmd, v.askKeys)
 }

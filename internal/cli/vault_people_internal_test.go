@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"os"
@@ -34,7 +35,7 @@ var _ = Describe("vault people and secrets with questions", func() {
 	}
 	signKey := func() []byte {
 		GinkgoHelper()
-		made, err := service.NewKeys{Directory: filepath.Join(GinkgoT().TempDir(), "keys")}.Make()
+		made, err := service.NewKeys{In: service.InKeychain, Directory: rand.Text()}.Make()
 		Expect(err).NotTo(HaveOccurred())
 		return made.SignKey
 	}
@@ -42,20 +43,54 @@ var _ = Describe("vault people and secrets with questions", func() {
 	BeforeEach(func() {
 		folder = GinkgoT().TempDir()
 		settings = filepath.Join(folder, "vault-identity.yaml")
-		// No key of these tests goes into this Mac's enclave.
-		GinkgoT().Setenv("PATH", "")
+		withKeychain()
 	})
 
-	It("makes keys next to the identity, and never over others", func() {
-		shown := vaultIn([]string{"keys"}, turn{"Folder for the keys [" + filepath.Join(folder, "keys") + "]", ""})
+	It("makes keys in the keychain, and never over others", func() {
+		shown := vaultIn([]string{"keys"}, turn{"Where are your keys kept?", "1"})
 		Expect(shown.err).NotTo(HaveOccurred(), shown.text)
-		Expect(shown.stdout).To(ContainSubstring("signKey:"))
-		Expect(shown.text).To(ContainSubstring("vault keys " + filepath.Join(folder, "keys")))
-		other := filepath.Join(folder, "other")
-		shown = vaultIn([]string{"keys"}, turn{"Folder for the keys", filepath.Join(folder, "keys")}, turn{"has sign.pem already", other})
-		Expect(shown.err).NotTo(HaveOccurred(), shown.text)
-		Expect(filepath.Join(other, "sign.pem")).To(BeARegularFile())
+		item := filepath.Join(folder, "keys")
+		Expect(shown.stdout).To(And(ContainSubstring("signKey:"), ContainSubstring("keychain:\n    item: "+item)))
+		Expect(shown.text).To(And(ContainSubstring("vault-identity.yaml --in keychain"), ContainSubstring("the Secure Enclave can't be used"), ContainSubstring("Any program that runs as you"), Not(ContainSubstring("Enter a number between 1 and 2"))))
+		Expect(vaultIn([]string{"keys"}, turn{"Where are your keys kept?", "1"}).err).To(MatchError(ContainSubstring("has keys for " + item + " already")))
+		Expect(item).NotTo(BeAnExistingFile())
 	})
+
+	It("offers the Secure Enclave first, with what ends its keys", func() {
+		helper := filepath.Join(folder, "helper")
+		public := base64.StdEncoding.EncodeToString(signKey())
+		Expect(os.WriteFile(helper, []byte("#!/bin/sh\nprintf '%s' '{\"key\":\"YmxvYg==\",\"publicKey\":\""+public+"\"}'\n"), 0o700)).To(Succeed())
+		GinkgoT().Setenv("TELLTALE_ENCLAVE", helper)
+		shown := vaultIn([]string{"keys"}, turn{"with Touch ID (recommended)", "1"})
+		Expect(shown.err).NotTo(HaveOccurred(), shown.text)
+		Expect(shown.text).To(And(ContainSubstring("Adding or removing a fingerprint"), ContainSubstring("vault-identity.yaml --in enclave")))
+		file := filepath.Join(folder, "keys", "enclave.json")
+		Expect(shown.stdout).To(ContainSubstring("enclave:\n    file: " + file))
+		Expect(file).To(BeARegularFile())
+	})
+
+	It("moves keys that an earlier version made as files, and keeps the files", func() {
+		plain, err := service.NewKeys{In: service.InFiles, Directory: filepath.Join(folder, "old")}.Make()
+		Expect(err).NotTo(HaveOccurred())
+		shown := vaultIn([]string{"keys", "--from", filepath.Join(folder, "old")})
+		Expect(shown.err).NotTo(HaveOccurred(), shown.text)
+		Expect(shown.stdout).To(ContainSubstring("signKey: " + base64.StdEncoding.EncodeToString(plain.SignKey)))
+		Expect(plain.Key.Insecure.File).To(BeARegularFile())
+	})
+
+	DescribeTable("makes no keys from options that cannot be", func(why string, options ...string) {
+		cmd := newVaultCommand()
+		cmd.SetArgs(append([]string{"--identity", settings, "keys"}, options...))
+		cmd.SetIn(strings.NewReader(""))
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		Expect(cmd.Execute()).To(MatchError(ContainSubstring(why)))
+	},
+		Entry("nowhere", "--in enclave or --in keychain"),
+		Entry("in files", "enclave or keychain", "--in", "insecure"),
+		Entry("in a program's path", "enclave or keychain", "--in", "/usr/local/bin/telltale-enclave"),
+		Entry("a finger for the keychain", "--touch-id is for --in enclave", "--in", "keychain", "--touch-id"),
+		Entry("files into the Secure Enclave", "only into the keychain", "--in", "enclave", "--from", "old"),
+	)
 
 	enrolled := func(shown terminal) vault.Member {
 		GinkgoHelper()
@@ -146,7 +181,7 @@ var _ = Describe("vault people and secrets with questions", func() {
 	It("asks for an invite only where the device can join", func() {
 		shown := vaultIn([]string{"join"})
 		Expect(shown.err).To(MatchError(ContainSubstring("--attest")))
-		shown = vaultIn([]string{"join", "--attest", "true"}, turn{"Domain of the vault", "http://127.0.0.1:1"}, turn{"The three words", "one two"}, turn{"an invite has 3 words", "zzz zzz zzz"}, turn{"is not a word of any invite", "harbor violin copper"})
+		shown = vaultIn([]string{"join", "--attest", "true"}, turn{"Domain of the vault", "http://127.0.0.1:1"}, turn{"The three words", "one two"}, turn{"an invite has 3 words", "zzz zzz zzz"}, turn{"is not a word of any invite", "harbor violin copper"}, turn{"Where are your keys kept?", "1"})
 		Expect(shown.err).To(MatchError(ContainSubstring("connection refused")))
 		Expect(shown.text).NotTo(ContainSubstring("without questions"))
 	})

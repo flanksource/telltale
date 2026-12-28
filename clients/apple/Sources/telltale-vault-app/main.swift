@@ -10,7 +10,6 @@ struct Options {
     var identity = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".config/telltale/vault-identity.yaml")
     /// Next to the app's own program, where `task vault-app` puts them.
     var telltale = Options.sibling("telltale")
-    var helper = Options.sibling("telltale-enclave")
 
     static func sibling(_ name: String) -> URL {
         URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent(name)
@@ -22,8 +21,8 @@ struct Options {
             // macOS adds these when a debugger or Finder starts it.
             if option.hasPrefix("-NS") || option.hasPrefix("-Apple") { _ = rest.popFirst(); continue }
             if option == "--demo" { isDemo = true; continue }
-            guard let paths: WritableKeyPath<Options, URL> = ["--identity": \.identity, "--telltale": \.telltale, "--enclave": \.helper][option] else {
-                throw Unavailable("There is no option \(option). Use --demo, --identity, --telltale or --enclave")
+            guard let paths: WritableKeyPath<Options, URL> = ["--identity": \.identity, "--telltale": \.telltale][option] else {
+                throw Unavailable("There is no option \(option). Use --demo, --identity or --telltale")
             }
             guard let path = rest.popFirst() else { throw Unavailable("\(option) needs a path") }
             self[keyPath: paths] = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
@@ -32,7 +31,7 @@ struct Options {
 
     var client: any VaultClient {
         if isDemo { return DemoVault() }
-        return CLIVault(telltale: telltale, identity: identity, helper: helper)
+        return CLIVault(telltale: telltale, identity: identity)
     }
 }
 

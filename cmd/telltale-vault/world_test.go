@@ -45,12 +45,14 @@ import (
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/attest"
 	"github.com/flanksource/telltale/pkg/vault/client"
+	"github.com/flanksource/telltale/pkg/vault/keychain"
 	"github.com/flanksource/telltale/pkg/vault/ledger"
 	"github.com/flanksource/telltale/pkg/vault/policy"
 	"github.com/flanksource/telltale/pkg/vault/provision"
 	"github.com/flanksource/telltale/pkg/vault/service"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/authority"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/awsfront"
+	"github.com/flanksource/telltale/pkg/vault/vaulttest/keychaintest"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/ministack"
 )
 
@@ -75,6 +77,7 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	case os.Getenv(runTelltale) != "":
+		keychain.Items = keychaintest.Folder(filepath.Join(os.Getenv("HOME"), "keychain"))
 		if err := cli.NewRoot("test").Execute(); err != nil {
 			os.Exit(1)
 		}
@@ -402,9 +405,9 @@ func (w *world) newPerson(ctx context.Context, name, who string, role vault.Role
 	w.write(name+".member", must(json.Marshal(signed)))
 }
 
-func (w *world) writeKey(name string, key crypto.Signer) string {
+func (w *world) writeKey(name string, key crypto.Signer) service.Key {
 	GinkgoHelper()
-	return w.write(name+".pem", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: must(x509.MarshalPKCS8PrivateKey(key))}))
+	return service.Key{Insecure: &service.InsecureKey{File: w.write(name+".pem", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: must(x509.MarshalPKCS8PrivateKey(key))}))}}
 }
 
 func (w *world) enrolPeople(ctx context.Context) {

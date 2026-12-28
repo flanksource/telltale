@@ -39,9 +39,9 @@ func (p *Place) Open(_ context.Context, purpose string) (keeper.Keeper, error) {
 
 // Make makes the key for a service on this Mac, and never writes over another. It
 // works once somebody has logged in since the Mac started.
-func (p *Place) Make(helper enclave.Helper) error {
+func (p *Place) Make() error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	return enclave.Save(p.File, func() (*enclave.Key, error) { return enclave.CreateExchange(helper, enclave.Service) })
+	return enclave.Save(p.File, func() (*enclave.Key, error) { return enclave.CreateExchange(enclave.Service) })
 }

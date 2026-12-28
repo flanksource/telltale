@@ -204,7 +204,7 @@ struct NavigationTests {
 @Suite("Running telltale")
 struct CommandTests {
     private func vault(_ program: URL) -> CLIVault {
-        CLIVault(telltale: program, identity: URL(fileURLWithPath: "/keys/my identity.yaml"), helper: URL(fileURLWithPath: "/app/telltale-enclave"))
+        CLIVault(telltale: program, identity: URL(fileURLWithPath: "/keys/my identity.yaml"))
     }
 
     private func stub() throws -> CLIVault {
@@ -226,7 +226,7 @@ struct CommandTests {
         #expect(try await arguments { _ = try await $0.approve(request) } == ["vault", "approve", "--identity=/keys/my identity.yaml", "--", "r1"])
         #expect(try await arguments { try await $0.refuse("r1", reason: hostile) } == ["vault", "refuse", "--identity=/keys/my identity.yaml", "--reason=" + hostile, "--", "r1"])
         #expect(try await arguments { try await $0.suspend("acme/alice-iphone", reason: "lost") } == ["vault", "suspend", "--identity=/keys/my identity.yaml", "--reason=lost", "--", "acme/alice-iphone"])
-        #expect(try await arguments { _ = try await $0.makeKeys(in: "/keys") } == ["vault", "keys", "--identity=/keys/my identity.yaml", "--enclave=/app/telltale-enclave", "--", "/keys"])
+        #expect(try await arguments { _ = try await $0.makeKeys(in: "/keys") } == ["vault", "keys", "--identity=/keys/my identity.yaml", "--in=enclave", "--", "/keys"])
     }
 
     @Test("a program that isn't there says which")

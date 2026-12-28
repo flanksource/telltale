@@ -204,15 +204,25 @@ Settings are in `~/.config/telltale/vault-identity.yaml`, or the file given with
 
 ```yaml
 name: acme/alice-mac
-enclave: /Users/alice/.config/telltale/keys/enclave.json
+key: {enclave: {file: /Users/alice/.config/telltale/keys/enclave.json}}
 member: /Users/alice/.config/telltale/member.json
 network: /Users/alice/.config/telltale/network.yaml
 directory: /Users/alice/.config/telltale/ledgers
 ```
 
-Use `key` and `share` with PEM files in place of `enclave` for a job or an administrator without a Mac.
+`key` says where your keys are. `telltale vault keys` prints it for you:
 
-1. **Make keys.** On a Mac, build the helper with `swift build --package-path clients/apple -c release`, then run `telltale vault keys <directory> --enclave <path of telltale-enclave>`. The keys can't leave the Secure Enclave, and each use needs Touch ID.
+| Setting | Where the keys are |
+| --- | --- |
+| `key: {enclave: {file: …}}` | This Mac's Secure Enclave. Nobody can copy them, and each use needs Touch ID |
+| `key: {keychain: {item: …}}` | The keychain of your Mac or Linux desktop. Any program that runs as you can read them |
+| `key: {insecure: {file: sign.pem}}` | A plain file, for a job or a test. Whoever can read it can use it anywhere |
+
+:::warning
+Adding or removing a fingerprint on a Mac ends its keys in the Secure Enclave for good. Have a second administrator before you rely on them.
+:::
+
+1. **Make keys** with `telltale vault keys`, which asks where to keep them, or with `--in enclave` or `--in keychain` in a script. The Secure Enclave needs the helper `telltale-enclave` next to `telltale`, in your `PATH`, or in the Telltale vault app in Applications. To build it, run `swift build --package-path clients/apple -c release`. A person's keys are never put in plain files. If an earlier version made yours as files, `telltale vault keys --in keychain --from <directory>` moves them.
 2. **Begin the ledger** with `telltale vault init genesis.yaml`. It prints what the other organizations add to their `network.yaml`. A ledger is `test` or `production` for good. In `network.yaml`, list the IDs of your devices' app under `apps`: a device with its keys in any other app isn't enrolled. Every organization needs the same list.
 3. **Start** the ledger, the witnesses, the observers and the vaults, each with its own settings file. A production network needs HTTPS addresses: give a service `certificate` and `certificateKey`, or put something in front of it that answers with HTTPS. The [Helm chart](/server/helm#vault) runs a ledger, an observer and a [vault in a pod](#run-a-vault-in-a-pod) on Kubernetes.
 4. **Enrol members** and apply the policy. Both print a draft with your signature on it. Each other administrator checks and signs it, and one of you records it. Don't sign your own draft again: `record` refuses a statement that somebody signed twice.

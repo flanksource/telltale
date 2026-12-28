@@ -170,7 +170,7 @@ These also stay:
 
 - `.telltale` and `.connections` folders in your projects, which you may share with others in Git.
 - `~/.config/flanksource/connections`, which other Flanksource tools use.
-- Keys that you made with `telltale vault keys`, in the folder that you named. **Without them, your shares of a vault's secrets are lost.**
+- Keys that you made with `telltale vault keys`: the `keys` folder next to your vault settings, or the items named `telltale vault` in your keychain. **Without them, your shares of a vault's secrets are lost.**
 - Java agents, until their applications restart.
 
 ## Next steps

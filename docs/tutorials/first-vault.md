@@ -61,17 +61,17 @@ Two people have to approve: one from Acme and one from the partner. Two cloud va
 telltale vault keys vault-tutorial/keys
 ```
 
-It keeps two private keys in files and prints their public halves. Yours differ:
+It asks where to keep your keys. Choose the keychain, which works on a Mac and on a Linux desktop. It then prints the public halves of two keys, and where they are. Yours differ:
 
 ```text
-files:
-- vault-tutorial/keys/sign.pem
-- vault-tutorial/keys/share.pem
+key:
+  keychain:
+    item: /home/alice/telltale/vault-tutorial/keys
 shareKey: BFjmpjpN...
 signKey: BNDfm0rf...
 ```
 
-One key signs what you say. The other opens your share. On a real device, neither can leave its Secure Enclave.
+One key signs what you say. The other opens your share. On a real device, neither can leave its Secure Enclave. Any program that runs as you can read them in the keychain, which is enough for this tutorial.
 
 ## Ask to join
 
@@ -92,8 +92,9 @@ Create `vault-tutorial/identity.yaml`, which tells `telltale` who you are:
 
 ```yaml
 name: acme/alice-iphone
-key: vault-tutorial/keys/sign.pem
-share: vault-tutorial/keys/share.pem
+key:
+  keychain:
+    item: <the item that telltale vault keys printed>
 member: vault-tutorial/enrolled.json
 network: vault-tutorial/network.yaml
 directory: vault-tutorial/ledgers
@@ -238,7 +239,17 @@ telltale vault refuse <request> --reason "not a deployment" --identity vault-tut
 
 ## Clean up
 
-Press Ctrl+C in the second terminal, if the network still runs. Then delete the `vault-tutorial` folder, with the keys and the ledgers in it. To start again, begin with a new, empty folder.
+Press Ctrl+C in the second terminal, if the network still runs. Then delete the `vault-tutorial` folder, with the ledgers in it, and your keys in the keychain:
+
+```sh
+# On a Mac
+security delete-generic-password -s "telltale vault" -a "$PWD/vault-tutorial/keys"
+
+# On Linux
+secret-tool clear service "telltale vault" username "$PWD/vault-tutorial/keys"
+```
+
+To start again, begin with a new, empty folder.
 
 ## Next steps
 

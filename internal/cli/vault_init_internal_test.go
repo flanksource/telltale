@@ -3,7 +3,10 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,9 +19,33 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/flanksource/telltale/pkg/vault"
+	"github.com/flanksource/telltale/pkg/vault/enclave"
+	"github.com/flanksource/telltale/pkg/vault/keychain"
 	"github.com/flanksource/telltale/pkg/vault/ledger"
 	"github.com/flanksource/telltale/pkg/vault/service"
+	"github.com/flanksource/telltale/pkg/vault/vaulttest/keychaintest"
 )
+
+// withKeychain has keys go into a keychain of the test, and none into this Mac's enclave.
+func withKeychain() {
+	GinkgoHelper()
+	before := keychain.Items
+	DeferCleanup(func() { keychain.Items = before })
+	keychain.Items = keychaintest.Folder(GinkgoT().TempDir())
+	GinkgoT().Setenv("TELLTALE_ENCLAVE", filepath.Join(GinkgoT().TempDir(), "gone"))
+}
+
+// enclaveFile is what a Mac keeps of its keys.
+func enclaveFile() string {
+	GinkgoHelper()
+	made, err := service.NewKeys{In: service.InKeychain, Directory: rand.Text()}.Make()
+	Expect(err).NotTo(HaveOccurred())
+	data, err := json.Marshal(enclave.Pair{Sign: enclave.Key{Public: made.SignKey}, Share: enclave.Key{Public: made.ShareKey}})
+	Expect(err).NotTo(HaveOccurred())
+	path := filepath.Join(GinkgoT().TempDir(), "enclave.json")
+	Expect(os.WriteFile(path, data, 0o600)).To(Succeed())
+	return path
+}
 
 var _ = Describe("beginning an organization with questions", func() {
 	var (
@@ -36,7 +63,7 @@ var _ = Describe("beginning an organization with questions", func() {
 	}
 	keysOf := func(name string) *service.Made {
 		GinkgoHelper()
-		made, err := service.NewKeys{Directory: filepath.Join(GinkgoT().TempDir(), name)}.Make()
+		made, err := service.NewKeys{In: service.InKeychain, Directory: name}.Make()
 		Expect(err).NotTo(HaveOccurred())
 		return made
 	}
@@ -48,17 +75,37 @@ var _ = Describe("beginning an organization with questions", func() {
 		return n
 	}
 
-	BeforeEach(func() { folder = filepath.Join(GinkgoT().TempDir(), "vault") })
+	// ownKey is the first administrator's in the ledger.
+	ownKey := func() []byte {
+		GinkgoHelper()
+		var signed vault.Signed
+		Expect(json.Unmarshal(network().Organizations[0].First.Content, &signed)).To(Succeed())
+		statement, err := signed.Statement()
+		Expect(err).NotTo(HaveOccurred())
+		var genesis vault.Genesis
+		Expect(statement.Read(vault.KindGenesis, &genesis)).To(Succeed())
+		return genesis.Admins[0].Key
+	}
 
-	It("makes the keys, the network and the settings of somebody alone", func() {
+	BeforeEach(func() {
+		folder = filepath.Join(GinkgoT().TempDir(), "vault")
+		withKeychain()
+	})
+
+	It("makes the keys, the network and the settings of somebody alone, and no plain file of a key", func() {
 		Expect(answer("acme", "1", "", "alice", "1", "n", "1")).To(Succeed(), shown.String())
 		Expect(network().Everybody()).To(Equal([]string{"acme"}))
 		person, err := service.Load[service.Person](filepath.Join(folder, "vault-identity.yaml"))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(*person).To(Equal(service.Person{Identity: service.Identity{
-			Name: "acme/alice", Key: filepath.Join(folder, "keys", "sign.pem"),
+			Name: "acme/alice", Key: service.Key{Keychain: &service.KeychainKey{Item: filepath.Join(folder, "keys")}},
 			Network: filepath.Join(folder, "network.yaml"), Directory: filepath.Join(folder, "ledgers"),
-		}, Share: filepath.Join(folder, "keys", "share.pem")}))
+		}}))
+		keys, err := person.Key.Open("")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(keys.Point()).To(Equal(ownKey()))
+		Expect(filepath.Join(folder, "keys")).NotTo(BeAnExistingFile())
+		Expect(shown.String()).To(And(ContainSubstring("the Secure Enclave can't be used"), ContainSubstring("gone, which can't be run"), Not(ContainSubstring("in files"))))
 		_, err = service.ReadSeed(filepath.Join(folder, "ledger.seed"))
 		Expect(err).NotTo(HaveOccurred())
 	})
@@ -78,12 +125,33 @@ var _ = Describe("beginning an organization with questions", func() {
 	})
 
 	It("uses a key that is there", func() {
-		made := keysOf("alice")
-		Expect(answer("acme", "1", "", "alice", "2", made.Files[0], "n", "1")).To(Succeed(), shown.String())
+		file := enclaveFile()
+		Expect(answer("acme", "1", "", "alice", "2", file, "n", "1")).To(Succeed(), shown.String())
 		person, err := service.Load[service.Person](filepath.Join(folder, "vault-identity.yaml"))
 		Expect(err).NotTo(HaveOccurred())
-		Expect(person.Key).To(Equal(made.Files[0]))
+		Expect(person.Key).To(Equal(service.Key{Enclave: &service.EnclaveKey{File: file}}))
 		Expect(filepath.Join(folder, "keys")).NotTo(BeADirectory())
+	})
+
+	It("uses the key that telltale vault keys made before", func() {
+		made := keysOf(filepath.Join(folder, "keys"))
+		Expect(answer("acme", "1", "", "alice", "1", "y", "bob", base64.StdEncoding.EncodeToString(made.SignKey), base64.StdEncoding.EncodeToString(keysOf("bob").SignKey), "n", "1", "1")).To(Succeed(), shown.String())
+		Expect(ownKey()).To(Equal(made.SignKey))
+		Expect(shown.String()).To(And(ContainSubstring("Use the key that I made"), ContainSubstring("that is your own key")))
+	})
+
+	It("refuses a plain file of a key, and says how to move it", func() {
+		plain, err := service.NewKeys{In: service.InFiles, Directory: GinkgoT().TempDir()}.Make()
+		Expect(err).NotTo(HaveOccurred())
+		file := plain.Key.Insecure.File
+		Expect(answer("acme", "1", "", "alice", "2", file, enclaveFile(), "n", "1")).To(Succeed(), shown.String())
+		Expect(shown.String()).To(ContainSubstring("telltale vault keys --in keychain --from " + filepath.Dir(file)))
+	})
+
+	It("says what is missing where no place for a key works", func() {
+		keychain.Items = keychaintest.Broken{Err: errors.New("no D-Bus")}
+		Expect(answer("acme", "1", "", "alice")).To(MatchError(And(ContainSubstring("the Secure Enclave can't be used"), ContainSubstring("no D-Bus"))))
+		Expect(folder).NotTo(BeADirectory())
 	})
 
 	It("lets somebody change an answer at the end", func() {

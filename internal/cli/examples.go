@@ -852,11 +852,17 @@ var examples = map[string]string{
   telltale vault join
 `,
 	"vault keys": `
-  # In files
-  telltale vault keys ~/.config/telltale/keys
+  # Asks where to keep them
+  telltale vault keys
 
   # In this Mac's Secure Enclave, with a finger for each use
-  telltale vault keys ~/.config/telltale/keys --enclave /usr/local/bin/telltale-enclave
+  telltale vault keys --in enclave
+
+  # In the keychain of a computer without one
+  telltale vault keys --in keychain
+
+  # Move keys that an earlier version made as files
+  telltale vault keys --in keychain --from ~/.config/telltale/keys
 `,
 	"vault log": `
   telltale vault log
