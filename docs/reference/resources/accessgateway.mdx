@@ -1,12 +1,12 @@
 ---
-description: Every field of the AccessGateway resource, which runs an access gateway on Kubernetes.
+description: Every field of the AccessGateway resource, which runs an access gateway on Kubernetes or publishes it at Cloudflare.
 ---
 
 # AccessGateway
 
-An `AccessGateway` describes one access gateway on Kubernetes, which opens the roles with the access `remote-proxy` of one [AccessBroker](/reference/resources/accessbroker). `telltale access operator` makes what the gateway needs from it: a Deployment, a service account, its rights and a Service, and also a Gateway and an HTTPRoute if you want them. The gateway takes its credentials from the `Connection` resources of its own namespace.
+An `AccessGateway` describes one access gateway, on Kubernetes or at Cloudflare, which opens the roles with the access `remote-proxy` of one [AccessBroker](/reference/resources/accessbroker). `telltale access operator` makes what the gateway needs from it: a Deployment, a service account, its rights and a Service, and also a Gateway and an HTTPRoute if you want them. With `cloudflare` in place of `kubernetes`, it makes a Deployment that publishes a Worker. The gateway takes its credentials from the `Connection` resources of its own namespace.
 
-To set one up, see [Run the access gateway on Kubernetes](/access-proxy/gateway-kubernetes).
+To set one up, see [Run the access gateway on Kubernetes](/access-proxy/gateway-kubernetes) or [Publish the access gateway at Cloudflare](/access-proxy/gateway-publish).
 
 ## Example
 
@@ -30,7 +30,7 @@ spec:
 
 ## Fields
 
-Each heading is a field of `spec`, except for `status`. The operator writes the conditions there, and the gateway writes `serving`.
+Each heading is a field of `spec`, except for `status`. The operator writes the conditions there, and the gateway writes `serving` and `cloudflare`.
 
 <div data-generated="hack/docs-catalog" />
 
@@ -62,6 +62,21 @@ Each heading is a field of `spec`, except for `status`. The operator writes the 
 | `connections[].names` | \[\]string | Names of which the resource has to have one (exact or glob) |
 | `connections[].refs` | \[\]string | Connections of plugins such as connection://acme/billing; nothing else can be said beside them |
 | `connections[].types` | \[\]string | Types of connection such as anthropic or http; it has to have one of them |
+
+### cloudflare
+
+`object`. Publishes the gateway as a Worker at Cloudflare where the credentials are then stored too.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `cloudflare.accountId` | string | **Required.** The ID of the Cloudflare account |
+| `cloudflare.connectionRef` | object | **Required.** The Connection of this namespace with the API token that publishes the gateway |
+| `cloudflare.connectionRef.name` | string | **Required.** The name of the Connection |
+| `cloudflare.secretStore` | string | **Required.** The name of the Secrets Store of the account that gets the credentials |
+| `cloudflare.zone` | string | **Required.** The zone of the account that the address is in such as example.com |
+| `cloudflare.serviceAccount` | object | Who the pod that publishes is for the cluster and for clouds |
+| `cloudflare.serviceAccount.annotations` | map\[string\]string | Such as those that make it an account of a cloud |
+| `cloudflare.worker` | string | The name of the Worker; made from the namespace and name of the gateway by default |
 
 ### kubernetes
 
@@ -111,6 +126,22 @@ Each heading is a field of `spec`, except for `status`. The operator writes the 
 
 | Field | Type | Description |
 | --- | --- | --- |
+| `status.cloudflare` | object | What the gateway has at Cloudflare, as its publisher says. Whatever is not here is not of this gateway |
+| `status.cloudflare.account` | string | The ID of the account |
+| `status.cloudflare.address` | string | The address of the gateway |
+| `status.cloudflare.answered` | boolean | Whether the version has answered |
+| `status.cloudflare.before` | string | The version to go back to if this one does not answer |
+| `status.cloudflare.beforeRelease` | string | The digest of that version |
+| `status.cloudflare.credentials` | \[\]object | The credentials that are stored there, without their values |
+| `status.cloudflare.credentials[].header` | string | **Required.** The header that it is sent in |
+| `status.cloudflare.credentials[].name` | string | **Required.** The name of the Connection |
+| `status.cloudflare.credentials[].origin` | string | **Required.** The only place that it goes to |
+| `status.cloudflare.credentials[].secret` | string | **Required.** The name of its secret in the Secrets Store |
+| `status.cloudflare.problem` | string | Why the gateway is not as the resources say |
+| `status.cloudflare.release` | string | The digest of what that version is made of |
+| `status.cloudflare.store` | string | The ID of the Secrets Store |
+| `status.cloudflare.version` | string | The version of the Worker that gets the requests |
+| `status.cloudflare.worker` | string | The name of the Worker |
 | `status.conditions` | \[\]object | One condition, of type Ready |
 | `status.conditions[].lastTransitionTime` | string | **Required.** When status last changed |
 | `status.conditions[].message` | string | **Required.** Why, in full |
@@ -129,3 +160,4 @@ Each heading is a field of `spec`, except for `status`. The operator writes the 
 | `status.serving.roles[].policy` | string | **Required.** The AccessPolicy that has it |
 | `status.serving.roles[].ready` | boolean | **Required.** Whether the gateway serves it |
 | `status.serving.roles[].reason` | string | Otherwise why not |
+| `status.withdrawn` | string | Since when a gateway at Cloudflare has to be down, as the operator says |

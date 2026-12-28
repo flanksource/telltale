@@ -14,7 +14,7 @@ Give the gateway a namespace of its own. Its pods can read every Secret there, a
 
 You need:
 
-- Kubernetes 1.30 or later, with a broker that the [operator](/access-proxy/broker-kubernetes#use-the-operator) runs. A broker on Cloudflare needs the [gateway on Cloudflare](/access-proxy/gateway).
+- Kubernetes 1.30 or later, with a broker that the [operator](/access-proxy/broker-kubernetes#use-the-operator) runs. A broker on Cloudflare needs a gateway on Cloudflare that you [deploy by hand](/access-proxy/gateway).
 - An `https` address for the gateway, with a certificate that your people's tools trust.
 - The resource type `Connection`, which comes with Mission Control. Without Mission Control, the [Helm chart](/server/helm#access-gateway) makes it with `connections.installCRD=true`.
 
@@ -143,6 +143,7 @@ Save this as `gateway.yaml`, and change it to yours. `address`, `brokerRef` and 
 | `connections` | Which Connections of its namespace it may use |
 | `vault` | How it reaches a [vault](#take-a-credential-from-the-vault) |
 | `kubernetes` | `replicas`, 2 by default, `serviceAccount.annotations`, and a `route` for the [Gateway API](https://gateway-api.sigs.k8s.io) |
+| `cloudflare` | In place of `kubernetes`, to have the operator [publish it at Cloudflare](/access-proxy/gateway-publish) |
 
 The entries of `policies` and `connections` are alternatives: one that matches is enough. Within an entry, everything has to match. An entry can have `matchLabels`, `matchExpressions`, `names` and, for connections, `types`. To pick everything, write `all: true`. An entry of `connections` can also name connections of a plugin in `refs`. Roles know such a connection by the last part of its reference.
 
