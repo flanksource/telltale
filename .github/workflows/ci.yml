@@ -37,7 +37,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: flanksource/deps@b45c38e1ad2218046b2a9697b89426f007049133 # v1.0.61
+      - uses: flanksource/deps@eee768ba71c0c670b9d945b806f23f24c1e43d55 # v1.0.74
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -132,9 +132,11 @@ jobs:
         with:
           name: build
       - run: chmod +x .bin/telltale
-      - uses: flanksource/gavel@dd7d0e2db3bb72da84407c4a2b39856c0f73e4c7 # v0.0.206
+      - uses: flanksource/gavel@9724bbac49b828bcbf0da890df39ce8e803b9bb4 # pin nested upload-artifact
         with:
           version: v0.0.68
+          checks: "false"
+          comment: "true"
           args: ${{ matrix.args }} --timeout 15m --test-timeout 10m
           timeout-minutes: 18
           comment-header: gavel-${{ matrix.shard }}
@@ -179,9 +181,10 @@ jobs:
           name: build
       - run: chmod +x .bin/telltale
       - name: Install gavel
-        uses: flanksource/gavel@8dc4ca1683f51291054191af96d87aae4bdf565f # v0.0.121
+        uses: flanksource/gavel@9724bbac49b828bcbf0da890df39ce8e803b9bb4 # pin nested upload-artifact
         with:
           version: v0.0.268 # the first whose kube-apiserver brings its own etcd
+          checks: "false"
           args: version
           comment: "false"
           artifact-name: telltale-gavel-e2e
@@ -239,7 +242,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: flanksource/deps@b45c38e1ad2218046b2a9697b89426f007049133 # v1.0.61
+      - uses: flanksource/deps@eee768ba71c0c670b9d945b806f23f24c1e43d55 # v1.0.74
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -251,9 +254,10 @@ jobs:
           name: build
       # make lint runs gavel lint; the action leaves gavel on the PATH.
       - name: Install gavel
-        uses: flanksource/gavel@dd7d0e2db3bb72da84407c4a2b39856c0f73e4c7 # v0.0.206
+        uses: flanksource/gavel@9724bbac49b828bcbf0da890df39ce8e803b9bb4 # pin nested upload-artifact
         with:
           version: v0.0.68
+          checks: "false"
           args: version
           comment: "false"
           artifact-name: telltale-gavel-version
@@ -279,7 +283,7 @@ jobs:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: docs/package-lock.json
-      - uses: flanksource/deps@b45c38e1ad2218046b2a9697b89426f007049133 # v1.0.61
+      - uses: flanksource/deps@eee768ba71c0c670b9d945b806f23f24c1e43d55 # v1.0.74
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |

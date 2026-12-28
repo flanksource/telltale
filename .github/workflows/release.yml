@@ -44,7 +44,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: flanksource/deps@b45c38e1ad2218046b2a9697b89426f007049133 # v1.0.61
+      - uses: flanksource/deps@eee768ba71c0c670b9d945b806f23f24c1e43d55 # v1.0.74
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -148,7 +148,7 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - uses: flanksource/deps@b45c38e1ad2218046b2a9697b89426f007049133 # v1.0.61
+      - uses: flanksource/deps@eee768ba71c0c670b9d945b806f23f24c1e43d55 # v1.0.74
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -228,7 +228,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: flanksource/deps@c3a6606036941e0491bd035532ff3cb7cd94c5b2 # v1.0.54
+      - uses: flanksource/deps@eee768ba71c0c670b9d945b806f23f24c1e43d55 # v1.0.74
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
