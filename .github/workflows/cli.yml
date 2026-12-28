@@ -36,6 +36,24 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ${{ inputs.assets }}
+      # Only a Mac can build it, so it comes from the newest release of the vault apps.
+      - name: Get the helper for the Secure Enclave
+        if: matrix.os == 'darwin'
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --limit 1000 --json tagName,isDraft,publishedAt \
+            --jq '[.[] | select((.tagName | startswith("apple-v")) and (.isDraft | not))] | sort_by(.publishedAt) | last | .tagName // ""')
+          file=telltale-enclave_darwin.tar.gz
+          if [ -z "$tag" ] || ! gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx "$file"; then
+            echo "::warning::The Mac archives have no telltale-enclave: run the workflow Apple apps to publish one"
+            exit 0
+          fi
+          mkdir helper
+          gh release download "$tag" --pattern "$file*" --dir helper
+          (cd helper && sha256sum -c "$file.sha256" && tar -xzf "$file")
+          echo "ENCLAVE=$PWD/helper/telltale-enclave" >> "$GITHUB_ENV"
       - run: bash hack/cli-archives.sh
         env:
           VERSION: ${{ inputs.version }}
@@ -93,6 +111,7 @@ jobs:
         run: |
           ./telltale --version | tee version.txt
           grep -F "$VERSION" version.txt
+          if [ -x telltale-enclave ]; then ./telltale-enclave --version; fi
           ./telltale explain http > /dev/null
           ./telltale serve --port 18080 --data-dir "$RUNNER_TEMP/telltale" > serve.log 2>&1 &
           curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://localhost:18080/health

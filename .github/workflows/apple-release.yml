@@ -130,6 +130,11 @@ jobs:
             echo "NOTARY_KEY_ID=$NOTARY_KEY_ID"
             echo "NOTARY_ISSUER_ID=$NOTARY_ISSUER_ID"
           } >> "$GITHUB_ENV"
+          if security find-identity -v "$RUNNER_TEMP/signing.keychain-db" | grep -qF "Developer ID Installer"; then
+            echo "MACOS_INSTALLER_IDENTITY=Developer ID Installer" >> "$GITHUB_ENV"
+          else
+            echo "::warning::There is no telltale_macos.pkg: MACOS_CERTIFICATES has no Developer ID Installer certificate"
+          fi
       - name: Build
         env:
           ARCHS: arm64 x86_64
@@ -138,6 +143,15 @@ jobs:
           mkdir dist
           clients/apple/release/mac-app.sh "$VERSION" "$BUILD_NUMBER" "$RUNNER_TEMP/mac"
           clients/apple/release/mac-zip.sh "$RUNNER_TEMP/mac/Telltale vault.app" dist/telltale-vault-macos.zip
+      - name: Pack the helper and the installer
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          gh release download "$tag" --pattern 'telltale_darwin_*.tar.gz' --pattern checksums.txt --dir "$RUNNER_TEMP/telltale"
+          (cd "$RUNNER_TEMP/telltale" && grep -F telltale_darwin_ checksums.txt | shasum -a 256 -c -)
+          clients/apple/release/mac-tools.sh "$RUNNER_TEMP/mac/Telltale vault.app" "$RUNNER_TEMP/telltale" "$tag" dist
       - run: clients/apple/release/try-mac.sh dist/telltale-vault-macos.zip "$VERSION" "$RUNNER_TEMP/try"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -224,6 +238,7 @@ jobs:
         run: |
           mac="**Mac:** unpack \`telltale-vault-macos.zip\` and move the app to Applications. It brings its own \`telltale\`."
           [ "$MAC" = true ] || mac="$mac It is **not signed** by Flanksource, so macOS blocks it at first."
+          [ ! -f dist/telltale_macos.pkg ] || mac="$mac \`telltale_macos.pkg\` installs only the commands \`telltale\` and \`telltale-enclave\`."
           iphone="**iPhone:** this version is in TestFlight, not in the files below."
           [ "$IPHONE" = success ] || iphone="**iPhone:** not published, because it could not be signed. It was only tested in a simulator."
           printf '%s\n\n%s\n' "$mac" "$iphone" | tee notes.md >> "$GITHUB_STEP_SUMMARY"

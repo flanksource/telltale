@@ -1,7 +1,10 @@
 package release_test
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -34,4 +37,42 @@ var _ = It("refuses another kind of release", func() {
 	output, err := next("release")
 	Expect(err).To(HaveOccurred())
 	Expect(output).To(ContainSubstring("pre-release"))
+})
+
+var _ = Describe("the Homebrew formula", func() {
+	const version = "v1.2.3"
+	platforms := []string{"darwin_arm64", "darwin_amd64", "linux_arm64", "linux_amd64"}
+	sums := func(of ...string) string {
+		GinkgoHelper()
+		var text strings.Builder
+		for i, platform := range of {
+			text.WriteString(strings.Repeat(strconv.Itoa(i+1), 64) + "  telltale_" + platform + ".tar.gz\n")
+		}
+		path := filepath.Join(GinkgoT().TempDir(), "checksums.txt")
+		Expect(os.WriteFile(path, []byte(text.String()), 0o600)).To(Succeed())
+		return path
+	}
+	formula := func(version, checksums string) (string, error) {
+		output, err := exec.Command("bash", "../../../hack/homebrew-formula.sh", version, checksums).CombinedOutput()
+		return string(output), err
+	}
+
+	It("has each archive of the release with its own checksum", func() {
+		text, err := formula(version, sums(platforms...))
+		Expect(err).NotTo(HaveOccurred(), text)
+		for i, platform := range platforms {
+			Expect(text).To(MatchRegexp(`url "https://github.com/flanksource/telltale/releases/download/v1\.2\.3/telltale_` + platform + `\.tar\.gz"\n\s+sha256 "` + strings.Repeat(strconv.Itoa(i+1), 64) + `"`))
+		}
+		Expect(text).To(ContainSubstring(`version "1.2.3"`))
+	})
+
+	DescribeTable("is not made of something else", func(version, want string, of []string) {
+		text, err := formula(version, sums(of...))
+		Expect(err).To(HaveOccurred())
+		Expect(text).To(And(ContainSubstring(want), Not(ContainSubstring("class Telltale"))))
+	},
+		Entry("a pre-release", "v1.2.3-rc.1", "not the version of a release", platforms),
+		Entry("a release that lacks an archive", version, "no single checksum of telltale_linux_amd64", platforms[:3]),
+		Entry("a release with two of the same", version, "no single checksum of telltale_darwin_arm64", append([]string{"darwin_arm64"}, platforms...)),
+	)
 })
