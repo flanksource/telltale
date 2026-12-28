@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 	"sigs.k8s.io/yaml"
 
 	cloudgcp "github.com/flanksource/commons-db/cloud/gcp"
@@ -31,10 +30,9 @@ type accessSetup struct {
 	github     accesssetup.GitHub
 	google     accesssetup.Google
 	cloudflare accesssetup.Cloudflare
-	// ask has a person type a secret, which is not shown.
-	ask  func(cmd *cobra.Command, prompt string) (string, error)
-	kms  func(ctx context.Context) (*cloudgcp.KMSClient, error)
-	poll time.Duration
+	login      accesssetup.CloudflareLogin
+	kms        func(ctx context.Context) (*cloudgcp.KMSClient, error)
+	poll       time.Duration
 }
 
 func defaultAccessSetup(browse func(string) error) accessSetup {
@@ -42,7 +40,7 @@ func defaultAccessSetup(browse func(string) error) accessSetup {
 		github:     accesssetup.GitHub{Web: "https://github.com", API: "https://api.github.com", Transport: silentTransport(), Browse: browse, Poll: 5 * time.Second},
 		google:     accesssetup.Google{Console: "https://console.cloud.google.com", Poll: 500 * time.Millisecond, Patience: 20 * time.Second},
 		cloudflare: accesssetup.Cloudflare{Poll: 5 * time.Second},
-		ask:        askSecret,
+		login:      accesssetup.CloudflareLogin{Web: "https://dash.cloudflare.com", Listen: "localhost:8878", Transport: silentTransport(), Browse: browse},
 		poll:       2 * time.Second,
 		kms: func(ctx context.Context) (*cloudgcp.KMSClient, error) {
 			tokens, err := cloudgcp.DefaultTokenSource(ctx, cloudgcp.ScopeKMS)
@@ -319,53 +317,79 @@ func (a accessSetup) signingKey() *cobra.Command {
 	return cmd
 }
 
+// cloudflareClient is Flanksource's, which only members of its account can sign in
+// through. It is public, and has no secret.
+const cloudflareClient = "ad5fac0336fcf22088ace7dfa8b2bf49"
+
 func (a accessSetup) cloudflareToken() *cobra.Command {
 	var token accesssetup.Token
+	var permissions []string
+	var client string
 	var days int
 	var apply bool
 	cmd := &cobra.Command{
 		Use: "create", Short: "Make a Cloudflare token, and put it into Secrets Store without showing it", Args: cobra.NoArgs,
 		Long: `Makes an API token that belongs to the account, tries it, and puts it into Cloudflare's Secrets Store, where the access gateway reads it. Nobody sees the token. If it cannot be stored, it is deleted again. A secret of that name gets the new token as its value, and the old token goes on working until you revoke it.
 
-It needs a setup token, which may do this. A Super Administrator makes one in Cloudflare under Manage Account > Account API Tokens, with the permissions "Account API Tokens Write" and "Secrets Store Write" and an end on the same day. The command asks for it, or takes it from CLOUDFLARE_API_TOKEN, and does not keep it. Delete it afterwards. Without --apply, the command only shows what it would do.`,
+You sign in to Cloudflare in your browser, as a Super Administrator or with the role API Token Provisioning. The login asks for the permissions of the new token and those to make and store it, since Cloudflare gives a token no more than its maker has. It ends with the command, and is not kept. Without a browser, set CLOUDFLARE_API_TOKEN to a token with "Account API Tokens Write", "Secrets Store Write" and the permissions of the new token.
+
+The login goes through an OAuth client of your account, which has to have each scope that is asked for. Without --apply, the command only shows what it would do.`,
 		Example: `  telltale access cloudflare-token create --account 0123456789abcdef0123456789abcdef --zone fedcba9876543210fedcba9876543210 \
     --permission "DNS Write" --name access-gateway-dns \
-    --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-dns --apply`,
+    --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-dns --apply
+
+  # For a role that deploys Workers with routes in one zone
+  telltale access cloudflare-token create --account 0123456789abcdef0123456789abcdef --zone fedcba9876543210fedcba9876543210 \
+    --permission "Workers Scripts Write" --permission "Workers Routes Write" --name access-gateway-workers \
+    --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-workers --apply`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if days < 1 {
 				return fmt.Errorf("--days is %d, and must be 1 or more", days)
+			}
+			token.Permissions = nil
+			for _, text := range permissions {
+				permission, err := accesssetup.ParsePermission(text)
+				if err != nil {
+					return err
+				}
+				token.Permissions = append(token.Permissions, permission)
 			}
 			say := tell(cmd)
 			token.Expires = time.Now().AddDate(0, 0, days).UTC().Truncate(time.Second)
 			// With its date, the old and the new one can be told apart.
 			token.Name += " " + token.Expires.Format(time.DateOnly)
-			for i, step := range token.Plan() {
+			setup, steps := strings.TrimSpace(os.Getenv("CLOUDFLARE_API_TOKEN")), token.Plan()
+			if setup == "" {
+				steps = append([]string{"Sign in to Cloudflare in your browser, for " + strings.Join(token.Scopes(), ", ")}, steps...)
+			}
+			for i, step := range steps {
 				say("%d. %s", i+1, step)
 			}
 			if !apply {
 				say("Nothing was changed. Add --apply to do this.")
 				return nil
 			}
-			setup := os.Getenv("CLOUDFLARE_API_TOKEN")
 			if setup == "" {
-				var err error
-				if setup, err = a.ask(cmd, "Setup token: "); err != nil {
+				login := a.login
+				login.Tell = say
+				got, end, err := login.SignIn(cmd.Context(), client, token.Scopes())
+				if err != nil {
 					return err
 				}
-			}
-			if setup = strings.TrimSpace(setup); setup == "" {
-				return errors.New("there is no setup token")
+				defer end()
+				setup = got
 			}
 			if err := a.cloudflare.Create(cmd.Context(), setup, token); err != nil {
 				return err
 			}
-			say("The token %q is stored as %s. Delete the setup token now.", token.Name, token.Secret)
+			say("The token %q is stored as %s.", token.Name, token.Secret)
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&token.Account, "account", "", "ID of the Cloudflare account")
-	cmd.Flags().StringVar(&token.Zone, "zone", "", "ID of the only zone that the token is for (default the whole account)")
-	cmd.Flags().StringArrayVar(&token.Permissions, "permission", nil, "Permission of the token by its name in Cloudflare, such as \"DNS Write\"")
+	cmd.Flags().StringVar(&token.Zone, "zone", "", "ID of the only zone that permissions such as \"DNS Write\" are for, which need one")
+	cmd.Flags().StringArrayVar(&permissions, "permission", nil, "Permission of the token by its name in Cloudflare, such as \"DNS Write\", or <name>=<scope> if the scope of the login has another name")
+	cmd.Flags().StringVar(&client, "client-id", cloudflareClient, "OAuth client of your Cloudflare account that you sign in through, whose redirect URL is http://localhost:8878/callback")
 	cmd.Flags().StringVar(&token.Name, "name", "", "Name of the token in Cloudflare, which gets its last day added")
 	cmd.Flags().StringVar(&token.Store, "store", "", "ID of the Secrets Store")
 	cmd.Flags().StringVar(&token.Secret, "secret", "", "Name of the secret in the store")
@@ -375,14 +399,4 @@ It needs a setup token, which may do this. A Super Administrator makes one in Cl
 		_ = cmd.MarkFlagRequired(name)
 	}
 	return cmd
-}
-
-func askSecret(cmd *cobra.Command, prompt string) (string, error) {
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return "", errors.New("nobody is here to type the setup token; set CLOUDFLARE_API_TOKEN")
-	}
-	cmd.PrintErr(prompt)
-	defer cmd.PrintErrln()
-	secret, err := term.ReadPassword(int(os.Stdin.Fd()))
-	return string(secret), err
 }
