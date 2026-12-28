@@ -25,8 +25,8 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/attest"
 	"github.com/flanksource/telltale/pkg/vault/client"
 	"github.com/flanksource/telltale/pkg/vault/envelope"
-	"github.com/flanksource/telltale/pkg/vault/operation/sign"
 	"github.com/flanksource/telltale/pkg/vault/holder"
+	"github.com/flanksource/telltale/pkg/vault/operation/sign"
 	"github.com/flanksource/telltale/pkg/vault/policy"
 )
 
@@ -197,6 +197,25 @@ func attackSpecs(ctx context.Context, world func() *world) {
 			var signed sign.Signature
 			Expect(json.Unmarshal([]byte(w.allow(ctx, "acme/deploy-job", asked, "acme/alice-iphone", "partner/carol-iphone")), &signed)).To(Succeed())
 			Expect(signed.Signature).NotTo(BeEmpty())
+		})
+
+		It("has a list of digests signed with one approval of each group", func() {
+			w := world()
+			names, list := []string{"app (arm64)", "app (x86_64)", "telltale (arm64)", "telltale (x86_64)", "enclave (arm64)", "enclave (x86_64)"}, ""
+			for i, name := range names {
+				list += fmt.Sprintf("%s  %s\n", strings.Repeat(fmt.Sprintf("%02x", i+1), 32), name)
+			}
+			wish := client.Wish{Secret: "release-key", Operation: "sign-files", Input: map[string]any{"digests": list}, Reason: "release v1.4.0"}
+			asked := w.ask(ctx, "acme/deploy-job", wish)
+			var signed sign.Signatures
+			Expect(json.Unmarshal([]byte(w.allow(ctx, "acme/deploy-job", asked, "acme/alice-iphone", "partner/carol-iphone")), &signed)).To(Succeed())
+			Expect(signed.Signatures).To(HaveLen(len(names)))
+			for i, name := range names {
+				Expect(signed.Signatures[i]).To(And(HaveField("Name", name), HaveField("Signature", Not(BeEmpty()))))
+			}
+
+			wish.Input = map[string]any{"digests": list + "abcd  one more"}
+			Expect(w.approve(ctx, "acme/alice-iphone", w.ask(ctx, "acme/deploy-job", wish).ID)).To(MatchError(ContainSubstring("digests: line 7")))
 		})
 
 		It("cannot be changed, and its approval cannot be used for another", func() {

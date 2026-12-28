@@ -77,11 +77,32 @@ Each entry of `spec.operations` has a `name` and a `kind`.
 | Kind | The secret is | Settings | Input of a request |
 | --- | --- | --- | --- |
 | `sign` | An RSA or elliptic curve private key in PEM, as PKCS #1 or #8 | None | `sha256`: the digest in hexadecimal |
+| `sign-batch` | The same | None | `digests`: up to 256 lines, as `shasum -a 256` prints them |
 | `issue` | The private key of a GitHub App in PEM | `github` | `repository`: its name, without the owner |
 | `call` | Any text that goes in a header | `http` | `method`, `path`, and optionally `body` |
 | `reshare` | Any | None, and no `policy` | None. Only an administrator can ask |
 
-A policy can't have both `sign` and `issue`. A signature could be the one that a token is made with.
+A policy can't have `issue` beside `sign` or `sign-batch`. A signature could be the one that a token is made with.
+
+#### Sign several digests with one approval
+
+Each `sign` is a request of its own, which people approve one by one. With `sign-batch`, they approve a whole list, such as every file of a release:
+
+```sh
+shasum -a 256 telltale-darwin-arm64 telltale-darwin-amd64 > digests.txt
+telltale vault request release-key sign-files --input-file digests=digests.txt --reason "release v1.4.0"
+```
+
+The result has a signature for each name, in the same order, and the public key:
+
+```json
+{"signatures": [{"name": "telltale-darwin-arm64", "sha256": "…", "signature": "…"}, …], "publicKey": "…"}
+```
+
+- **All or nothing.** If a line isn't a digest in small letters, two spaces and a name, or if two names are the same, every holder and the vault refuse the request before anybody can approve it.
+- **The names are only what the requester says.** Nothing proves that a digest is of the file with that name. Compare the digests with your own build before you approve.
+- **A rule reads the list as one text**, `context.digests`. It can't look at one line at a time, so limit who may ask rather than what is in the list.
+- **Update every member first.** Older versions of `telltale`, `telltale-vault` and the apps don't know this kind, and ignore a policy that has it.
 
 | Field | Meaning |
 | --- | --- |
@@ -296,6 +317,7 @@ In a terminal, `keys`, `init`, `aws init` and `azure init` ask for what you leav
 | Flag of `request` | Meaning |
 | --- | --- |
 | `--input name=value` | What the operation needs. Repeat it for more |
+| `--input-file name=path` | The same, from a file. Use it for text with several lines or commas |
 | `--reason` | Why, for those who have to agree |
 | `--executor` | The vault that should do it, as `organization/name` |
 | `--wait` | How long to wait for the result, such as `10m`. By default, until the request is over |

@@ -98,6 +98,7 @@ A holder can refuse, and everyone who takes part sees the reason. That doesn't s
 | Operation | The requester gets |
 | --- | --- |
 | `sign` | A signature over a SHA-256 digest |
+| `sign-batch` | A signature over each SHA-256 digest of a list, for one approval |
 | `issue` | A GitHub App token for one repository, with the permissions in the policy |
 | `call` | The status and body of one HTTPS request that had the secret in a header |
 | `reshare` | The number of the new version. The secret is split again for the policy in force |

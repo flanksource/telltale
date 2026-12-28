@@ -267,13 +267,23 @@ func (v *vaultCommands) put() *cobra.Command {
 
 func (v *vaultCommands) request() *cobra.Command {
 	var wish client.Wish
-	var input map[string]string
+	var input, files map[string]string
 	var wait time.Duration
 	cmd := &cobra.Command{Use: "request <secret> <operation>", Short: "Ask for an operation, and print its result once enough agreed", Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			wish.Secret, wish.Operation, wish.Input = args[0], args[1], map[string]any{}
 			for name, value := range input {
 				wish.Input[name] = value
+			}
+			for name, path := range files {
+				if wish.Input[name] != nil {
+					return fmt.Errorf("%s is given twice, with --input and --input-file", name)
+				}
+				text, err := os.ReadFile(path)
+				if err != nil {
+					return fmt.Errorf("%s: %w", name, err)
+				}
+				wish.Input[name] = string(text)
 			}
 			node, person, err := v.open("ask for " + args[1])
 			if err != nil {
@@ -303,6 +313,7 @@ func (v *vaultCommands) request() *cobra.Command {
 			return printResult(cmd, kept, asked.ID, result)
 		}}
 	cmd.Flags().StringToStringVar(&input, "input", nil, "What the operation needs, such as repository=deploy")
+	cmd.Flags().StringToStringVar(&files, "input-file", nil, "What the operation needs, from a file, such as digests=checksums.txt")
 	cmd.Flags().StringVar(&wish.Reason, "reason", "", "Why, for those who have to agree")
 	cmd.Flags().StringVar(&wish.Executor, "executor", "", "The vault that should do it, as organization/name")
 	cmd.Flags().DurationVar(&wait, "wait", 0, "How long to wait for the result (default: until the request is over)")

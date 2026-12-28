@@ -59,10 +59,9 @@ func (p *VaultPolicy) Validate() error {
 	}
 	// A signature can be the very one that a token is issued for, so whoever may
 	// sign could have any token.
-	kinds := func(kind OperationKind) bool {
-		return slices.ContainsFunc(p.Spec.Operations, func(o Operation) bool { return o.Kind == kind })
-	}
-	if kinds(Sign) && kinds(Issue) {
+	signs := func(o Operation) bool { return o.Kind.Signs() }
+	issues := func(o Operation) bool { return o.Kind == Issue }
+	if slices.ContainsFunc(p.Spec.Operations, signs) && slices.ContainsFunc(p.Spec.Operations, issues) {
 		fail("spec.operations has both sign and issue: a key that signs anything can also make tokens without their limits, so give each a secret and a policy of its own")
 	}
 	names := map[string]bool{}
@@ -317,7 +316,7 @@ func (o *Operation) validate() error {
 		errs = append(errs, errors.New("http is for the kind call, which needs it"))
 	}
 	switch o.Kind {
-	case Sign:
+	case Sign, SignBatch:
 	case Issue:
 		if o.GitHub != nil {
 			errs = append(errs, o.GitHub.Validate())
@@ -394,6 +393,9 @@ func (o *Operation) validateRules() error {
 // Authorize has the operation's rules decide on a request, and gives the ids of
 // those that did. Input's strings are the context.
 func (o *Operation) Authorize(caller *identity.Caller, secret string, input map[string]any) ([]string, error) {
+	if err := o.Kind.validateInput(input); err != nil {
+		return nil, err
+	}
 	rules, err := cedar.Load("policy", []byte(o.Policy))
 	if err != nil {
 		return nil, err

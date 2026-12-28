@@ -61,11 +61,30 @@ extension VaultRequest {
             words = words.replacingOccurrences(of: service.rawValue, with: service.name, options: .caseInsensitive)
         }
         let name = words.prefix(1).uppercased() + words.dropFirst()
+        if let files { return "\(name): \(files.count) file\(files.count == 1 ? "" : "s")" }
         guard input.count == 1, case .string(let target)? = input.values.first else { return name }
         return "\(name) for \(target.plain)"
     }
 
+    /// What a list of digests is for, with a digest for each. It is nil unless every line
+    /// is one, so that nothing of the text is left out.
+    private var files: [(name: String, digest: String)]? {
+        guard input.count == 1, case .string(var list)? = input["digests"] else { return nil }
+        if list.hasSuffix("\n") { list.removeLast() }
+        var files: [(name: String, digest: String)] = []
+        for line in list.split(separator: "\n", omittingEmptySubsequences: false) {
+            let digest = line.prefix(64), rest = line.dropFirst(64)
+            guard digest.utf8.count == 64, digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                  rest.hasPrefix("  ") || rest.hasPrefix(" *"), rest.count > 2 else { return nil }
+            files.append((rest.dropFirst(2).description, digest.description))
+        }
+        return files
+    }
+
     var inputs: [(name: String, value: String)] {
-        input.sorted { $0.key < $1.key }.map { ($0.key.plain, $0.value.text.plain) }
+        if let files {
+            return files.enumerated().map { ("File \($0.offset + 1) of \(files.count)", "\($0.element.name.plain), SHA-256 \($0.element.digest)") }
+        }
+        return input.sorted { $0.key < $1.key }.map { ($0.key.plain, $0.value.text.plain) }
     }
 }

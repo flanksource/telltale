@@ -28,6 +28,8 @@ func (v *Vault) perform(ctx context.Context, c *holder.Case, o *offer, shares []
 	switch c.Operation.Kind {
 	case policy.Sign:
 		does = &sign.Operation{}
+	case policy.SignBatch:
+		does = &sign.Batch{}
 	case policy.Issue:
 		does = &github.Operation{GitHub: *c.Operation.GitHub}
 	case policy.Call:

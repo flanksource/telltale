@@ -135,6 +135,10 @@ var _ = Describe("telltale vault", func() {
 		Expect(err).To(MatchError(client.ErrNoResult), "it kept the key")
 		_, err = try("admin.yaml", "", "result", "../admin")
 		Expect(err).To(MatchError(ContainSubstring("is not a request")))
+		_, err = try("admin.yaml", "", "request", "github-app-key", "github-token", "--input", "repository=deploy", "--input-file", "repository="+path)
+		Expect(err).To(MatchError(ContainSubstring("repository is given twice")))
+		_, err = try("admin.yaml", "", "request", "github-app-key", "github-token", "--input-file", "repository="+filepath.Join(directory, "missing"))
+		Expect(err).To(MatchError(os.ErrNotExist))
 		asJSON := func(value any, args ...string) {
 			GinkgoHelper()
 			saved := *clicky.Flags

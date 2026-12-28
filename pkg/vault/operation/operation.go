@@ -87,7 +87,7 @@ func (r Registry) Read(settings map[string]json.RawMessage) (map[policy.Operatio
 		}
 		read[o.Kind()] = o
 	}
-	if read[policy.Sign] != nil && read[policy.Issue] != nil {
+	if (read[policy.Sign] != nil || read[policy.SignBatch] != nil) && read[policy.Issue] != nil {
 		return nil, errors.New("sign and issue do not go together: a signature can be the one that a token is made with")
 	}
 	return read, nil

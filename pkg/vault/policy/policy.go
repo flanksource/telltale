@@ -157,6 +157,8 @@ type OperationKind string
 const (
 	// Sign signs a digest with a private key.
 	Sign OperationKind = "sign"
+	// SignBatch signs each digest of a list with a private key.
+	SignBatch OperationKind = "sign-batch"
 	// Issue gets a short-lived GitHub App token with the app's key.
 	Issue OperationKind = "issue"
 	// Call makes one HTTP request with the secret added to it.
@@ -165,14 +167,17 @@ const (
 	Reshare OperationKind = "reshare"
 )
 
+// Signs says whether whoever may do it chooses what is signed.
+func (k OperationKind) Signs() bool { return k == Sign || k == SignBatch }
+
 func (OperationKind) JSONSchema() map[string]any {
-	return map[string]any{"type": "string", "enum": []any{string(Sign), string(Issue), string(Call), string(Reshare)}}
+	return map[string]any{"type": "string", "enum": []any{string(Sign), string(SignBatch), string(Issue), string(Call), string(Reshare)}}
 }
 
 // Operation is one use of the secret.
 type Operation struct {
 	Name string        `json:"name" clicky:"required,title=Name,desc=What a request names it by; each has one of its own"`
-	Kind OperationKind `json:"kind" clicky:"required,title=Kind,desc=sign or issue or call or reshare"`
+	Kind OperationKind `json:"kind" clicky:"required,title=Kind,desc=sign or sign-batch or issue or call or reshare"`
 	// Settle is how long a request must have been in the ledger, and seen by an
 	// observation, before anybody acts on it.
 	Settle string `json:"settle,omitempty" clicky:"title=Settle,desc=How long a request stays in the ledger before anybody acts on it such as 20m"`

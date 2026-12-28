@@ -68,6 +68,7 @@ var _ = Describe("a VaultPolicy", func() {
 		Entry("an unknown field", "unknown field", "  revision: 1", "  revision: 1\n  reveal: true"),
 		Entry("a kind that would reveal the secret", `there is no kind "reveal"`, "kind: issue", "kind: reveal"),
 		Entry("a key that both signs and makes tokens", "has both sign and issue", "  operations:\n", "  operations:\n    - {name: sign-release, kind: sign, policy: 'permit (principal, action, resource);'}\n"),
+		Entry("a key that signs lists and makes tokens", "has both sign and issue", "  operations:\n", "  operations:\n    - {name: sign-files, kind: sign-batch, policy: 'permit (principal, action, resource);'}\n"),
 		Entry("one person in every group", "bob could satisfy every group alone", "name: acme-people, need: 1, members: [alice-iphone, alice-mac, bob-iphone]", "name: acme-people, need: 1, members: [bob-iphone]",
 			"name: partner-people, need: 1, members: [carol-iphone, dan-mac]", "name: partner-people, need: 1, members: [bob-mac]", "[acme-aws-1, acme-aws-2, partner-aws]}\n", "[acme-aws-1, bob-tablet, partner-aws, bob-watch]}\n"),
 		Entry("more agreement than there are people", "needs 3, and its devices are of 2 people", "name: acme-people, need: 1", "name: acme-people, need: 3"),
