@@ -158,7 +158,8 @@ var (
 )
 
 // patterns are path as the gateway matches it, for an account and a zone if
-// it serves both. Only requests about one account or zone are taken.
+// it serves both. Only requests about one account or zone are taken, and of those
+// about a zone itself only the one that reads it: see allowed.
 func patterns(path string) []string {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	for i, part := range parts {
@@ -167,6 +168,9 @@ func patterns(path string) []string {
 		} else if !plain.MatchString(part) {
 			return nil // The gateway takes no path that could be written in two ways.
 		}
+	}
+	if len(parts) == 2 && parts[0] == "zones" && parts[1] == "{}" {
+		return []string{"zones/{}"}
 	}
 	if len(parts) < 3 || parts[1] != "{}" {
 		return nil
@@ -186,6 +190,9 @@ func patterns(path string) []string {
 func (d *document) allowed(method, pattern string, operation described) (bool, error) {
 	if method == "GET" {
 		return true, nil
+	}
+	if pattern == "zones/{}" {
+		return false, nil // It would change or delete the zone itself.
 	}
 	rest, account := strings.CutPrefix(pattern, "accounts/{}/")
 	for _, start := range refused {
@@ -329,6 +336,9 @@ func (k key) short(items map[string]bool) string {
 		if part != "{}" {
 			words = append(words, strings.ToLower(part))
 		}
+	}
+	if len(words) == 0 {
+		words = []string{strings.TrimSuffix(strings.Split(k.path, "/")[0], "s")}
 	}
 	verb := strings.ToLower(k.method)
 	switch {
