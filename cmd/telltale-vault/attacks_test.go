@@ -25,7 +25,7 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/attest"
 	"github.com/flanksource/telltale/pkg/vault/client"
 	"github.com/flanksource/telltale/pkg/vault/envelope"
-	"github.com/flanksource/telltale/pkg/vault/executor"
+	"github.com/flanksource/telltale/pkg/vault/operation/sign"
 	"github.com/flanksource/telltale/pkg/vault/holder"
 	"github.com/flanksource/telltale/pkg/vault/policy"
 )
@@ -194,7 +194,7 @@ func attackSpecs(ctx context.Context, world func() *world) {
 			digest := strings.Repeat("ab", 32)
 			asked := w.ask(ctx, "acme/deploy-job", client.Wish{Secret: "release-key", Operation: "sign-release", Input: map[string]any{"sha256": digest}, Reason: "release v1.4.0"})
 			Expect(w.approve(ctx, "acme/alice-iphone", asked.ID)).To(And(MatchError(holder.ErrWait), MatchError(ContainSubstring("the request settles at"))))
-			var signed executor.Signature
+			var signed sign.Signature
 			Expect(json.Unmarshal([]byte(w.allow(ctx, "acme/deploy-job", asked, "acme/alice-iphone", "partner/carol-iphone")), &signed)).To(Succeed())
 			Expect(signed.Signature).NotTo(BeEmpty())
 		})

@@ -61,6 +61,9 @@ type door struct {
 // Addr is where others on the tailnet find it: the listener says only its port.
 func (d *door) Addr() net.Addr { return d.address }
 
+// HTTP is for requests that this hub makes to others on the tailnet.
+func (d *door) HTTP() *http.Client { return d.server.HTTPClient() }
+
 func (d *door) Close() error { return errors.Join(d.Listener.Close(), d.server.Close()) }
 
 func (d *door) Caller(r *http.Request) (*identity.Caller, error) {
@@ -72,14 +75,18 @@ func (d *door) Caller(r *http.Request) (*identity.Caller, error) {
 }
 
 // callerOf is a person by their login, or a machine with tags by its name: such a
-// machine belongs to nobody.
+// machine belongs to nobody. Its tags are the groups that it is in, for rules.
 func callerOf(who *apitype.WhoIsResponse) *identity.Caller {
 	node := strings.TrimSuffix(who.Node.Name, ".")
 	if who.Node.IsTagged() {
-		return &identity.Caller{Provider: "tailnet", Subject: node, Claims: jwt.MapClaims{"node": node, "tags": who.Node.Tags}}
+		tags := make([]any, len(who.Node.Tags))
+		for i, tag := range who.Node.Tags {
+			tags[i] = tag
+		}
+		return &identity.Caller{Provider: "tailnet", Subject: node, Claims: jwt.MapClaims{"node": node, "groups": tags}}
 	}
 	login := who.UserProfile.LoginName
-	return &identity.Caller{Provider: "tailnet", Subject: login, Claims: jwt.MapClaims{"node": node, "login": login, "tags": []string{}}}
+	return &identity.Caller{Provider: "tailnet", Subject: login, Claims: jwt.MapClaims{"node": node, "login": login, "groups": []any{}}}
 }
 
 func (p *Place) Open(ctx context.Context) (_ hub.Door, err error) {

@@ -66,6 +66,7 @@ func newAccessCommand(signIn accessSignIn) *cobra.Command {
 		inTerminal(newAccessOperatorCommand(), "changes a cluster as whoever is at this device"),
 	)
 	root.AddCommand(signIn.commands()...)
+	root.AddCommand(defaultAccessSetup(signIn.browse).commands()...)
 	return root
 }
 
