@@ -109,7 +109,7 @@ Last, tell the broker where the gateway is, and deploy it. On Cloudflare, set `G
 
 ## Make a Cloudflare token
 
-For [Cloudflare roles](/access-proxy/cloudflare), the gateway needs an API token. A command makes one and puts it into Secrets Store, so nobody sees it. It needs a release newer than v0.0.53.
+For [Cloudflare roles](/access-proxy/cloudflare), the gateway needs an API token. A command makes one and puts it into Secrets Store, so nobody sees it. It needs a release newer than v0.0.54.
 
 First make a setup token, which may do that. In Cloudflare, a Super Administrator opens **Manage Account** > **Account API Tokens** and creates a token with **Account API Tokens Write** and **Secrets Store Write** that ends the same day. Whoever has it can make tokens with any access to your account, so don't store it.
 
