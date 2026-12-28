@@ -26,6 +26,9 @@ func givenPlace(in string) (service.Place, error) {
 	case "", service.InEnclave, service.InKeychain:
 		return place, nil
 	}
+	if in == inAWSKMS || in == inGCPKMS {
+		return "", fmt.Errorf("--in %s is for a service or job, with telltale vault keys: a person's keys are kept in enclave or keychain", in)
+	}
 	return "", fmt.Errorf("--in %s: a person's keys are kept in enclave or keychain", in)
 }
 

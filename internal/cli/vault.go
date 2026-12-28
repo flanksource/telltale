@@ -54,13 +54,22 @@ func (v *vaultCommands) open(ctx context.Context, reason string) (*vault.Node, *
 func (v *vaultCommands) keys() *cobra.Command {
 	var o service.NewKeys
 	var in string
+	var c cloudKey
 	cmd := &cobra.Command{Use: "keys [directory]", Short: "Make your keys to sign and to open shares with, and print their public halves", Args: cobra.MaximumNArgs(1),
 		Long: `Makes your keys in this Mac's Secure Enclave or in the keychain of your computer, and never in files. In a terminal, it asks which. It prints the public halves, which others need, and the key setting for the file of --identity.
 
 The directory is keys, next to the file of --identity, unless you give another. A key in the Secure Enclave has a file there, which is of no use on another Mac. A key in the keychain has the directory's path as its name.
 
-With --from, it moves keys that an earlier version made as files. It leaves the files: delete them once the keychain has the keys.`,
+With --from, it moves keys that an earlier version made as files. It leaves the files: delete them once the keychain has the keys.
+
+For a service or job, --in aws-kms or --in gcp-kms makes a key in the cloud that you are signed in to, which never leaves its key service. That shows what it would do, and does it once you agree, or with --apply. A second run finds the same key by its --name. With --for storage, the key encrypts what a service keeps, such as the seed of a ledger.`,
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			if in == inAWSKMS || in == inGCPKMS {
+				return c.run(cmd, in, args)
+			}
+			if err := c.unused(cmd); err != nil {
+				return err
+			}
 			if o.In, err = readPlace(in); err != nil {
 				return err
 			}
@@ -80,7 +89,8 @@ With --from, it moves keys that an earlier version made as files. It leaves the 
 			}
 			return printYAML(cmd, made)
 		}}
-	inFlag(cmd, &in)
+	cmd.Flags().StringVar(&in, "in", "", "Where the keys are kept: enclave, for this Mac's Secure Enclave with Touch ID, or keychain. For a service or job, aws-kms or gcp-kms. A terminal asks")
+	c.flags(cmd)
 	cmd.Flags().StringVar(&o.From, "from", "", "Directory with sign.pem and share.pem, to move those keys into the keychain")
 	cmd.Flags().BoolVar(&o.TouchID, "touch-id", true, "Ask for a finger each time that a key in the Secure Enclave is used")
 	return asking(cmd, v.askKeys)

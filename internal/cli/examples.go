@@ -863,6 +863,16 @@ var examples = map[string]string{
 
   # Move keys that an earlier version made as files
   telltale vault keys --in keychain --from ~/.config/telltale/keys
+
+  # Show what a key for a deploy job in AWS KMS takes, and make it with --apply
+  telltale vault keys --in aws-kms --name acme/deploy --allow arn:aws:iam::123456789012:role/deploy
+
+  # The same in Google Cloud KMS
+  telltale vault keys --in gcp-kms --name acme/deploy --key-ring projects/acme-prod/locations/europe-west1/keyRings/telltale \
+    --allow serviceAccount:deploy@acme-prod.iam.gserviceaccount.com --apply
+
+  # Use a key that is there
+  telltale vault keys --in aws-kms --key-id alias/deploy
 `,
 	"vault log": `
   telltale vault log
