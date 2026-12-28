@@ -20,7 +20,12 @@ spec:
     metadata:
       labels:
         {{- include "telltale.labels" $component | nindent 8 }}
-      {{- with $server.podAnnotations }}
+      {{- $annotations := $server.podAnnotations | default dict }}
+      {{- if and .Values.setup.enabled .Values.setup.serviceAccount.annotations }}
+      {{- /* The cloud identity of setup is not for whoever has a token of the API. */}}
+      {{- $annotations = merge (dict "eks.amazonaws.com/skip-containers" "telltale") $annotations }}
+      {{- end }}
+      {{- with $annotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}

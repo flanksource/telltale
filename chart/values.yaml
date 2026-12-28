@@ -59,6 +59,11 @@ server:
 # namespace, so turn it off again afterwards.
 setup:
   enabled: false
+  # Annotations of its service account, such as eks.amazonaws.com/role-arn, with which it
+  # makes and uses the key of a ledger's seed in AWS or Google Cloud KMS. On GKE, the whole
+  # pod of the server gets this identity.
+  serviceAccount:
+    annotations: {}
 
 # Time-limited access to clouds, clusters and APIs. The operator runs a broker for
 # each AccessBroker resource.

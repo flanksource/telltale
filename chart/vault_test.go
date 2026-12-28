@@ -96,6 +96,15 @@ var _ = Describe("the chart's vault", func() {
 		Expect(*as[appsv1.Deployment](made["Deployment/telltale-ledger"]).Spec.Template.Spec.AutomountServiceAccountToken).To(BeFalse())
 	})
 
+	It("gives a cloud identity to setup, and not to the server beside it", func() {
+		role := map[string]string{"eks.amazonaws.com/role-arn": "setup"}
+		annotated := []string{"--set-json", `setup.serviceAccount.annotations={"eks.amazonaws.com/role-arn":"setup"}`, "--set-json", `server.podAnnotations={"a":"b"}`}
+		made := rendered(slices.Concat([]string{"--set", "setup.enabled=true"}, annotated)...)
+		Expect(made["ServiceAccount/telltale-server"].GetAnnotations()).To(Equal(role))
+		Expect(as[appsv1.Deployment](made["Deployment/telltale-server"]).Spec.Template.Annotations).To(Equal(map[string]string{"a": "b", "eks.amazonaws.com/skip-containers": "telltale"}))
+		Expect(as[appsv1.Deployment](rendered(annotated...)["Deployment/telltale-server"]).Spec.Template.Annotations).To(Equal(map[string]string{"a": "b"}))
+	})
+
 	It("lets an observer read the pods only when there is a pod vault to observe", func() {
 		alone := rendered(slices.Concat(vault, watcher)...)
 		Expect(alone).NotTo(HaveKey("Role/telltale-observer"))

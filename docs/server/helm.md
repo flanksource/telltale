@@ -77,6 +77,11 @@ While setup is on, a container of its own beside the server can do this in the n
 | Make Secrets, ConfigMaps and AccessBrokers | Read, change or remove a Secret or a ConfigMap |
 | Read AccessBrokers, and the Deployments of the operator and the ledger | Change or remove an AccessBroker |
 
+**The seed of a ledger for production is encrypted by a key** in AWS KMS or Google Cloud KMS. The page takes the ID of one, or makes one after it showed you what that takes. For both, setup needs an identity in that cloud: name it in `setup.serviceAccount.annotations`, and the ledger's in `vault.ledger.serviceAccount.annotations`. If setup may not make keys, the page gives you [the command](/vault#keys-for-services-and-jobs) to run yourself.
+
+- **Amazon EKS** gives the identity only to setup's container.
+- **Google Kubernetes Engine** gives it to the whole pod, so whoever has a token of the server's API could use it too. Make the key with the command instead, and let setup only use that one key.
+
 Setup never overwrites. If there is something by a name already, it says so and makes nothing. If the second of two objects can't be made, it says what is there and how to remove it.
 
 Only that container has the token for these rights. The server passes on what the page sends, and has no rights in the cluster itself. So neither has anybody with a token of its API.
@@ -205,11 +210,24 @@ helm install telltale oci://ghcr.io/flanksource/charts/telltale --version "$VERS
   --set vault.ledger.ingress.tlsSecret=ledger-tls
 ```
 
+**A production network needs the seed encrypted.** Make a [key for storage](/vault#keys-for-services-and-jobs) that the ledger may use, encrypt the seed with `telltale vault seal`, and make the Secret of that with `--from-file=ledger.seed=ledger.sealed`. Then say which key it is, and which identity the ledger has in the cloud:
+
+```yaml
+vault:
+  ledger:
+    seedKey:
+      awsKMS: {keyID: "arn:aws:kms:eu-west-1:123456789012:key/…", region: eu-west-1}
+    serviceAccount:
+      annotations: {eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/telltale-ledger"}
+```
+
+With Google Cloud, use `gcpKMS: {keyID: projects/…}` and the annotation `iam.gke.io/gcp-service-account`. `vault.pod` and `vault.observer` have the same `serviceAccount.annotations`.
+
 The address in `network.yaml` has to lead to this ledger, for every organization. A production network needs `https`: use the Ingress as above, or have the ledger answer with a certificate itself with `vault.ledger.tlsSecret`.
 
-To add a vault in a pod, turn on `vault.pod.enabled`, and set `vault.pod.name` and `vault.pod.url`. [Run a vault in a pod](/vault#run-a-vault-in-a-pod) has the steps from there to a secret in it.
+To add a vault in a pod, turn on `vault.pod.enabled`, and set `vault.pod.name` and `vault.pod.url`. In a production network it also needs `vault.pod.key` to sign with, and `vault.pod.storage` to encrypt what is on its volume. [Run a vault in a pod](/vault#run-a-vault-in-a-pod) has the steps from there to a secret in it.
 
-To add an observer, [enrol it](/vault#set-up-an-organization), and make a Secret with its `sign.pem` and `member.json`:
+To add an observer, [enrol it](/vault#set-up-an-organization), and make a Secret with its `member.json`. Its key is in a cloud too:
 
 ```yaml
 vault:
@@ -217,6 +235,8 @@ vault:
     enabled: true
     name: acme/watcher
     secret: watcher
+    key:
+      awsKMS: {keyID: "arn:aws:kms:eu-west-1:123456789012:key/…", region: eu-west-1}
 ```
 
 `vault.ledger.enabled: false` leaves the ledger out, such as to run an observer elsewhere.

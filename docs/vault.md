@@ -86,7 +86,7 @@ A trust in the policy names its `platform`. Evidence of one platform never meets
 | Runs on | An EC2 machine that you make for it | A pod in a cluster that you have |
 | Who the vault is | AWS hardware signs the machine, and AWS signs its role | The cluster signs which pod and service account it is |
 | Which release it runs | AWS hardware measures it | **The cluster says which image it runs, and nothing attests that.** An observer asks the cluster for that very pod |
-| Its shares | KMS opens them only for a measured release | A key file on the pod's volume opens them |
+| Its shares | KMS opens them only for a measured release | A key on the pod's volume opens them, which a key in a cloud encrypts |
 | Its logs, canaries and changes by administrators | Observers see them, and nobody can delete the logs | Nobody proves them |
 | Who could still get at its shares | Nobody without a change that observers see | **Whoever administers the cluster, its nodes or its volumes**, and nobody would notice |
 
@@ -127,7 +127,9 @@ helm upgrade telltale oci://ghcr.io/flanksource/charts/telltale --namespace tell
 
 `vault.pod.url` is where people's devices, observers and other vaults reach it. A production network needs HTTPS there, with `vault.pod.ingress` or `vault.pod.tlsSecret`. Don't use `--wait`: the pod is ready only once it is enrolled.
 
-1. **Get what to enrol.** On its first start the vault makes its two keys on its volume, and logs their public halves with those of its cluster. This prints the same, and nothing secret:
+A production network also needs [its two keys in a cloud](#keys-for-services-and-jobs), one to sign with as `vault.pod.key` and one for storage as `vault.pod.storage`. A test network does without, and the vault then keeps both of its keys on its volume.
+
+1. **Get what to enrol.** On its first start the vault makes the keys that it has no setting for, and logs their public halves with those of its cluster. This prints the same, and nothing secret:
 
    ```sh
    kubectl exec -n telltale deploy/telltale-vault -- /usr/local/bin/telltale-vault member /etc/telltale-vault/settings.yaml > pod.yaml
@@ -143,7 +145,7 @@ helm upgrade telltale oci://ghcr.io/flanksource/charts/telltale --namespace tell
 
    The vault finds that in the ledger within seconds, and becomes ready by itself.
 
-4. **Have an observer.** Nobody accepts a pod vault that no observer saw in the last `maxAge`. Enrol a member with the role `observer`, put its `sign.pem` and `member.json` in a Secret, and turn it on with `vault.observer.enabled=true`, `vault.observer.name` and `vault.observer.secret`. In this release it may then read the pods of its namespace.
+4. **Have an observer.** Nobody accepts a pod vault that no observer saw in the last `maxAge`. Enrol a member with the role `observer`, put its `member.json` in a Secret, and turn it on with `vault.observer.enabled=true`, `vault.observer.name`, `vault.observer.secret`, and [its key](#keys-for-services-and-jobs) as `vault.observer.key`. In this release it may then read the pods of its namespace.
 5. **Apply a policy** with a trust for `kubernetes`, and [put the secret in](#set-up-an-organization). This gives the digest for `measurements`:
 
    ```sh
@@ -154,7 +156,7 @@ helm upgrade telltale oci://ghcr.io/flanksource/charts/telltale --namespace tell
 
 **Containers beside the vault** count too, since they could read its files. A mesh that adds a sidecar makes `measurements` fail, so leave this pod out of it.
 
-**Keep the volume.** Its keys are nowhere else, and no backup of it should be easier to read than the shares themselves.
+**Keep the volume, and the keys in the cloud.** The key that opens the shares is nowhere else, and nobody can read it without the one that encrypts it.
 
 ### When the cluster changes its keys
 
@@ -216,7 +218,9 @@ directory: /Users/alice/.config/telltale/ledgers
 | --- | --- |
 | `key: {enclave: {file: …}}` | This Mac's Secure Enclave. Nobody can copy them, and each use needs Touch ID |
 | `key: {keychain: {item: …}}` | The keychain of your Mac or Linux desktop. Any program that runs as you can read them |
-| `key: {insecure: {file: sign.pem}}` | A plain file, for a job or a test. Whoever can read it can use it anywhere |
+| `key: {awsKMS: {keyID: …, region: …}}` | AWS KMS, for a [service or job](#keys-for-services-and-jobs). The key never leaves it |
+| `key: {gcpKMS: {keyID: …}}` | Google Cloud KMS, for the same |
+| `key: {insecure: {file: sign.pem}}` | A plain file, for a test. Whoever can read it can use it anywhere, so a production network refuses it |
 
 :::warning
 Adding or removing a fingerprint on a Mac ends its keys in the Secure Enclave for good. Have a second administrator before you rely on them.
@@ -236,6 +240,49 @@ Adding or removing a fingerprint on a Mac ends its keys in the Secure Enclave fo
    `record` fails if the statement doesn't count, and says why.
 
 5. **Put the secret in** from stdin, so that it is in no shell history. That prints a draft too, for as many administrators as your organization needs: `telltale vault put github-app-key < key.pem > draft.json`. In a terminal without `< key.pem`, you type the secret, which isn't shown, or name its file.
+
+### Keys for services and jobs
+
+A vault, an observer, a ledger or a job has nobody to touch a sensor. Its key is in AWS KMS or Google Cloud KMS, and the service uses it with the identity that it has in the cloud: an instance role, IAM roles for service accounts, Workload Identity, or a GitHub job's OIDC login. **A production network refuses keys in plain files.**
+
+Sign in to the cloud, and see what a key takes:
+
+```sh
+telltale vault keys --in aws-kms --name acme/deploy --allow arn:aws:iam::123456789012:role/deploy
+telltale vault keys --in gcp-kms --name acme/deploy --allow serviceAccount:deploy@acme.iam.gserviceaccount.com \
+  --key-ring projects/acme/locations/europe-west1/keyRings/telltale
+```
+
+Nothing changes until you agree, or add `--apply`. Only those in `--allow` can sign with the key: administrators of the AWS account can manage it, and would have to change its policy to use it. The command ends with the `signKey` to enrol the service with, and the `key` for its settings. Run it again with the same name to see both again. For a key that somebody else made, give `--key-id` in place of `--name` and `--allow`.
+
+What each one needs:
+
+| Service | Key to sign with | Key for storage |
+| --- | --- | --- |
+| Job, observer | `key` | |
+| Vault on AWS | `key`, which `telltale vault aws init` makes | |
+| Vault in a pod | `key` | `kubernetes.storage`, which encrypts the key that opens its shares |
+| Ledger | | `seedKey`, which encrypts the seed that it signs with |
+
+Make a key for storage with `--for storage`. It can have the same name as the one to sign with.
+
+**A service signs with its key about once an hour** to read the ledgers, and once for each statement that it makes. In between, a key in its memory reads for it, which can do nothing else.
+
+#### Move services that have key files
+
+Upgrade every ledger before the other services, also those of your partners: an older ledger refuses to be read with a key for an hour. Then, for each service:
+
+1. **A job, an observer or a vault.** Make its key as above. Put the new `signKey` into its `member.yaml`, [enrol it](#set-up-an-organization) again, and put the new `key` into its settings. To a policy a vault that is enrolled again is another member, so its share no longer counts: apply a new revision, and ask for `reshare`, as when [a cluster changes its keys](#when-the-cluster-changes-its-keys).
+2. **A ledger keeps its seed**, so nobody has to change `network.yaml`. Make a key for storage that you and the ledger may use, and encrypt the seed with it:
+
+   ```sh
+   telltale vault keys --in aws-kms --name acme/ledger --for storage --allow <your role> --allow <the ledger's role> --apply
+   telltale vault seal ledger.seed --in aws-kms --key-id alias/telltale/acme/ledger-storage > ledger.sealed
+   ```
+
+   Point `seed` to `ledger.sealed`, set `seedKey` to the `key` that the first command printed, and start the ledger. Once it runs, delete `ledger.seed` and every copy of it.
+
+3. **A vault in a pod** encrypts the key on its volume itself, the first time that it starts with `kubernetes.storage`.
 
 ### Add another organization
 
@@ -334,6 +381,7 @@ In a terminal, it asks for what you leave out, and nothing changes until you typ
 | Makes | So that |
 | --- | --- |
 | A P-256 key in KMS | Only the releases in the policy can use it. Nobody else in the account can, unless they change the key's policy, which observers see |
+| Another P-256 key in KMS | The vault signs with it what it states. Nobody else in the account can, unless they change its policy |
 | A bucket with Object Lock in compliance mode | **Nobody can delete a log for as long as the policy says, not even the account's owner.** You pay for that storage until then |
 | A trail for every region | Every use and change is in the log |
 | Two roles | The vault can prove who it is, and observers can read what they check. They also see the list of the account's instances and its log of events |
@@ -341,11 +389,11 @@ In a terminal, it asks for what you leave out, and nothing changes until you typ
 
 It also lets the account's roles get identity tokens, if that is off. This is a setting of the whole account, so it is not in the stack.
 
-`--apply` ends with the vault's `member.yaml`. Add its `signKey` and `url`, and [enrol it](#set-up-an-organization) an hour or two after `--apply`: observers need a digest of the log from before that, and AWS writes one an hour. Start its machine with the instance profile that the command prints, IMDSv2, no SSH key and no user data. There is no image for that machine yet.
+`--apply` ends with the vault's `member.yaml`, and with the `key` for its settings. Add its `url`, and [enrol it](#set-up-an-organization) an hour or two after `--apply`: observers need a digest of the log from before that, and AWS writes one an hour. Start its machine with the instance profile that the command prints, IMDSv2, no SSH key and no user data. There is no image for that machine yet.
 
 Run without `--apply` later, it compares the template and not what is really there. Observers find what somebody changed.
 
-Deleting the stack leaves the key and the bucket.
+Deleting the stack leaves both keys and the bucket.
 
 ### Move to a new release
 
