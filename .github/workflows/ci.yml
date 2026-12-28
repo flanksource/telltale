@@ -110,6 +110,18 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # The CLI and operator share setup-envtest's cache. Retry the release
+      # index download here so a transient 503 doesn't fail a live cluster spec.
+      - name: Provision Kubernetes test binaries
+        if: matrix.shard == 'root' || matrix.shard == 'access'
+        run: |
+          for delay in 0 5 15; do
+            sleep "$delay"
+            if go run sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.24.1 use 1.35.0; then
+              exit 0
+            fi
+          done
+          exit 1
       - if: matrix.java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
