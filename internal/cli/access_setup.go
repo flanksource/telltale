@@ -9,11 +9,13 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 	"sigs.k8s.io/yaml"
 
 	cloudgcp "github.com/flanksource/commons-db/cloud/gcp"
@@ -29,19 +31,19 @@ type accessSetup struct {
 	github     accesssetup.GitHub
 	google     accesssetup.Google
 	cloudflare accesssetup.Cloudflare
-	kms        func(ctx context.Context) (*cloudgcp.KMSClient, error)
-	poll       time.Duration
+	// ask has a person type a secret, which is not shown.
+	ask  func(cmd *cobra.Command, prompt string) (string, error)
+	kms  func(ctx context.Context) (*cloudgcp.KMSClient, error)
+	poll time.Duration
 }
 
 func defaultAccessSetup(browse func(string) error) accessSetup {
 	return accessSetup{
-		github: accesssetup.GitHub{Web: "https://github.com", API: "https://api.github.com", Transport: silentTransport(), Browse: browse, Poll: 5 * time.Second},
-		google: accesssetup.Google{Console: "https://console.cloud.google.com", Poll: 500 * time.Millisecond, Patience: 20 * time.Second},
-		cloudflare: accesssetup.Cloudflare{
-			CF: []string{"pnpm", "dlx", "cf@1.3.0"}, Wrangler: []string{"pnpm", "dlx", "wrangler@4.177.0"},
-			API: "https://api.cloudflare.com/client/v4", Transport: silentTransport(), Poll: 5 * time.Second,
-		},
-		poll: 2 * time.Second,
+		github:     accesssetup.GitHub{Web: "https://github.com", API: "https://api.github.com", Transport: silentTransport(), Browse: browse, Poll: 5 * time.Second},
+		google:     accesssetup.Google{Console: "https://console.cloud.google.com", Poll: 500 * time.Millisecond, Patience: 20 * time.Second},
+		cloudflare: accesssetup.Cloudflare{Poll: 5 * time.Second},
+		ask:        askSecret,
+		poll:       2 * time.Second,
 		kms: func(ctx context.Context) (*cloudgcp.KMSClient, error) {
 			tokens, err := cloudgcp.DefaultTokenSource(ctx, cloudgcp.ScopeKMS)
 			if err != nil {
@@ -325,9 +327,9 @@ func (a accessSetup) cloudflareToken() *cobra.Command {
 		Use: "create", Short: "Make a Cloudflare token, and put it into Secrets Store without showing it", Args: cobra.NoArgs,
 		Long: `Makes an API token that belongs to the account, tries it, and puts it into Cloudflare's Secrets Store, where the access gateway reads it. Nobody sees the token. If it cannot be stored, it is deleted again. A secret of that name gets the new token as its value, and the old token goes on working until you revoke it.
 
-You sign in to Cloudflare in your browser, and that login is removed at the end. You need to be a Super Administrator or have the API Token Provisioning role, and to switch on "Account API Tokens Write" as you sign in. The secret is stored with your own Wrangler login. It needs pnpm, which runs Cloudflare's tools. Without --apply, it only shows what it would do.`,
+It needs a setup token, which may do this. A Super Administrator makes one in Cloudflare under Manage Account > Account API Tokens, with the permissions "Account API Tokens Write" and "Secrets Store Write" and an end on the same day. The command asks for it, or takes it from CLOUDFLARE_API_TOKEN, and does not keep it. Delete it afterwards. Without --apply, the command only shows what it would do.`,
 		Example: `  telltale access cloudflare-token create --account 0123456789abcdef0123456789abcdef --zone fedcba9876543210fedcba9876543210 \
-    --permission "DNS Write" --scope dns.write --name access-gateway-dns \
+    --permission "DNS Write" --name access-gateway-dns \
     --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-dns --apply`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if days < 1 {
@@ -344,19 +346,26 @@ You sign in to Cloudflare in your browser, and that login is removed at the end.
 				say("Nothing was changed. Add --apply to do this.")
 				return nil
 			}
-			service := a.cloudflare
-			service.In, service.Out = cmd.InOrStdin(), cmd.ErrOrStderr()
-			if err := service.Create(cmd.Context(), token); err != nil {
+			setup := os.Getenv("CLOUDFLARE_API_TOKEN")
+			if setup == "" {
+				var err error
+				if setup, err = a.ask(cmd, "Setup token: "); err != nil {
+					return err
+				}
+			}
+			if setup = strings.TrimSpace(setup); setup == "" {
+				return errors.New("there is no setup token")
+			}
+			if err := a.cloudflare.Create(cmd.Context(), setup, token); err != nil {
 				return err
 			}
-			say("The token %q is stored as %s.", token.Name, token.Secret)
+			say("The token %q is stored as %s. Delete the setup token now.", token.Name, token.Secret)
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&token.Account, "account", "", "ID of the Cloudflare account")
 	cmd.Flags().StringVar(&token.Zone, "zone", "", "ID of the only zone that the token is for (default the whole account)")
 	cmd.Flags().StringArrayVar(&token.Permissions, "permission", nil, "Permission of the token by its name in Cloudflare, such as \"DNS Write\"")
-	cmd.Flags().StringSliceVar(&token.Scopes, "scope", nil, "Scope that your login needs to give the token its permissions, such as dns.write")
 	cmd.Flags().StringVar(&token.Name, "name", "", "Name of the token in Cloudflare, which gets its last day added")
 	cmd.Flags().StringVar(&token.Store, "store", "", "ID of the Secrets Store")
 	cmd.Flags().StringVar(&token.Secret, "secret", "", "Name of the secret in the store")
@@ -366,4 +375,14 @@ You sign in to Cloudflare in your browser, and that login is removed at the end.
 		_ = cmd.MarkFlagRequired(name)
 	}
 	return cmd
+}
+
+func askSecret(cmd *cobra.Command, prompt string) (string, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return "", errors.New("nobody is here to type the setup token; set CLOUDFLARE_API_TOKEN")
+	}
+	cmd.PrintErr(prompt)
+	defer cmd.PrintErrln()
+	secret, err := term.ReadPassword(int(os.Stdin.Fd()))
+	return string(secret), err
 }

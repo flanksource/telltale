@@ -109,18 +109,20 @@ Last, tell the broker where the gateway is, and deploy it. On Cloudflare, set `G
 
 ## Make a Cloudflare token
 
-For [Cloudflare roles](/access-proxy/cloudflare), the gateway needs an API token. This makes one and puts it into Secrets Store, so nobody sees it. It needs a release newer than v0.0.53, pnpm, and your own Wrangler login:
+For [Cloudflare roles](/access-proxy/cloudflare), the gateway needs an API token. A command makes one and puts it into Secrets Store, so nobody sees it. It needs a release newer than v0.0.53.
+
+First make a setup token, which may do that. In Cloudflare, a Super Administrator opens **Manage Account** > **Account API Tokens** and creates a token with **Account API Tokens Write** and **Secrets Store Write** that ends the same day. Whoever has it can make tokens with any access to your account, so don't store it.
 
 ```sh
 telltale access cloudflare-token create \
   --account 0123456789abcdef0123456789abcdef --zone 89abcdef0123456789abcdef01234567 \
-  --permission "DNS Write" --scope dns.write --name access-gateway-dns \
+  --permission "DNS Write" --name access-gateway-dns \
   --store fedcba9876543210fedcba9876543210 --secret access-cloudflare-dns
 ```
 
-This only shows what it would do. Add `--apply` to do it. You then sign in to Cloudflare in your browser, where you switch on **Account API Tokens Write**. You need to be a Super Administrator or have the API Token Provisioning role. The command removes that login at the end.
+This only shows what it would do. Add `--apply` to do it. The command then asks for the setup token, or takes it from `CLOUDFLARE_API_TOKEN`. Delete the setup token afterwards.
 
-- `--permission` is a permission's name in Cloudflare, and `--scope` is what your login needs to give it to a token. Repeat them for more.
+- `--permission` is a permission's name in Cloudflare. Repeat it for more.
 - `--zone` limits the token to one zone. Without it, the token is for the whole account.
 - If the token doesn't work or can't be stored, the command deletes it again.
 
