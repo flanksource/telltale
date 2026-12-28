@@ -1,0 +1,200 @@
+{{- if .Values.operator.enabled }}
+{{- $name := printf "%s-access-operator" (include "telltale.fullname" .) }}
+{{- $component := list . "access-operator" }}
+{{- /* A ClusterRole is of no namespace, so its name says which release it is of. */}}
+{{- $release := printf "%s-%s" .Release.Namespace (include "telltale.fullname" .) }}
+{{- $role := printf "%s-access-operator" $release }}
+{{- $namespaces := prepend .Values.operator.namespaces .Release.Namespace | uniq }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+---
+# It cannot read Secrets itself. But it can run a pod that mounts any Secret where it
+# looks after brokers, so keep other things out of there.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $role }}
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+rules:
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accessbrokers]
+    verbs: [get, list, watch]
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accessgateways]
+    verbs: [get, list, watch, update]
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accessbrokers/status, accessbrokers/finalizers, accessgateways/status, accessgateways/finalizers]
+    verbs: [update]
+  # What a broker may do, which the operator can only give if it may do so too.
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accesspolicies, vaultpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accesspolicies/status, vaultpolicies/status]
+    verbs: [update]
+  # These it can give without having them.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [{{ $release }}-access-gateway, {{ $release }}-access-gateway-policies, {{ $release }}-access-broker-clusters]
+    verbs: [bind]
+  - apiGroups: [""]
+    resources: [serviceaccounts, services]
+    verbs: [get, list, watch, create, patch]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, create, patch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, patch]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch, create, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles]
+    verbs: [get, list, watch, create, patch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [get, list, watch, create, patch, delete]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gateways, httproutes]
+    verbs: [get, create, patch, delete]
+---
+{{- if .Values.operator.allNamespaces }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $role }}
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $role }}
+subjects:
+  - {kind: ServiceAccount, name: {{ $name }}, namespace: {{ .Release.Namespace }}}
+---
+{{- else }}
+{{- range $namespace := $namespaces }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $role }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $role }}
+subjects:
+  - {kind: ServiceAccount, name: {{ $name }}, namespace: {{ $.Release.Namespace }}}
+---
+{{- end }}
+{{- end }}
+# What the pod of a gateway may do in the gateway's own namespace. It loads the
+# credentials of its Connections itself, so give each gateway a namespace of its own.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $release }}-access-gateway
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets, configmaps]
+    verbs: [get]
+  - apiGroups: [mission-control.flanksource.com]
+    resources: [connections]
+    verbs: [get, list, watch]
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accessgateways]
+    verbs: [get]
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accessgateways/status]
+    verbs: [patch]
+---
+# What the pod of a gateway may do in the namespace of its broker.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $release }}-access-gateway-policies
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+rules:
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accesspolicies]
+    verbs: [get, list, watch]
+---
+# What a broker with spec.clusters may do besides. It reads no Secret.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $release }}-access-broker-clusters
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+rules:
+  - apiGroups: [mission-control.flanksource.com]
+    resources: [connections]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      {{- include "telltale.selector" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telltale.labels" $component | nindent 8 }}
+      {{- with .Values.operator.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- include "telltale.pullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "telltale.podSecurity" . | nindent 8 }}
+      {{- include "telltale.placement" .Values.operator | nindent 6 }}
+      containers:
+        - name: operator
+          image: {{ include "telltale.image" . }}
+          imagePullPolicy: {{ .Values.global.image.pullPolicy }}
+          args:
+            - access
+            - operator
+            {{- if not .Values.operator.allNamespaces }}
+            {{- range $namespaces }}
+            - --namespace={{ . }}
+            {{- end }}
+            {{- end }}
+            - --gateway-role={{ $release }}-access-gateway
+            - --gateway-policies-role={{ $release }}-access-gateway-policies
+            - --broker-clusters-role={{ $release }}-access-broker-clusters
+            - --image={{ include "telltale.image" . }}
+          ports:
+            - {name: health, containerPort: 8081}
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+          livenessProbe:
+            httpGet: {path: /healthz, port: health}
+          resources:
+            {{- toYaml .Values.operator.resources | nindent 12 }}
+          securityContext:
+            {{- include "telltale.containerSecurity" . | nindent 12 }}
+{{- end }}

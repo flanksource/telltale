@@ -1,0 +1,28 @@
+{{- if .Values.broker.enabled }}
+{{- range $field := list "address" "signIn" "administrators" "secretName" }}
+{{- if not (index $.Values.broker.spec $field) }}
+{{- fail (printf "accessBroker.broker.spec.%s is required. To install the operator alone, set accessBroker.broker.enabled to false" $field) }}
+{{- end }}
+{{- end }}
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessBroker
+metadata:
+  name: {{ .Values.broker.name }}
+  labels:
+    {{- include "telltale.labels" (list . "access-broker") | nindent 4 }}
+spec:
+  {{- toYaml .Values.broker.spec | nindent 2 }}
+{{- end }}
+{{- range $kind, $policies := dict "AccessPolicy" .Values.accessPolicies "VaultPolicy" .Values.vaultPolicies }}
+{{- range $name, $spec := $policies }}
+---
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: {{ $kind }}
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "telltale.labels" (list $ "access-broker") | nindent 4 }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
+{{- end }}

@@ -179,6 +179,33 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ needs.tag.outputs.tag }}
 
+  # The chart is for the image of the same release, so it comes after it.
+  chart:
+    needs: [tag, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      RELEASE_TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
+          persist-credentials: false
+      - name: Package the chart with the image of this release
+        run: |
+          sed -i "s/^    tag: v.*/    tag: $RELEASE_TAG/" chart/values.yaml
+          grep -Fx "    tag: $RELEASE_TAG" chart/values.yaml
+          helm package chart --version "${RELEASE_TAG#v}" --app-version "$RELEASE_TAG"
+      - name: Publish the chart
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GITHUB_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          helm push "telltale-${RELEASE_TAG#v}.tgz" "oci://ghcr.io/$GITHUB_REPOSITORY_OWNER/charts"
+
   # The Cloudflare and MCP gateways, for a deployment to download and check against SHA256SUMS.
   gateway:
     needs: tag

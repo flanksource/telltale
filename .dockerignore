@@ -1,2 +1,5 @@
 *
 !.bin/telltale
+!.bin/telltale-vault
+!.bin/connection-telltale-vault
+!.bin/telltale-vault-hub-linux

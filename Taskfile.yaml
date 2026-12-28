@@ -48,6 +48,18 @@ tasks:
       - mkdir -p .bin
       - go build -trimpath -ldflags '-s -w -X main.version={{.VERSION}}' -o .bin/telltale ./cmd/telltale
       - go build -trimpath -ldflags '-s -w' -o .bin/telltale-vault ./cmd/telltale-vault
+      - go build -trimpath -ldflags '-s -w' -o .bin/connection-telltale-vault ./cmd/connection-telltale-vault
+
+  vault-hub:image:
+    desc: Build an image of the vault hub, for the machine that Docker runs on
+    dir: cmd/telltale-vault-hub
+    vars:
+      ARCH: {sh: "docker version --format '{{`{{.Server.Arch}}`}}'"}
+    env: {GOWORK: 'off', CGO_ENABLED: '0', GOOS: linux, GOARCH: '{{.ARCH}}'}
+    cmds:
+      - mkdir -p ../../.bin
+      - go build -trimpath -ldflags '-s -w' -o ../../.bin/telltale-vault-hub-linux .
+      - docker build -f ../../Dockerfile.hub -t telltale-vault-hub:dev ../..
 
   vault-app:
     desc: Build the Telltale vault app for this Mac into .bin, with the telltale of this checkout inside
@@ -149,6 +161,7 @@ tasks:
       - pnpm lint
       - pnpm typecheck
       - actionlint
+      - helm lint chart --quiet --set setup.enabled=true
       - bash -n hack/release.sh hack/release-version.sh hack/cli-archives.sh
 
   test:

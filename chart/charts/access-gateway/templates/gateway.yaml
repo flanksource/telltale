@@ -1,0 +1,25 @@
+{{- if not .Values.gateways }}
+{{- fail "accessGateway.gateways is required: the spec of each AccessGateway, by its name" }}
+{{- end }}
+{{- if semverCompare "<1.30.0-0" .Capabilities.KubeVersion.Version }}
+{{- fail (printf "accessGateway needs Kubernetes 1.30, whose pods can wait before they end, and this is %s" .Capabilities.KubeVersion.Version) }}
+{{- end }}
+{{- range $name, $spec := .Values.gateways }}
+{{- range $field := list "address" "brokerRef" "connections" }}
+{{- if not (index $spec $field) }}
+{{- fail (printf "accessGateway.gateways.%s.%s is required" $name $field) }}
+{{- end }}
+{{- end }}
+{{- if eq (toString $spec.brokerRef.namespace) $.Release.Namespace }}
+{{- fail (printf "accessGateway.gateways.%s.brokerRef.namespace is this release's own. Give the gateway a namespace of its own: its pod reads Secrets, and could read the broker's signing key there" $name) }}
+{{- end }}
+---
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessGateway
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "telltale.labels" (list $ "access-gateway") | nindent 4 }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
