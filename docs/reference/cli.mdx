@@ -190,6 +190,30 @@ Open the roles whose secret must not reach whoever has them.
 telltale access gateway serve --listen :8080
 ```
 
+#### telltale access gateway publish
+
+Publishes an access gateway as a Cloudflare Worker, as the operator does for each AccessGateway resource with spec.cloudflare. It loads the credentials of the Connection resources in its own namespace, stores them in the Secrets Store of the account, and deploys a version of the Worker with the policies whenever these change. If a version doesn't answer, it goes back to the one before. When the resource is deleted, it deletes what it made.
+
+Its environment variables are those of telltale access gateway serve, and these: CLOUDFLARE\_ACCOUNT, CLOUDFLARE\_ZONE and CLOUDFLARE\_STORE say where, CLOUDFLARE\_CONNECTION is the Connection with the API token, WORKER is the name of the Worker, and WORKER\_DIR has access-gateway.js and access-gateway.wasm of the same release.
+
+```text
+telltale access gateway publish [flags]
+```
+
+**Examples:**
+
+```sh
+# As the operator runs it, with the settings of telltale access gateway serve and these
+export WORKER=main-access-gateway WORKER_DIR=/usr/local/lib/telltale/worker
+export CLOUDFLARE_ACCOUNT=0123456789abcdef0123456789abcdef CLOUDFLARE_ZONE=example.com
+export CLOUDFLARE_STORE=telltale CLOUDFLARE_CONNECTION=cloudflare-api
+telltale access gateway publish
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--listen` | string | Address of /health, which says whether the gateway is published. Default `:8080`. |
+
 #### telltale access gateway serve
 
 Runs an access gateway, as the operator does for each AccessGateway resource. It opens the roles with the access remote-proxy of the broker's AccessPolicy resources, with the credentials of the Connection resources in its own namespace. A role that it cannot serve is left out, and the status of the AccessGateway says why.
@@ -205,7 +229,7 @@ telltale access gateway serve [flags]
 ```sh
 # As the operator runs it, with the settings as environment variables
 export GATEWAY=https://access-gateway.example.com BROKER=https://access.example.com
-export NAME=main NAMESPACE=telltale-access POLICIES_NAMESPACE=telltale-access
+export NAME=main NAMESPACE=ai-gateway POLICIES_NAMESPACE=telltale-access
 export CONNECTIONS='[{"matchLabels":{"gateway":"main"}}]'
 telltale access gateway serve
 

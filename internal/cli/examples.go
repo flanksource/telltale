@@ -16,10 +16,17 @@ var examples = map[string]string{
 	"access gateway": `
   telltale access gateway serve --listen :8080
 `,
+	"access gateway publish": `
+  # As the operator runs it, with the settings of telltale access gateway serve and these
+  export WORKER=main-access-gateway WORKER_DIR=/usr/local/lib/telltale/worker
+  export CLOUDFLARE_ACCOUNT=0123456789abcdef0123456789abcdef CLOUDFLARE_ZONE=example.com
+  export CLOUDFLARE_STORE=telltale CLOUDFLARE_CONNECTION=cloudflare-api
+  telltale access gateway publish
+`,
 	"access gateway serve": `
   # As the operator runs it, with the settings as environment variables
   export GATEWAY=https://access-gateway.example.com BROKER=https://access.example.com
-  export NAME=main NAMESPACE=telltale-access POLICIES_NAMESPACE=telltale-access
+  export NAME=main NAMESPACE=ai-gateway POLICIES_NAMESPACE=telltale-access
   export CONNECTIONS='[{"matchLabels":{"gateway":"main"}}]'
   telltale access gateway serve
 
