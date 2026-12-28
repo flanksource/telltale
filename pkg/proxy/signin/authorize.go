@@ -238,6 +238,12 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		kind, value = kindCode, form.Get("code")
 	case "refresh_token":
 		kind, value = kindRefresh, form.Get("refresh_token")
+	case oauth.GrantTypeExchange:
+		if s.Exchange != nil {
+			s.Exchange(w, r)
+			return
+		}
+		fallthrough
 	default:
 		oauth.WriteError(w, http.StatusBadRequest, "unsupported_grant_type", "grant_type must be authorization_code or refresh_token")
 		return

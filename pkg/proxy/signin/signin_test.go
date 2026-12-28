@@ -483,7 +483,20 @@ var _ = Describe("Signing in", func() {
 			Entry("by server", "resource", address+"/wiki/mcp", "invalid_target"),
 			Entry("by value", "code", "wrong", "invalid_grant"),
 			Entry("by kind", "grant_type", "password", "unsupported_grant_type"),
+			Entry("by a kind that nobody here answers", "grant_type", oauth.GrantTypeExchange, "unsupported_grant_type"),
 		)
+
+		It("leaves the token of another issuer to whoever answers for it", func() {
+			var asked url.Values
+			options.Exchange = func(w http.ResponseWriter, r *http.Request) { asked = r.PostForm; w.WriteHeader(http.StatusTeapot) }
+			var err error
+			server, err = signin.New(options)
+			Expect(err).NotTo(HaveOccurred())
+			form := url.Values{"grant_type": {oauth.GrantTypeExchange}, "audience": {"dns"}}
+			Expect(do(http.MethodPost, "/token", form).StatusCode).To(Equal(http.StatusTeapot))
+			Expect(asked).To(Equal(form))
+			Expect(text(do(http.MethodGet, "/.well-known/oauth-authorization-server", nil))).To(ContainSubstring(oauth.GrantTypeExchange))
+		})
 
 		It("lasts a minute", func() {
 			got := code(request())

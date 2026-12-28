@@ -114,11 +114,11 @@ func New(o Options) (*Broker, error) {
 	if err != nil {
 		return nil, err
 	}
-	people, err := signIn(options, grants)
-	if err != nil {
+	b := &Broker{Issuers: credentials, grants: grants, issuer: signer}
+	options.Exchange = func(w http.ResponseWriter, r *http.Request) { b.api.ServeHTTP(w, r) }
+	if b.people, err = signIn(options, grants); err != nil {
 		return nil, err
 	}
-	b := &Broker{Issuers: credentials, grants: grants, people: people, issuer: signer}
 	b.api, err = b.serve(o, options.Address, platforms)
 	return b, err
 }
