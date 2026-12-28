@@ -1,0 +1,49 @@
+{{- $name := include "telltale.fullname" . }}
+The server is {{ $name }}-server. Make a token for its API and exporters, and one for each agent. Each is printed once:
+
+  kubectl exec -n {{ .Release.Namespace }} deploy/{{ $name }}-server -c telltale -- telltale agents token create ops --scope api
+  kubectl exec -n {{ .Release.Namespace }} deploy/{{ $name }}-server -c telltale -- telltale agents token create my-app
+
+Agents connect to http://{{ $name }}-server.{{ .Release.Namespace }}.svc:8080{{ if .Values.server.otlp.enabled }}, and exporters send OTLP to port 4317 there, or to 8080 with HTTP{{ end }}.
+{{ if .Values.setup.enabled }}
+Setup is on. The server printed a code, which works once and for an hour. Read it, reach the page, and enter it there:
+
+  kubectl logs -n {{ .Release.Namespace }} deploy/{{ $name }}-server -c setup | grep "Setup code" | tail -n 1
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ $name }}-server 8080:8080
+  open http://localhost:8080/setup
+
+Whoever has the code can make an access broker of which they are the administrator. When you are done, turn setup off with setup.enabled=false, which takes its rights away.
+{{ end }}
+{{- if .Values.accessBroker.enabled }}
+{{- if .Values.accessBroker.broker.enabled }}
+The access broker is Ready once its pod runs. If it is not, the reason says why:
+
+  kubectl get accessbrokers -n {{ .Release.Namespace }}
+{{- if not .Values.accessBroker.broker.spec.route }}
+
+It has no route, so send HTTPS traffic for {{ .Values.accessBroker.broker.spec.address }} to port 8080 of the Service {{ .Values.accessBroker.broker.name }}.
+{{- end }}
+{{- else }}
+The operator waits for AccessBroker resources{{ if not .Values.accessBroker.operator.allNamespaces }} in {{ .Release.Namespace }}{{ end }}.
+{{- end }}
+
+Helm does not change resource types on an upgrade. Before one, apply those of the new release:
+
+  helm show crds <chart> --version <version> | kubectl apply --server-side -f -
+{{ end }}
+{{- if .Values.accessGateway.enabled }}
+An access gateway is Ready once its pods run, and its status says which roles it serves. If it is Refused, the reason says what to change:
+
+  kubectl get accessgateways -n {{ .Release.Namespace }}
+
+Its broker has to accept it, with spec.accessGateway and spec.accessGatewayNamespace, and the operator of that broker has to look after {{ .Release.Namespace }}.
+{{ end }}
+{{- if and (or .Values.accessGateway.enabled .Values.accessBroker.enabled) (not .Values.connections.installCRD) (not (.Capabilities.APIVersions.Has "mission-control.flanksource.com/v1/Connection")) }}
+This cluster has no Connection resources, which access gateways and brokers with clusters need. Install Mission Control, or set connections.installCRD=true.
+{{ end }}
+{{- if .Values.vault.enabled }}
+{{- if .Values.vault.ledger.enabled }}
+The ledger{{ with .Values.vault.ledger.organization }} of {{ . }}{{ end }} answers at {{ $name }}-ledger.{{ .Release.Namespace }}.svc:8181. Everybody in the network has to reach the address that network.yaml gives for it.
+Its entries are only on its volume, so back that up.
+{{- end }}
+{{ end }}

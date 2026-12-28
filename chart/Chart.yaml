@@ -1,0 +1,24 @@
+apiVersion: v2
+name: telltale
+description: The Telltale server, an access broker and the services of a Telltale vault. The server is always installed, and the others when you turn them on
+type: application
+# A release sets both.
+version: 0.1.0
+appVersion: "v0.0.52"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/flanksource/telltale
+icon: https://github.com/flanksource.png
+maintainers:
+  - name: Flanksource
+dependencies:
+  - name: access-broker
+    alias: accessBroker
+    version: 0.1.0
+    condition: accessBroker.enabled
+  - name: access-gateway
+    alias: accessGateway
+    version: 0.1.0
+    condition: accessGateway.enabled
+  - name: vault
+    version: 0.1.0
+    condition: vault.enabled

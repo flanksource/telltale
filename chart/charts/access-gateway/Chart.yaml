@@ -1,0 +1,5 @@
+apiVersion: v2
+name: access-gateway
+description: Access gateways, which the operator of an access broker runs
+type: application
+version: 0.1.0

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: vault
+description: The ledger of an organization's vault, and an observer
+type: application
+version: 0.1.0

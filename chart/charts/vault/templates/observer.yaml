@@ -1,0 +1,23 @@
+{{- if .Values.observer.enabled }}
+{{- $settings := dict
+  "name" (required "vault.observer.name is required, as organization/name" .Values.observer.name)
+  "key" "/etc/telltale-secret/sign.pem"
+  "member" "/etc/telltale-secret/member.json"
+  "network" "/etc/telltale-network/network.yaml"
+  "directory" "/var/lib/telltale-vault/observer"
+  "interval" .Values.observer.interval
+  "probeWait" .Values.observer.probeWait
+  "delivery" .Values.observer.delivery }}
+{{- $clusters := deepCopy .Values.observer.clusters }}
+{{- if .Values.pod.enabled }}
+{{- $clusters = merge (dict (required "vault.pod.name is required, as organization/name" .Values.pod.name) (dict)) $clusters }}
+{{- /* What a pod runs is only known to who may read it. */}}
+{{ include "telltale.vault.account" (dict "context" . "component" "observer" "rules" (list (dict "apiGroups" (list "") "resources" (list "pods") "verbs" (list "get")))) }}
+---
+{{- end }}
+{{- with $clusters }}
+{{- $_ := set $settings "clusters" . }}
+{{- end }}
+{{- $secret := required "vault.observer.secret is required: a Secret with sign.pem and member.json" .Values.observer.secret }}
+{{ include "telltale.vault.pod" (dict "context" . "component" "observer" "command" "observe" "values" .Values.observer "secret" $secret "settings" (toYaml $settings) "account" .Values.pod.enabled) }}
+{{- end }}

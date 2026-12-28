@@ -1,0 +1,142 @@
+{{- $server := .Values.server }}
+{{- $name := printf "%s-server" (include "telltale.fullname" .) }}
+{{- $component := list . "server" }}
+{{- include "telltale.claim" (dict "context" . "component" "server" "name" $name "persistence" $server.persistence) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+spec:
+  # One process at a time may write to the recordings.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      {{- include "telltale.selector" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telltale.labels" $component | nindent 8 }}
+      {{- with $server.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # With setup, only its container has the token of the service account: whoever has a
+      # token of the API acts as the server, and could use what that can read.
+      automountServiceAccountToken: false
+      {{- if .Values.setup.enabled }}
+      shareProcessNamespace: false
+      serviceAccountName: {{ $name }}
+      {{- end }}
+      {{- include "telltale.pullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "telltale.podSecurity" . | nindent 8 }}
+      {{- include "telltale.placement" $server | nindent 6 }}
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: telltale
+          image: {{ include "telltale.image" . }}
+          imagePullPolicy: {{ .Values.global.image.pullPolicy }}
+          # Connections that the API adds are kept in .connections here.
+          workingDir: /var/lib/telltale
+          args:
+            - serve
+            - --host=0.0.0.0
+            - --data-dir=/var/lib/telltale/data
+            - --json-logs
+            - --log-level={{ $server.logLevel }}
+            - --recording-max-age={{ $server.recordings.maxAge }}
+            - --recording-max-size={{ $server.recordings.maxSize }}
+            {{- if $server.otlp.enabled }}
+            - --otlp
+            - --otlp-grpc-listen=0.0.0.0:4317
+            - --otlp-retention={{ $server.otlp.retention }}
+            - --otlp-max-request-bytes={{ $server.otlp.maxRequestBytes | int64 }}
+            - --otlp-max-spans={{ $server.otlp.maxSpans | int64 }}
+            - --otlp-max-inflight={{ $server.otlp.maxInflight | int64 }}
+            {{- end }}
+            {{- if .Values.setup.enabled }}
+            - --setup-address=http://127.0.0.1:8082
+            {{- end }}
+            {{- with $server.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            - {name: XDG_CONFIG_HOME, value: /var/lib/telltale/config}
+            {{- with $server.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with $server.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - {name: http, containerPort: 8080}
+            {{- if $server.otlp.enabled }}
+            - {name: otlp-grpc, containerPort: 4317}
+            {{- end }}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            {{- toYaml $server.resources | nindent 12 }}
+          securityContext:
+            {{- include "telltale.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - {name: state, mountPath: /var/lib/telltale}
+            - {name: tmp, mountPath: /tmp}
+        {{- if .Values.setup.enabled }}
+        - name: setup
+          image: {{ include "telltale.image" . }}
+          imagePullPolicy: {{ .Values.global.image.pullPolicy }}
+          args: [serve, setup, --listen=127.0.0.1:8082, --release={{ include "telltale.fullname" . }}]
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            {{- include "telltale.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - {name: setup, mountPath: /var/run/secrets/telltale-setup, readOnly: true}
+        {{- end }}
+      volumes:
+        - name: state
+          persistentVolumeClaim: {claimName: {{ $server.persistence.existingClaim | default $name }}}
+        - {name: tmp, emptyDir: {}}
+        {{- if .Values.setup.enabled }}
+        - name: setup
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+              - downwardAPI: {items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+  {{- with $server.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $server.service.type }}
+  selector:
+    {{- include "telltale.selector" $component | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    {{- if $server.otlp.enabled }}
+    - {name: otlp-grpc, port: 4317, targetPort: otlp-grpc}
+    {{- end }}
+---
+{{ include "telltale.ingress" (dict "context" . "component" "server" "name" $name "ingress" $server.ingress "port" "http" "values" "server.ingress") }}

@@ -1,0 +1,26 @@
+{{- if .Values.ledger.enabled }}
+{{- $name := printf "%s-ledger" (include "telltale.fullname" .) }}
+{{- $pod := dict "context" . "component" "ledger" "command" "ledger" "values" .Values.ledger "port" 8181 }}
+{{- if include "telltale.vault.fromSetup" . }}
+{{- /* The pod waits until setup made both. */}}
+{{- $_ := set $pod "secret" (printf "%s-vault-seed" (include "telltale.fullname" .)) }}
+{{- else }}
+{{- $settings := dict
+  "organization" (required "vault.ledger.organization is required" .Values.ledger.organization)
+  "network" "/etc/telltale-network/network.yaml"
+  "seed" "/etc/telltale-secret/ledger.seed"
+  "directory" "/var/lib/telltale-vault/ledger"
+  "listen" ":8181"
+  "refresh" .Values.ledger.refresh }}
+{{- if .Values.ledger.tlsSecret }}
+{{- $settings = merge $settings (dict "certificate" "/etc/telltale-tls/tls.crt" "certificateKey" "/etc/telltale-tls/tls.key") }}
+{{- end }}
+{{- $_ := set $pod "secret" (required "vault.ledger.seedSecret is required: a Secret with the ledger.seed that telltale vault init made" .Values.ledger.seedSecret) }}
+{{- $_ := set $pod "settings" (toYaml $settings) }}
+{{- end }}
+{{ include "telltale.vault.pod" $pod }}
+---
+{{ include "telltale.vault.service" (dict "context" . "component" "ledger" "service" .Values.ledger.service "port" 8181) }}
+---
+{{ include "telltale.ingress" (dict "context" . "component" "ledger" "name" $name "ingress" .Values.ledger.ingress "port" "ledger" "values" "vault.ledger.ingress") }}
+{{- end }}

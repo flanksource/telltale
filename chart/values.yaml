@@ -1,0 +1,235 @@
+# The server is always installed. Turn on the access broker and the vault if you want
+# them. Nothing is installed for one that is off.
+
+global:
+  image:
+    repository: ghcr.io/flanksource/telltale
+    # A release sets it. The vault needs one that has telltale-vault, which is newer than v0.0.52.
+    tag: v0.0.52
+    pullPolicy: IfNotPresent
+  imagePullSecrets: []
+
+# The observability service: telltale serve. It receives OpenTelemetry traces and
+# profiles, is a hub for agents, and has the API and web workspace.
+server:
+  # Log level of the server.
+  logLevel: info
+  otlp:
+    enabled: true
+    # How long received telemetry is kept.
+    retention: 720h
+    maxRequestBytes: 4194304
+    maxSpans: 10000
+    maxInflight: 8
+  recordings:
+    maxAge: 168h
+    # In bytes. Keep it below the size of the volume, together with the telemetry.
+    maxSize: "10737418240"
+  persistence:
+    size: 20Gi
+    storageClass: ""
+    # Use this claim, and make none.
+    existingClaim: ""
+    # Leave the volume when the release is uninstalled.
+    keep: true
+  service:
+    type: ClusterIP
+    annotations: {}
+  # Everybody who reaches the port needs a token, and it has no encryption, so an
+  # Ingress needs a certificate.
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    tlsSecret: ""
+    annotations: {}
+  extraArgs: []
+  extraEnv: []
+  extraEnvFrom: []
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Set up an access broker and a vault's ledger from the web page of the server. It
+# gives the server the right to make Secrets, ConfigMaps and AccessBrokers in this
+# namespace, so turn it off again afterwards.
+setup:
+  enabled: false
+
+# Time-limited access to clouds, clusters and APIs. The operator runs a broker for
+# each AccessBroker resource.
+accessBroker:
+  enabled: false
+  operator:
+    # Off if an operator of another release looks after this namespace.
+    enabled: true
+    # Look after the brokers and gateways of every namespace, and not only of this one.
+    allNamespaces: false
+    # Others to look after besides this one, such as those of access gateways. They have
+    # to be there already.
+    namespaces: []
+    resources:
+      requests: {cpu: 10m, memory: 64Mi}
+      limits: {memory: 256Mi}
+    podAnnotations: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+  broker:
+    # Off to install the operator alone.
+    enabled: true
+    # Of the resource, and of all that the operator makes for it.
+    name: telltale-access
+    # The spec of the AccessBroker. address, signIn, administrators and secretName are
+    # required. The Secret has SIGNING_KEY and the key that signIn.clientSecret names.
+    spec: {}
+    #   address: https://access.example.com
+    #   signIn:
+    #     name: google
+    #     issuer: https://accounts.google.com
+    #     clientID: 1234.apps.googleusercontent.com
+    #     clientSecret: GOOGLE_CLIENT_SECRET
+    #     require: {hd: example.com}
+    #   administrators:
+    #     - {provider: google, claims: {email: ada@example.com}}
+    #   secretName: telltale-access
+    #   serviceAccount:
+    #     annotations: {iam.gke.io/gcp-service-account: broker@acme-prod.iam.gserviceaccount.com}
+    #   route: {gatewayClassName: envoy}
+  # The spec of each AccessPolicy, by its name.
+  accessPolicies: {}
+  # The spec of each VaultPolicy, by its name, such as one for a GitHub App in Cloud KMS.
+  vaultPolicies: {}
+
+# Access gateways, and brokers with clusters, use Connection resources.
+connections:
+  # Make their resource type, for a cluster without Mission Control. It stays when the
+  # release goes, and so do the Connections.
+  installCRD: false
+
+# Gateways for the roles with the access remote-proxy, which hold the secrets of APIs. The
+# operator of the broker's release runs them, and has to look after this namespace: name it
+# in accessBroker.operator.namespaces there. It can't be the broker's own.
+accessGateway:
+  enabled: false
+  # The spec of each AccessGateway, by its name.
+  gateways: {}
+  #   ai:
+  #     address: https://ai.example.com
+  #     brokerRef: {name: telltale-access, namespace: telltale-access}
+  #     connections:
+  #       - matchLabels: {gateway: ai}
+  #     kubernetes: {route: {gatewayClassName: envoy}}
+
+# The services of a Telltale vault that can run in a cluster. The strongest vaults run
+# on AWS, whose hardware proves what they are: see telltale vault aws init.
+vault:
+  enabled: false
+  # network.yaml, as telltale vault init wrote it. It has nothing secret. Give it here or
+  # in a ConfigMap with the key network.yaml. With neither, the pods wait until setup in
+  # the browser made the ConfigMap <release>-vault-setup and the Secret <release>-vault-seed.
+  network: ""
+  existingNetworkConfigMap: ""
+  # An organization's ledger. There can only ever be one of each.
+  ledger:
+    enabled: true
+    organization: ""
+    # A Secret with ledger.seed. Whoever has the seed can sign as the ledger.
+    seedSecret: ""
+    refresh: 30s
+    # A Secret of the type kubernetes.io/tls, to answer with HTTPS. A production
+    # network needs that, here or in the Ingress.
+    tlsSecret: ""
+    persistence:
+      size: 5Gi
+      storageClass: ""
+      existingClaim: ""
+      # The entries are nowhere else. Leave them when the release is uninstalled.
+      keep: true
+    service:
+      type: ClusterIP
+      annotations: {}
+    ingress:
+      enabled: false
+      className: ""
+      host: ""
+      tlsSecret: ""
+      annotations: {}
+    resources:
+      requests: {cpu: 10m, memory: 64Mi}
+      limits: {memory: 512Mi}
+    podAnnotations: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+  # A vault that holds shares and does operations in a pod. It is weaker than one on AWS:
+  # whoever administers this cluster, its nodes or its volumes could use its shares, and
+  # only the cluster says what it runs. It makes its own keys and prints what
+  # administrators have to enrol. Policies need a trust with the platform kubernetes.
+  pod:
+    enabled: false
+    # organization/name, as it is going to be enrolled.
+    name: ""
+    # Where people's devices, observers and other vaults reach it. A production network
+    # needs https, here with tlsSecret or in the Ingress.
+    url: ""
+    # How often it looks for something to do.
+    interval: 5s
+    # A Secret of the type kubernetes.io/tls, to answer with HTTPS.
+    tlsSecret: ""
+    persistence:
+      size: 1Gi
+      storageClass: ""
+      existingClaim: ""
+      # Its keys are nowhere else. Without them nobody can open its shares.
+      keep: true
+    service:
+      type: ClusterIP
+      annotations: {}
+    ingress:
+      enabled: false
+      className: ""
+      host: ""
+      tlsSecret: ""
+      annotations: {}
+    resources:
+      requests: {cpu: 10m, memory: 64Mi}
+      limits: {memory: 512Mi}
+    podAnnotations: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+  # Checks the vaults that the policies name.
+  observer:
+    enabled: false
+    # organization/name, as it was enrolled.
+    name: ""
+    # A Secret with sign.pem, and with member.json, the signed statement that enrolled it.
+    secret: ""
+    # Where it may read the pods of vaults in other clusters, by the vault's
+    # organization/name. The files can be in the Secret. vault.pod needs no entry.
+    clusters: {}
+    #   partner/pod:
+    #     server: https://cluster.partner.example
+    #     certificateAuthority: /etc/telltale-secret/partner-ca.crt
+    #     token: /etc/telltale-secret/partner-token
+    interval: 2m
+    probeWait: 15m
+    delivery: 15m
+    persistence:
+      size: 1Gi
+      storageClass: ""
+      existingClaim: ""
+      # What it saw before shows if a ledger goes back.
+      keep: true
+    resources:
+      requests: {cpu: 10m, memory: 64Mi}
+      limits: {memory: 512Mi}
+    podAnnotations: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}

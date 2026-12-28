@@ -1,0 +1,21 @@
+{{- if .Values.pod.enabled }}
+{{- $name := printf "%s-vault" (include "telltale.fullname" .) }}
+{{- $settings := dict
+  "name" (required "vault.pod.name is required, as organization/name" .Values.pod.name)
+  "network" "/etc/telltale-network/network.yaml"
+  "directory" "/var/lib/telltale-vault/vault"
+  "listen" ":8182"
+  "interval" .Values.pod.interval
+  "kubernetes" (dict "url" (required "vault.pod.url is required: the address where people's devices, observers and other vaults reach this one" .Values.pod.url) "keys" "/var/lib/telltale-vault/keys") }}
+{{- if .Values.pod.tlsSecret }}
+{{- $settings = merge $settings (dict "certificate" "/etc/telltale-tls/tls.crt" "certificateKey" "/etc/telltale-tls/tls.key") }}
+{{- end }}
+{{- /* The cluster signs what the vault proves in a token for its own service account. */}}
+{{ include "telltale.vault.account" (dict "context" . "component" "vault" "rules" (list (dict "apiGroups" (list "") "resources" (list "serviceaccounts/token") "resourceNames" (list $name) "verbs" (list "create")))) }}
+---
+{{ include "telltale.vault.pod" (dict "context" . "component" "vault" "command" "serve" "values" .Values.pod "settings" (toYaml $settings) "port" 8182 "account" true) }}
+---
+{{ include "telltale.vault.service" (dict "context" . "component" "vault" "service" .Values.pod.service "port" 8182) }}
+---
+{{ include "telltale.ingress" (dict "context" . "component" "vault" "name" $name "ingress" .Values.pod.ingress "port" "vault" "values" "vault.pod.ingress") }}
+{{- end }}

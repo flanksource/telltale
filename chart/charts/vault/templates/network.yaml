@@ -1,0 +1,17 @@
+{{- if not (or .Values.ledger.enabled .Values.pod.enabled .Values.observer.enabled) }}
+{{- fail "vault.ledger.enabled, vault.pod.enabled or vault.observer.enabled has to be true" }}
+{{- end }}
+{{- if .Values.network }}
+{{- if .Values.existingNetworkConfigMap }}
+{{- fail "give vault.network or vault.existingNetworkConfigMap, and not both" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "telltale.vault.networkName" . }}
+  labels:
+    {{- include "telltale.labels" (list . "vault") | nindent 4 }}
+data:
+  network.yaml: |
+    {{- .Values.network | nindent 4 }}
+{{- end }}
