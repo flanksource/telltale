@@ -260,11 +260,11 @@ func (o *Operation) validate() error {
 	case Sign:
 	case Issue:
 		if o.GitHub != nil {
-			errs = append(errs, o.GitHub.validate())
+			errs = append(errs, o.GitHub.Validate())
 		}
 	case Call:
-		if o.HTTP != nil && (!isHTTPS(o.HTTP.URL) || o.HTTP.Header == "") {
-			errs = append(errs, errors.New("http needs an https url and a header"))
+		if o.HTTP != nil {
+			errs = append(errs, o.HTTP.Validate())
 		}
 	case Reshare:
 		if o.Policy != "" {
@@ -277,12 +277,21 @@ func (o *Operation) validate() error {
 	return errors.Join(append(errs, o.validateRules())...)
 }
 
-func (g *GitHub) validate() error {
+// Validate checks an app's settings.
+func (g *GitHub) Validate() error {
 	if g.API != "" && !isHTTPS(g.API) {
 		return fmt.Errorf("github.api %q is not an https URL", g.API)
 	}
 	if g.AppID == "" || g.InstallationID == "" || len(g.Permissions) == 0 {
 		return errors.New("github needs an appId, an installationId and permissions")
+	}
+	return nil
+}
+
+// Validate checks where a secret can be sent.
+func (h *HTTP) Validate() error {
+	if !isHTTPS(h.URL) || h.Header == "" {
+		return errors.New("http needs an https url and a header")
 	}
 	return nil
 }

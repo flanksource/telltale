@@ -20,7 +20,8 @@ import (
 	"github.com/flanksource/commons-db/secret/keeper/jwtissuer"
 
 	"github.com/flanksource/telltale/pkg/vault/client"
-	"github.com/flanksource/telltale/pkg/vault/executor"
+	"github.com/flanksource/telltale/pkg/vault/operation"
+	"github.com/flanksource/telltale/pkg/vault/operation/sign"
 	"github.com/flanksource/telltale/pkg/vault/tokens/vaultkey"
 )
 
@@ -67,7 +68,7 @@ var _ = Describe("a token issuer with a secret of a vault", func() {
 		answer := use.Result
 		use.Result = func(ctx context.Context, asked *client.Asked) ([]byte, error) {
 			digest := must(hex.DecodeString(wish.Input["sha256"].(string)))
-			result = executor.Signature{Signature: must(key.Sign(rand.Reader, digest, crypto.SHA256))}
+			result = sign.Signature{Signature: must(key.Sign(rand.Reader, digest, crypto.SHA256))}
 			return answer(ctx, asked)
 		}
 		issuer := must(jwtissuer.New(jwtissuer.Options{Issuer: "https://tokens.example.com", Signer: &vaultkey.Signer{Use: use, Key: key.Public()}}))
@@ -78,7 +79,7 @@ var _ = Describe("a token issuer with a secret of a vault", func() {
 
 	It("gives tokens of a GitHub App for one repository", func() {
 		until := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
-		result = executor.Token{Token: "ghs_x", ExpiresAt: until}
+		result = operation.Token{Token: "ghs_x", ExpiresAt: until}
 		issuer := &vaultkey.GitHub{Use: use}
 		Expect(issuer.Issue(ctx, keeper.TokenRequest{Audience: "deploy"})).To(Equal(&keeper.Token{Value: "ghs_x", ExpiresAt: until}))
 		Expect(wish.Input).To(Equal(map[string]any{"repository": "deploy"}))
