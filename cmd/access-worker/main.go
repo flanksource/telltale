@@ -64,7 +64,7 @@ func ready() error {
 }
 
 func assemble() (*accessbroker.Broker, []access.AccessPolicy, error) {
-	settings, err := cfworker.Settings("POLICIES", "ADMINISTRATORS", "SIGN_IN")
+	settings, err := cfworker.Settings("POLICIES", "ADMINISTRATORS")
 	if err != nil {
 		return nil, nil, err
 	}

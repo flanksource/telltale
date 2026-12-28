@@ -89,8 +89,8 @@ accessBroker:
     enabled: true
     # Of the resource, and of all that the operator makes for it.
     name: telltale-access
-    # The spec of the AccessBroker. address, signIn, administrators and secretName are
-    # required. The Secret has SIGNING_KEY and the key that signIn.clientSecret names.
+    # Set address, administrators, secretName and either signIn, nonempty issuers or both.
+    # The Secret needs SIGNING_KEY and, for signIn only, the key named by clientSecret.
     spec: {}
     #   address: https://access.example.com
     #   signIn:

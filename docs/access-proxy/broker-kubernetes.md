@@ -12,7 +12,7 @@ You need:
 
 - A cluster with `linux/amd64` nodes, which the image `ghcr.io/flanksource/telltale` is built for, and a storage class for a volume of 1 GiB.
 - An `https` address that people, workloads and every upstream can reach, with a certificate that they trust. A port forward isn't enough: the broker refuses an `http` address, and clouds have to read its keys.
-- A [sign-in client and a signing key](/access-proxy/broker#what-every-broker-needs).
+- A [signing key](/access-proxy/broker#what-every-broker-needs) and, for people only, a sign-in client.
 - `kubectl`, with the rights to create a namespace and CustomResourceDefinitions.
 
 :::warning
@@ -49,7 +49,7 @@ This looks after the broker in `telltale-access`, and an [access gateway](/acces
 
 ### 3. Store the secrets
 
-The Secret has one key for the signing key, and one for the client secret, under the name that `signIn.clientSecret` gives:
+The Secret needs `SIGNING_KEY`. Include the client secret only when you configure `signIn`:
 
 ```sh
 kubectl create secret generic telltale-access -n telltale-access \
@@ -65,7 +65,7 @@ sops decrypt secrets.enc.yaml | kubectl apply -f -
 
 ### 4. Describe the broker
 
-Save this as `broker.yaml`, and change it to yours. `address`, `signIn`, `administrators` and `secretName` are required. Leave out the rest if you don't use it:
+Set `address`, `administrators` and `secretName`, plus `signIn` for people, `issuers` for workloads, or both. For workloads alone, omit `signIn` and `googleGroups`, list at least one trusted issuer with the broker address as its audience, and set `callers: workloads` in the AccessPolicy. Match the issuer name and service-account subject in `principals`.
 
 ```yaml file="../../examples/access-operator/broker.yaml"
 ```
@@ -147,7 +147,7 @@ kubectl get accesspolicies -n telltale-access
 
 A policy that doesn't hold grants nothing until you fix it, and its `Reason` says what is wrong. The others go on. Where two policies have a role of the same name, the older one keeps it. That also holds for two `VaultPolicy` resources with the same secret.
 
-Then sign in:
+If you configured `signIn`, sign in:
 
 ```sh
 telltale access login --broker https://access.example.com
@@ -289,10 +289,10 @@ spec:
           secret: {secretName: telltale-access, defaultMode: 0440}
 ```
 
-Put something in front of the Service that ends TLS for the address in `SIGN_IN`, and let requests take up to a minute.
+For workloads alone, replace `SIGN_IN` with `BROKER_ADDRESS` (the HTTPS address) and `ISSUERS` (a nonempty JSON array). End TLS for the broker address in front of the Service and let requests take up to a minute.
 
 - **Run one replica, with the strategy `Recreate`.** Only one process at a time may use the SQLite file.
-- **`/health` is for the startup probe alone.** It needs the sign-in provider, which a broker that runs doesn't need for workloads.
+- **`/health` is for the startup probe alone.** It checks the sign-in provider only if configured.
 - **Settings are environment variables.** `ISSUERS`, `GCP_PROVIDER`, `GOOGLE_GROUPS` and `GATEWAY` have the same contents as [on Cloudflare](/access-proxy/broker-cloudflare#settings). `GITHUB_APPS` is refused here: [use a VaultPolicy](#use-a-github-app). `CLUSTER_CONNECTIONS` has the list from `clusters` above as JSON, and needs the rights of the role `telltale-access-broker-clusters` in the operator's example.
 - **Secrets are files**, one for each key of the mounted Secret. References to 1Password don't work here.
 - Transforms need nothing more. The broker evaluates them itself.

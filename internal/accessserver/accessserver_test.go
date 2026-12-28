@@ -457,7 +457,7 @@ spec:
 	},
 		Entry("without a signing key", "SIGNING_KEY", func() { Expect(os.Remove(filepath.Join(options.Secrets, "SIGNING_KEY"))).To(Succeed()) }),
 		Entry("without administrators", "ADMINISTRATORS is not set", func() { settings["ADMINISTRATORS"] = "" }),
-		Entry("without a sign-in", "SIGN_IN is not set", func() { settings["SIGN_IN"] = "" }),
+		Entry("without any callers", "set ISSUERS, SIGN_IN or both", func() { settings["SIGN_IN"], settings["ISSUERS"] = "", "" }),
 		Entry("with the Worker's clusters", "CLUSTER_CONNECTIONS picks Connection", func() { settings["CLUSTERS"] = "{}" }),
 		Entry("with connections of plugins as clusters", "which the broker does not run", func() { settings["CLUSTER_CONNECTIONS"] = `[{"refs":["connection://acme/staging"]}]` }),
 		Entry("with the Worker's Apps", "VaultPolicy with spec.keys", func() { settings["GITHUB_APPS"] = "{}" }),

@@ -88,7 +88,7 @@ var _ = Describe("setting up an access broker", func() {
 		var broker accessoperator.AccessBroker
 		Expect(runtime.DefaultUnstructuredConverter.FromUnstructuredWithValidation(w.cluster.has("AccessBroker/telltale-access").Object, &broker, true)).To(Succeed())
 		Expect(broker.Validate()).To(Succeed())
-		Expect(broker.Spec.SignIn).To(Equal(accessoperator.SignIn{Name: "google", Issuer: "https://accounts.google.com", ClientID: "1234.apps.googleusercontent.com", ClientSecret: "GOOGLE_CLIENT_SECRET", Require: map[string]string{"hd": "example.com"}}))
+		Expect(broker.Spec.SignIn).To(Equal(&accessoperator.SignIn{Name: "google", Issuer: "https://accounts.google.com", ClientID: "1234.apps.googleusercontent.com", ClientSecret: "GOOGLE_CLIENT_SECRET", Require: map[string]string{"hd": "example.com"}}))
 		Expect(broker.Spec.Administrators).To(Equal([]policy.Principal{{Provider: "google", Claims: map[string]string{"email": "ada@example.com"}}}))
 		Expect(broker.Spec.SecretName).To(Equal("telltale-access"))
 	})

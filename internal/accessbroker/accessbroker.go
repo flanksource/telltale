@@ -9,6 +9,7 @@ package accessbroker
 import (
 	"context"
 	"crypto/rsa"
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -61,7 +62,7 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case issuer.Handles(r.URL.Path):
 		b.issuer.ServeHTTP(w, r)
-	case signin.Handles(r.URL.Path):
+	case b.people != nil && signin.Handles(r.URL.Path):
 		b.people.ServeHTTP(w, r)
 	default:
 		b.api.ServeHTTP(w, r)
@@ -70,6 +71,9 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // Ready reads the tables and what the sign-in provider publishes.
 func (b *Broker) Ready(ctx context.Context) error {
+	if b.people == nil {
+		return b.grants.Ready(ctx)
+	}
 	return errors.Join(b.grants.Ready(ctx), b.people.Ready(ctx))
 }
 
@@ -87,20 +91,27 @@ func New(o Options) (*Broker, error) {
 	if err != nil {
 		return nil, err
 	}
-	if options == nil {
-		return nil, errors.New("SIGN_IN is not set")
-	}
 	// Anybody has an account with a public provider.
-	if len(options.Provider.Require) == 0 {
+	if options != nil && len(options.Provider.Require) == 0 {
 		return nil, errors.New(`SIGN_IN: say whose people may sign in with "require", such as {"hd": "example.com"}`)
 	}
-	signer, err := signing(o.Environment, options.Address)
-	if err != nil {
-		return nil, err
+	var database *sql.DB
+	var address string
+	if options != nil {
+		address, database = options.Address, options.Database
+	} else {
+		address = o.Setting("BROKER_ADDRESS")
+		if address == "" {
+			return nil, errors.New("BROKER_ADDRESS is required when SIGN_IN is not set")
+		}
+		connector, err := o.Database()
+		if err != nil {
+			return nil, err
+		}
+		database = sql.OpenDB(connector)
 	}
-	if options.Groups, err = o.Groups(func(_ context.Context, audience string) (string, error) {
-		return signer.Sign(issuer.Token{Subject: "service:groups", Audience: audience, Until: time.Now().Add(5 * time.Minute)})
-	}); err != nil {
+	signer, err := signing(o.Environment, address, options != nil)
+	if err != nil {
 		return nil, err
 	}
 	credentials, err := issuers(o, signer)
@@ -108,7 +119,7 @@ func New(o Options) (*Broker, error) {
 		return nil, err
 	}
 	grants, err := broker.New(broker.Options{
-		Database: options.Database, Transform: o.Transform, Opens: credentials.Opens, Policies: o.Policies,
+		Database: database, Transform: o.Transform, Opens: credentials.Opens, Policies: o.Policies,
 		Administers: func(_ context.Context, caller *identity.Caller) (bool, error) {
 			return slices.ContainsFunc(administrators, func(one policy.Principal) bool { return one.Matches(caller) }), nil
 		},
@@ -117,11 +128,18 @@ func New(o Options) (*Broker, error) {
 		return nil, err
 	}
 	b := &Broker{Issuers: credentials, grants: grants, issuer: signer}
-	options.Exchange = func(w http.ResponseWriter, r *http.Request) { b.api.ServeHTTP(w, r) }
-	if b.people, err = signIn(options, grants); err != nil {
-		return nil, err
+	if options != nil {
+		if options.Groups, err = o.Groups(func(_ context.Context, audience string) (string, error) {
+			return signer.Sign(issuer.Token{Subject: "service:groups", Audience: audience, Until: time.Now().Add(5 * time.Minute)})
+		}); err != nil {
+			return nil, err
+		}
+		options.Exchange = func(w http.ResponseWriter, r *http.Request) { b.api.ServeHTTP(w, r) }
+		if b.people, err = signIn(options, grants); err != nil {
+			return nil, err
+		}
 	}
-	b.api, err = b.serve(o, options.Address, platforms)
+	b.api, err = b.serve(o, address, platforms)
 	return b, err
 }
 
@@ -168,12 +186,16 @@ func signIn(options *signin.Options, grants *broker.Broker) (*signin.Server, err
 }
 
 func (b *Broker) serve(o Options, address string, platforms []identity.Config) (http.Handler, error) {
+	challenge := "Bearer"
+	if b.people != nil {
+		challenge = b.people.Challenge(api.Audience)
+	}
 	return api.New(api.Options{
-		Broker: b.grants, Address: address, Challenge: b.people.Challenge(api.Audience), Log: func(entry api.Entry) { o.Log(entry) },
+		Broker: b.grants, Address: address, Challenge: challenge, Log: func(entry api.Entry) { o.Log(entry) },
 		Deliver: b.deliver,
 		Verify: func(ctx context.Context, token string) (*identity.Caller, string, error) {
 			verify := func() (*identity.Caller, error) { return o.workload(platforms, token) }
-			if signin.Issued(token) {
+			if b.people != nil && signin.Issued(token) {
 				verify = func() (*identity.Caller, error) {
 					caller, err := b.people.Caller(ctx, token, api.Audience)
 					return caller, unavailable(err)
@@ -190,7 +212,7 @@ func (b *Broker) serve(o Options, address string, platforms []identity.Config) (
 
 // signing is the issuer whose key is SIGNING_KEY. OTHER_SIGNING_KEY is published
 // beside it, for the time that one replaces the other.
-func signing(e *callers.Environment, address string) (*issuer.Issuer, error) {
+func signing(e *callers.Environment, address string, people bool) (*issuer.Issuer, error) {
 	names := []string{"SIGNING_KEY"}
 	if other := "OTHER_SIGNING_KEY"; e.Has(other) {
 		names = append(names, other)
@@ -207,8 +229,10 @@ func signing(e *callers.Environment, address string) (*issuer.Issuer, error) {
 		}
 		keys = append(keys, key)
 	}
-	// The sign-in server is beside the issuer, and has the exchange of New.
 	endpoint := oauth.NewServerMetadata(address, false)
+	if !people {
+		endpoint.GrantTypes = nil
+	}
 	return issuer.New(issuer.Options{Address: address, Keys: keys, TokenEndpoint: endpoint.TokenEndpoint, GrantTypes: append(endpoint.GrantTypes, oauth.GrantTypeExchange)})
 }
 
