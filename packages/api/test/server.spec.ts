@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
+import { request } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 let server: ChildProcessWithoutNullStreams;
@@ -33,6 +34,19 @@ describe("standalone API and embedded UI", () => {
     const response = await fetch(`${apiURL}/health`);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: "healthy", version: expect.any(String) });
+  });
+
+  // fetch sets Host itself, so ask as a page whose name points at this computer would.
+  it("starts no run for a site that points its name at this computer", async () => {
+    const post = (host: string) => new Promise<number | undefined>((resolve, reject) => {
+      const call = request(`${apiURL}/api/traces`, { method: "POST", headers: { Host: host, Origin: `http://${host}`, "Content-Type": "application/json" } },
+        (response) => { response.resume(); resolve(response.statusCode); });
+      call.once("error", reject);
+      call.end("{}");
+    });
+    const { host, port } = new URL(apiURL);
+    expect(await post(`attacker.example:${port}`)).toBe(403);
+    expect(await post(host)).toBe(400);
   });
 
   it("exposes the generated OpenAPI contract", async () => {

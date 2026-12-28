@@ -50,6 +50,7 @@ func NewRoot(version string) *cobra.Command {
 	serve.Flags().StringVar(&recorder.Socket, "socket", "", "Serve only the recording API on a private Unix socket")
 	recorder.BindLimits(serve.Flags())
 	serve.Flags().StringVar(&options.Host, "host", options.Host, "API bind address")
+	serve.Flags().StringSliceVar(&options.AllowedHosts, "allowed-host", nil, "Name that a server on localhost also answers to, such as host.docker.internal. It refuses others, since any site can point its name at your computer")
 	serve.Flags().IntVar(&options.Port, "port", options.Port, "API port (0 selects a free port)")
 	serve.Flags().BoolVar(&options.Dev, "dev", false, "Start Vite with local Clicky UI source and HMR")
 	serve.Flags().IntVar(&options.UIPort, "ui-port", options.UIPort, "Vite port in development (0 selects a free port)")

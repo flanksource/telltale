@@ -14,6 +14,7 @@ import (
 
 	"github.com/flanksource/clicky/sse"
 	"github.com/flanksource/telltale"
+	"github.com/flanksource/telltale/pkg/proxy/localname"
 	"github.com/flanksource/telltale/pkg/traceserve/records"
 	"github.com/flanksource/telltale/webapp"
 )
@@ -128,12 +129,12 @@ func StartViewer(options ViewerOptions) (*Viewer, error) {
 	mux.HandleFunc("/api/", http.NotFound)
 	mux.Handle("/", assetHandler(assets))
 	events := sse.NewHub(sse.HubOptions{Build: "telltale-viewer"})
-	handler := events.Guard(mux)
-	events.Register(mux, handler)
+	guarded := events.Guard(mux)
+	events.Register(mux, guarded)
 	params := url.Values{"viewer": {"1"}, "run": {options.RunIDs[0]}}
 	ctx, cancel := context.WithCancel(context.Background())
 	viewer := &Viewer{URL: "http://" + listener.Addr().String() + "/?" + params.Encode(), listener: listener, cancel: cancel,
-		server: &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: time.Minute,
+		server: &http.Server{Handler: localname.Guard{Next: guarded}, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: time.Minute,
 			BaseContext: func(net.Listener) context.Context { return ctx }}, done: make(chan error, 1),
 	}
 	go func() {

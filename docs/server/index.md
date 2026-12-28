@@ -26,6 +26,7 @@ telltale serve --data-dir /srv/telltale --otlp
 | `--host`, `--port` | `localhost`, `8080` | Where the workspace and API listen. Port `0` chooses a free one |
 | `--data-dir` | The [cache folder](/reference/configuration#folders) | Where [recordings](/server/storage) are kept |
 | `--otlp` | Off | Receive OpenTelemetry traces, over HTTP on the same port and over gRPC |
+| `--allowed-host` | None | [Another name](/server/security#names-that-a-local-server-answers-to) that a server on `localhost` answers to |
 | `--otlp-grpc-listen` | `localhost:4317` | Where the gRPC receiver listens. `--host` doesn't change it |
 | `--otlp-retention` | `720h` | How long received spans stay |
 | `--rules` | None | Watch [resource rules](/rules) from this file. Add `--enforce-rules` to run their hooks |

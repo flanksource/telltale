@@ -45,6 +45,18 @@ The container image has no shell, so starting a run with a command fails there. 
 
 Requests that change something are refused if a web page of another site sends them.
 
+### Names that a local server answers to
+
+A server on `localhost` asks for no token, so it answers only to your computer's own names: `localhost`, names that end in `.localhost`, and loopback addresses such as `127.0.0.1`. Any other name gets a 403. Without this, a website could point a name of its own at your computer, and its pages could then use the server as if they came from it. This attack is called DNS rebinding.
+
+If you reach your server by another name, allow it with `--allowed-host`. For example, a container on Docker Desktop reaches your computer as `host.docker.internal`:
+
+```sh
+telltale serve --otlp --allowed-host host.docker.internal
+```
+
+Give the flag again for each name, without a port. Allow only names that you or somebody you trust controls. A server on another address answers to every name, because it asks for a token.
+
 ## Tokens
 
 Make a token as the user that runs the server, with the same `XDG_CONFIG_HOME`. It is printed once:

@@ -340,7 +340,7 @@ mux.Handle("/api/traces/", handler)
 All four options are required. `Close` stops the runs that the handler started, and waits up to 30 seconds for them.
 
 :::warning
-Whoever can reach this handler can run any command on your machine, and read every recording. It refuses requests from other websites, but it doesn't ask who is calling. Put your own authentication in front of it, or serve it on `localhost` alone.
+Whoever can reach this handler can run any command on your machine, and read every recording. It refuses requests from other websites, but it doesn't ask who is calling. Put your own authentication in front of it. On `localhost` alone, refuse every `Host` that isn't `localhost` or a loopback address: a website can point its own name at your computer, and the handler can't tell such a page from yours.
 :::
 
 To make a start form of your own, `telltale.StartSchema()` returns its JSON Schema and default values. `StartRequest.Options` turns a filled-in form into `StartOptions`, and returns a `*telltale.ValidationError` that names each wrong field.

@@ -21,6 +21,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/flanksource/telltale/pkg/proxy/intercept"
+	"github.com/flanksource/telltale/pkg/proxy/localname"
 	"github.com/flanksource/telltale/pkg/proxy/proxylog"
 )
 
@@ -119,7 +120,7 @@ func StartWith(kubeconfigPath string, transform intercept.Interceptor) (*Proxy, 
 	}
 	srv := &httptest.Server{
 		Listener: listener,
-		Config:   &http.Server{Handler: handler},
+		Config:   &http.Server{Handler: localname.Guard{Next: handler}},
 	}
 	srv.Start()
 
