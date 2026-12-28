@@ -185,6 +185,11 @@ var _ = Describe("the documentation catalog", func() {
 		Expect(resourceReference([]byte(exampleCRD))).To(Equal(resourcePage))
 	})
 
+	It("writes an address, and an account that looks like one, as code", func() {
+		Expect(prose("such as serviceAccount:broker@acme.example.com, or see https://example.com/a_b.")).
+			To(Equal("such as `serviceAccount:broker@acme.example.com`, or see `https://example.com/a_b`."))
+	})
+
 	It("refuses a field without a description", func() {
 		_, err := resourceReference([]byte(`{spec: {names: {kind: Example}, versions: [{schema: {openAPIV3Schema: {properties: {spec: {properties: {mode: {type: string}}}}}}}]}}`))
 		Expect(err).To(MatchError(ContainSubstring("Example: spec.mode has no description")))

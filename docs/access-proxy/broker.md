@@ -50,9 +50,43 @@ For your first broker, follow the [tutorial](/tutorials/first-broker).
 
 The broker has to reach the internet: the sign-in provider, and the token services of AWS, Google Cloud and GitHub if roles use them. In return, each cloud and cluster that trusts it has to reach the broker's address, to read its keys. The broker makes no connection to your clusters.
 
+`telltale` can make the sign-in client and the signing key for you, and put them into a Kubernetes Secret in a file that [SOPS](https://getsops.io) encrypts. That suits a broker on Kubernetes whose files are in Git. For a broker on Cloudflare, making them by hand is simpler. The commands need v0.0.48 or later.
+
+### Prepare a SOPS file
+
+You need this only for the two commands below. They run `sops` on your own computer, v3.11.0 or later. A `.sops.yaml` in the folder of the file, or in one above it, has to say who can decrypt it, and encrypt `stringData`:
+
+```yaml
+creation_rules:
+  - path_regex: \.enc\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    gcp_kms: projects/acme-prod/locations/europe-west1/keyRings/sops/cryptoKeys/broker
+```
+
+SOPS takes other keys in place of `gcp_kms`, such as `age` or `kms` for AWS. The first command makes the file, with the `--secret-name` and `--secret-namespace` that you give. After that, a command sets one key in it and leaves the others, and you must be able to decrypt it. The secret itself is never on your disk or a command line in the clear.
+
+If no rule covers the file, or the rule leaves `stringData` readable, the command stops before it makes anything.
+
 ### Make a sign-in client
 
 For Google, open **Clients** in the [Google Cloud console](https://console.cloud.google.com/auth/clients) and create a client of the type **Web application**. Its only redirect URI is the broker's address and `/callback`, such as `https://access.example.com/callback`. Keep the client ID and the client secret.
+
+Or have `telltale` fill in that form. It needs Chrome:
+
+```sh
+telltale access oauth-client create google --project acme-prod --name "Access broker" \
+  --redirect https://access.example.com/callback --secret-file secrets.enc.yaml \
+  --secret-name telltale-access --secret-namespace telltale-access
+```
+
+It opens a new Chrome window, where you sign in to Google yourself. Then it creates the client, prints the client ID, and puts the client secret into the file as `GOOGLE_CLIENT_SECRET`. The window and its sign-in are gone afterwards. Google has no API for this, so two things can go wrong:
+
+- **The page isn't as expected.** The command prints what to enter. Fill in the form in the same window, choose **Create**, and leave the window open: the command still takes the result.
+- **Google refuses to let you sign in**, because a tool controls the window. Create the client by hand, and add its secret with `sops edit secrets.enc.yaml`.
+
+If the client was made but its secret couldn't be kept, the command says so. Delete that client, and make a new one.
+
+`telltale access oauth-client create github` is not for a broker, which needs OpenID Connect. GitHub doesn't have that for people.
 
 Any other provider that speaks OpenID Connect works too, if its tokens have `email` and `email_verified`. The broker refuses whoever has no verified email.
 
@@ -69,6 +103,17 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out signing-key.pe
 ```
 
 Store it as `SIGNING_KEY` where your broker keeps its secrets, and delete the file.
+
+With a [SOPS file](#prepare-a-sops-file), this makes the key and puts it there as `SIGNING_KEY`:
+
+```sh
+telltale access signing-key create --secret-file secrets.enc.yaml \
+  --secret-name telltale-access --secret-namespace telltale-access
+```
+
+:::warning
+The command replaces a key that is there already, and doesn't ask. To [replace the key](#replace-the-signing-key) of a broker that runs, add `--secret-key OTHER_SIGNING_KEY`.
+:::
 
 ### Say who signs for workloads
 

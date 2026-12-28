@@ -22,12 +22,16 @@ The complete list of flags is in the [command line reference](/reference/cli), a
 | `telltale access revoke --grant <id>` | For administrators. Ends anybody's grant or request. |
 | `telltale access revoke --person <email>` | For administrators. Ends the sign-ins, grants and requests of a person. `--device <id>` does it for a device, and both together for a person on that device. |
 
-Two more run a broker, for whoever looks after it.
+These are for whoever runs a broker.
 
 | Command | Result |
 | --- | --- |
 | `telltale access serve` | Runs a broker on Kubernetes, with the policies of its namespace. See [Deploy it yourself](/access-proxy/broker-kubernetes#deploy-it-yourself). |
 | `telltale access operator` | Runs a broker for each `AccessBroker` resource. See [Use the operator](/access-proxy/broker-kubernetes#use-the-operator). |
+| `telltale access signing-key create` | Makes the key that a broker signs with, and puts it into a file that SOPS encrypts. Replaces one that is there. See [Make a signing key](/access-proxy/broker#make-a-signing-key). |
+| `telltale access oauth-client create google` | Makes a client for people to sign in with, in a Chrome window, and puts its secret into such a file. See [Make a sign-in client](/access-proxy/broker#make-a-sign-in-client). |
+| `telltale access oauth-client create github` | Makes a GitHub App for people to sign in with. An access broker can't use it. |
+| `telltale access github-app create` | Makes a GitHub App whose key only Google Cloud KMS has, for a broker on Kubernetes. Shows its steps, and does them with `--apply`. See [Make the App with a command](/access-proxy/broker-kubernetes#make-the-app-with-a-command). |
 
 `login` takes the address of the broker from `--broker`, then from `TELLTALE_ACCESS_BROKER`, and otherwise uses the last one. The sign-in is kept in the macOS keychain, and on Linux in `~/.config/telltale/access-session.json`, which only you can read.
 

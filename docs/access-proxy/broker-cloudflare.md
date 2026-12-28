@@ -113,6 +113,12 @@ Add both secrets to [Secrets Store](https://developers.cloudflare.com/secrets-st
 
 The Worker's own secrets work too. Leave the `secrets_store_secrets` tables out, deploy, and then run `npx wrangler secret put SIGNING_KEY < signing-key.pem`.
 
+`telltale access signing-key create` and `telltale access oauth-client create google` put what they make into a [SOPS file](/access-proxy/broker#prepare-a-sops-file), and not into Cloudflare. If you keep such a file anyway, pass a secret on from it, so that it is never on your disk in the clear:
+
+```sh
+sops decrypt --extract '["stringData"]["SIGNING_KEY"]' secrets.enc.yaml | npx wrangler secret put SIGNING_KEY
+```
+
 ## Deploy
 
 ```sh
@@ -168,7 +174,7 @@ GATEWAY = "https://access-gateway.example.com"
 ```
 
 - In `CLUSTERS`, add `ca` with the certificate authority in PEM if the cluster's certificate isn't a public one.
-- In `GITHUB_APPS`, `key` names the binding of the App's private key, in the PEM file that GitHub gives you.
+- In `GITHUB_APPS`, `key` names the binding of the App's private key, in the PEM file that GitHub gives you. `telltale access github-app create` doesn't work for a broker on Cloudflare: it puts the key into Google Cloud KMS, where a Worker can't use it and nobody can read it.
 - In place of a binding, `secret` and `key` can be a reference to 1Password, such as `op://access/google/client-secret`. This needs the Worker that [reads 1Password](/mcp-gateway), bound as `ONEPASSWORD`.
 
 ## Run transforms

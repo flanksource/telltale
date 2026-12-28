@@ -19,7 +19,7 @@ Give the broker a namespace of its own. Whoever can change the resources below, 
 
 ## Use the operator
 
-`telltale access operator` runs a broker for each `AccessBroker` resource. It makes the Deployment, volume, service account, role and Service, and also a Gateway and an HTTPRoute if you want them. It needs a release newer than v0.0.47.
+`telltale access operator` runs a broker for each `AccessBroker` resource. It makes the Deployment, volume, service account, role and Service, and also a Gateway and an HTTPRoute if you want them. It needs a release newer than v0.0.49.
 
 ### 1. Install the resource types
 
@@ -53,6 +53,12 @@ The Secret has one key for the signing key, and one for the client secret, under
 kubectl create secret generic telltale-access -n telltale-access \
   --from-file=SIGNING_KEY=signing-key.pem \
   --from-file=GOOGLE_CLIENT_SECRET=client-secret.txt
+```
+
+If you keep the Secret in Git, `telltale` can [make both and encrypt them with SOPS](/access-proxy/broker#prepare-a-sops-file). Your deployment tool has to decrypt the file, or you apply it yourself:
+
+```sh
+sops decrypt secrets.enc.yaml | kubectl apply -f -
 ```
 
 ### 4. Describe the broker
@@ -267,6 +273,50 @@ On Kubernetes, the private key of a GitHub App stays in Google Cloud Key Managem
 ```yaml file="../../examples/vault/github-app-in-kms.yaml"
 ```
 
+### Make the App with a command
+
+`telltale access github-app create` makes the App, moves its key into a hardware security module (HSM) of Cloud KMS, and prints the `VaultPolicy`. The key is never on a disk, and nobody can read it from KMS again. The command needs v0.0.48 or later. You need:
+
+- To be an owner of the GitHub organization.
+- A Google Cloud project with the Cloud KMS API, and the roles `roles/cloudkms.admin` and `roles/cloudkms.signerVerifier` for yourself. The command signs with the key once it is there, to see whether it works.
+- To be signed in with `gcloud auth application-default login`.
+
+See what it would do first. This reads the key from Cloud KMS, if there is one, and changes nothing:
+
+```sh
+telltale access github-app create --organization acme --name acme-runners --homepage https://acme.example.com \
+  --repository storefront --permission administration=write --permission metadata=read \
+  --key-ring projects/acme-prod/locations/europe-west1/keyRings/telltale-access \
+  --signer serviceAccount:broker@acme-prod.iam.gserviceaccount.com --namespace telltale-access
+```
+
+Then run it again with `--apply`, and keep the policy that it prints:
+
+```sh
+telltale access github-app create --organization acme --name acme-runners --homepage https://acme.example.com \
+  --repository storefront --permission administration=write --permission metadata=read \
+  --key-ring projects/acme-prod/locations/europe-west1/keyRings/telltale-access \
+  --signer serviceAccount:broker@acme-prod.iam.gserviceaccount.com --namespace telltale-access \
+  --apply > acme-runners.yaml
+kubectl apply -f acme-runners.yaml
+```
+
+1. It makes the key ring and the key if they aren't there, lets `--signer` sign with the key, and makes an import job, which ends after three days. **A key ring and a key can never be deleted**, so choose their names with care.
+2. Your browser opens GitHub, where you confirm the App.
+3. It imports the App's key.
+4. Your browser opens GitHub again, where you install the App. Choose **Only select repositories**, and exactly the ones that you gave. The command waits until that is so, and says what to change.
+
+`--signer` is the Google service account of the broker, which `serviceAccount.annotations` with `iam.gke.io/gcp-service-account` gives it on Google Kubernetes Engine. Roles name the App in `github.app.credential` by `--secret`, or by `--name` without it. That is the name of the key in KMS too.
+
+| What goes wrong | What to do |
+| --- | --- |
+| The App is there without a key that works | Delete the App at the address that the command prints, and start again. The key in KMS can stay: a new App's key becomes a new version of it |
+| The App is there with its key, and isn't installed yet | It prints no policy. Delete the App and start again, or install it yourself and write the policy like the example above, with the App ID and key version that the command printed |
+| The key in KMS isn't one in an HSM that signs and is for imported keys only | Give another name with `--secret` |
+| The key is lost later | GitHub can generate another for the same App, but not into KMS. Delete the App and make it again |
+
+### Make the App by hand
+
 1. Create the App and install it on its repositories, as in the [GitHub guide](/access-proxy/github#trust-the-broker).
 2. Import its private key into a KMS key for signing, of the type RSA 2048 with PKCS #1 padding and SHA-256.
 3. Let the broker's Google service account sign with it. That is the permission `cloudkms.cryptoKeyVersions.useToSign`, which the role `roles/cloudkms.signer` has. On Google Kubernetes Engine, `serviceAccount.annotations` with `iam.gke.io/gcp-service-account` makes the broker that account.
@@ -345,7 +395,7 @@ Grants and sign-ins that were ended after the snapshot are back until their time
 
 The broker adds new tables to its database as it starts.
 
-To [replace the signing key](/access-proxy/broker#replace-the-signing-key), add `OTHER_SIGNING_KEY` to the same Secret, and restart the Deployment after each step.
+To [replace the signing key](/access-proxy/broker#replace-the-signing-key), add `OTHER_SIGNING_KEY` to the same Secret, and restart the Deployment after each step. For a Secret in a SOPS file, `telltale access signing-key create --secret-file secrets.enc.yaml --secret-key OTHER_SIGNING_KEY` makes and adds it.
 
 ## Remove it
 
