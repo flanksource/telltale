@@ -8,6 +8,10 @@ metadata:
   name: {{ $name }}
   labels:
     {{- include "telltale.labels" $component | nindent 4 }}
+  {{- with .Values.setup.serviceAccount.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 automountServiceAccountToken: false
 ---
 # It can't read, change or remove a Secret. But whoever makes an AccessBroker decides

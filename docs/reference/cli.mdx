@@ -3454,11 +3454,11 @@ telltale vault aws init partner-deploy.yaml --vault acme-aws-1 --organization ac
 
 #### telltale vault aws init
 
-Shows what a vault needs in the AWS account that you are signed in to, and makes it once you agree: its key, its roles, a trail in a bucket that nobody can empty, a canary and a probe. Give it every policy that names the vault.
+Shows what a vault needs in the AWS account that you are signed in to, and makes it once you agree: its two keys, its roles, a trail in a bucket that nobody can empty, a canary and a probe. Give it every policy that names the vault.
 
 In a terminal, it asks for what you leave out, and at the end for the ID of the account. Elsewhere it needs the flags, and only makes it with --apply.
 
-It ends with the vault's member.yaml. Add the vault's signKey and url to it, and then use "telltale vault enrol".
+It ends with the vault's member.yaml. Add the vault's url to it, and then use "telltale vault enrol".
 
 ```text
 telltale vault aws init <policy.yaml>... [flags]
@@ -3754,6 +3754,8 @@ The directory is keys, next to the file of --identity, unless you give another. 
 
 With --from, it moves keys that an earlier version made as files. It leaves the files: delete them once the keychain has the keys.
 
+For a service or job, --in aws-kms or --in gcp-kms makes a key in the cloud that you are signed in to, which never leaves its key service. That shows what it would do, and does it once you agree, or with --apply. A second run finds the same key by its --name. With --for storage, the key encrypts what a service keeps, such as the seed of a ledger.
+
 ```text
 telltale vault keys [directory] [flags]
 ```
@@ -3772,12 +3774,29 @@ telltale vault keys --in keychain
 
 # Move keys that an earlier version made as files
 telltale vault keys --in keychain --from ~/.config/telltale/keys
+
+# Show what a key for a deploy job in AWS KMS takes, and make it with --apply
+telltale vault keys --in aws-kms --name acme/deploy --allow arn:aws:iam::123456789012:role/deploy
+
+# The same in Google Cloud KMS
+telltale vault keys --in gcp-kms --name acme/deploy --key-ring projects/acme-prod/locations/europe-west1/keyRings/telltale \
+  --allow serviceAccount:deploy@acme-prod.iam.gserviceaccount.com --apply
+
+# Use a key that is there
+telltale vault keys --in aws-kms --key-id alias/deploy
 ```
 
 | Flag | Type | Description |
 | --- | --- | --- |
+| `--allow` | list | In a cloud: who may use the key, as the ARN of a role or user, or as an IAM member such as serviceAccount:… |
+| `--apply` | bool | In a cloud: make the key, and not only show what it takes |
+| `--for` | string | In a cloud: signing, or storage to encrypt what a service keeps. Default `signing`. |
 | `--from` | string | Directory with sign.pem and share.pem, to move those keys into the keychain |
-| `--in` | string | Where your keys are kept: enclave, for this Mac's Secure Enclave with Touch ID, or keychain. A terminal asks |
+| `--in` | string | Where the keys are kept: enclave, for this Mac's Secure Enclave with Touch ID, or keychain. For a service or job, aws-kms or gcp-kms. A terminal asks |
+| `--key-id` | string | In a cloud: a key that is there, in place of --name and --allow |
+| `--key-ring` | string | With gcp-kms: key ring, as projects/\<project\>/locations/\<location\>/keyRings/\<name\>, made if it is not there |
+| `--name` | string | In a cloud: whose key it is, as organization/name |
+| `--region` | string | With aws-kms: AWS region, or else that of your AWS settings |
 | `--touch-id` | bool | Ask for a finger each time that a key in the Secure Enclave is used. Default `true`. |
 
 ### telltale vault log
@@ -4001,6 +4020,29 @@ telltale vault result <request> [flags]
 # On the computer that asked. It can be read once
 telltale vault result b028a5d1
 ```
+
+### telltale vault seal
+
+Encrypts a file with a key that telltale vault keys --for storage made, and prints what the ledger reads in its place. Name the same key as seedKey in the ledger's settings.
+
+You have to be allowed to use the key, as --allow of telltale vault keys does. The ledger stays the same one. Delete the file that is not encrypted, and every copy of it, once the ledger runs.
+
+```text
+telltale vault seal <file> [flags]
+```
+
+**Examples:**
+
+```sh
+# The seed of a ledger, with a key that telltale vault keys --for storage made
+telltale vault seal ledger.seed --in aws-kms --key-id alias/telltale/acme/ledger-storage > ledger.sealed
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--in` | string | **Required.** Where the key is: aws-kms or gcp-kms |
+| `--key-id` | string | **Required.** ARN or alias of the key in AWS, or its resource name in Google Cloud |
+| `--region` | string | With aws-kms: AWS region, or else that of your AWS settings |
 
 ### telltale vault show
 

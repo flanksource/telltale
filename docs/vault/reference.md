@@ -164,12 +164,14 @@ Each file is YAML. An unknown field is an error. Relative paths are relative to 
 | `name` | Who you are, as `organization/name` |
 | `key.enclave.file` | File with keys that only this Mac's Secure Enclave can use |
 | `key.keychain.item` | Item with your keys in the keychain of your Mac or Linux desktop |
-| `key.insecure.file`, `key.insecure.share` | Plain PEM files with the P-256 key that signs, and with the one that opens a device's shares. For jobs, services and tests |
+| `key.awsKMS` | `keyID` and `region` of a key in AWS KMS, for a service or job. It takes its credentials from the usual AWS settings |
+| `key.gcpKMS` | `keyID` of a key in Google Cloud KMS with its version, as `projects/…/cryptoKeyVersions/1`, for a service or job. It uses Application Default Credentials |
+| `key.insecure.file`, `key.insecure.share` | Plain PEM files with the P-256 key that signs, and with the one that opens a device's shares. For tests: a production network refuses them |
 | `member` | File with the statement that enrolled you. Administrators need none |
 | `network` | The `network.yaml` with every organization's ledger |
 | `directory` | Where copies of the ledgers and your open requests are kept. Keep it: the copies show if a ledger goes back |
 
-`key` has exactly one of the three places. `telltale vault keys` prints it. Versions before this had `key`, `share` and `enclave` as paths, which `telltale` refuses with what to write in place of them.
+`key` has exactly one of these places. `telltale vault keys` prints it. Versions before this had `key`, `share` and `enclave` as paths, which `telltale` refuses with what to write in place of them.
 
 `member` is the signed statement alone. `sign` and `enrol` print it inside `signed`, so take it out:
 
@@ -189,12 +191,13 @@ jq .signed signed.json > member.json
 
 It takes its AWS region and credentials from the usual AWS settings, such as the instance profile.
 
-For a vault in a pod, give `kubernetes` in place of `key` and `attest`. It then reads nothing of AWS, and needs no `member`: it finds its enrolment in the ledger. It isn't a witness.
+For a vault in a pod, give `kubernetes` in place of `attest`. Its `key` is in `awsKMS` or `gcpKMS`, or left out in a test network. It then reads nothing of AWS, and needs no `member`: it finds its enrolment in the ledger. It isn't a witness.
 
 | Field | Meaning |
 | --- | --- |
 | `kubernetes.url` | Address that others reach it at, for its enrolment |
-| `kubernetes.keys` | Directory on the pod's volume. The vault makes `sign.pem` and `share.pem` there on its first start, for itself alone to read. If only one of them is there, it doesn't start |
+| `kubernetes.keys` | Directory on the pod's volume. On its first start the vault makes the key that opens its shares there, and one to sign with if it has no `key`, for itself alone to read. If only one of the two is there, it doesn't start |
+| `kubernetes.storage` | The key that encrypts the one that opens its shares: `awsKMS`, `gcpKMS` or `azureKeyVault` with its `keyID`. Required in a production network |
 | `kubernetes.api` | `server`, `certificateAuthority` and `token` of another API server. Leave it out in a pod |
 
 Its service account needs the right to `create` `serviceaccounts/token` for its own name, and Kubernetes has to mount its token.
@@ -219,6 +222,7 @@ An observer doesn't listen. It gets AWS credentials for its role from each vault
 | `organization` | | Whose ledger it is |
 | `network` | | The `network.yaml`, which has to list this ledger |
 | `seed` | | File with the seed of the ledger's key, which `telltale vault init` makes. Whoever has it can sign as the ledger |
+| `seedKey` | | The key that encrypts `seed`: `awsKMS`, `gcpKMS` or `azureKeyVault` with its `keyID`. Required in a production network. `telltale vault seal` encrypts a seed with it |
 | `directory` | | Where the entries are kept |
 | `listen`, `certificate`, `certificateKey` | | As for `serve` |
 | `refresh` | `30s` | How old its latest signed state may get before it signs again and asks its witnesses |
@@ -228,7 +232,8 @@ For example:
 ```yaml
 organization: acme
 network: /etc/telltale-vault/network.yaml
-seed: /etc/telltale-vault/ledger.seed
+seed: /etc/telltale-vault/ledger.sealed
+seedKey: {awsKMS: {keyID: "arn:aws:kms:eu-west-1:123456789012:key/…", region: eu-west-1}}
 directory: /var/lib/telltale-vault/ledger
 listen: 127.0.0.1:8181
 ```
@@ -283,6 +288,8 @@ In a terminal, `keys`, `init`, `aws init` and `azure init` ask for what you leav
 | Command | Result |
 | --- | --- |
 | `telltale vault keys [directory]` | Makes your keys to sign and to open shares with, and prints their public halves and the `key` setting. The directory is `keys` next to your settings unless you give one. It never replaces a key |
+| `telltale vault keys --in aws-kms`, or `gcp-kms` | Shows what a key for a service or job takes. `--apply` makes it, and prints its public half and the `key` setting. See [keys for services and jobs](/vault#keys-for-services-and-jobs) |
+| `telltale vault seal <file>` | Encrypts the seed of a ledger with the key in `--key-id`, and prints what its `seed` file has to have |
 | `telltale vault init <genesis.yaml>` | Begins an organization's ledger, and prints what every `network.yaml` needs of it |
 | `telltale vault policy validate <policy.yaml>` | Checks a policy, and prints the groups that have to agree. Needs no identity |
 | `telltale vault policy crd` | Prints the Kubernetes CustomResourceDefinition |
@@ -291,9 +298,15 @@ In a terminal, `keys`, `init`, `aws init` and `azure init` ask for what you leav
 
 | Command | Flag | Meaning |
 | --- | --- | --- |
-| `keys`, `init`, `join` | `--in` | Where your keys are kept: `enclave` for this Mac's Secure Enclave, or `keychain`. A script needs it for `keys` and `join` |
+| `keys`, `init`, `join` | `--in` | Where your keys are kept: `enclave` for this Mac's Secure Enclave, or `keychain`. A script needs it for `keys` and `join`. For a service or job, `keys` also has `aws-kms` and `gcp-kms` |
 | `keys` | `--touch-id` | Ask for a finger at each use of a key in the Secure Enclave. On by default |
 | | `--from <directory>` | Move the `sign.pem` and `share.pem` of an earlier version into the keychain. The files stay, so delete them after that |
+| `keys --in aws-kms`, `gcp-kms` | `--name`, `--allow` | Whose key it is, as `organization/name`, and who may use it. The same name finds the same key |
+| | `--for` | `signing`, the default, or `storage` |
+| | `--key-id` | A key that is there, in place of `--name` and `--allow` |
+| | `--region`, `--key-ring` | Where the key is, in AWS and in Google Cloud |
+| | `--apply` | Make the key |
+| `seal` | `--in`, `--key-id`, `--region` | The key that encrypts the file |
 | `init` | `--environment` | `test` or `production`, for good. The default is `test` |
 | | `--seed <file>` | Seed of the ledger's key, made if it isn't there. The default is `ledger.seed` |
 | | `--url` | Address of the ledger |
