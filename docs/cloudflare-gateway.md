@@ -82,7 +82,7 @@ when {
 };
 ```
 
-- Pin `repository_id`, not the name. Somebody else can take a name you gave up.
+- Pin `repository_id`, and not the name alone. Somebody else can take a name you gave up. [`telltale access policies pin`](/access-policies#name-github-repositories) adds the ID to a name.
 - Pin `ref` and `workflow_ref`, or any branch and any workflow of the repository may deploy.
 - To let a job create its database too, permit `action in Action::"d1:write", resource in D1DatabaseName::"shop"` in place of the ID, and compare `context.attachments_by_name` with `"d1:shop"`.
 - Keep the comparison with `context.attachments`. Without it, an app can attach another app's database to itself.

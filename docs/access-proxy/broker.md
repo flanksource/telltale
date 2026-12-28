@@ -128,7 +128,7 @@ A job brings a token that its platform signed. For each platform, the broker nee
 }]
 ```
 
-Anybody can get a GitHub token for any audience, so always require your own organization. `curl -s https://api.github.com/orgs/acme` shows its ID as `id`. If the broker can't reach an issuer, such as a private cluster's, put the issuer's key set into `jwks` as text.
+Anybody can get a GitHub token for any audience, so always require your own organization. You can write `"repository_owner": "acme"`, and [have its ID added](/access-policies#name-github-repositories). If the broker can't reach an issuer, such as a private cluster's, put the issuer's key set into `jwks` as text.
 
 A job uses `telltale access`, or [exchanges its token](/access-proxy/exchange) at `/token` as any OAuth client would.
 

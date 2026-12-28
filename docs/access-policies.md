@@ -92,6 +92,41 @@ Not all of these work yet. Today a role opens with `install`, or with `remote-pr
 
 A remote proxy adds the credential at the gateway. A local proxy adds it in the laptop agent. With `install`, one command gets the credential directly. With `install-auto`, tool helpers keep it for the grant's lifetime. Workloads cannot use `local-proxy`, `install-auto` or personal account elevation.
 
+## Name GitHub repositories
+
+To give a role to a GitHub Actions job, name its repository. Then have `telltale` write down the IDs too:
+
+```yaml
+principals:
+  - provider: github-actions
+    claims:
+      repository: acme/shop
+      ref: refs/heads/main
+```
+
+```sh
+telltale access policies pin broker.yaml policies/
+```
+
+This looks up `acme/shop` on GitHub and adds `repository_id` below the name. A job must then have both. Somebody else can take a name that you gave up, and never its ID.
+
+It does the same wherever you name an organization or a repository:
+
+| Where | What you write | What it adds |
+| --- | --- | --- |
+| `claims` of a principal, `require` of an issuer | `repository: acme/shop` | `repository_id` |
+| The same | `repository_owner: acme`, or `repository: acme/*` | `repository_owner_id` |
+| `subject` of a principal | `repo:acme/shop:ref:refs/heads/main` | `repository_id`, under `claims` |
+| Cedar | `context.repository == "acme/shop"`, or the same with `principal.getTag("repository")` | A comparison with the ID |
+
+- **Which files:** YAML, JSON, Cedar and TOML, such as the `ISSUERS` in a `wrangler.toml`. From a directory it takes all but the JSON files.
+- **Which login:** `GH_TOKEN`, `GITHUB_TOKEN` or your login of `gh`. It must be able to see private repositories.
+- **In CI:** `--check` changes nothing, and fails if an ID is missing or isn't the one that GitHub has.
+- **If a name has another ID now,** the command stops. The repository may have been made again, or somebody else may have its name. Once you know, `--update` writes the new ID.
+- **What it doesn't change:** `OWNER_ID` of the Cloudflare gateway, and names in Cedar that are compared with `like` or `contains`. Write those IDs yourself. In a rule that takes access away, use only the ID: the command refuses a name there.
+
+Nothing asks GitHub while a proxy runs. A policy without IDs still works, by the names alone.
+
 ## Check which rules reach each request
 
 Use `spec.policy` for Cedar rules shared by every role or a role's `policy` for narrower restrictions. For example, add this under `spec` to require a ticket reference in the reason for privileged requests.
