@@ -133,11 +133,19 @@ func CORS(next http.Handler) http.Handler {
 	})
 }
 
+// Token exchange (RFC 8693), by which a workload trades the token of its platform.
+const (
+	GrantTypeExchange    = "urn:ietf:params:oauth:grant-type:token-exchange"
+	TokenTypeJWT         = "urn:ietf:params:oauth:token-type:jwt"
+	TokenTypeAccessToken = "urn:ietf:params:oauth:token-type:access_token"
+)
+
 type tokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	TokenType    string `json:"token_type"`
 	ExpiresIn    int64  `json:"expires_in"`
 	RefreshToken string `json:"refresh_token,omitempty"`
+	IssuedType   string `json:"issued_token_type,omitempty"`
 }
 
 // How a client must send its access token: by itself, or with a proof of the key
@@ -151,6 +159,12 @@ const (
 func WriteTokens(w http.ResponseWriter, tokenType, access, refresh string, seconds int64) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, tokenResponse{AccessToken: access, TokenType: tokenType, ExpiresIn: seconds, RefreshToken: refresh})
+}
+
+// WriteExchanged answers a token exchange.
+func WriteExchanged(w http.ResponseWriter, access string, seconds int64) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, tokenResponse{AccessToken: access, TokenType: Bearer, ExpiresIn: seconds, IssuedType: TokenTypeAccessToken})
 }
 
 type errorResponse struct {

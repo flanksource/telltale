@@ -156,6 +156,7 @@ func New(options Options) (http.Handler, error) {
 	mux.Handle("POST "+Path+"/grants/{id}/revoke", s.as(func(r *http.Request, by who) (any, error) {
 		return struct{}{}, s.Broker.Revoke(r.Context(), by.caller, r.PathValue("id"))
 	}))
+	mux.HandleFunc("POST "+oauth.TokenPath, s.exchange)
 	mux.Handle("GET "+Path+administration+"/grants", s.as(s.everybodys))
 	mux.Handle("POST "+Path+administration+"/revoke", s.as(s.revokeAll))
 	return mux, nil

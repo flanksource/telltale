@@ -70,6 +70,9 @@ type Options struct {
 	// prove that it has it for each token. Without it, whoever has a token can
 	// use it.
 	Proof func(r *http.Request) (key string, err error)
+	// Exchange answers requests to /token that bring a token of another issuer
+	// (RFC 8693), whose form has been read. Without it they are refused.
+	Exchange http.HandlerFunc
 	Log   func(Entry)
 	// Now is time.Now, but for tests.
 	Now func() time.Time
@@ -199,6 +202,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		metadata := oauth.NewServerMetadata(s.Address, false)
 		if s.Proof != nil {
 			metadata.ProofAlgorithms = []string{"ES256"}
+		}
+		if s.Exchange != nil {
+			metadata.GrantTypes = append(metadata.GrantTypes, oauth.GrantTypeExchange)
 		}
 		oauth.CORS(metadata).ServeHTTP(w, r)
 	default:
