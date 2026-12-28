@@ -143,7 +143,8 @@ Each of these is a binding of the Worker. The ones that hold JSON are text.
 | Binding | Contents |
 | --- | --- |
 | `DB` | Required. The D1 database |
-| `SIGN_IN` | Required. The broker's `address`, and the `provider` that people sign in with. Set `require` to say whose people |
+| `SIGN_IN` | For people, set the broker's `address`, the `provider` and its `require` claims. For workloads alone, omit this binding and the client secret |
+| `BROKER_ADDRESS` | Without `SIGN_IN`, set this to the broker's HTTPS address and list at least one trusted issuer in `ISSUERS` |
 | `ADMINISTRATORS` | Required. A list of who can change the policies or deploy the Worker, each as in `spec.principals` of a policy. They can [see and end anybody's grant](/access-proxy/broker#see-and-end-what-people-have) |
 | `SIGNING_KEY` | Required. A secret with the [signing key](/access-proxy/broker#make-a-signing-key) |
 | `OTHER_SIGNING_KEY` | A second key to publish, while one [replaces the other](/access-proxy/broker#replace-the-signing-key) |

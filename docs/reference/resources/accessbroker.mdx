@@ -10,7 +10,7 @@ To set one up, see [Run a broker on Kubernetes](/access-proxy/broker-kubernetes)
 
 ## Example
 
-This has the required fields only. The Secret `telltale-access` has the keys `SIGNING_KEY` and `GOOGLE_CLIENT_SECRET`.
+This example allows people only. For workloads alone, replace `signIn` with a nonempty `issuers` list and keep only `SIGNING_KEY` in the Secret. Set both fields to allow both kinds of caller.
 
 ```yaml
 apiVersion: telltale.flanksource.com/v1alpha1
@@ -55,19 +55,7 @@ Each heading is a field of `spec`, except for `status`, which the operator write
 
 ### secretName
 
-**Required.** `string`. The Secret with SIGNING\_KEY and the client secret; each key becomes a file.
-
-### signIn
-
-**Required.** `object`. Who people sign in with.
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `signIn.clientID` | string | **Required.** The client that you registered with the provider |
-| `signIn.clientSecret` | string | **Required.** The key of the client secret in the Secret; not the secret itself |
-| `signIn.issuer` | string | **Required.** The issuer of its ID tokens such as `https://accounts.google.com` |
-| `signIn.name` | string | **Required.** How policies name this provider |
-| `signIn.require` | map\[string\]string | **Required.** Claims that say whose people may sign in such as hd for a Google Workspace domain |
+**Required.** `string`. The Secret with SIGNING\_KEY and the client secret if signIn is set; each key becomes a file.
 
 ### accessGateway
 
@@ -134,6 +122,18 @@ Each heading is a field of `spec`, except for `status`, which the operator write
 | Field | Type | Description |
 | --- | --- | --- |
 | `serviceAccount.annotations` | map\[string\]string | Such as those that make it an account of a cloud |
+
+### signIn
+
+`object`. Who people sign in with; required unless issuers lists at least one workload issuer.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `signIn.clientID` | string | **Required.** The client that you registered with the provider |
+| `signIn.clientSecret` | string | **Required.** The key of the client secret in the Secret; not the secret itself |
+| `signIn.issuer` | string | **Required.** The issuer of its ID tokens such as `https://accounts.google.com` |
+| `signIn.name` | string | **Required.** How policies name this provider |
+| `signIn.require` | map\[string\]string | **Required.** Claims that say whose people may sign in such as hd for a Google Workspace domain |
 
 ### storage
 

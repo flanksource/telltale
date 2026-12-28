@@ -220,8 +220,8 @@ spec:
                 title: Route
                 type: object
               secretName:
-                description: The Secret with SIGNING_KEY and the client secret; each
-                  key becomes a file
+                description: The Secret with SIGNING_KEY and the client secret if
+                  signIn is set; each key becomes a file
                 title: Secret
                 type: string
               serviceAccount:
@@ -236,7 +236,9 @@ spec:
                 title: Service account
                 type: object
               signIn:
-                description: Who people sign in with
+                description: Who people sign in with; required unless issuers lists
+                  at least one workload issuer
+                nullable: true
                 properties:
                   clientID:
                     description: The client that you registered with the provider
@@ -285,10 +287,12 @@ spec:
                 type: object
             required:
             - address
-            - signIn
             - administrators
             - secretName
             type: object
+            x-kubernetes-validations:
+            - rule: has(self.signIn) || (has(self.issuers) && size(self.issuers) >
+                0)
           status:
             description: Whether the resource is in use, and otherwise why not
             properties:

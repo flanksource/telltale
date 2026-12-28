@@ -1,8 +1,11 @@
 {{- if .Values.broker.enabled }}
-{{- range $field := list "address" "signIn" "administrators" "secretName" }}
+{{- range $field := list "address" "administrators" "secretName" }}
 {{- if not (index $.Values.broker.spec $field) }}
 {{- fail (printf "accessBroker.broker.spec.%s is required. To install the operator alone, set accessBroker.broker.enabled to false" $field) }}
 {{- end }}
+{{- end }}
+{{- if not (or .Values.broker.spec.signIn .Values.broker.spec.issuers) }}
+{{- fail "set accessBroker.broker.spec.signIn, accessBroker.broker.spec.issuers or both" }}
 {{- end }}
 apiVersion: telltale.flanksource.com/v1alpha1
 kind: AccessBroker

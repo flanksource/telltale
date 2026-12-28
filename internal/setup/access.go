@@ -140,7 +140,7 @@ func (in AccessInput) broker(namespace string) (*accessoperator.AccessBroker, er
 	broker := &accessoperator.AccessBroker{
 		TypeMeta:   metav1.TypeMeta{APIVersion: policy.APIVersion, Kind: accessoperator.Kind},
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: labels()},
-		Spec:       accessoperator.Spec{Address: address, SignIn: *signsIn, SecretName: name},
+		Spec:       accessoperator.Spec{Address: address, SignIn: signsIn, SecretName: name},
 	}
 	if broker.Spec.Administrators, err = principals(signsIn.Name, in.Administrators); err != nil {
 		return nil, err

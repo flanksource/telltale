@@ -44,7 +44,7 @@ type AccessBroker struct {
 type Spec struct {
 	// Address is part of the trust that clouds and clusters have in the broker.
 	Address        string             `json:"address" clicky:"required,title=Address,desc=The https address that people and workloads reach the broker at"`
-	SignIn         SignIn             `json:"signIn" clicky:"required,title=Sign-in,desc=Who people sign in with"`
+	SignIn         *SignIn            `json:"signIn,omitempty" clicky:"title=Sign-in,desc=Who people sign in with; required unless issuers lists at least one workload issuer"`
 	Administrators []policy.Principal `json:"administrators" clicky:"required,title=Administrators,desc=Who can change the policies or deploy the broker; they can see and revoke every grant"`
 	Issuers        []identity.Config  `json:"issuers,omitempty" clicky:"title=Issuers,desc=Who signs the tokens of workloads; the audience is the address of the broker"`
 	// Clusters are what kubernetes roles name: the broker takes the server and the CA of
@@ -57,8 +57,8 @@ type Spec struct {
 	// AccessGatewayNamespace is the other half of the broker's consent: an address is
 	// public, so anybody could make a gateway with it.
 	AccessGatewayNamespace string `json:"accessGatewayNamespace,omitempty" clicky:"title=Access gateway namespace,desc=The namespace of the AccessGateway that the operator runs; leave it out for one that runs elsewhere"`
-	// SecretName is a Secret with SIGNING_KEY and what signIn.clientSecret names.
-	SecretName     string         `json:"secretName" clicky:"required,title=Secret,desc=The Secret with SIGNING_KEY and the client secret; each key becomes a file"`
+	// SecretName is a Secret with SIGNING_KEY and, for people, what signIn.clientSecret names.
+	SecretName     string         `json:"secretName" clicky:"required,title=Secret,desc=The Secret with SIGNING_KEY and the client secret if signIn is set; each key becomes a file"`
 	Storage        Storage        `json:"storage,omitempty" clicky:"title=Storage,desc=The volume with the grants and their record"`
 	ServiceAccount ServiceAccount `json:"serviceAccount,omitempty" clicky:"title=Service account,desc=Who the broker is for the cluster and for clouds"`
 	Route          *Route         `json:"route,omitempty" clicky:"title=Route,desc=Makes a Gateway and an HTTPRoute for the address; without it something else has to end TLS"`
@@ -104,6 +104,8 @@ func CRD() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	spec := reflected["properties"].(map[string]any)["spec"].(map[string]any)
+	spec["x-kubernetes-validations"] = []map[string]string{{"rule": "has(self.signIn) || (has(self.issuers) && size(self.issuers) > 0)"}}
 	return definition.CRDOf(definition.Resource{Kind: Kind, Plural: Plural, Source: "internal/accessoperator", Schema: reflected, Status: true})
 }
 
@@ -135,10 +137,13 @@ func (b *AccessBroker) Validate() error {
 		errs = append(errs, fmt.Errorf("metadata.name is longer than %d characters", maxName))
 	}
 	errs = append(errs, checkAddress("spec.address", b.Spec.Address, b.Spec.Route != nil))
-	if len(b.Spec.SignIn.Require) == 0 {
+	if b.Spec.SignIn == nil && len(b.Spec.Issuers) == 0 {
+		errs = append(errs, errors.New("set spec.signIn, spec.issuers or both"))
+	}
+	if b.Spec.SignIn != nil && len(b.Spec.SignIn.Require) == 0 {
 		errs = append(errs, errors.New(`spec.signIn.require: say whose people may sign in, such as {"hd": "example.com"}`))
 	}
-	if !secretKey.MatchString(b.Spec.SignIn.ClientSecret) {
+	if b.Spec.SignIn != nil && !secretKey.MatchString(b.Spec.SignIn.ClientSecret) {
 		errs = append(errs, errors.New("spec.signIn.clientSecret is not the name of a key in the Secret"))
 	}
 	if b.Spec.SecretName == "" {
@@ -231,15 +236,19 @@ func (s Storage) size() (resource.Quantity, error) {
 
 // settings are in a fixed order, so that the same spec makes the same pod.
 func (s Spec) settings() ([]setting, error) {
-	signIn := map[string]any{"address": s.Address, "provider": map[string]any{
-		"name": s.SignIn.Name, "issuer": s.SignIn.Issuer, "client_id": s.SignIn.ClientID, "secret": s.SignIn.ClientSecret, "require": s.SignIn.Require,
-	}}
+	var signIn map[string]any
+	if p := s.SignIn; p != nil {
+		signIn = map[string]any{"address": s.Address, "provider": map[string]any{
+			"name": p.Name, "issuer": p.Issuer, "client_id": p.ClientID, "secret": p.ClientSecret, "require": p.Require,
+		}}
+	}
 	return encode([]given{
-		{"SIGN_IN", true, signIn},
+		{"BROKER_ADDRESS", s.SignIn == nil, s.Address},
+		{"SIGN_IN", s.SignIn != nil, signIn},
 		{"ADMINISTRATORS", true, s.Administrators},
 		{"ISSUERS", len(s.Issuers) > 0, s.Issuers},
 		{"CLUSTER_CONNECTIONS", len(s.Clusters) > 0, s.Clusters},
-		{"GOOGLE_GROUPS", s.GoogleGroups != nil, s.GoogleGroups},
+		{"GOOGLE_GROUPS", s.SignIn != nil && s.GoogleGroups != nil, s.GoogleGroups},
 		{"GCP_PROVIDER", s.GCPProvider != "", s.GCPProvider},
 		{"GATEWAY", s.AccessGateway != "", s.AccessGateway},
 	})
