@@ -79,6 +79,8 @@ func (f *Front) chain(t Trail) chain {
 	return chain{delivered: map[string]bool{}}
 }
 
+var errAlreadyCovered = errors.New("digest interval already covered")
+
 // Digest writes the calls until a time to a log file, unless they are to come
 // later, and then the signed digest of an hour that ends at that time.
 func (f *Front) Digest(ctx context.Context, t Trail, end time.Time) (object string, err error) {
@@ -87,7 +89,7 @@ func (f *Front) Digest(ctx context.Context, t Trail, end time.Time) (object stri
 	end = end.UTC().Truncate(time.Second)
 	previous := f.chain(t)
 	if !end.After(previous.end) {
-		return "", fmt.Errorf("the last digest is of %s, which is not before %s", previous.end, end)
+		return "", fmt.Errorf("%w: the last digest is of %s, which is not before %s", errAlreadyCovered, previous.end, end)
 	}
 	files, ids, err := f.deliver(ctx, t, previous, end)
 	if err != nil {
@@ -207,6 +209,15 @@ func (f *Front) put(ctx context.Context, t Trail, object string, text []byte, me
 	return err
 }
 
+func (f *Front) deliverDue(ctx context.Context, t Trail, end time.Time) error {
+	_, err := f.Digest(ctx, t, end)
+	// A manual digest can cover this tick while the writer waits for the lock.
+	if errors.Is(err, errAlreadyCovered) {
+		return nil
+	}
+	return err
+}
+
 // Deliver writes the digest of a trail again and again, as AWS does each hour.
 // Stop ends that, and says if one could not be written.
 func (f *Front) Deliver(t Trail, every time.Duration) (stop func() error) {
@@ -220,11 +231,7 @@ func (f *Front) Deliver(t Trail, every time.Duration) (stop func() error) {
 				return
 			case <-time.After(every):
 			}
-			now := time.Now().UTC().Truncate(time.Second)
-			if !now.After(f.chain(t).end) {
-				continue
-			}
-			if _, err := f.Digest(ctx, t, now); err != nil && ctx.Err() == nil {
+			if err := f.deliverDue(ctx, t, time.Now()); err != nil && ctx.Err() == nil {
 				done <- fmt.Errorf("digests of %s: %w", t.Name, err)
 				return
 			}

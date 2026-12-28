@@ -67,9 +67,8 @@ jobs:
       version: ci
       assets: build
 
-  # test runs the suites in parallel shards. --ignore pkg keeps the root
-  # module's own packages; the SDK modules are their own roots, so that shard
-  # runs them too. Together the shards hold every Go package once.
+  # Vault and access span root and pkg. Exclude their suites from both
+  # general shards. The root shard also runs the separate SDK modules.
   test:
     needs: build
     runs-on: ubuntu-latest
@@ -86,12 +85,16 @@ jobs:
       matrix:
         include:
           - shard: root
-            args: test --framework go,ginkgo --ignore pkg
+            args: test --framework go,ginkgo --ignore pkg,cmd/telltale-vault,internal/accessoperator,internal/accessserver
+          - shard: vault
+            args: test --framework go,ginkgo ./cmd/telltale-vault ./pkg/vault
+          - shard: access
+            args: test --framework go,ginkgo ./internal/accessoperator ./internal/accessserver ./pkg/access
           - shard: tracing
             args: test --framework go,ginkgo ./pkg/tracing
             java: true
           - shard: pkg
-            args: test --framework go,ginkgo --ignore pkg/tracing ./pkg
+            args: test --framework go,ginkgo --ignore pkg/tracing,pkg/vault,pkg/access ./pkg
             java: true
     name: test (${{ matrix.shard }})
     steps:
