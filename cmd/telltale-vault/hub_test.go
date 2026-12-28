@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -139,30 +138,24 @@ func hubSpecs(ctx context.Context, the func() *world) {
 			Eventually(apple.of(name), patience, "200ms").Should(ContainElement(HavePrefix("canary ")), name)
 		}
 		admin := w.people["acme/admin-1"].node
-		var trips map[string]*vault.Record[vault.Trip]
-		// Each organization has an observer, which records it for itself.
-		Eventually(func() (map[string]*vault.Record[vault.Trip], error) {
-			state, err := admin.Sync(ctx)
-			if err != nil {
-				return nil, err
-			}
-			trips = maps.Clone(state.Trips)
-			return trips, nil
-		}, patience, "500ms").Should(HaveLen(2))
-		for trip := range trips {
-			d := must(client.Clear(ctx, admin, trip, "it was a test"))
-			waits := must(at("acme/admin-1").Finish(ctx, &d.Signed))
-			Expect(signs("partner/admin-1", waits.ID).Waits).To(ContainSubstring("1 of the 2 administrators that acme needs"))
-			Expect(signs("acme/admin-2", waits.ID).Waits).To(BeEmpty())
-		}
-		var ignored []string
+		// An observer looks at a vault once for each policy that names it, so there is a
+		// trip for each of these and each observer, and they do not come at once.
+		cleared, ignored := 0, []string{}
 		Eventually(func() (map[string]*vault.Record[vault.Trip], error) {
 			state, err := admin.Sync(ctx)
 			if err != nil {
 				return nil, err
 			}
 			ignored = state.Ignored
+			for trip := range state.Trips {
+				d := must(client.Clear(ctx, admin, trip, "it was a test"))
+				waits := must(at("acme/admin-1").Finish(ctx, &d.Signed))
+				Expect(signs("partner/admin-1", waits.ID).Waits).To(ContainSubstring("1 of the 2 administrators that acme needs"))
+				Expect(signs("acme/admin-2", waits.ID).Waits).To(BeEmpty())
+				cleared++
+			}
 			return state.Trips, nil
 		}, patience, "500ms").Should(BeEmpty(), func() string { return "ignored: " + strings.Join(ignored, "\n") })
+		Expect(cleared).To(BeNumerically(">=", 1))
 	})
 }
