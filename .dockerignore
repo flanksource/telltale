@@ -2,4 +2,6 @@
 !.bin/telltale
 !.bin/telltale-vault
 !.bin/connection-telltale-vault
+!gateway/dist/access-gateway.js
+!gateway/dist/access-gateway.wasm
 !.bin/telltale-vault-hub-linux
