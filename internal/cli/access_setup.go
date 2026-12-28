@@ -100,10 +100,6 @@ func (a accessSetup) githubApp() *cobra.Command {
 In a terminal, it asks for what you leave out, shows what it would do, and asks whether to do it. Elsewhere it needs the flags, and only does it with --apply.
 
 You confirm the App and choose its repositories in your browser. It ends with the VaultPolicy for the App.`,
-		Example: `  telltale access github-app create
-  telltale access github-app create --organization acme --name acme-runners --homepage https://acme.example.com \
-    --repository storefront --permission administration=write --permission metadata=read \
-    --key-ring projects/acme-prod/locations/europe-west1/keyRings/telltale-access --apply`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return a.createApp(cmd, flags) },
 	}
 	cmd.Flags().StringVar(&flags.app.Organization, "organization", "", "GitHub organization of the App")
@@ -428,14 +424,6 @@ func (a accessSetup) cloudflareToken() *cobra.Command {
 You sign in to Cloudflare in your browser, as a Super Administrator or with the role API Token Provisioning. The login asks for the permissions of the new token and those to make and store it, since Cloudflare gives a token no more than its maker has. It ends with the command, and is not kept. Without a browser, set CLOUDFLARE_API_TOKEN to a token with "Account API Tokens Write", "Secrets Store Write" and the permissions of the new token.
 
 The login goes through an OAuth client of your account, which has to have each scope that is asked for. Without --apply, the command only shows what it would do.`,
-		Example: `  telltale access cloudflare-token create --account 0123456789abcdef0123456789abcdef --zone fedcba9876543210fedcba9876543210 \
-    --permission "DNS Write" --name access-gateway-dns \
-    --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-dns --apply
-
-  # For a role that deploys Workers with routes in one zone
-  telltale access cloudflare-token create --account 0123456789abcdef0123456789abcdef --zone fedcba9876543210fedcba9876543210 \
-    --permission "Workers Scripts Write" --permission "Workers Routes Write" --name access-gateway-workers \
-    --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-workers --apply`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if days < 1 {
 				return fmt.Errorf("--days is %d, and must be 1 or more", days)

@@ -26,7 +26,10 @@ func exampleRoot() *cobra.Command {
 	vault := &cobra.Command{Use: "vault", Short: "Use secrets"}
 	vault.PersistentFlags().String("identity", "/home/someone/.config/telltale/me.yaml", "File with <keys> | network")
 	request := &cobra.Command{Use: "request <secret>", Aliases: []string{"ask"}, Short: "Ask for it", Run: run,
-		Long: "Ask for {it} with `--reason`.\n\nSee https://example.com/a_b.\n\n#### Linux:\n\n\tapt install it\n", Example: "  telltale vault request one\n  telltale vault request two"}
+		Long: "Ask for {it} with `--reason`.\n\nSee https://example.com/a_b.\n\n#### Linux:\n\n\tapt install it\n", Example: "  # Ask for one\n  telltale vault request one\n\n  # Ask for two\n  telltale vault request \\\n    two"}
+	request.SetHelpFunc(func(c *cobra.Command, _ []string) {
+		_, _ = fmt.Fprint(c.OutOrStdout(), "Ask.\n\nUSAGE\n  telltale\n\nEXAMPLES\n  # Ask for two\n  telltale vault request \\\n    two\n")
+	})
 	request.Flags().String("reason", "", "Why")
 	request.Flags().Duration("wait", 0, "How long")
 	request.Flags().String("internal", "", "Not for people")
@@ -109,8 +112,12 @@ Also ` + "`telltale vault ask`" + `.
 **Examples:**
 
 ` + "```sh" + `
+# Ask for one
 telltale vault request one
-telltale vault request two
+
+# Ask for two
+telltale vault request \
+  two
 ` + "```" + `
 
 | Flag | Type | Description |

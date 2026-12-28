@@ -1,0 +1,86 @@
+package cli
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/flanksource/clicky/api"
+	"github.com/spf13/cobra"
+)
+
+const quotedStyle = "text-yellow-500"
+
+// withAccessHelp gives a command and all below it their examples, and the help that
+// shows them in color.
+func withAccessHelp(root *cobra.Command) *cobra.Command {
+	var each func(cmd *cobra.Command)
+	each = func(cmd *cobra.Command) {
+		cmd.Example = strings.Trim(accessExamples[cmd.CommandPath()], "\n")
+		for _, child := range cmd.Commands() {
+			each(child)
+		}
+	}
+	each(root)
+	setHelp(root, func(cmd *cobra.Command) api.Text { return accessHelp(cmd).Text })
+	return root
+}
+
+func accessHelp(cmd *cobra.Command) helpText {
+	h := newHelp(cmd.Short + ".")
+	if cmd.Long != "" {
+		h = helpText{h.NewLine()}.prose(cmd.Long)
+	}
+	h = h.section("Usage")
+	if cmd.Runnable() {
+		h = h.shell("  " + cmd.UseLine())
+	}
+	if cmd.HasAvailableSubCommands() {
+		h = h.shell("  " + cmd.CommandPath() + " [command]").section("Commands")
+		for _, child := range cmd.Commands() {
+			if child.IsAvailableCommand() {
+				h = h.term(child.Name(), child.Short, cmd.NamePadding())
+			}
+		}
+	}
+	if cmd.Example != "" {
+		h = h.section("Examples")
+		for line := range strings.SplitSeq(cmd.Example, "\n") {
+			h = h.shell(line)
+		}
+	}
+	return h.flags(cmd)
+}
+
+// prose is text in which code stands between backquotes.
+func (h helpText) prose(text string) helpText {
+	t := h.Text
+	for i, part := range strings.Split(text, "`") {
+		if i%2 == 1 {
+			t = t.Append("`"+part+"`", codeStyle)
+		} else {
+			t = t.Append(part)
+		}
+	}
+	return helpText{t.NewLine()}
+}
+
+var shellWord = regexp.MustCompile(`"[^"]*"|'[^']*'|\s+|[^\s"']+`)
+
+// shell is one line of a script: a comment, or a command with its flags and strings.
+func (h helpText) shell(line string) helpText {
+	if strings.HasPrefix(strings.TrimSpace(line), "#") {
+		return helpText{h.Append(line, mutedStyle).NewLine()}
+	}
+	t := h.Text
+	for _, word := range shellWord.FindAllString(line, -1) {
+		style := codeStyle
+		switch word[0] {
+		case '-':
+			style = flagStyle
+		case '"', '\'':
+			style = quotedStyle
+		}
+		t = t.Append(word, style)
+	}
+	return helpText{t.NewLine()}
+}
