@@ -8,17 +8,38 @@ Telltale is one program, `telltale`, with its server and web workspace inside. T
 
 | You have | Use |
 | --- | --- |
-| macOS or Linux, on amd64 or arm64 | [A release](#install-a-release) |
+| macOS or Linux | [Homebrew](#install-with-homebrew) |
+| macOS without Homebrew | [The installer](#install-the-macos-package) |
+| macOS or Linux, on amd64 or arm64 | [An archive](#install-a-release) |
 | Go | [`go install`](#install-with-go) |
 | A container platform on Linux amd64 | [The container image](#use-the-container-image) |
 | Kubernetes | [The Helm chart](/server/helm) |
 | Another commit than a release | [The source](#build-from-source) |
 
-There is no Homebrew formula, system package, or Windows build.
+There is no package for Linux distributions, and no Windows build.
 
 :::info
 Telltale is under the [Business Source License 1.1](https://github.com/flanksource/telltale/blob/main/LICENSE). Production use needs a commercial license from Flanksource. The software development kits (SDKs) in `sdk/` are under Apache 2.0.
 :::
+
+## Install with Homebrew
+
+```sh
+brew install flanksource/tap/telltale
+telltale --version
+```
+
+On a Mac this also installs `telltale-enclave`, which keeps [vault keys in the Secure Enclave](/vault#set-up-an-organization). Homebrew sets up completion in your shell too.
+
+## Install the macOS package
+
+`telltale_macos.pkg` puts `telltale` and `telltale-enclave` into `/usr/local/bin`, for Apple silicon and Intel. Get it from the newest [release](https://github.com/flanksource/telltale/releases) with a tag that starts with `apple-v`, and open it. Apple has checked it, and it is signed by Flanksource. To install it without a window:
+
+```sh
+sudo installer -pkg telltale_macos.pkg -target /
+```
+
+A release without this file has no signed installer. Use Homebrew instead.
 
 ## Install a release
 
@@ -47,11 +68,12 @@ Each [release](https://github.com/flanksource/telltale/releases/latest) has one 
 
    On a Linux system without `shasum`, use `sha256sum -c -`.
 
-3. Unpack it, and put it on your `PATH`:
+3. Unpack it in an empty folder, and put it on your `PATH`. The archives for macOS also have `telltale-enclave`, for vault keys in the Secure Enclave:
 
    ```sh
-   tar -xzf "$ARCHIVE" telltale
-   sudo mv telltale /usr/local/bin/
+   tar -xzf "$ARCHIVE"
+   rm "$ARCHIVE"
+   sudo mv telltale* /usr/local/bin/
    ```
 
 4. Check that it runs:
@@ -76,7 +98,7 @@ With Go 1.27.5 or later:
 go install github.com/flanksource/telltale/cmd/telltale@latest
 ```
 
-This puts `telltale` in `$(go env GOBIN)`, or in `$(go env GOPATH)/bin` if that is empty. Use a release tag in place of `latest` for a specific version. It has the same web workspace and Java agent as the release archives.
+This puts `telltale` in `$(go env GOBIN)`, or in `$(go env GOPATH)/bin` if that is empty. Use a release tag in place of `latest` for a specific version. It has the same web workspace and Java agent as the release archives, but not `telltale-enclave`. For vault keys in a Mac's Secure Enclave, install with Homebrew.
 
 ## Use the container image
 
@@ -130,7 +152,7 @@ Then start a new shell. `telltale completion <shell> --help` has the paths for H
 
 ## Upgrade
 
-Install the new version over the old one in the same way. If a server is running, restart it: see [Upgrade a server](/server/#upgrade). Telltale has no command that upgrades itself.
+With Homebrew, run `brew upgrade telltale`. Otherwise install the new version over the old one in the same way. If a server is running, restart it: see [Upgrade a server](/server/#upgrade). Telltale has no command that upgrades itself.
 
 Data and configuration stay where they are. When a new version uses a new format for its SQLite files, it copies the old file when it first opens a store to write to it, and keeps the original. `telltale storage` lists that one as `Archived copy`. An older version can't read the new file.
 
@@ -138,10 +160,10 @@ Java agents that you attached keep running at their own version. See [Upgrade an
 
 ## Remove
 
-Stop any server first, and remove its [service](/server/). Then delete the program:
+Stop any server first, and remove its [service](/server/). Then delete the program, with `brew uninstall telltale` if Homebrew installed it, or else:
 
 ```sh
-sudo rm /usr/local/bin/telltale
+sudo rm /usr/local/bin/telltale /usr/local/bin/telltale-enclave
 ```
 
 Your recordings and settings are in these folders. Look through them before you delete them:

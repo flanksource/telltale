@@ -13,7 +13,7 @@ base64 -D <<< "${CERTIFICATES:?}" > "$file"
 security create-keychain -p "$password" "$keychain"
 security set-keychain-settings -lut 7200 "$keychain"
 security unlock-keychain -p "$password" "$keychain"
-security import "$file" -k "$keychain" -P "${CERTIFICATES_PASSWORD:?}" -T /usr/bin/codesign
+security import "$file" -k "$keychain" -P "${CERTIFICATES_PASSWORD:?}" -T /usr/bin/codesign -T /usr/bin/pkgbuild
 security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
 security list-keychains -d user -s "$keychain" login.keychain-db
-security find-identity -v -p codesigning "$keychain"
+security find-identity -v "$keychain"

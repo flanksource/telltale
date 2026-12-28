@@ -283,3 +283,55 @@ jobs:
           fi
           gh release upload "$RELEASE_TAG" --clobber files/*
           gh release edit "$RELEASE_TAG" --draft=false
+
+  homebrew:
+    needs: [tag, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ needs.tag.outputs.tag }}
+      HAS_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+    steps:
+      - name: Say so if there is no formula
+        if: env.HAS_TOKEN != 'true'
+        run: echo "::warning::flanksource/homebrew-tap was not updated, since there is no secret HOMEBREW_TAP_TOKEN"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: env.HAS_TOKEN == 'true'
+        with:
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: env.HAS_TOKEN == 'true'
+        with:
+          name: cli
+          path: cli
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: env.HAS_TOKEN == 'true'
+        with:
+          repository: flanksource/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+      # It is tried before anybody else gets it.
+      - name: Install it with Homebrew
+        if: env.HAS_TOKEN == 'true'
+        run: |
+          mkdir -p tap/Formula
+          bash hack/homebrew-formula.sh "$RELEASE_TAG" cli/checksums.txt > tap/Formula/telltale.rb
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew tap-new --no-git telltale/try
+          cp tap/Formula/telltale.rb "$(brew --repository telltale/try)/Formula/"
+          brew install telltale/try/telltale
+          brew test telltale/try/telltale
+      - name: Publish the formula
+        if: env.HAS_TOKEN == 'true'
+        working-directory: tap
+        run: |
+          git add Formula/telltale.rb
+          if git diff --cached --quiet; then
+            echo "The formula is of $RELEASE_TAG already"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "telltale ${RELEASE_TAG#v}"
+          git push
