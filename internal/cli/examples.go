@@ -216,7 +216,7 @@ var examples = map[string]string{
 	"access cloudflare-token": `
   # Only shows what it would do. Add --apply to do it
   telltale access cloudflare-token create --account 0123456789abcdef0123456789abcdef \
-    --permission "DNS Write" --name access-gateway-dns \
+    --zone fedcba9876543210fedcba9876543210 --permission "DNS Write" --name access-gateway-dns \
     --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-dns
 `,
 	"access cloudflare-token create": `
@@ -225,15 +225,22 @@ var examples = map[string]string{
     --zone fedcba9876543210fedcba9876543210 --permission "DNS Write" --name access-gateway-dns \
     --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-dns
 
-  # Does it, and asks for the setup token
+  # Does it: you sign in to Cloudflare in your browser
   telltale access cloudflare-token create --account 0123456789abcdef0123456789abcdef \
     --zone fedcba9876543210fedcba9876543210 --permission "DNS Write" --name access-gateway-dns \
     --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-dns --apply
 
-  # For the whole account, with two permissions, for 90 days
+  # For a role that deploys Workers with routes in one zone, for 90 days
   telltale access cloudflare-token create --account 0123456789abcdef0123456789abcdef \
-    --permission "Workers Scripts Write" --permission "D1 Write" --name access-gateway-workers --days 90 \
+    --zone fedcba9876543210fedcba9876543210 --name access-gateway-workers --days 90 \
+    --permission "Workers Scripts Write" --permission "Workers Routes Write" \
     --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-workers --apply
+
+  # Through an OAuth client of your own account
+  telltale access cloudflare-token create --account 0123456789abcdef0123456789abcdef \
+    --client-id 0f1e2d3c4b5a69788796a5b4c3d2e1f0 --zone fedcba9876543210fedcba9876543210 \
+    --permission "DNS Write" --name access-gateway-dns \
+    --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-dns --apply
 `,
 	"": `
   # Record the HTTP requests of a command, and look at them
