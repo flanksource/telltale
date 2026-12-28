@@ -1,0 +1,263 @@
+---
+description: Every field of the AccessPolicy resource, which says who can be granted which roles for a limited time.
+---
+
+# AccessPolicy
+
+An `AccessPolicy` offers roles to people or workloads for a limited time. Each role says what it opens, who has to agree, and how the credential reaches a tool. An access broker reads these policies, from a file or from Kubernetes.
+
+For how the fields work together, see the [AccessPolicy and CLI reference](/access-proxy/reference). The rules are in the [Cedar and CEL reference](/access-proxy/rules).
+
+## Example
+
+```yaml
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: aws-access
+spec:
+  principals:
+    - provider: google
+      claims: {groups: engineering@example.com}
+  roles:
+    - name: inventory-cli
+      aws:
+        role: arn:aws:iam::123456789012:role/staging-inventory
+        region: eu-west-1
+      approval: self
+      maxDuration: 30m
+      access: [install]
+```
+
+Check a policy with `telltale access policies validate <path>`. It also checks what the CustomResourceDefinition can't, such as the constraints between fields.
+
+## Fields
+
+Each heading is a field of `spec`, except for `status`, which the broker on Kubernetes writes.
+
+<div data-generated="hack/docs-catalog" />
+
+### principals
+
+**Required.** `[]object`. Callers this policy offers its roles to (OR across entries; AND within an entry).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `principals[].anyAuthenticated` | boolean | Explicitly match any caller authenticated by auth.oidc |
+| `principals[].claims` | map\[string\]string | JWT claim values (exact or glob) the caller's token must carry |
+| `principals[].provider` | string | OIDC provider name or issuer from spec.proxy.http\[\].auth.oidc |
+| `principals[].subject` | string | Subject exact value or glob |
+
+### roles
+
+**Required.** `[]object`. What the principals can be granted.
+
+#### roles\[\].approval
+
+**Required.** `string`. Who has to agree: auto or self or self-2fa or two-man. One of `auto`, `self`, `self-2fa`, `two-man`.
+
+#### roles\[\].name
+
+**Required.** `string`. Unique name in lowercase letters and digits and hyphens.
+
+#### roles\[\].access
+
+`[]string`. How the credential reaches tools with the default first.
+
+#### roles\[\].anthropic
+
+`object`. Claude models.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].anthropic.credential` | string | **Required.** Name of the API key in the gateway |
+| `roles[].anthropic.models` | \[\]string | **Required.** Models by name or glob such as claude-\* |
+
+#### roles\[\].approvers
+
+`[]object`. Who can approve a two-man role or is told of an emergency.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].approvers[].anyAuthenticated` | boolean | Explicitly match any caller authenticated by auth.oidc |
+| `roles[].approvers[].claims` | map\[string\]string | JWT claim values (exact or glob) the caller's token must carry |
+| `roles[].approvers[].provider` | string | OIDC provider name or issuer from spec.proxy.http\[\].auth.oidc |
+| `roles[].approvers[].subject` | string | Subject exact value or glob |
+
+#### roles\[\].aws
+
+`object`. An IAM role that trusts telltale's tokens.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].aws.region` | string | **Required.** Region whose address the session is asked from such as eu-west-1 |
+| `roles[].aws.role` | string | **Required.** ARN of the IAM role |
+| `roles[].aws.sessionPolicy` | string | IAM policy as JSON that limits the session further |
+
+#### roles\[\].cloudflare
+
+`object`. Cloudflare's API.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].cloudflare.account` | string | **Required.** ID of the account |
+| `roles[].cloudflare.credential` | string | **Required.** Name of the API token in the gateway |
+| `roles[].cloudflare.permissions` | \[\]string | **Required.** Cloudflare's permissions such as d1:write |
+
+#### roles\[\].description
+
+`string`. What the role is for.
+
+#### roles\[\].emergency
+
+`boolean`. Break-glass: starts at once and tells every approver.
+
+#### roles\[\].gcp
+
+`object`. IAM roles for the person's own account or a service account.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].gcp.folder` | string | Number of the folder |
+| `roles[].gcp.organization` | string | Number of the organization |
+| `roles[].gcp.project` | string | ID of the project |
+| `roles[].gcp.roles` | \[\]string | Predefined or custom IAM roles for the person's own account |
+| `roles[].gcp.serviceAccount` | object | Short-lived tokens of a service account |
+| `roles[].gcp.serviceAccount.email` | string | **Required.** Email of the service account that the tokens are for |
+| `roles[].gcp.serviceAccount.scopes` | \[\]string | **Required.** OAuth scopes of its tokens |
+
+#### roles\[\].github
+
+`object`. GitHub App tokens or membership for the person's own account.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].github.app` | object | Short-lived tokens of a GitHub App |
+| `roles[].github.app.credential` | string | **Required.** Name of the App's credential in the broker |
+| `roles[].github.app.permissions` | map\[string\]string | **Required.** GitHub App permissions such as contents: read |
+| `roles[].github.app.repositories` | \[\]string | **Required.** Repository names without the owner |
+| `roles[].github.orgRole` | object | A role in the organization |
+| `roles[].github.orgRole.org` | string | **Required.** Organization that the role is in |
+| `roles[].github.orgRole.role` | string | **Required.** admin makes the person an owner |
+| `roles[].github.team` | object | Membership of a team |
+| `roles[].github.team.org` | string | **Required.** Organization that the team is in |
+| `roles[].github.team.team` | string | **Required.** Slug of the team |
+
+#### roles\[\].http
+
+`object`. Any other HTTPS API.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].http.credential` | string | **Required.** Name of the credential in the gateway |
+| `roles[].http.methods` | \[\]string | **Required.** HTTP methods such as GET |
+| `roles[].http.paths` | \[\]string | **Required.** Paths under the address; \* is within one part and \*\* any number of them |
+| `roles[].http.url` | string | **Required.** The API's https address on the public internet |
+
+#### roles\[\].kubernetes
+
+`object`. A cluster that trusts telltale's tokens.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].kubernetes.cluster` | string | **Required.** Name of the cluster in the broker |
+| `roles[].kubernetes.clusterRole` | string | The ClusterRole that the cluster gives to the group of this role; set this or role |
+| `roles[].kubernetes.namespaces` | \[\]string | The only namespaces it covers; required with role |
+| `roles[].kubernetes.role` | string | A role in each of the namespaces |
+
+#### roles\[\].maxDuration
+
+`string`. Longest a grant can last such as 1h; required unless approval is auto.
+
+#### roles\[\].mcp
+
+`object`. Tools of an MCP server.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].mcp.tools` | \[\]string | **Required.** Tools by name; \* is all and those added later |
+| `roles[].mcp.url` | string | **Required.** The server's https address on the public internet |
+| `roles[].mcp.credential` | string | Name of the gateway's credential for this server; empty when it needs none |
+
+#### roles\[\].oidc
+
+`object`. Anything else that trusts telltale's tokens or swaps them for its own.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].oidc.audience` | string | **Required.** Whom the signed token is for |
+| `roles[].oidc.exchange` | object | Where to swap it for the token to use; leave out to use the signed one |
+| `roles[].oidc.exchange.grant` | string | **Required.** token-exchange (RFC 8693) or client-credentials (RFC 7523) as Microsoft Entra has it. One of `token-exchange`, `client-credentials`. |
+| `roles[].oidc.exchange.url` | string | **Required.** The token endpoint's https address on the public internet |
+| `roles[].oidc.exchange.audience` | string | For token-exchange: whom the token to use is for |
+| `roles[].oidc.exchange.clientId` | string | Required for client-credentials |
+| `roles[].oidc.exchange.scopes` | \[\]string | Scopes to ask for |
+
+#### roles\[\].openai
+
+`object`. OpenAI models.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].openai.credential` | string | **Required.** Name of the API key in the gateway |
+| `roles[].openai.models` | \[\]string | **Required.** Models by name or glob such as claude-\* |
+
+#### roles\[\].policy
+
+`string`. Cedar policies for this role alone.
+
+#### roles\[\].privileged
+
+`boolean`. Can materially change production; people then need self-2fa or two-man.
+
+#### roles\[\].transform
+
+`object`. CEL expressions for this role alone.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `roles[].transform.grant` | string | The grant to decide on; it can be made shorter or narrower and never exceeds the role |
+| `roles[].transform.request` | string | The request to send through a proxy. For a role on an MCP server: its params |
+| `roles[].transform.response` | string | The response that callers get through a proxy. For a role on an MCP server: its result |
+| `roles[].transform.tools` | string | For an MCP server only: the list of tools that callers get |
+
+#### roles\[\].unenforced
+
+`boolean`. Accept that the document's rules on requests cannot reach this role.
+
+### callers
+
+`string`. people (default) who sign in or workloads such as GitHub Actions jobs. One of `people`, `workloads`.
+
+### description
+
+`string`. Who the policy is for and why.
+
+### policy
+
+`string`. Cedar policies for every role: on grants and on each request through a proxy.
+
+### transform
+
+`object`. CEL expressions for every role that change grants and what passes through a proxy.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `transform.grant` | string | The grant to decide on; it can be made shorter or narrower and never exceeds the role |
+| `transform.request` | string | The request to send through a proxy. For a role on an MCP server: its params |
+| `transform.response` | string | The response that callers get through a proxy. For a role on an MCP server: its result |
+| `transform.tools` | string | For an MCP server only: the list of tools that callers get |
+
+### status
+
+`object`. Whether the resource is in use, and otherwise why not.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `status.conditions` | \[\]object | One condition, of type Ready |
+| `status.conditions[].lastTransitionTime` | string | **Required.** When status last changed |
+| `status.conditions[].message` | string | **Required.** Why, in full |
+| `status.conditions[].reason` | string | **Required.** Why, in one word |
+| `status.conditions[].status` | string | **Required.** True if it is |
+| `status.conditions[].type` | string | **Required.** Always Ready |
+| `status.conditions[].observedGeneration` | integer | The metadata.generation that this is about |

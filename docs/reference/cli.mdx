@@ -1,0 +1,2429 @@
+---
+description: Every telltale command, with its usage, examples and flags.
+---
+
+# Command line
+
+This page has every `telltale` command, with the flags that it takes. It is made from the program itself, so it matches `telltale <command> --help`.
+
+- `<name>` is something that you give, and `[name]` is optional. `...` means one or more.
+- Flags of a command go after its name: `telltale serve --port 9000`.
+- A list takes commas, or the flag once for each value: `--hosts a.example.com,b.example.com`.
+- A duration has a unit, such as `30s`, `20m` or `1h30m`.
+
+A command such as `telltale vault` that only holds others prints its help. For settings that aren't flags, see [Configuration and environment](/reference/configuration).
+
+<div data-generated="hack/docs-catalog" />
+
+## Global flags
+
+Every command takes these flags, and `-h`, `--help`.
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--csv` | bool | Output in CSV format |
+| `--dump-schema` | bool | Dump the schema to stderr for debugging |
+| `--filter` | string | CEL expression to filter output data |
+| `--format` | string | Output format. Either a single format (pretty \| json \| ndjson \| toon \| yaml \| csv \| html \| markdown \| gfm \| gfm-azure-devops \| llm \| pdf \| slack) rendered to stdout, or a comma-separated list of format=file sinks (e.g. 'json=out.json,markdown=summary.md') written to files. A bare format and format=file pairs may be mixed in one spec. |
+| `--html` | bool | Output in HTML format |
+| `-i`, `--interactive` | bool | Fill in the command's arguments with an interactive form |
+| `--json` | bool | Output in JSON format |
+| `--json-logs` | bool | Print logs in json format to stderr |
+| `--llm` | bool | Output up to 25 rows in Markdown with paging information |
+| `--log-level` | string | Set the default log level. Default `info`. |
+| `--log-to-stderr` | bool | Log to stderr instead of stdout. Default `true`. |
+| `-v`, `--loglevel` | count | Increase logging level |
+| `--markdown` | bool | Output in Markdown format |
+| `--markdown-shields` | bool | With gfm, draw badges and icons as images from img.shields.io and api.iconify.design. Badge text is sent to shields.io |
+| `--no-color` | bool | Disable colored output |
+| `--pdf` | bool | Output in PDF format |
+| `--pretty` | bool | Output in pretty format (default) |
+| `--report-caller` | bool | Report log caller info |
+| `--session-store` | string | Redis or Valkey connection:// reference for trace session state |
+| `--table` | bool | Display in table structure (additive with format) |
+| `--timings` | string | Report the command's timings (wall, process and subprocess CPU, peak RSS, block IO, and git/SQL/cache counters): a bare --timings prints a Server-Timing line to stderr, --timings=\<path\> writes JSON |
+| `--tree` | bool | Display in tree structure (additive with format) |
+| `--yaml` | bool | Output in YAML format |
+
+## telltale access
+
+Time-limited access to clouds, clusters and APIs.
+
+### telltale access env
+
+Print the credentials of roles that you have as environment variables for a shell. They end after up to 15 minutes, and whatever that shell starts can use them: prefer `telltale access exec`.
+
+```text
+telltale access env <role>... [flags]
+```
+
+**Examples:**
+
+```sh
+eval "$(telltale access env inventory-cli)"
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--variable` | list | Variable for the credential of a role that has no name of its own, such as an oidc one: NAME for the only role, or role=NAME (repeatable) |
+
+### telltale access exec
+
+Run one command with the credentials of roles that you have. Ask for the roles first.
+
+With `install`, the command gets one credential of each role, mostly for up to 15 minutes. With `remote-proxy`, it gets an address on this machine and a key for it, which work for as long as the command runs and the grant lasts. It does not run unless you have every role. Its exit code is telltale's.
+
+```text
+telltale access exec <role>... -- <command> [arguments] [flags]
+```
+
+**Examples:**
+
+```sh
+telltale access exec inventory-cli -- aws ec2 describe-instances
+telltale access exec inspect-orders inventory-cli -- ./compare.sh
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--variable` | list | Variable for the credential of a role that has no name of its own, such as an oidc one: NAME for the only role, or role=NAME (repeatable) |
+
+### telltale access list
+
+List the roles you can have, with how each is approved and delivered.
+
+```text
+telltale access list [flags]
+```
+
+### telltale access login
+
+Sign in with your browser, for up to 12 hours. The sign-in belongs to this device. Name the broker the first time, with --broker or TELLTALE\_ACCESS\_BROKER; after that, the last one is used.
+
+```text
+telltale access login [flags]
+```
+
+**Examples:**
+
+```sh
+telltale access login --broker https://access.example.com
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--broker` | string | Address of the access broker (default: TELLTALE\_ACCESS\_BROKER, then the last one) |
+
+### telltale access operator
+
+Runs on Kubernetes, and makes what each AccessBroker needs: a Deployment of telltale access serve, its volume, service account, role and Service, and a Gateway and HTTPRoute if the resource has a route. Its status says whether the broker runs, and why not.
+
+The volume stays when the resource is removed, because the record of the grants is on it.
+
+```text
+telltale access operator [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--health` | string | Address of /healthz and /readyz. Default `:8081`. |
+| `--image` | string | **Required.** Image that the brokers run, which should be the operator's own |
+| `--namespace` | string | Only look after this namespace (default all) |
+
+### telltale access policies
+
+Check and explain access policies.
+
+#### telltale access policies crd
+
+Print the AccessPolicy CustomResourceDefinition.
+
+```text
+telltale access policies crd [flags]
+```
+
+#### telltale access policies explain
+
+Show what each role opens, who has to agree, how it reaches tools and which rules do not reach it.
+
+```text
+telltale access policies explain <path> [flags]
+```
+
+#### telltale access policies validate
+
+Validate the AccessPolicy documents of a file or directory, with their Cedar policies and CEL transforms.
+
+```text
+telltale access policies validate <path> [flags]
+```
+
+### telltale access request
+
+Ask for roles, and wait for approval if they need it. Each role is a grant of its own, with the same reason, duration and access.
+
+Nothing is asked for unless each role is one that you can have in that way and for that long. After that, one that is refused does not end the others.
+
+```text
+telltale access request <role>... [flags]
+```
+
+**Examples:**
+
+```sh
+telltale access request inspect-orders --duration 20m --reason "Trace order 1042"
+telltale access request inspect-orders inventory-cli --duration 1h --reason "OPS-417"
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--access` | string | How they reach your tools: remote-proxy, local-proxy, install or install-auto (default: each role's first that gives you something to use) |
+| `--duration` | duration | **Required.** How long you need each, up to the role's maxDuration |
+| `--reason` | string | Why you need them (required unless approval is auto) |
+
+### telltale access revoke
+
+End your grants and requests of a role early. Give the ID of one to end only that.
+
+An administrator of the policies can end anybody's grant with --grant, and with --person or --device all that a person or a device has. Those also end the sign-ins, so that no new token or credential comes from them. A credential that was given out before lasts up to 15 minutes more.
+
+```text
+telltale access revoke [role] [flags]
+```
+
+**Examples:**
+
+```sh
+telltale access revoke inspect-orders
+telltale access revoke --person ada@example.com
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--device` | string | For administrators: a device's, by its ID from status --person; with --person, only that person's there |
+| `--grant` | string | One grant or request by its ID, for administrators also of somebody else |
+| `--person` | string | For administrators: a person's, by email or subject, on every device |
+
+### telltale access serve
+
+Runs the access broker, with the AccessPolicy and VaultPolicy resources of its namespace. A policy that does not hold grants nothing, and its status says why.
+
+SIGN\_IN, ADMINISTRATORS, ISSUERS, CLUSTERS, GCP\_PROVIDER, GATEWAY and GOOGLE\_GROUPS are environment variables, with the contents that they have for the Worker. SIGNING\_KEY, and the client secret that SIGN\_IN names, are files in --secrets.
+
+```text
+telltale access serve [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--database` | string | SQLite file with the grants and sign-ins. Default `/data/access.db`. |
+| `--listen` | string | Address to listen on, behind something that ends TLS. Default `:8080`. |
+| `--namespace` | string | Namespace of the policies (default the one that it runs in) |
+| `--secrets` | string | Directory with a file for each secret. Default `/secrets`. |
+
+### telltale access status
+
+Show your grants and requests, and when each ends. An administrator of the policies can see those of a person, of a device or of everybody.
+
+```text
+telltale access status [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--all` | bool | For administrators: everybody's |
+| `--device` | string | For administrators: a device's, by its ID from status --person; with --person, only that person's there |
+| `--person` | string | For administrators: a person's, by email or subject, on every device |
+
+### telltale access types
+
+Show what a role can open, and what a command gets for it.
+
+```text
+telltale access types [flags]
+```
+
+## telltale agents
+
+Manage agents and their credentials.
+
+### telltale agents get
+
+Show a discovered, connected or deployed agent.
+
+```text
+telltale agents get <id> [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--server` | string | Telltale server URL for agent inventory |
+
+### telltale agents install
+
+Install a runtime agent.
+
+#### telltale agents install java
+
+Gets telltale's Java agent into running JVMs. `telltale jvm deploy` and `telltale agents install java` are the same command.
+
+Given a target (sts/\<name\>, deploy/\<name\>, pod/\<name\> or a bare pod name), --issuer, or a Deployer (-f/--deployer), it deploys to the Kubernetes pods the selector picks: each agent verifies short-lived tokens signed by the issuer against its JWKS, needs no hub, and is reached later with --agent deployer/\<name\>/\<namespace\>/\<pod\>. A target or --issuer builds the Deployer from flags and defaults what they leave out: the issuer to connection://telltale/issuer (created with a new key in the shared Flanksource connections on first use), the namespace to the kubeconfig context's, the container to the pod's only one, --pid to JVM discovery through /proc, --directory to /tmp/telltale and --service and --name to the target's name. The deployer is kept with its targets' state and the --kubeconfig/--context it used. --dry-run lists the pods the selector picks.
+
+Otherwise it attaches the agent to one --pid at a local, SSH or Kubernetes --destination, verified by local discovery or by a hub (--hub-url and --token-file). --dry-run previews the artifact and its path without changing the target.
+
+```text
+telltale agents install java [target] [flags]
+```
+
+**Examples:**
+
+```sh
+telltale agents install java --namespace shop sts/orders
+telltale jvm deploy orders-0 --dry-run
+telltale agents install java --pid 1234 --directory ~/.local/share/telltale
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--allow-mutation` | bool | Enable JVM mutation operations; each call also requires opt-in |
+| `--bind` | string | Listener address in the container; the default is reachable only through a port-forward. Default `127.0.0.1`. |
+| `--container` | string | Kubernetes container running the JVM |
+| `--context` | string | Kubernetes context (default: the kubeconfig's current context) |
+| `--deployer` | string | Deployer document, YAML or JSON (kind: Deployer) |
+| `--destination` | string | Destination of a single attach: local, kubernetes or ssh (a deployer is always kubernetes). Default `local`. |
+| `--directory` | string | Absolute destination directory for versioned agent artifacts |
+| `--dry-run` | bool | Deployer: list the pods the selector picks; single attach: preview the artifact. Neither changes anything |
+| `--extensions-dir` | string | Absolute extension storage directory on the target JVM |
+| `-f`, `--file` | string | Deployer YAML file (kind: Deployer); local invocations only |
+| `--host` | string | SSH host from the native SSH configuration |
+| `--hub-url` | string | Hub URL reachable from the target JVM (single attach) |
+| `--issuer` | string | connection:// reference holding the signingKey secret: builds a Deployer from these flags |
+| `--java-home` | string | Target-compatible JDK home, including Attach API |
+| `--jwks-key` | string | Data key holding the JWKS (default jwks.json) |
+| `--jwks-kind` | string | ConfigMap or Secret holding the JWKS. Default `ConfigMap`. |
+| `--jwks-mode` | string | read or publish the JWKS in --jwks-kind/--jwks-name (unset: the issuer's own, inline) |
+| `--jwks-name` | string | Name of the ConfigMap or Secret holding the JWKS |
+| `--jwks-url` | string | Where the issuer runtime serves its JWKS, for key rotation without a redeploy |
+| `--kind` | string | Workload the built Deployer selects: Deployment, StatefulSet or Pod (--pod implies Pod) |
+| `--kubeconfig` | string | Kubeconfig file (default: KUBECONFIG or ~/.kube/config) |
+| `--labels` | key=value | Labels of the workloads to select, instead of --workload |
+| `--name` | string | Name of the built Deployer, part of its target ids (default: --service) |
+| `--namespace` | string | Kubernetes namespace |
+| `--pid` | int | Target JVM PID (Kubernetes: discover the only Java process in /proc when omitted) |
+| `--pod` | string | Kubernetes pod |
+| `--port` | int | Listener port in the container. Default `7070`. |
+| `--service` | string | Service identity advertised by the agent. Default `java`. |
+| `--ssh-config` | string | Native SSH configuration file |
+| `--token-file` | string | Agent-scope hub token file; contents are not printed (single attach) |
+| `--upgrade` | bool | Replace an idle attached agent runtime without restarting its JVM |
+| `--url` | string | Listener URL template (default: a port-forward to --port of each pod) |
+| `--workload` | string | Name of the one workload to select, instead of --labels |
+
+### telltale agents list
+
+List discovered, connected and deployed agents.
+
+```text
+telltale agents list [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--server` | string | Telltale server URL for agent inventory |
+
+### telltale agents token
+
+Manage hub credentials.
+
+#### telltale agents token create
+
+Create a hub token in the global config dir and print it once.
+
+```text
+telltale agents token create <name> [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--scope` | string | Token scope: agent or api. Default `agent`. |
+
+## telltale clicky
+
+Record a clicky process's executions, entity operations, tasks, HTTP, logs and heap through its telltale agent.
+
+```text
+# attach to a running process until Ctrl+C, --duration, or it exits
+telltale clicky [flags] PID
+# start the command and trace it
+telltale clicky [flags] -- command [args...]
+```
+
+**Description:**
+
+Arms every probe github.com/flanksource/clicky/telltale registers in a clicky process: the commands it runs, its entity operations, its tasks' transitions and progress, its commons HTTP exchanges and its commons logs. The process must run the agent (telltale.Start, or the auto import with TELLTALE\_AGENT=1); a process without one is refused. Its heap profile is read through the agent every 30s and as the run stops.
+
+**Arms:**
+
+- `exec`: Record observed command executions
+- `entity`: Record a clicky agent's entity operations
+- `task`: Record a clicky agent's task transitions and progress
+- `http`: Record HTTP exchanges from an agent or a local proxy
+- `logs`: Record application logs
+- `goprof`: Read the heap profile of a Go process over its gops agent at each checkpoint
+
+Checkpoints are read every 30s unless --every says otherwise.
+
+**Examples:**
+
+```sh
+# record process 1234 until Ctrl+C
+telltale clicky 1234
+# record it for a minute
+telltale clicky 1234 --duration 1m
+# read its heap every 5 seconds
+telltale clicky 1234 --every 5s
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--duration` | duration | Stop the run after this long, e.g. 30s (0 runs until the command exits or Ctrl+C) |
+| `--every` | duration | Read the checkpointed captures this often, e.g. 10s |
+| `--facets` | bool | Read every process's facets and environment into the process tree |
+| `--follow` | bool | Print every armed capture's records while recording |
+| `--sort` | string | Record order: seq or timestamp. Default `seq`. |
+| `--tui` | bool | Follow records in an interactive terminal |
+| `--ui` | bool | Open this run's traces in a local web viewer; keep serving until Ctrl+C |
+
+## telltale completion
+
+Generate the autocompletion script for telltale for the specified shell. See each sub-command's help for details on how to use the generated script.
+
+### telltale completion bash
+
+Generate the autocompletion script for the bash shell.
+
+This script depends on the 'bash-completion' package. If it is not installed already, you can install it via your OS's package manager.
+
+To load completions in your current shell session:
+
+```text
+source <(telltale completion bash)
+```
+
+To load completions for every new session, execute once:
+
+**Linux:**
+
+```text
+telltale completion bash > /etc/bash_completion.d/telltale
+```
+
+**macOS:**
+
+```text
+telltale completion bash > $(brew --prefix)/etc/bash_completion.d/telltale
+```
+
+You will need to start a new shell for this setup to take effect.
+
+```text
+telltale completion bash
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--no-descriptions` | bool | disable completion descriptions |
+
+### telltale completion fish
+
+Generate the autocompletion script for the fish shell.
+
+To load completions in your current shell session:
+
+```text
+telltale completion fish | source
+```
+
+To load completions for every new session, execute once:
+
+```text
+telltale completion fish > ~/.config/fish/completions/telltale.fish
+```
+
+You will need to start a new shell for this setup to take effect.
+
+```text
+telltale completion fish [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--no-descriptions` | bool | disable completion descriptions |
+
+### telltale completion powershell
+
+Generate the autocompletion script for powershell.
+
+To load completions in your current shell session:
+
+```text
+telltale completion powershell | Out-String | Invoke-Expression
+```
+
+To load completions for every new session, add the output of the above command to your powershell profile.
+
+```text
+telltale completion powershell [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--no-descriptions` | bool | disable completion descriptions |
+
+### telltale completion zsh
+
+Generate the autocompletion script for the zsh shell.
+
+If shell completion is not already enabled in your environment you will need to enable it. You can execute the following once:
+
+```text
+echo "autoload -U compinit; compinit" >> ~/.zshrc
+```
+
+To load completions in your current shell session:
+
+```text
+source <(telltale completion zsh)
+```
+
+To load completions for every new session, execute once:
+
+**Linux:**
+
+```text
+telltale completion zsh > "${fpath[1]}/_telltale"
+```
+
+**macOS:**
+
+```text
+telltale completion zsh > $(brew --prefix)/share/zsh/site-functions/_telltale
+```
+
+You will need to start a new shell for this setup to take effect.
+
+```text
+telltale completion zsh [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--no-descriptions` | bool | disable completion descriptions |
+
+## telltale connection
+
+Show the connections traces can name: ~/.config/flanksource/connections, ~/.config/telltale/connections, then ./.connections.
+
+### telltale connection get
+
+Show the connection a reference resolves to.
+
+```text
+telltale connection get <name | connection://[namespace/]name> [flags]
+```
+
+### telltale connection list
+
+List the connections in effect, each from the last layer that defines it.
+
+```text
+telltale connection list [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--type` | string | Keep connections of this type, e.g. sql\_server or loki |
+
+## telltale definitions
+
+Show and check trace definitions: .telltale/traces, ~/.config/telltale/traces, then the built-ins.
+
+### telltale definitions crd
+
+Print the TraceDefinition CustomResourceDefinition.
+
+```text
+telltale definitions crd [flags]
+```
+
+### telltale definitions get
+
+Show a definition, its file and its resolved entries.
+
+```text
+telltale definitions get <name> [flags]
+```
+
+### telltale definitions list
+
+List the definitions in effect, each from the first layer that has it.
+
+```text
+telltale definitions list [flags]
+```
+
+### telltale definitions validate
+
+Check a definition file statically and show its resolved entries.
+
+```text
+telltale definitions validate <file> [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--policy` | list | Additional EgressPolicy YAML files or directories to validate with the definition |
+
+## telltale explain
+
+Describe trace kinds and their schemas.
+
+```text
+telltale explain [kind] [flags]
+```
+
+## telltale gops
+
+Read the goroutines and heap of a Go process over its gops agent.
+
+```text
+# attach to a running process until Ctrl+C, --duration, or it exits
+telltale gops [flags] PID
+# start the command and trace it
+telltale gops [flags] -- command [args...]
+```
+
+**Description:**
+
+Dumps the goroutines of a Go process that runs a gops agent (github.com/google/gops/agent), and reads its heap profile, every 30s and as an attached run stops. The agent is found from the port file it writes; a process without one is refused.
+
+**Arms:**
+
+- `stacks`: Dump the stacks of a process at each checkpoint
+- `goprof`: Read the heap profile of a Go process over its gops agent at each checkpoint
+
+Checkpoints are read every 30s unless --every says otherwise.
+
+**Examples:**
+
+```sh
+# read process 1234 every 30 seconds until Ctrl+C
+telltale gops 1234
+# read it every 5 seconds for a minute
+telltale gops 1234 --every 5s --duration 1m
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--duration` | duration | Stop the run after this long, e.g. 30s (0 runs until the command exits or Ctrl+C) |
+| `--every` | duration | Read the checkpointed captures this often, e.g. 10s |
+| `--facets` | bool | Read every process's facets and environment into the process tree |
+| `--follow` | bool | Print every armed capture's records while recording |
+| `--sort` | string | Record order: seq or timestamp. Default `seq`. |
+| `--tui` | bool | Follow records in an interactive terminal |
+| `--ui` | bool | Open this run's traces in a local web viewer; keep serving until Ctrl+C |
+
+## telltale jvm
+
+Inspect and operate a connected Java runtime.
+
+### telltale jvm call
+
+Invoke any operation from the live catalog, including extension operations.
+
+```text
+telltale jvm call [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--operation` | string | Operation from the live catalog |
+| `--params` | string | JSON operation parameters. Default `{}`. |
+| `--params-file` | string | Read JSON operation parameters from a file |
+
+### telltale jvm catalog
+
+List the operations this runtime supports
+
+Runs the jvm.catalog operation.
+
+```text
+telltale jvm catalog [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+### telltale jvm classes
+
+Page through loaded classes by name and loader
+
+Runs the jvm.classes operation.
+
+```text
+telltale jvm classes [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--include-platform` | bool | includePlatform |
+| `--limit` | int | limit |
+| `--loader` | string | loader |
+| `--offset` | int | offset |
+| `--query` | string | query |
+
+### telltale jvm decompile
+
+Decompile a class with its descriptors and line mappings
+
+Runs the jvm.classes.source operation.
+
+```text
+telltale jvm decompile [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--class` | string | **Required.** class |
+| `--loader` | string | loader |
+| `--method` | string | method |
+
+#### telltale jvm decompile bytecode
+
+Read a class's bytecode as base64
+
+Runs the jvm.classes.bytecode operation.
+
+```text
+telltale jvm decompile bytecode [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--class` | string | **Required.** class |
+| `--loader` | string | loader |
+| `--method` | string | method |
+
+### telltale jvm deploy
+
+Gets telltale's Java agent into running JVMs. `telltale jvm deploy` and `telltale agents install java` are the same command.
+
+Given a target (sts/\<name\>, deploy/\<name\>, pod/\<name\> or a bare pod name), --issuer, or a Deployer (-f/--deployer), it deploys to the Kubernetes pods the selector picks: each agent verifies short-lived tokens signed by the issuer against its JWKS, needs no hub, and is reached later with --agent deployer/\<name\>/\<namespace\>/\<pod\>. A target or --issuer builds the Deployer from flags and defaults what they leave out: the issuer to connection://telltale/issuer (created with a new key in the shared Flanksource connections on first use), the namespace to the kubeconfig context's, the container to the pod's only one, --pid to JVM discovery through /proc, --directory to /tmp/telltale and --service and --name to the target's name. The deployer is kept with its targets' state and the --kubeconfig/--context it used. --dry-run lists the pods the selector picks.
+
+Otherwise it attaches the agent to one --pid at a local, SSH or Kubernetes --destination, verified by local discovery or by a hub (--hub-url and --token-file). --dry-run previews the artifact and its path without changing the target.
+
+```text
+telltale jvm deploy [target] [flags]
+```
+
+**Examples:**
+
+```sh
+telltale agents install java --namespace shop sts/orders
+telltale jvm deploy orders-0 --dry-run
+telltale agents install java --pid 1234 --directory ~/.local/share/telltale
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--allow-mutation` | bool | Enable JVM mutation operations; each call also requires opt-in |
+| `--bind` | string | Listener address in the container; the default is reachable only through a port-forward. Default `127.0.0.1`. |
+| `--container` | string | Kubernetes container running the JVM |
+| `--context` | string | Kubernetes context (default: the kubeconfig's current context) |
+| `--deployer` | string | Deployer document, YAML or JSON (kind: Deployer) |
+| `--destination` | string | Destination of a single attach: local, kubernetes or ssh (a deployer is always kubernetes). Default `local`. |
+| `--directory` | string | Absolute destination directory for versioned agent artifacts |
+| `--dry-run` | bool | Deployer: list the pods the selector picks; single attach: preview the artifact. Neither changes anything |
+| `--extensions-dir` | string | Absolute extension storage directory on the target JVM |
+| `-f`, `--file` | string | Deployer YAML file (kind: Deployer); local invocations only |
+| `--host` | string | SSH host from the native SSH configuration |
+| `--hub-url` | string | Hub URL reachable from the target JVM (single attach) |
+| `--issuer` | string | connection:// reference holding the signingKey secret: builds a Deployer from these flags |
+| `--java-home` | string | Target-compatible JDK home, including Attach API |
+| `--jwks-key` | string | Data key holding the JWKS (default jwks.json) |
+| `--jwks-kind` | string | ConfigMap or Secret holding the JWKS. Default `ConfigMap`. |
+| `--jwks-mode` | string | read or publish the JWKS in --jwks-kind/--jwks-name (unset: the issuer's own, inline) |
+| `--jwks-name` | string | Name of the ConfigMap or Secret holding the JWKS |
+| `--jwks-url` | string | Where the issuer runtime serves its JWKS, for key rotation without a redeploy |
+| `--kind` | string | Workload the built Deployer selects: Deployment, StatefulSet or Pod (--pod implies Pod) |
+| `--kubeconfig` | string | Kubeconfig file (default: KUBECONFIG or ~/.kube/config) |
+| `--labels` | key=value | Labels of the workloads to select, instead of --workload |
+| `--name` | string | Name of the built Deployer, part of its target ids (default: --service) |
+| `--namespace` | string | Kubernetes namespace |
+| `--pid` | int | Target JVM PID (Kubernetes: discover the only Java process in /proc when omitted) |
+| `--pod` | string | Kubernetes pod |
+| `--port` | int | Listener port in the container. Default `7070`. |
+| `--service` | string | Service identity advertised by the agent. Default `java`. |
+| `--ssh-config` | string | Native SSH configuration file |
+| `--token-file` | string | Agent-scope hub token file; contents are not printed (single attach) |
+| `--upgrade` | bool | Replace an idle attached agent runtime without restarting its JVM |
+| `--url` | string | Listener URL template (default: a port-forward to --port of each pod) |
+| `--workload` | string | Name of the one workload to select, instead of --labels |
+
+### telltale jvm deployers
+
+List the deployed targets jvm commands can reach, by deployer.
+
+```text
+telltale jvm deployers [flags]
+```
+
+### telltale jvm extensions
+
+extensions commands.
+
+#### telltale jvm extensions install
+
+Install a diagnostic extension JAR
+
+Runs the jvm.extensions.install operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm extensions install [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--jar` | string | jar |
+| `--jar-file` | string | Read --jar from this local file |
+
+#### telltale jvm extensions list
+
+List loaded diagnostic extensions
+
+Runs the jvm.extensions.list operation.
+
+```text
+telltale jvm extensions list [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+#### telltale jvm extensions replace
+
+Replace a loaded diagnostic extension with a new JAR
+
+Runs the jvm.extensions.replace operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm extensions replace [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--jar` | string | jar |
+| `--jar-file` | string | Read --jar from this local file |
+
+#### telltale jvm extensions unload
+
+Unload a diagnostic extension
+
+Runs the jvm.extensions.unload operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm extensions unload [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--id` | string | **Required.** id |
+
+### telltale jvm flags
+
+Read effective HotSpot VM flags
+
+Runs the jvm.flags operation.
+
+```text
+telltale jvm flags [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+### telltale jvm groovy
+
+groovy commands.
+
+#### telltale jvm groovy eval
+
+Execute a Groovy script once in an application loader
+
+Runs the jvm.groovy.eval operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm groovy eval [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--args` | string | args (JSON object) |
+| `--loader` | string | loader |
+| `--source` | string | source |
+| `--source-file` | string | Read --source from this local file |
+| `--timeout-seconds` | int | timeoutSeconds |
+
+### telltale jvm heap
+
+heap commands.
+
+#### telltale jvm heap histogram
+
+List the heap's classes by retained bytes (GC.class\_histogram)
+
+Runs the jvm.heap.histogram operation.
+
+```text
+telltale jvm heap histogram [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--class-pattern` | string | Glob over class names, e.g. com.example.\* |
+| `--live` | bool | Count only reachable objects. Forces a full GC on this JVM first. |
+| `--top` | int | Rows to return, largest first (default 100). |
+
+### telltale jvm jmx
+
+jmx commands.
+
+#### telltale jvm jmx info
+
+Describe an MBean's attributes, operations and notifications
+
+Runs the jvm.jmx.info operation.
+
+```text
+telltale jvm jmx info [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--object-name` | string | **Required.** objectName |
+
+#### telltale jvm jmx invoke
+
+Invoke an MBean operation
+
+Runs the jvm.jmx.invoke operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm jmx invoke [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--args` | string | args (JSON array) |
+| `--object-name` | string | **Required.** objectName |
+| `--operation` | string | **Required.** operation |
+| `--signature` | list | signature |
+
+#### telltale jvm jmx read
+
+Read one MBean attribute, or all of them
+
+Runs the jvm.jmx.read operation.
+
+```text
+telltale jvm jmx read [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--attribute` | string | attribute |
+| `--object-name` | string | **Required.** objectName |
+
+#### telltale jvm jmx search
+
+Search MBean names matching an ObjectName pattern
+
+Runs the jvm.jmx.search operation.
+
+```text
+telltale jvm jmx search [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--pattern` | string | pattern |
+
+#### telltale jvm jmx write
+
+Write an MBean attribute
+
+Runs the jvm.jmx.write operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm jmx write [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--attribute` | string | **Required.** attribute |
+| `--object-name` | string | **Required.** objectName |
+| `--value` | string | **Required.** (JSON value) |
+
+### telltale jvm loaders
+
+List class loaders and their identities
+
+Runs the jvm.loaders operation.
+
+```text
+telltale jvm loaders [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+### telltale jvm logging
+
+logging commands.
+
+#### telltale jvm logging list
+
+List java.util.logging loggers and their levels
+
+Runs the jvm.logging.list operation.
+
+```text
+telltale jvm logging list [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+#### telltale jvm logging set
+
+Set a logger's level, or inherit its parent's with null
+
+Runs the jvm.logging.set operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm logging set [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--level` | string | **Required.** Use null to inherit the parent logger level. |
+| `--name` | string | **Required.** name |
+
+### telltale jvm metrics
+
+Snapshot memory, GC, thread, class-loading and runtime metrics
+
+Runs the jvm.metrics operation.
+
+```text
+telltale jvm metrics [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+### telltale jvm notifications
+
+notifications commands.
+
+#### telltale jvm notifications list
+
+List JMX notification subscriptions and their queues
+
+Runs the jvm.notifications.list operation.
+
+```text
+telltale jvm notifications list [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+### telltale jvm ognl
+
+ognl commands.
+
+#### telltale jvm ognl eval
+
+Evaluate an OGNL expression in an application loader
+
+Runs the jvm.ognl.eval operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm ognl eval [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--expression` | string | expression |
+| `--expression-file` | string | Read --expression from this local file |
+| `--loader` | string | loader |
+
+### telltale jvm patch
+
+patch commands.
+
+#### telltale jvm patch apply
+
+Compile and apply replacement source under a restore lease
+
+Runs the jvm.classes.patch operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm patch apply [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--class` | string | **Required.** class |
+| `--classpath` | string | classpath |
+| `--lease-seconds` | int | leaseSeconds |
+| `--loader` | string | loader |
+| `--method` | string | method |
+| `--source` | string | source |
+| `--source-file` | string | Read --source from this local file |
+
+#### telltale jvm patch compile
+
+Preview compiling replacement source without applying it
+
+Runs the jvm.classes.compile operation.
+
+```text
+telltale jvm patch compile [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--class` | string | **Required.** class |
+| `--classpath` | string | classpath |
+| `--loader` | string | loader |
+| `--method` | string | method |
+| `--source` | string | source |
+| `--source-file` | string | Read --source from this local file |
+
+#### telltale jvm patch lease
+
+Renew or change a patched class's restore lease
+
+Runs the jvm.classes.lease operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm patch lease [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--class` | string | **Required.** class |
+| `--loader` | string | loader |
+| `--method` | string | method |
+| `--seconds` | int | seconds |
+
+#### telltale jvm patch list
+
+List active bytecode patches and probes
+
+Runs the jvm.classes.patches operation.
+
+```text
+telltale jvm patch list [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+#### telltale jvm patch restore
+
+Restore a class's original bytecode, or remove one probe
+
+Runs the jvm.classes.restore operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm patch restore [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--class` | string | **Required.** class |
+| `--loader` | string | loader |
+| `--method` | string | method |
+| `--probe` | string | probe (JSON object) |
+
+### telltale jvm profiler
+
+Profile a connected JVM with Flight Recorder or async-profiler.
+
+Attach to a local JVM process or select a connected Java agent. Checkpoints decode new profiling samples into the trace store.
+
+The same capture as `telltale run jvm_jfr` with these defaults.
+
+```text
+telltale jvm profiler [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Agent ID to observe |
+| `--allow-mutation` | bool | Allow probes to change runtime settings |
+| `--async-profiler` | string | Local asprof executable for process captures |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--duration` | duration | Stop the run after this long, e.g. 30s (0 runs until the command exits or Ctrl+C) |
+| `--engine` | string | Engine (one of jfr, async-profiler). Default `jfr`. |
+| `--event` | string | Async-profiler event (one of cpu, wall, alloc, lock) |
+| `--every` | duration | Read the checkpointed captures this often, e.g. 10s |
+| `--follow` | bool | Print every armed capture's records while recording |
+| `--interval` | string | Sampling interval |
+| `--max-stack-depth` | int | Keep this many leaf frames; zero keeps all recorded frames |
+| `--pid` | int | Process to observe |
+| `--seam` | string | How the capture is armed (supported seams: \[process agent\]) (one of process, agent). Default `agent`. |
+| `--selector` | string | Agent resource attributes to match |
+| `--settings` | string | JFR settings |
+| `--sort` | string | Record order: seq or timestamp. Default `seq`. |
+| `--threads` | bool | Retain thread identities in decoded samples |
+| `--tui` | bool | Follow records in an interactive terminal |
+| `--ui` | bool | Open this run's traces in a local web viewer; keep serving until Ctrl+C |
+| `--wait` | bool | Wait for a matching agent to connect |
+
+### telltale jvm resources
+
+Read filesystem capacity and Linux process and cgroup resources
+
+Runs the jvm.resources operation.
+
+```text
+telltale jvm resources [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+### telltale jvm settings
+
+Read OS/JVM properties, environment and resource settings
+
+Runs the jvm.settings operation.
+
+```text
+telltale jvm settings [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+### telltale jvm snapshot
+
+Build a redacted JVM support ZIP.
+
+```text
+telltale jvm snapshot [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Connected Java agent ID |
+| `--heap-histogram` | bool | Include all-object heap histogram; may pause the JVM |
+| `--java-home` | string | Target-compatible JDK for attachment |
+| `--jfr` | string | Include a bounded JFR recording, e.g. 30s (maximum 5m) |
+| `-o`, `--output` | string | Destination ZIP (must not exist) |
+| `--pid` | int | Local JVM PID; attaches the agent if needed |
+| `--server` | string | Telltale hub URL for --agent |
+| `--workload` | string | Sample CPU, memory, GC and threads every 5s for this long into workload.html (5s to 5m; empty disables). Default `1m`. |
+
+### telltale jvm status
+
+Report mutation permission, instrumentation and active patches
+
+Runs the jvm.status operation.
+
+```text
+telltale jvm status [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+### telltale jvm telemetry
+
+Read native activity telemetry from every loaded application without arming it or using JMX
+
+Runs the jvm.telemetry operation.
+
+```text
+telltale jvm telemetry [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+### telltale jvm threads
+
+Sample thread states and CPU over a short interval
+
+Runs the jvm.threads operation.
+
+```text
+telltale jvm threads [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--sample-ms` | int | sampleMs |
+
+#### telltale jvm threads dump
+
+Dump every thread's stack as text
+
+Runs the jvm.threads.dump operation.
+
+```text
+telltale jvm threads dump [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+#### telltale jvm threads stack
+
+Read one thread's stack and lock state
+
+Runs the jvm.threads.stack operation.
+
+```text
+telltale jvm threads stack [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--id` | int | **Required.** id |
+
+### telltale jvm top
+
+Monitor one JVM's CPU, memory, GC and busiest threads.
+
+```text
+telltale jvm top [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--every` | duration | Refresh interval (at least 1s). Default `2s`. |
+| `--once` | bool | Print one snapshot and exit |
+| `--server` | string | Telltale hub URL (uses TELLTALE\_API\_TOKEN) |
+
+### telltale jvm trace
+
+Trace methods with their nested calls, values and timings.
+
+Instrument selected methods in a connected JVM, record values and call timings, and restore the original bytecode when the capture ends.
+
+The same capture as `telltale run jvm_trace` with these defaults.
+
+```text
+telltale jvm trace [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Agent ID to observe |
+| `--alloc` | bool | Count the bytes that each call allocates |
+| `--allow-mutation` | bool | Allow probes to change runtime settings |
+| `--arg-chars` | int | Longest text to record of one value; 16384 characters when zero |
+| `--args` | bool | Record the arguments of each call. Default `true`. |
+| `--calls` | bool | Also record the calls that a method makes. Default `true`. |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--duration` | duration | Stop the run after this long, e.g. 30s (0 runs until the command exits or Ctrl+C) |
+| `--events` | int | Stop after this many events; 1000 when zero. Default `1000`. |
+| `--every` | duration | Read the checkpointed captures this often, e.g. 10s |
+| `--exception` | bool | Record what each call throws. Default `true`. |
+| `--exceptions-only` | bool | Keep only root calls that threw |
+| `--expand` | int | How deep to record objects up to 10; 3 when zero. Default `3`. |
+| `--follow` | bool | Print every armed capture's records while recording |
+| `--gc` | bool | Count garbage collections during each call |
+| `--match` | string | Keep only root calls whose rendered argument or return value matches every predicate (JSON array) |
+| `--min-cost` | string | Keep only root calls that ran at least this long such as 250ms |
+| `--pid` | int | Process to observe |
+| `--platform` | bool | Also record calls into the JDK; needs calls |
+| `--return` | bool | Record what each call returns. Default `true`. |
+| `--seam` | string | How the capture is armed (supported seams: \[agent\]) (one of agent). Default `agent`. |
+| `--selector` | string | Agent resource attributes to match |
+| `--sort` | string | Record order: seq or timestamp. Default `seq`. |
+| `--targets` | string | **Required.** The one to eight methods to watch (JSON array) |
+| `--tui` | bool | Follow records in an interactive terminal |
+| `--ui` | bool | Open this run's traces in a local web viewer; keep serving until Ctrl+C |
+| `--wait` | bool | Wait for a matching agent to connect |
+
+#### telltale jvm trace freeze
+
+Stop a method probe from recording further events
+
+Runs the jvm.probes.freeze operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm trace freeze [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--key` | string | **Required.** key |
+
+#### telltale jvm trace instrument
+
+Add a method probe to a class under a restore lease
+
+Runs the jvm.classes.instrument operation. It changes the runtime, so it needs --allow-mutation and an agent installed with mutations allowed.
+
+```text
+telltale jvm trace instrument [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--allow-mutation` | bool | Allow this call to change the runtime |
+| `--class` | string | **Required.** class |
+| `--lease-seconds` | int | leaseSeconds |
+| `--loader` | string | loader |
+| `--method` | string | method |
+| `--probe` | string | **Required.** probe (JSON object) |
+
+#### telltale jvm trace probes
+
+List method probe keys
+
+Runs the jvm.probes.list operation.
+
+```text
+telltale jvm trace probes [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+
+#### telltale jvm trace read
+
+Read buffered events of a method probe
+
+Runs the jvm.probes.read operation.
+
+```text
+telltale jvm trace read [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Java agent: its id, or a short name (service, pod, deployer, pid, or a unique prefix); omit it when only one agent is connected or deployed |
+| `--key` | string | **Required.** key |
+| `--limit` | int | limit |
+| `--since` | int | since |
+
+### telltale jvm watch
+
+Watch method arguments, return values and exceptions.
+
+Instrument selected methods in a connected JVM, record values and call timings, and restore the original bytecode when the capture ends.
+
+The same capture as `telltale run jvm_trace` with these defaults.
+
+```text
+telltale jvm watch [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--agent` | string | Agent ID to observe |
+| `--alloc` | bool | Count the bytes that each call allocates |
+| `--allow-mutation` | bool | Allow probes to change runtime settings |
+| `--arg-chars` | int | Longest text to record of one value; 16384 characters when zero |
+| `--args` | bool | Record the arguments of each call. Default `true`. |
+| `--calls` | bool | Also record the calls that a method makes |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--duration` | duration | Stop the run after this long, e.g. 30s (0 runs until the command exits or Ctrl+C) |
+| `--events` | int | Stop after this many events; 1000 when zero. Default `1000`. |
+| `--every` | duration | Read the checkpointed captures this often, e.g. 10s |
+| `--exception` | bool | Record what each call throws. Default `true`. |
+| `--exceptions-only` | bool | Keep only root calls that threw |
+| `--expand` | int | How deep to record objects up to 10; 3 when zero. Default `3`. |
+| `--follow` | bool | Print every armed capture's records while recording |
+| `--gc` | bool | Count garbage collections during each call |
+| `--match` | string | Keep only root calls whose rendered argument or return value matches every predicate (JSON array) |
+| `--min-cost` | string | Keep only root calls that ran at least this long such as 250ms |
+| `--pid` | int | Process to observe |
+| `--platform` | bool | Also record calls into the JDK; needs calls |
+| `--return` | bool | Record what each call returns. Default `true`. |
+| `--seam` | string | How the capture is armed (supported seams: \[agent\]) (one of agent). Default `agent`. |
+| `--selector` | string | Agent resource attributes to match |
+| `--sort` | string | Record order: seq or timestamp. Default `seq`. |
+| `--targets` | string | **Required.** The one to eight methods to watch (JSON array) |
+| `--tui` | bool | Follow records in an interactive terminal |
+| `--ui` | bool | Open this run's traces in a local web viewer; keep serving until Ctrl+C |
+| `--wait` | bool | Wait for a matching agent to connect |
+
+## telltale policies
+
+Show and check egress policies: .telltale/policies, then ~/.config/telltale/policies.
+
+### telltale policies crd
+
+Print the EgressPolicy CustomResourceDefinition.
+
+```text
+telltale policies crd [flags]
+```
+
+### telltale policies get
+
+Show one egress policy.
+
+```text
+telltale policies get <name> [flags]
+```
+
+### telltale policies list
+
+List effective egress policies across config layers.
+
+```text
+telltale policies list [flags]
+```
+
+### telltale policies validate
+
+Validate one or more EgressPolicy files statically; definitions validate --policy checks them against a TraceDefinition.
+
+```text
+telltale policies validate <path> [flags]
+```
+
+## telltale profile
+
+Show why a running process is hot: its functions ranked by the CPU they use.
+
+```text
+telltale profile [flags] PID
+```
+
+**How it works:**
+
+Profiles the process once, from the best source it has, and says which that was and why each better one was unavailable:
+
+- `agent`: a CPU profile from the telltale agent it embeds
+- `gops`: a 30s CPU profile from the gops agent of a Go process
+- `jfr`: a Flight Recorder recording of a JVM; needs --attach
+- `inspector`: V8's CPU profile of a Node.js process; needs --attach
+- `py-spy`: py-spy, when it is on PATH, for a Python process
+- `rbspy`: rbspy, when it is on PATH, for a Ruby process
+- `perf`: Linux perf, for any process you may inspect
+- `native`: macOS's sample, for any process you may inspect
+
+agent, gops and perf measure CPU time. The others sample by the clock and leave out what they know to be idle, which the report says. perf and native name compiled code, not the functions of an interpreter or a JIT. Names come only from the build the process runs, not from another now at its path.
+
+**What it does to the process:**
+
+By default the process is only read. --attach also allows the sources that change it while they profile, and undoes it after, on Ctrl-C too:
+
+- `jfr`: records in the JVM, which slows it by a few percent; the recorder stays loaded, recording nothing
+- `inspector`: sends SIGUSR1, which opens the debugger on 127.0.0.1:9229, where any local program can run code in the process until the profile ends; Node.js prints so on its stderr
+- `strace`: with --syscalls, stops the process at every system call, which can slow it many times over
+
+Nothing is recorded in the data dir.
+
+**Examples:**
+
+```sh
+# what process 1234 is busy with
+telltale profile 1234
+# a JVM's or Node.js's own functions
+telltale profile 1234 --attach
+# the system calls it makes, on Linux
+telltale profile 1234 --syscalls
+# a longer look, as JSON
+telltale profile 1234 --seconds 10 --format json
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--attach` | bool | Allow sources that change the process while they profile it: a Flight Recorder recording in a JVM, the debugger of Node.js, strace |
+| `--limit` | int | How many functions, or system calls, to list. Default `15`. |
+| `--seconds` | int | How long to profile for; a gops agent always takes 30. Default `5`. |
+| `--stacks` | int | How many of the hottest stacks to show. Default `3`. |
+| `--syscalls` | bool | Rank the system calls the process makes by the time in them, instead of its functions |
+
+## telltale ps
+
+Follow a process tree: its processes, their resources, descriptors and environment.
+
+```text
+# attach to a running process until Ctrl+C, --duration, or it exits
+telltale ps [flags] PID
+# start the command and trace it
+telltale ps [flags] -- command [args...]
+```
+
+**Description:**
+
+Records the tree under a running process, or under a command, as it changes: every process as it starts and exits, with its CPU, memory and disk IO each second, its open files, sockets, ports and connections, and its environment. It runs until Ctrl+C, --duration, or the process exits.
+
+**Arms:**
+
+The run's own process trace: its tree, samples and stacks.
+
+Every process's open files, sockets, ports, connections and environment.
+
+**Examples:**
+
+```sh
+# follow process 1234's tree for 30 seconds
+telltale ps 1234 --duration 30s
+# follow the build's tree until it exits
+telltale ps -- make build
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--duration` | duration | Stop the run after this long, e.g. 30s (0 runs until the command exits or Ctrl+C) |
+| `--every` | duration | Read the checkpointed captures this often, e.g. 10s |
+| `--facets` | bool | Read every process's facets and environment into the process tree |
+| `--follow` | bool | Print every armed capture's records while recording |
+| `--sort` | string | Record order: seq or timestamp. Default `seq`. |
+| `--tui` | bool | Follow records in an interactive terminal |
+| `--ui` | bool | Open this run's traces in a local web viewer; keep serving until Ctrl+C |
+
+## telltale records
+
+Read stored trace records through the kind's query profile. By default, select the newest run containing the kind and return up to 100 rows in profile order.
+
+--since accepts a duration (2h) or RFC3339 timestamp: select all runs started at or after that instant and use it as the row-time lower bound. Standing stores, such as the OTLP receiver's (--run receiver), are continuous and always selectable. --from overrides only the row window; --until is exclusive. --run and --runs narrow the run selection. --follow requires a single selected run and ends when its streams seal.
+
+--filter uses profile column grammar, e.g. pid=123 or rssBytes=\>=1048576. --where uses CEL with a row binding, e.g. row.cpuPercent != null && row.cpuPercent \> 10. --limit applies after CEL; --all reads every matching row. A continuation cursor is printed to stderr when more rows remain.
+
+--stats aggregates all matching rows unless --limit is explicitly set. Nulls are skipped. Percentiles use nearest rank, exact through 8192 values per column/group, then an 8192-value reservoir; approximate=true identifies sampling. At most 1024 groups, 64 columns, and 1024 column/group pairs are allowed (64 MiB of reservoir values). --group-by alone counts rows. --view top reads one completed sample, supports native filters, CEL, metric ordering and paging; --frame selects a historical sample. Other named views read the seq window; row filters and time bounds require --stats instead.
+
+```text
+telltale records <kind> [flags]
+```
+
+**Examples:**
+
+```sh
+telltale records process --json
+telltale records process --result metrics --since 2h --filter 'rssBytes=>=1048576' --where 'row.cpuPercent > 10' --all
+telltale records process --result facets --run <run-id> --follow --format ndjson
+telltale records process --result metrics --stats cpuPercent,rssBytes --group-by entity
+telltale records process --result metrics --group-by entity --format csv
+telltale records spans --run receiver --filter service=checkout --limit 5
+telltale records spans --run receiver --stats durationMs --group-by operation
+telltale records spans --run receiver --follow
+telltale records sql --view repeats
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--after-seq` | int64 | Read rows after this sequence |
+| `--all` | bool | Read every matching row |
+| `--cursor` | string | Continue from a previous page cursor |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--desc` | bool | Sort descending |
+| `--filter` | list | Column selection col=expr; repeatable, using profile filter grammar |
+| `--follow` | bool | Follow a single run through stream seal |
+| `--frame` | string | Completed sample id for --view top (default: latest) |
+| `--from` | string | Inclusive row-time start (RFC3339); overrides --since's row window |
+| `--group-by` | string | Group aggregates by this column; alone counts rows |
+| `--limit` | int | Maximum matching rows (default: 100; aggregates: all) |
+| `--metric` | string | Profile measurement for --view top |
+| `-q`, `--query` | string | Profile text search |
+| `--result` | string | Named result table, e.g. process --result metrics or --result facets |
+| `--run` | string | Run id (default: newest containing the kind) |
+| `--runs` | list | Comma-separated run ids |
+| `--since` | string | Run-start cutoff and default row-time start: duration or RFC3339 |
+| `--sort` | string | Native profile column sort key |
+| `--source` | string | Sample source for --view top |
+| `--stats` | list | Numeric columns to aggregate, comma-separated |
+| `--to-seq` | int64 | Read through this sequence (0: end) |
+| `--until` | string | Exclusive row-time end (RFC3339) |
+| `--view` | string | Named ResultView to run over the selected seq window |
+| `--where` | string | CEL row predicate, e.g. row.cpuPercent \> 10 |
+
+## telltale rules
+
+Validate, preview and inspect CEL resource rules.
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--rules` | string | Rules YAML file. The commands below take it too. |
+| `--server` | string | Running Telltale server for status and events. The commands below take it too. Default `http://localhost:8080`. |
+
+### telltale rules events
+
+Read rules events from the running server.
+
+```text
+telltale rules events [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--group` | string | Filter by stable group key |
+| `--incident` | string | Filter by incident ID |
+| `--limit` | int | Maximum events (1..10000). Default `100`. |
+| `--rule` | string | Filter by rule name |
+| `--since` | string | Events since an RFC3339 timestamp |
+
+### telltale rules preview
+
+Preview resource conditions and exact hook targets without enforcing.
+
+```text
+telltale rules preview [flags]
+```
+
+### telltale rules status
+
+Read rules status from the running server.
+
+```text
+telltale rules status [flags]
+```
+
+### telltale rules validate
+
+Compile and type-check every rule and target expression.
+
+```text
+telltale rules validate [flags]
+```
+
+## telltale run
+
+Trace a command, or a running process, with one trace kind or a trace definition.
+
+```text
+# start the command and trace it
+telltale run <kind> [flags] -- command [args...]
+# attach to a running process until Ctrl+C, --duration, or it exits
+telltale run <kind> [flags] --pid PID
+# arm a trace definition's captures; neither command nor pid is a host run
+telltale run --definition <name|file.yaml> [flags] [-- command [args...] | --pid PID]
+```
+
+**Kinds a command is pointed at:**
+
+The command is started with the variables the capture exports. They cannot attach to a running process.
+
+- `http`: Record HTTP exchanges from an agent or a local proxy
+- `http_proxy`: Record a command's HTTP exchanges through a local recording proxy
+- `pg_proxy`: Record a command's SQL statements through a local Postgres proxy
+- `sql`: Record SQL statements from an agent or a local Postgres proxy
+
+**Kinds that observe a process tree:**
+
+They observe telltale's own tree, which holds the command, or the process --pid attaches to.
+
+- `goprof`: Read the heap profile of a Go process over its gops agent at each checkpoint
+- `jvm_jfr`: Profile a JVM with Flight Recorder or async-profiler
+- `process`: Record process identities, resource changes and numeric metrics
+- `stacks`: Dump the stacks of a process at each checkpoint
+
+**Kinds read through an agent:**
+
+They arm a probe in a process that embeds a telltale agent: the process --pid names, or the connected agents --selector matches.
+
+- `entity`: Record a clicky agent's entity operations
+- `exec`: Record observed command executions
+- `goprof`: Read the heap profile of a Go process over its gops agent at each checkpoint
+- `http`: Record HTTP exchanges from an agent or a local proxy
+- `http_top`: Sample active incoming and outgoing HTTP exchanges
+- `jms`: Record incoming and outgoing JVM messaging operations
+- `jms_top`: Map JMS receive handlers and their activity
+- `jvm_jfr`: Profile a JVM with Flight Recorder or async-profiler
+- `jvm_notifications`: Subscribe to JVM notifications
+- `jvm_ognl`: Sample an expression in a selected application loader
+- `jvm_redefine`: Replace Java code for a capture and restore its original bytes
+- `jvm_trace`: Watch method values or trace nested calls
+- `llm`: Record observed provider calls
+- `logs`: Record application logs
+- `spans`: Record application spans or read them from OpenSearch
+- `sql`: Record SQL statements from an agent or a local Postgres proxy
+- `sql_top`: Sample running database requests or active JVM SQL executions
+- `stacks`: Dump the stacks of a process at each checkpoint
+- `task`: Record a clicky agent's task transitions and progress
+
+**Kinds that record telltale itself:**
+
+They record telltale's own sources while the run lasts, nothing of the command.
+
+- `exec`: Record observed command executions
+- `goprof`: Read the heap profile of a Go process over its gops agent at each checkpoint
+- `http`: Record HTTP exchanges from an agent or a local proxy
+- `llm`: Record observed provider calls
+- `logs`: Record application logs
+- `spans`: Record application spans or read them from OpenSearch
+- `sql`: Record SQL statements from an agent or a local Postgres proxy
+- `stacks`: Dump the stacks of a process at each checkpoint
+- `terminal`: Record terminal events a host feeds in, not the command's output
+
+**Kinds that observe the whole host:**
+
+They record the host's processes or the services it reaches, such as metrics endpoints: run alone they need no command and run until Ctrl+C or --duration.
+
+- `logs`: Record application logs
+- `opensearch_top`: Sample running OpenSearch searches and query progress
+- `process`: Record process identities, resource changes and numeric metrics
+- `prometheus`: Scrape Prometheus metrics endpoints into VictoriaMetrics
+- `query`: Read a commons-db query profile, saved or a provider in place, over the run's window
+- `spans`: Record application spans or read them from OpenSearch
+
+**Kinds that observe a database connection:**
+
+They observe the configured database without requiring a local process or command.
+
+- `sql_deadlock`: Read historical deadlocks or follow new deadlocks
+- `sql_plancache`: Sample per-plan query costs over a run
+- `sql_top`: Sample running database requests or active JVM SQL executions
+- `sql_xevent`: Capture SQL Server Extended Events
+
+**Presets:**
+
+Named runs of several kinds, each its own command:
+
+- `telltale clicky`: Record a clicky process's executions, entity operations, tasks, HTTP, logs and heap through its telltale agent
+- `telltale gops`: Read the goroutines and heap of a Go process over its gops agent
+- `telltale ps`: Follow a process tree: its processes, their resources, descriptors and environment
+
+**Examples:**
+
+```sh
+# decrypt and record a request
+telltale run http --seam proxy --mode mitm -- curl -sS https://example.com
+# sample a running process for a minute
+telltale run process --pid 1234 --facets sockets --duration 1m
+# dump a server's stacks every 10 seconds
+telltale run stacks --every 10s -- ./server
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--definition` | string | Arm the captures of this trace definition: a stored name, or a .yaml file |
+| `--duration` | duration | Stop the run after this long, e.g. 30s (0 runs until the command exits or Ctrl+C) |
+| `--every` | duration | Read the checkpointed captures this often, e.g. 10s |
+| `--follow` | bool | Print every armed capture's records while recording |
+| `--pid` | int | With --definition, attach to this running process instead of running a command |
+| `--policy` | list | With --definition, load EgressPolicy YAML files or directories alongside the definition |
+| `--sort` | string | Record order: seq or timestamp. Default `seq`. |
+| `--tui` | bool | Follow records in an interactive terminal |
+| `--ui` | bool | Open this run's traces in a local web viewer; keep serving until Ctrl+C |
+
+Each trace kind is a command of its own. Its page has its flags.
+
+| Command | Description |
+| --- | --- |
+| [`telltale run entity`](/traces/entity) | Record a clicky agent's entity operations |
+| [`telltale run exec`](/traces/exec) | Record observed command executions |
+| [`telltale run goprof`](/traces/goprof) | Read the heap profile of a Go process over its gops agent at each checkpoint |
+| [`telltale run http`](/traces/http) | Record HTTP exchanges from an agent or a local proxy |
+| [`telltale run http_proxy`](/traces/http_proxy) | Record a command's HTTP exchanges through a local recording proxy |
+| [`telltale run http_top`](/traces/http_top) | Sample active incoming and outgoing HTTP exchanges |
+| [`telltale run jms`](/traces/jms) | Record incoming and outgoing JVM messaging operations |
+| [`telltale run jms_top`](/traces/jms_top) | Map JMS receive handlers and their activity |
+| [`telltale run jvm_jfr`](/traces/jvm_jfr) | Profile a JVM with Flight Recorder or async-profiler |
+| [`telltale run jvm_notifications`](/traces/jvm_notifications) | Subscribe to JVM notifications |
+| [`telltale run jvm_ognl`](/traces/jvm_ognl) | Sample an expression in a selected application loader |
+| [`telltale run jvm_redefine`](/traces/jvm_redefine) | Replace Java code for a capture and restore its original bytes |
+| [`telltale run jvm_trace`](/traces/jvm_trace) | Watch method values or trace nested calls |
+| [`telltale run llm`](/traces/llm) | Record observed provider calls |
+| [`telltale run logs`](/traces/logs) | Record application logs |
+| [`telltale run opensearch_top`](/traces/opensearch_top) | Sample running OpenSearch searches and query progress |
+| [`telltale run pg_proxy`](/traces/pg_proxy) | Record a command's SQL statements through a local Postgres proxy |
+| [`telltale run process`](/traces/process) | Record process identities, resource changes and numeric metrics |
+| [`telltale run prometheus`](/traces/prometheus) | Scrape Prometheus metrics endpoints into VictoriaMetrics |
+| [`telltale run query`](/traces/query) | Read a commons-db query profile, saved or a provider in place, over the run's window |
+| [`telltale run spans`](/traces/spans) | Record application spans or read them from OpenSearch |
+| [`telltale run sql`](/traces/sql) | Record SQL statements from an agent or a local Postgres proxy |
+| [`telltale run sql_deadlock`](/traces/sql_deadlock) | Read historical deadlocks or follow new deadlocks |
+| [`telltale run sql_plancache`](/traces/sql_plancache) | Sample per-plan query costs over a run |
+| [`telltale run sql_top`](/traces/sql_top) | Sample running database requests or active JVM SQL executions |
+| [`telltale run sql_xevent`](/traces/sql_xevent) | Capture SQL Server Extended Events |
+| [`telltale run stacks`](/traces/stacks) | Dump the stacks of a process at each checkpoint |
+| [`telltale run task`](/traces/task) | Record a clicky agent's task transitions and progress |
+| [`telltale run terminal`](/traces/terminal) | Record terminal events a host feeds in, not the command's output |
+
+## telltale serve
+
+Start the HTTP API and web UI.
+
+```text
+telltale serve [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--dev` | bool | Start Vite with local Clicky UI source and HMR |
+| `--enforce-rules` | bool | Execute resource rule hooks (default: observation only) |
+| `--host` | string | API bind address. Default `localhost`. |
+| `--otlp` | bool | Continuously receive OTLP traces and Profiles into local storage |
+| `--otlp-grpc-listen` | string | OTLP gRPC listen address. Default `localhost:4317`. |
+| `--otlp-max-inflight` | int | Maximum concurrent OTLP exports across both transports. Default `8`. |
+| `--otlp-max-request-bytes` | int | Maximum OTLP request bytes before and after decompression. Default `4194304`. |
+| `--otlp-max-spans` | int | Maximum spans or Profile samples per OTLP request. Default `10000`. |
+| `--otlp-retention` | duration | Received telemetry retention from ingestion time. Default `720h0m0s`. |
+| `--port` | int | API port (0 selects a free port). Default `8080`. |
+| `--prometheus` | bool | Keep VictoriaMetrics available for Prometheus scrape captures in this data directory |
+| `--recording-max-age` | duration | Remove finished recordings after this time. Default `168h0m0s`. |
+| `--recording-max-size` | size | Remove the oldest finished recordings beyond this total size. Default `21474836480`. |
+| `--rules` | string | Continuously observe resource rules from this YAML file |
+| `--self-trace` | bool | Trace HTTP requests to the local OTLP receiver (enables --otlp) |
+| `--socket` | string | Serve only the recording API on a private Unix socket |
+| `--ui-port` | int | Vite port in development (0 selects a free port) |
+| `--web-dir` | string | Frontend source directory for --dev. Default `webapp`. |
+
+## telltale storage
+
+Show active and historical record stores.
+
+```text
+telltale storage [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir). The commands below take it too. |
+
+### telltale storage history
+
+Show ingestion and query rate history.
+
+```text
+telltale storage history <store-id> [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--from` | string | History start (RFC3339) |
+| `--until` | string | History end (RFC3339) |
+
+## telltale top
+
+Sorts every process on the host into the tool that owns it — claude, codex, cmux, gavel, go test, vitest, agent-browser, chrome, brew services and more — as a tree of groups, each with its checkout, agent session, cmux workspace and what started it, and shows what each group and those under it use, full screen. The processes no tool holds are kept under other (the user's) and system (root's and the role accounts'), by program. Gavel groups add the test and lint progress and slots their process publishes.
+
+Keys: ↑↓ move, ←→ fold, enter lists the selected group's processes in the tree, f opens the process pane, s sorts, S reverses, / filters, o shows other processes, b cycles grouping, n reads network bytes, q quits.
+
+Nothing is kept unless --record records a run into the data dir, which `telltale trace list` and `telltale serve` show. Rules come from the built-in catalog and groups.yaml in ./.telltale, else the global config dir (or --catalog).
+
+```text
+telltale top [flags]
+```
+
+**Examples:**
+
+```sh
+telltale top
+telltale top --groups claude --sort mem
+telltale top --record --duration 10m --net
+telltale top --once --format json
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--all` | bool | Also show the processes no tool's group holds, by scope and program |
+| `--catalog` | string | A groups.yaml applied over the built-in rules (default ./.telltale/groups.yaml, else the global config dir's, when present) |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--duration` | duration | Stop after this long (0 runs until q or Ctrl+C) |
+| `--every` | duration | How often the groups are read (at least 1s). Default `2s`. |
+| `--group-by` | string | Group by, one of \[tree repo worktree claude-session slots\]. Default `tree`. |
+| `--groups` | list | Show only these groups and those under them, e.g. claude,vitest |
+| `--net` | bool | Read each process's network bytes with nettop (darwin; nettop costs over a core) |
+| `--once` | bool | Print one frame, taken once CPU can be rated, and exit |
+| `--record` | bool | Record the groups into a run in the data dir |
+| `--reverse` | bool | Sort lowest first, or the name Z first |
+| `--sort` | string | Sort siblings by, one of \[cpu mem swap compressed io net procs name\]. Default `cpu`. |
+
+## telltale trace
+
+Record what a command does.
+
+### telltale trace attach
+
+Attach several trace kinds to a running process, recording into the data dir.
+
+```text
+telltale trace attach [--<kind>…] [--trace kind:{json}…] PID|NAME
+# choose the process from a list
+telltale trace attach [--<kind>…] -i
+```
+
+**How it works:**
+
+Each --\<kind\> flag, and each --trace, arms one capture of the process: through the telltale agent it embeds, or by observing it. Name at least one.
+
+The process is a pid, or a name: the one process whose executable has it, else the one whose command line holds it, ignoring case. A name several processes match lists them. -i, like tab completion, lists your processes to choose from.
+
+The process's tree is always recorded. The run lasts until Ctrl+C, --duration, or the process exits, and is kept in a store at \<data-dir\>/traces/\<run id\>.
+
+**Trace kinds:**
+
+Arm one with its flag at its defaults, or with params by its param flags, such as --http-proxy-mode mitm, or as --trace 'kind:\{"param": value\}'.
+
+- `--entity`: Record a clicky agent's entity operations
+- `--exec`: Record observed command executions
+- `--goprof`: Read the heap profile of a Go process over its gops agent at each checkpoint
+- `--http`: Record HTTP exchanges from an agent or a local proxy
+- `--http-top`: Sample active incoming and outgoing HTTP exchanges
+- `--jms`: Record incoming and outgoing JVM messaging operations
+- `--jms-top`: Map JMS receive handlers and their activity
+- `--jvm-jfr`: Profile a JVM with Flight Recorder or async-profiler
+- `--jvm-notifications`: Subscribe to JVM notifications
+- `--jvm-ognl`: Sample an expression in a selected application loader
+- `--jvm-redefine`: Replace Java code for a capture and restore its original bytes
+- `--jvm-trace`: Watch method values or trace nested calls
+- `--llm`: Record observed provider calls
+- `--logs`: Record application logs
+- `--process`: Record process identities, resource changes and numeric metrics
+- `--spans`: Record application spans or read them from OpenSearch
+- `--sql`: Record SQL statements from an agent or a local Postgres proxy
+- `--sql-top`: Sample running database requests or active JVM SQL executions
+- `--stacks`: Dump the stacks of a process at each checkpoint
+- `--task`: Record a clicky agent's task transitions and progress
+
+**Examples:**
+
+```sh
+# a Go process's SQL, HTTP and LLM calls through its telltale agent, by name
+telltale trace attach --sql --http --llm --duration 1m orders-api
+# its logs and its statements that ran at least 50ms
+telltale trace attach --logs --sql-min-duration 50ms 4242
+# its stacks and resources every 10 seconds
+telltale trace attach --stacks --process --every 10s 4242
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--duration` | duration | Stop the run after this long, e.g. 30s (0 runs until the command exits or Ctrl+C) |
+| `--every` | duration | Read the checkpointed captures this often, e.g. 10s |
+| `--facets` | bool | Read every process's facets and environment into the process tree |
+| `--follow` | bool | Print every armed capture's records while recording |
+| `--sort` | string | Record order: seq or timestamp. Default `seq`. |
+| `--trace` | list | Capture to arm with params, as kind or kind:\{json params\}, e.g. sql:\{"minDuration":"50ms"\} |
+| `--tui` | bool | Follow records in an interactive terminal |
+| `--ui` | bool | Open this run's traces in a local web viewer; keep serving until Ctrl+C |
+
+### telltale trace list
+
+List the runs recorded under the data dir, newest first, then the standing stores of the data dir. The OTLP receiver's store is the pseudo-run receiver: running while telltale serve --otlp writes it, standing otherwise. Read it like a run with telltale records spans --run receiver.
+
+```text
+telltale trace list [flags]
+```
+
+**Examples:**
+
+```sh
+telltale trace list --status failed --since 2h
+telltale trace list --kind spans
+telltale trace list --status running,standing
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--kind` | string | Keep runs that armed a capture of this trace kind |
+| `--limit` | int | Return at most this many runs (0 for all) |
+| `-q`, `--query` | string | Keep runs whose id or command contains this text, ignoring case |
+| `--since` | duration | Keep runs started within this long ago, e.g. 2h |
+| `--status` | list | Keep runs in these statuses \[running succeeded failed unfinished standing\] |
+
+### telltale trace replay
+
+Read the saved captures of one or more trace/run IDs. Records are merged in sequence or timestamp order. --ui opens a local viewer with a run selector; --tui opens the interactive terminal. Replay never executes recorded commands.
+
+```text
+telltale trace replay <run-id> [run-id...] [flags]
+```
+
+**Examples:**
+
+```sh
+telltale trace replay buildhost20261107T123000Z
+telltale trace replay <run-id> <other-run-id> --ui
+telltale trace replay <run-id> --format ndjson --sort timestamp
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--follow` | bool | Follow selected captures until their streams seal |
+| `--sort` | string | Record order: seq or timestamp. Default `seq`. |
+| `--tui` | bool | Replay records in an interactive terminal |
+| `--ui` | bool | Open a local web viewer for the selected runs until Ctrl+C |
+
+### telltale trace run
+
+Run a command under trace, recording its traffic and process tree into the data dir.
+
+```text
+telltale trace run [--<kind>…] [--trace kind:{json}…] -- command [args...]
+```
+
+**How it works:**
+
+Each --\<kind\> flag, and each --trace, arms one capture before the command starts; with neither, the http proxy is armed. A proxy capture exports the variables that point the command at it.
+
+The process tree under telltale, which holds the command, is always recorded with its samples and stacks.
+
+Everything is kept in a store at \<data-dir\>/traces/\<run id\> (--data-dir defaults to $XDG\_CACHE\_HOME/telltale or the OS cache dir); the newest 20 runs are kept.
+
+The command's exit code is the run's: a command that fails fails trace run.
+
+**Trace kinds:**
+
+Arm one with its flag at its defaults, or with params by its param flags, such as --http-proxy-mode mitm, or as --trace 'kind:\{"param": value\}'.
+
+- `--entity`: Record a clicky agent's entity operations
+- `--exec`: Record observed command executions
+- `--goprof`: Read the heap profile of a Go process over its gops agent at each checkpoint
+- `--http`: Record HTTP exchanges from an agent or a local proxy
+- `--http-proxy`: Record a command's HTTP exchanges through a local recording proxy
+- `--http-top`: Sample active incoming and outgoing HTTP exchanges
+- `--jms`: Record incoming and outgoing JVM messaging operations
+- `--jms-top`: Map JMS receive handlers and their activity
+- `--jvm-jfr`: Profile a JVM with Flight Recorder or async-profiler
+- `--jvm-notifications`: Subscribe to JVM notifications
+- `--jvm-ognl`: Sample an expression in a selected application loader
+- `--jvm-redefine`: Replace Java code for a capture and restore its original bytes
+- `--jvm-trace`: Watch method values or trace nested calls
+- `--llm`: Record observed provider calls
+- `--logs`: Record application logs
+- `--opensearch-top`: Sample running OpenSearch searches and query progress
+- `--pg-proxy`: Record a command's SQL statements through a local Postgres proxy
+- `--process`: Record process identities, resource changes and numeric metrics
+- `--prometheus`: Scrape Prometheus metrics endpoints into VictoriaMetrics
+- `--query`: Read a commons-db query profile, saved or a provider in place, over the run's window
+- `--spans`: Record application spans or read them from OpenSearch
+- `--sql`: Record SQL statements from an agent or a local Postgres proxy
+- `--sql-deadlock`: Read historical deadlocks or follow new deadlocks
+- `--sql-plancache`: Sample per-plan query costs over a run
+- `--sql-top`: Sample running database requests or active JVM SQL executions
+- `--sql-xevent`: Capture SQL Server Extended Events
+- `--stacks`: Dump the stacks of a process at each checkpoint
+- `--task`: Record a clicky agent's task transitions and progress
+- `--terminal`: Record terminal events a host feeds in, not the command's output
+
+**Examples:**
+
+```sh
+# record the tunnel to example.com through the HTTP proxy
+telltale trace run -- curl -sS https://example.com
+# record a server's HTTP through the proxy and its process resources
+telltale trace run --http-proxy --process -- ./server
+# decrypt and record the exchange in full
+telltale trace run --http-proxy-mode mitm -- curl -sS https://example.com
+# record the tests' HTTP and SQL
+telltale trace run --http-proxy --trace 'pg_proxy:{"env":"ORDERS_DB_URL"}' -- go test ./...
+# record every process's open files, sockets and environment
+telltale trace run --facets -- make build
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--data-dir` | string | Directory holding telltale's trace data (default: $XDG\_CACHE\_HOME/telltale or the OS cache dir) |
+| `--duration` | duration | Stop the command after this long, e.g. 30s |
+| `--every` | duration | Read the checkpointed captures this often, e.g. 10s |
+| `--facets` | bool | Read every process's facets and environment into the process tree |
+| `--follow` | bool | Print every armed capture's records while recording |
+| `--sort` | string | Record order: seq or timestamp. Default `seq`. |
+| `--trace` | list | Capture to arm with params, as kind or kind:\{json params\}, e.g. sql:\{"minDuration":"50ms"\} (default http:\{"target":\{"seam":"proxy"\}\} when no kind is named) |
+| `--tui` | bool | Follow records in an interactive terminal |
+| `--ui` | bool | Open this run's traces in a local web viewer; keep serving until Ctrl+C |
+
+## telltale vault
+
+Use secrets that nobody can open alone.
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--identity` | string | File with who you are, your keys and your network. The commands below take it too. Default `~/.config/telltale/vault-identity.yaml`. |
+
+### telltale vault approve
+
+Check a request on this device, and give your share for it.
+
+```text
+telltale vault approve <request> [flags]
+```
+
+### telltale vault aws
+
+Run a vault in an AWS account.
+
+#### telltale vault aws init
+
+Shows what a vault needs in the AWS account that you are signed in to, and makes it with --apply: its key, its roles, a trail in a bucket that nobody can empty, a canary and a probe. Give it every policy that names the vault.
+
+It ends with the vault's member.yaml. Add the vault's signKey and url to it, and then use "telltale vault enrol".
+
+```text
+telltale vault aws init <policy.yaml>... [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--account` | string | The AWS account that you mean, which --apply needs |
+| `--apply` | bool | Make the changes, and not only show them |
+| `--organization` | string | **Required.** Organization of the vault |
+| `--region` | string | AWS region, or else that of your AWS settings |
+| `--stack` | string | Name of the CloudFormation stack (default telltale-vault-\<vault\>) |
+| `--vault` | string | **Required.** Name of the vault, as the policy has it |
+
+### telltale vault azure
+
+Prepare an Azure subscription for a vault.
+
+#### telltale vault azure init
+
+Shows what a vault will need in an Azure subscription, and makes it with --apply: a key that only a machine with the right measurements gets, identities, logs that nobody can delete, a canary and a probe.
+
+A vault can't run in Azure yet, and nothing here can be enrolled. This only prepares the subscription.
+
+--release-policy is a Secure Key Release policy: what the machine has to prove before it gets the key. The measurements in the vault policy are of AWS, so they can't be used for it.
+
+```text
+telltale vault azure init <policy.yaml>... [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--apply` | bool | Make the changes, and not only show them |
+| `--endpoint` | string | Azure Resource Manager of another Azure cloud |
+| `--location` | string | **Required.** Azure region |
+| `--lock` | bool | Lock the retention of the logs for good, once it was made without this |
+| `--release-policy` | string | **Required.** File with the Secure Key Release policy |
+| `--resource-group` | string | Resource group to make (default telltale-vault-\<vault\>) |
+| `--subscription` | string | **Required.** ID of the subscription |
+| `--vault` | string | **Required.** Name of the vault, as the policy has it |
+
+### telltale vault clear
+
+Draft the end of a tripped canary, for every affected organization to sign.
+
+```text
+telltale vault clear <trip> [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--reason` | string | What was found |
+
+### telltale vault enrol
+
+Draft a member for the administrators to sign.
+
+```text
+telltale vault enrol <member.yaml> [flags]
+```
+
+### telltale vault init
+
+Begin an organization's ledger, and print what others add to their network.
+
+```text
+telltale vault init <genesis.yaml> [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--environment` | string | test or production, for good. Default `test`. |
+| `--seed` | string | File with the seed of the ledger's key, made if it is not there. Default `ledger.seed`. |
+| `--url` | string | Address of the ledger |
+
+### telltale vault keys
+
+Make keys to sign and to open shares with, and print their public halves.
+
+```text
+telltale vault keys <directory> [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--enclave` | string | Path of telltale-enclave, to keep the keys in this Mac's Secure Enclave |
+| `--touch-id` | bool | Ask for a finger each time that a key in the Secure Enclave is used. Default `true`. |
+
+### telltale vault log
+
+Check every ledger, and show open requests, tripped canaries and what was ignored.
+
+```text
+telltale vault log [flags]
+```
+
+### telltale vault policy
+
+Check a vault policy, and draft it for every organization to sign.
+
+#### telltale vault policy apply
+
+Draft a policy with its members as they are now.
+
+```text
+telltale vault policy apply <policy.yaml> [flags]
+```
+
+#### telltale vault policy crd
+
+Print the VaultPolicy CustomResourceDefinition.
+
+```text
+telltale vault policy crd [flags]
+```
+
+#### telltale vault policy validate
+
+Validate a VaultPolicy with its Cedar rules, and show who has to agree.
+
+```text
+telltale vault policy validate <policy.yaml> [flags]
+```
+
+### telltale vault put
+
+Split a secret from stdin between the holders of its policy, and draft that for the administrators to sign.
+
+```text
+telltale vault put <secret> [flags]
+```
+
+### telltale vault record
+
+Record a draft that enough administrators signed.
+
+```text
+telltale vault record <draft.json> [flags]
+```
+
+### telltale vault refuse
+
+Record that you do not agree.
+
+```text
+telltale vault refuse <request> [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--reason` | string | Why, for everybody who takes part |
+
+### telltale vault request
+
+Ask for an operation, and print its result once enough agreed.
+
+```text
+telltale vault request <secret> <operation> [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--executor` | string | The vault that should do it, as organization/name |
+| `--input` | key=value | What the operation needs, such as repository=deploy |
+| `--reason` | string | Why, for those who have to agree |
+| `--wait` | duration | How long to wait for the result (default: until the request is over) |
+
+### telltale vault result
+
+Print the result of a request that you made here before.
+
+```text
+telltale vault result <request> [flags]
+```
+
+### telltale vault show
+
+Show a request, and whether you can approve it now.
+
+```text
+telltale vault show <request> [flags]
+```
+
+### telltale vault sign
+
+Add your signature to a draft, after showing what it says.
+
+```text
+telltale vault sign <draft.json> [flags]
+```
+
+### telltale vault suspend
+
+Take a member out at once, such as a lost phone.
+
+```text
+telltale vault suspend <organization/member> [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--reason` | string | Why |

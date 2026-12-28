@@ -26,12 +26,12 @@ type App struct {
 }
 
 type Team struct {
-	Org  string `json:"org" clicky:"required,title=Organization"`
+	Org  string `json:"org" clicky:"required,title=Organization,desc=Organization that the team is in"`
 	Team string `json:"team" clicky:"required,title=Team,desc=Slug of the team"`
 }
 
 type OrgRole struct {
-	Org  string `json:"org" clicky:"required,title=Organization"`
+	Org  string `json:"org" clicky:"required,title=Organization,desc=Organization that the role is in"`
 	Role string `json:"role" clicky:"required,title=Role,desc=admin makes the person an owner"`
 }
 

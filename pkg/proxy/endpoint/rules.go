@@ -22,7 +22,7 @@ const (
 )
 
 type Inject struct {
-	Mode InjectMode `json:"mode,omitempty"`
+	Mode InjectMode `json:"mode,omitempty" clicky:"desc=placeholder (default) needs the placeholder; add also takes requests without a credential; replace takes every request"`
 }
 
 func (i Inject) validate() error {

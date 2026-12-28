@@ -25,7 +25,7 @@ const Field = "kubernetes"
 // a role.
 type Role struct {
 	Cluster     string   `json:"cluster" clicky:"required,title=Cluster,desc=Name of the cluster in the broker"`
-	ClusterRole string   `json:"clusterRole,omitempty" clicky:"title=Cluster role"`
+	ClusterRole string   `json:"clusterRole,omitempty" clicky:"title=Cluster role,desc=The ClusterRole that the cluster gives to the group of this role; set this or role"`
 	Role        string   `json:"role,omitempty" clicky:"title=Role,desc=A role in each of the namespaces"`
 	Namespaces  []string `json:"namespaces,omitempty" clicky:"title=Namespaces,desc=The only namespaces it covers; required with role"`
 }
@@ -56,10 +56,10 @@ func (r *Role) Supports() credential.Support {
 // Cluster is where one is, which trusts the issuer.
 type Cluster struct {
 	// Server is the https address of its API server.
-	Server string `json:"server"`
+	Server string `json:"server" clicky:"required,desc=The https address of its API server"`
 	// CA is the certificate of who signed the server's, in PEM. Without it, that
 	// must be a public one.
-	CA string `json:"ca,omitempty"`
+	CA string `json:"ca,omitempty" clicky:"desc=The certificate in PEM of who signed the server's; empty needs a public one"`
 }
 
 // Issuer signs tokens for the clusters that it knows.

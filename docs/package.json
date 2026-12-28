@@ -7,9 +7,12 @@
     "build": "npm run check:catalog && rspress build",
     "check:catalog": "go -C .. run ./hack/docs-catalog --check",
     "generate:catalog": "go -C .. run ./hack/docs-catalog",
+    "test": "vitest run --root .. --config docs/vitest.config.ts",
     "preview": "rspress preview"
   },
   "devDependencies": {
-    "@rspress/core": "2.1.0"
+    "@rspress/core": "2.1.0",
+    "markdownlint-cli": "0.49.1",
+    "vitest": "4.1.12"
   }
 }

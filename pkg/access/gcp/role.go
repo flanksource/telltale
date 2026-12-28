@@ -16,7 +16,7 @@ import (
 const Type = "gcp"
 
 type Role struct {
-	Project        string          `json:"project,omitempty" clicky:"title=Project"`
+	Project        string          `json:"project,omitempty" clicky:"title=Project,desc=ID of the project"`
 	Folder         string          `json:"folder,omitempty" clicky:"title=Folder,desc=Number of the folder"`
 	Organization   string          `json:"organization,omitempty" clicky:"title=Organization,desc=Number of the organization"`
 	Roles          []string        `json:"roles,omitempty" clicky:"title=Roles,desc=Predefined or custom IAM roles for the person's own account"`
@@ -24,7 +24,7 @@ type Role struct {
 }
 
 type ServiceAccount struct {
-	Email  string   `json:"email" clicky:"required,title=Email"`
+	Email  string   `json:"email" clicky:"required,title=Email,desc=Email of the service account that the tokens are for"`
 	Scopes []string `json:"scopes" clicky:"required,title=Scopes,desc=OAuth scopes of its tokens"`
 }
 

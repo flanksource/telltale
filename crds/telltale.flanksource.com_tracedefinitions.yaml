@@ -17,8 +17,10 @@ spec:
       openAPIV3Schema:
         properties:
           apiVersion:
+            description: Always telltale.flanksource.com/v1alpha1
             type: string
           kind:
+            description: Always TraceDefinition
             type: string
           metadata:
             type: object
@@ -28,8 +30,10 @@ spec:
                 description: Captures that only read
                 properties:
                   clicky:
+                    description: A process built with clicky
                     properties:
                       entity:
+                        description: Record operations on its entities
                         items:
                           properties:
                             agent:
@@ -38,6 +42,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -71,6 +76,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       exec:
+                        description: Record the commands that it runs
                         items:
                           properties:
                             agent:
@@ -79,6 +85,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -112,6 +119,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       http:
+                        description: Record HTTP requests
                         items:
                           properties:
                             agent:
@@ -120,6 +128,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -194,6 +203,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       logs:
+                        description: Record what it logs
                         items:
                           properties:
                             agent:
@@ -202,6 +212,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -224,9 +235,12 @@ spec:
                               title: Temporary log levels
                               type: object
                             match:
+                              description: Keep only messages that contain this text
                               title: Match
                               type: string
                             minLevel:
+                              description: Keep only messages at this level or above
+                                such as warn
                               title: Minimum level
                               type: string
                             name:
@@ -249,6 +263,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -269,6 +284,8 @@ spec:
                               title: Name
                               type: string
                             profile:
+                              description: 'What to read: memory in use or CPU or
+                                all allocations or goroutines'
                               enum:
                               - heap
                               - cpu
@@ -295,6 +312,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       task:
+                        description: Record its tasks and their progress
                         items:
                           properties:
                             agent:
@@ -303,6 +321,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -343,8 +362,10 @@ spec:
                     title: Clicky
                     type: object
                   go:
+                    description: A Go process
                     properties:
                       exec:
+                        description: Record the commands that it runs
                         items:
                           properties:
                             agent:
@@ -353,6 +374,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -399,6 +421,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       http:
+                        description: Record HTTP requests
                         items:
                           properties:
                             agent:
@@ -407,6 +430,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -481,6 +505,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       llm:
+                        description: Record calls to AI models
                         items:
                           properties:
                             agent:
@@ -489,6 +514,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -522,6 +548,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       logs:
+                        description: Record what it logs
                         items:
                           properties:
                             agent:
@@ -530,6 +557,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -552,9 +580,12 @@ spec:
                               title: Temporary log levels
                               type: object
                             match:
+                              description: Keep only messages that contain this text
                               title: Match
                               type: string
                             minLevel:
+                              description: Keep only messages at this level or above
+                                such as warn
                               title: Minimum level
                               type: string
                             name:
@@ -576,6 +607,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -596,6 +628,8 @@ spec:
                               title: Name
                               type: string
                             profile:
+                              description: 'What to read: memory in use or CPU or
+                                all allocations or goroutines'
                               enum:
                               - heap
                               - cpu
@@ -622,6 +656,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       spans:
+                        description: Record the spans that it makes
                         items:
                           properties:
                             agent:
@@ -630,6 +665,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -654,6 +690,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       sql:
+                        description: Record SQL statements
                         items:
                           properties:
                             agent:
@@ -662,6 +699,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -729,13 +767,20 @@ spec:
                     title: Go
                     type: object
                   host:
+                    description: Everything that runs on the host
                     properties:
                       processes:
+                        description: Record the processes of the host with their resources
                         items:
                           properties:
                             catalog:
+                              description: YAML file with rules that sort processes
+                                into tools beside the built-in ones; empty takes groups.yaml
+                                of the config directories
                               type: string
                             environment:
+                              description: Which environment variables to record of
+                                each process
                               nullable: true
                               properties:
                                 keys:
@@ -756,6 +801,8 @@ spec:
                                   x-kubernetes-list-type: atomic
                               type: object
                             facets:
+                              description: 'What to record that a process has open:
+                                files or sockets or connections; empty records none'
                               items:
                                 type: string
                               type: array
@@ -771,6 +818,8 @@ spec:
                               title: Name
                               type: string
                             net:
+                              description: Read the network bytes of each process
+                                with nettop on macOS; costs over a core
                               type: boolean
                           type: object
                         title: Processes
@@ -779,8 +828,10 @@ spec:
                     title: Host
                     type: object
                   logs:
+                    description: Logs from outside the process
                     properties:
                       azureLogAnalytics:
+                        description: Read Azure Log Analytics
                         items:
                           properties:
                             connection:
@@ -789,9 +840,12 @@ spec:
                               title: Connection
                               type: string
                             match:
+                              description: Keep only messages that contain this text
                               title: Match
                               type: string
                             minLevel:
+                              description: Keep only messages at this level or above
+                                such as warn
                               title: Minimum level
                               type: string
                             name:
@@ -805,9 +859,12 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the backend
                               title: Query
                               type: string
                             timeField:
+                              description: Column with the time that records are read
+                                in order of
                               title: Time field
                               type: string
                           type: object
@@ -815,6 +872,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       cloudwatch:
+                        description: Read Amazon CloudWatch Logs
                         items:
                           properties:
                             connection:
@@ -823,9 +881,12 @@ spec:
                               title: Connection
                               type: string
                             match:
+                              description: Keep only messages that contain this text
                               title: Match
                               type: string
                             minLevel:
+                              description: Keep only messages at this level or above
+                                such as warn
                               title: Minimum level
                               type: string
                             name:
@@ -839,9 +900,12 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the backend
                               title: Query
                               type: string
                             timeField:
+                              description: Column with the time that records are read
+                                in order of
                               title: Time field
                               type: string
                           type: object
@@ -849,12 +913,15 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       container:
+                        description: Follow the logs of a local container
                         items:
                           properties:
                             container:
+                              description: Name or ID of the container
                               title: Container
                               type: string
                             match:
+                              description: Keep only messages that contain this text
                               title: Match
                               type: string
                             name:
@@ -869,6 +936,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       gcpCloudLogging:
+                        description: Read Google Cloud Logging
                         items:
                           properties:
                             connection:
@@ -877,9 +945,12 @@ spec:
                               title: Connection
                               type: string
                             match:
+                              description: Keep only messages that contain this text
                               title: Match
                               type: string
                             minLevel:
+                              description: Keep only messages at this level or above
+                                such as warn
                               title: Minimum level
                               type: string
                             name:
@@ -893,9 +964,12 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the backend
                               title: Query
                               type: string
                             timeField:
+                              description: Column with the time that records are read
+                                in order of
                               title: Time field
                               type: string
                           type: object
@@ -903,6 +977,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       kubernetes:
+                        description: Follow the logs of pods
                         items:
                           properties:
                             connection:
@@ -911,9 +986,11 @@ spec:
                               title: Kubeconfig connection
                               type: string
                             container:
+                              description: Container to read when a pod has several
                               title: Container
                               type: string
                             match:
+                              description: Keep only messages that contain this text
                               title: Match
                               type: string
                             name:
@@ -922,6 +999,7 @@ spec:
                               title: Name
                               type: string
                             namespace:
+                              description: Namespace of the pods
                               title: Namespace
                               type: string
                             podSelector:
@@ -936,6 +1014,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       loki:
+                        description: Read Grafana Loki
                         items:
                           properties:
                             connection:
@@ -944,9 +1023,12 @@ spec:
                               title: Connection
                               type: string
                             match:
+                              description: Keep only messages that contain this text
                               title: Match
                               type: string
                             minLevel:
+                              description: Keep only messages at this level or above
+                                such as warn
                               title: Minimum level
                               type: string
                             name:
@@ -960,9 +1042,12 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the backend
                               title: Query
                               type: string
                             timeField:
+                              description: Column with the time that records are read
+                                in order of
                               title: Time field
                               type: string
                           type: object
@@ -970,6 +1055,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       opensearch:
+                        description: Read an OpenSearch index
                         items:
                           properties:
                             connection:
@@ -978,9 +1064,12 @@ spec:
                               title: Connection
                               type: string
                             match:
+                              description: Keep only messages that contain this text
                               title: Match
                               type: string
                             minLevel:
+                              description: Keep only messages at this level or above
+                                such as warn
                               title: Minimum level
                               type: string
                             name:
@@ -994,9 +1083,12 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the backend
                               title: Query
                               type: string
                             timeField:
+                              description: Column with the time that records are read
+                                in order of
                               title: Time field
                               type: string
                           type: object
@@ -1006,29 +1098,44 @@ spec:
                     title: Logs
                     type: object
                   opensearch:
+                    description: An OpenSearch cluster
                     properties:
                       spans:
+                        description: Read spans from an index
                         items:
                           properties:
                             connection:
+                              description: The opentelemetry connection whose index
+                                has the spans
                               title: Connection
                               type: string
                             dateField:
+                              description: Field with the time of a span instead of
+                                the connection's or @timestamp
                               title: Date field
                               type: string
                             followIndex:
+                              description: Go on reading new spans until the run stops
                               title: Follow index
                               type: boolean
                             format:
+                              description: 'How spans are stored: flat or jaeger;
+                                empty takes the connection''s or flat'
                               title: Format
                               type: string
                             from:
+                              description: Start of the window as a time or date math
+                                such as now-1h
                               title: From
                               type: string
                             index:
+                              description: Index to read instead of the connection's
+                                or otel-traces-*
                               title: Index
                               type: string
                             lag:
+                              description: How far behind now to read such as 2s so
+                                that late spans are not missed
                               title: Lag
                               type: string
                             name:
@@ -1037,9 +1144,12 @@ spec:
                               title: Name
                               type: string
                             poll:
+                              description: How often to look for new spans such as
+                                2s
                               title: Poll
                               type: string
                             search:
+                              description: Query that narrows the spans
                               format: json
                               nullable: true
                               properties:
@@ -1237,6 +1347,8 @@ spec:
                               title: Structured search
                               type: object
                             to:
+                              description: End of the window as a time or date math;
+                                not with followIndex
                               title: To
                               type: string
                           type: object
@@ -1244,6 +1356,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       top:
+                        description: Sample the searches that are running
                         items:
                           properties:
                             connection:
@@ -1296,6 +1409,7 @@ spec:
                     title: OpenSearch
                     type: object
                   postgres:
+                    description: A PostgreSQL server
                     properties:
                       top:
                         description: Samples pg_stat_activity top style
@@ -1354,6 +1468,7 @@ spec:
                     title: Postgres
                     type: object
                   process:
+                    description: The run's process tree
                     properties:
                       nativeStacks:
                         description: 'Thread stacks of any process: sample (darwin)
@@ -1374,8 +1489,13 @@ spec:
                         items:
                           properties:
                             catalog:
+                              description: YAML file with rules that sort processes
+                                into tools beside the built-in ones; empty takes groups.yaml
+                                of the config directories
                               type: string
                             environment:
+                              description: Which environment variables to record of
+                                each process
                               nullable: true
                               properties:
                                 keys:
@@ -1396,6 +1516,8 @@ spec:
                                   x-kubernetes-list-type: atomic
                               type: object
                             facets:
+                              description: 'What to record that a process has open:
+                                files or sockets or connections; empty records none'
                               items:
                                 type: string
                               type: array
@@ -1411,6 +1533,8 @@ spec:
                               title: Name
                               type: string
                             net:
+                              description: Read the network bytes of each process
+                                with nettop on macOS; costs over a core
                               type: boolean
                           type: object
                         title: Processes
@@ -1453,8 +1577,11 @@ spec:
                     title: Process
                     type: object
                   prometheus:
+                    description: Prometheus endpoints
                     properties:
                       scrape:
+                        description: Scrape endpoints into the Prometheus store that
+                          Telltale runs
                         items:
                           properties:
                             endpoints:
@@ -1496,8 +1623,10 @@ spec:
                     title: Prometheus
                     type: object
                   query:
+                    description: Rows from a database or metrics store or API
                     properties:
                       bigquery:
+                        description: Rows of a BigQuery query
                         items:
                           properties:
                             connection:
@@ -1572,6 +1701,7 @@ spec:
                             project:
                               type: string
                             query:
+                              description: Query in the language of the provider
                               title: Query
                               type: string
                             to:
@@ -1588,6 +1718,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       cloudwatchMetrics:
+                        description: Metrics in Amazon CloudWatch
                         items:
                           properties:
                             concurrency:
@@ -1604,6 +1735,7 @@ spec:
                             dimensions:
                               additionalProperties:
                                 type: string
+                              description: Dimensions of the metrics such as InstanceId
                               title: Dimensions
                               type: object
                             endpoint:
@@ -1631,6 +1763,7 @@ spec:
                               title: Limit
                               type: integer
                             metrics:
+                              description: The metrics to read; for language metrics
                               items:
                                 properties:
                                   dimensions:
@@ -1667,9 +1800,11 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the provider
                               title: Query
                               type: string
                             region:
+                              description: AWS region instead of the connection's
                               title: Region
                               type: string
                             statistic:
@@ -1685,6 +1820,7 @@ spec:
                               title: To
                               type: string
                             unit:
+                              description: Unit of the metrics that name none
                               title: Unit
                               type: string
                             untilStopped:
@@ -1699,6 +1835,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       http:
+                        description: Rows of a JSON response
                         items:
                           properties:
                             body:
@@ -1738,6 +1875,7 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the provider
                               title: Query
                               type: string
                             to:
@@ -1756,6 +1894,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       jaeger:
+                        description: Traces in Jaeger
                         items:
                           properties:
                             connection:
@@ -1799,6 +1938,7 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the provider
                               title: Query
                               type: string
                             service:
@@ -1823,6 +1963,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       opensearch:
+                        description: Documents of an OpenSearch index
                         items:
                           properties:
                             address:
@@ -1871,6 +2012,7 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the provider
                               title: Query
                               type: string
                             search:
@@ -2086,6 +2228,8 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       opentelemetry:
+                        description: Spans that an OpenSearch index has in OpenTelemetry
+                          form
                         items:
                           properties:
                             connection:
@@ -2142,6 +2286,7 @@ spec:
                             parentRefType:
                               type: string
                             query:
+                              description: Query in the language of the provider
                               title: Query
                               type: string
                             search:
@@ -2387,6 +2532,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       postgrest:
+                        description: Rows of a PostgREST API
                         items:
                           properties:
                             connection:
@@ -2422,6 +2568,7 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the provider
                               title: Query
                               type: string
                             to:
@@ -2440,6 +2587,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       profile:
+                        description: Rows of a query profile that you saved
                         items:
                           properties:
                             every:
@@ -2493,6 +2641,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       prometheus:
+                        description: Results of PromQL
                         items:
                           properties:
                             connection:
@@ -2526,9 +2675,12 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the provider
                               title: Query
                               type: string
                             selectLabels:
+                              description: Labels to keep of each result; empty keeps
+                                all
                               items:
                                 type: string
                               title: Select labels
@@ -2557,6 +2709,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       sql:
+                        description: Rows of a SQL query
                         items:
                           properties:
                             connection:
@@ -2565,6 +2718,7 @@ spec:
                               title: Connection
                               type: string
                             database:
+                              description: Database to read instead of the connection's
                               title: Database
                               type: string
                             every:
@@ -2593,6 +2747,7 @@ spec:
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             query:
+                              description: Query in the language of the provider
                               title: Query
                               type: string
                             to:
@@ -2628,11 +2783,14 @@ spec:
                     title: Query
                     type: object
                   sqlserver:
+                    description: A SQL Server
                     properties:
                       deadlockReport:
+                        description: Read the deadlocks that the server recorded
                         items:
                           properties:
                             connection:
+                              description: The SQL Server connection to read from
                               title: Connection
                               type: string
                             databases:
@@ -2667,6 +2825,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       planCache:
+                        description: Sample what each cached plan costs
                         items:
                           properties:
                             connection:
@@ -2718,35 +2877,50 @@ spec:
                         items:
                           properties:
                             apps:
+                              description: Application names to record with * as a
+                                wildcard and ! to leave one out
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             connection:
+                              description: The SQL Server connection to capture on
                               title: Connection
                               type: string
                             databases:
+                              description: Databases to record; empty takes the connection's
+                                own and * takes all
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             events:
+                              description: Extended Events to capture; add sp_statement_completed
+                                for statements inside procedures
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             hosts:
+                              description: Client hosts to record with * as a wildcard
+                                and ! to leave one out
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             maxEvents:
+                              description: Most events that the server holds until
+                                they are read
                               format: int32
                               type: integer
                             maxMemoryKb:
+                              description: Most memory in KB that the server uses
+                                to hold events
                               format: int32
                               type: integer
                             minDuration:
+                              description: Leave out statements that were faster than
+                                this such as 10ms
                               type: string
                             name:
                               description: Names the capture's session; empty takes
@@ -2754,25 +2928,36 @@ spec:
                               title: Name
                               type: string
                             poll:
+                              description: How often to read the events; 1s when empty
                               type: string
                             session:
+                              description: Session that is already there to read instead
+                                of making one
                               enum:
                               - system_health
                               title: Existing session
                               type: string
                             sessionName:
+                              description: Start of the name of the session that is
+                                made; a unique suffix is added
                               type: string
                             tables:
+                              description: Tables that a statement has to use or the
+                                procedure that it runs
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             types:
+                              description: Types of statement to keep such as SELECT
+                                or DML
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             users:
+                              description: Logins to record with * as a wildcard and
+                                ! to leave one out
                               items:
                                 type: string
                               type: array
@@ -2838,8 +3023,10 @@ spec:
                     title: SQL Server
                     type: object
                   telltale:
+                    description: Telltale itself
                     properties:
                       exec:
+                        description: Record the commands that it runs
                         items:
                           properties:
                             agent:
@@ -2848,6 +3035,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -2881,6 +3069,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       http:
+                        description: Record HTTP requests
                         items:
                           properties:
                             agent:
@@ -2889,6 +3078,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -2963,6 +3153,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       llm:
+                        description: Record calls to AI models
                         items:
                           properties:
                             agent:
@@ -2971,6 +3162,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3004,6 +3196,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       logs:
+                        description: Record what it logs
                         items:
                           properties:
                             agent:
@@ -3012,6 +3205,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3034,9 +3228,12 @@ spec:
                               title: Temporary log levels
                               type: object
                             match:
+                              description: Keep only messages that contain this text
                               title: Match
                               type: string
                             minLevel:
+                              description: Keep only messages at this level or above
+                                such as warn
                               title: Minimum level
                               type: string
                             name:
@@ -3049,6 +3246,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       spans:
+                        description: Record the spans that it makes
                         items:
                           properties:
                             agent:
@@ -3057,6 +3255,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3081,6 +3280,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       sql:
+                        description: Record SQL statements
                         items:
                           properties:
                             agent:
@@ -3089,6 +3289,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3154,6 +3355,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       terminal:
+                        description: Record the terminals that it runs
                         items:
                           properties:
                             command:
@@ -3207,6 +3409,7 @@ spec:
                 type: array
                 x-kubernetes-list-type: atomic
               description:
+                description: What the definition records
                 title: Description
                 type: string
               every:
@@ -3217,6 +3420,7 @@ spec:
                 description: Captures that change the target's runtime
                 properties:
                   go:
+                    description: Captures that change a Go process
                     properties:
                       logs:
                         description: Record logs with temporary logger levels
@@ -3228,6 +3432,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3250,9 +3455,12 @@ spec:
                               title: Temporary log levels
                               type: object
                             match:
+                              description: Keep only messages that contain this text
                               title: Match
                               type: string
                             minLevel:
+                              description: Keep only messages at this level or above
+                                such as warn
                               title: Minimum level
                               type: string
                             name:
@@ -3275,6 +3483,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3295,6 +3504,8 @@ spec:
                               title: Name
                               type: string
                             profile:
+                              description: mutex for contended locks or block for
+                                waits
                               enum:
                               - mutex
                               - block
@@ -3316,6 +3527,7 @@ spec:
                     title: Go
                     type: object
                   jvm:
+                    description: Captures that change a JVM
                     properties:
                       asyncProfiler:
                         description: Attaches async-profiler
@@ -3327,6 +3539,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3346,6 +3559,7 @@ spec:
                               title: Async-profiler executable
                               type: string
                             event:
+                              description: What to sample
                               enum:
                               - cpu
                               - wall
@@ -3354,9 +3568,13 @@ spec:
                               title: Event
                               type: string
                             interval:
+                              description: Time between samples such as 10ms; empty
+                                takes async-profiler's own
                               title: Sampling interval
                               type: string
                             maxStackDepth:
+                              description: Keep this many of the innermost frames;
+                                0 keeps all
                               format: int32
                               title: Maximum stack depth
                               type: integer
@@ -3366,6 +3584,7 @@ spec:
                               title: Name
                               type: string
                             threads:
+                              description: Keep the samples of each thread apart
                               title: Split by thread
                               type: boolean
                           type: object
@@ -3373,6 +3592,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       expressions:
+                        description: Evaluate an OGNL expression at an interval
                         items:
                           properties:
                             agent:
@@ -3381,6 +3601,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3396,6 +3617,8 @@ spec:
                               title: Agent
                               type: object
                             expression:
+                              description: The expression to evaluate; it can run
+                                any code in the JVM
                               title: OGNL expression
                               type: string
                             intervalMs:
@@ -3404,6 +3627,8 @@ spec:
                               title: Interval in milliseconds
                               type: integer
                             loader:
+                              description: Hash of the class loader to use when several
+                                have the class; list them with telltale jvm loaders
                               title: Application loader hash
                               type: string
                             name:
@@ -3431,6 +3656,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3446,6 +3672,8 @@ spec:
                               title: Agent
                               type: object
                             maxStackDepth:
+                              description: Keep this many of the innermost frames;
+                                0 keeps all
                               format: int32
                               title: Maximum stack depth
                               type: integer
@@ -3460,6 +3688,7 @@ spec:
                               title: JFR settings
                               type: string
                             threads:
+                              description: Keep the samples of each thread apart
                               title: Split by thread
                               type: boolean
                           type: object
@@ -3467,6 +3696,8 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       http:
+                        description: Record HTTP requests that the JVM receives and
+                          makes
                         items:
                           properties:
                             agent:
@@ -3475,6 +3706,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3549,6 +3781,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       httpTop:
+                        description: Sample the HTTP requests that are running
                         items:
                           properties:
                             agent:
@@ -3557,6 +3790,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3619,6 +3853,8 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       jms:
+                        description: Record the JMS messages that the JVM sends and
+                          receives
                         items:
                           properties:
                             agent:
@@ -3627,6 +3863,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3647,6 +3884,8 @@ spec:
                               title: Message bodies
                               type: boolean
                             capacity:
+                              description: Operations kept until they are read up
+                                to 50000; 4096 when zero
                               format: int32
                               title: Buffer capacity
                               type: integer
@@ -3659,9 +3898,13 @@ spec:
                               type: array
                               x-kubernetes-list-type: atomic
                             direction:
+                              description: Record what the JVM sends or receives or
+                                both; both when empty
                               title: Direction
                               type: string
                             maxBodyBytes:
+                              description: Longest body to keep up to 1048576 bytes;
+                                65536 when zero; needs body
                               format: int32
                               title: Body byte limit
                               type: integer
@@ -3675,6 +3918,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       jmsTop:
+                        description: Sample the handlers that wait for JMS messages
                         items:
                           properties:
                             agent:
@@ -3683,6 +3927,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3698,6 +3943,7 @@ spec:
                               title: Agent
                               type: object
                             destinations:
+                              description: Only map handlers for these JMS destinations
                               items:
                                 type: string
                               type: array
@@ -3708,8 +3954,11 @@ spec:
                               title: Name
                               type: string
                             poll:
+                              description: Sampling interval such as 5s
                               type: string
                             top:
+                              description: Maximum handler mappings per sample; default
+                                50
                               format: int32
                               type: integer
                           type: object
@@ -3717,6 +3966,8 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       methods:
+                        description: Record the arguments and results and nested calls
+                          of methods
                         items:
                           properties:
                             agent:
@@ -3725,6 +3976,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3740,23 +3992,31 @@ spec:
                               title: Agent
                               type: object
                             alloc:
+                              description: Count the bytes that each call allocates
                               title: Allocation counters
                               type: boolean
                             arg-chars:
+                              description: Longest text to record of one value; 16384
+                                characters when zero
                               format: int32
                               title: String character limit
                               type: integer
                             args:
+                              description: Record the arguments of each call
                               title: Arguments
                               type: boolean
                             calls:
+                              description: Also record the calls that a method makes
                               title: Nested calls
                               type: boolean
                             events:
+                              description: Stop after this many events; 1000 when
+                                zero
                               format: int32
                               title: Event limit
                               type: integer
                             exception:
+                              description: Record what each call throws
                               title: Exceptions
                               type: boolean
                             exceptionsOnly:
@@ -3764,10 +4024,13 @@ spec:
                               title: Exceptions only
                               type: boolean
                             expand:
+                              description: How deep to record objects up to 10; 3
+                                when zero
                               format: int32
                               title: Object graph depth
                               type: integer
                             gc:
+                              description: Count garbage collections during each call
                               title: GC counters
                               type: boolean
                             match:
@@ -3776,10 +4039,14 @@ spec:
                               items:
                                 properties:
                                   index:
+                                    description: Which argument to test counted from
+                                      0; for on arg
                                     format: int32
                                     title: Argument index
                                     type: integer
                                   "on":
+                                    description: 'The value to test: arg needs args
+                                      and return needs return'
                                     enum:
                                     - arg
                                     - return
@@ -3800,6 +4067,7 @@ spec:
                                     title: Path
                                     type: string
                                   value:
+                                    description: What to compare it with
                                     title: Value
                                     type: string
                                 required:
@@ -3821,21 +4089,29 @@ spec:
                               title: Name
                               type: string
                             platform:
+                              description: Also record calls into the JDK; needs calls
                               title: Platform calls
                               type: boolean
                             return:
+                              description: Record what each call returns
                               title: Return values
                               type: boolean
                             targets:
+                              description: The one to eight methods to watch
                               items:
                                 properties:
                                   class:
+                                    description: Full name of the class
                                     title: Class
                                     type: string
                                   loader:
+                                    description: Hash of the class loader to use when
+                                      several have the class; list them with telltale
+                                      jvm loaders
                                     title: Class loader
                                     type: string
                                   method:
+                                    description: Name of the method
                                     title: Method
                                     type: string
                                 required:
@@ -3852,6 +4128,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       notifications:
+                        description: Record JMX notifications and garbage collections
                         items:
                           properties:
                             agent:
@@ -3860,6 +4137,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3875,10 +4153,14 @@ spec:
                               title: Agent
                               type: object
                             capacity:
+                              description: Notifications kept until they are read
+                                up to 50000; 500 when zero
                               format: int32
                               title: Buffer capacity
                               type: integer
                             mbean:
+                              description: The MBean to listen to or an ObjectName
+                                pattern
                               title: MBean or ObjectName pattern
                               type: string
                             name:
@@ -3887,6 +4169,8 @@ spec:
                               title: Name
                               type: string
                             types:
+                              description: Record only the types that start with one
+                                of these; empty records all
                               items:
                                 type: string
                               title: Notification type prefixes
@@ -3899,6 +4183,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       redefine:
+                        description: Replace a class or method while the run lasts
                         items:
                           properties:
                             agent:
@@ -3907,6 +4192,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3922,12 +4208,17 @@ spec:
                               title: Agent
                               type: object
                             class:
+                              description: Full name of the class to change
                               title: Class
                               type: string
                             classpath:
+                              description: Classpath to compile against instead of
+                                the one worked out from the class
                               title: Compile classpath
                               type: string
                             loader:
+                              description: Hash of the class loader to use when several
+                                have the class; list them with telltale jvm loaders
                               title: Class loader
                               type: string
                             method:
@@ -3940,6 +4231,8 @@ spec:
                               title: Name
                               type: string
                             source:
+                              description: Java source of the class or of the method
+                                alone
                               title: Source
                               type: string
                           required:
@@ -3950,6 +4243,8 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       spans:
+                        description: Record the OpenTelemetry spans that the application
+                          already makes
                         items:
                           properties:
                             agent:
@@ -3958,6 +4253,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -3982,6 +4278,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       sql:
+                        description: Record the SQL that the JVM runs
                         items:
                           properties:
                             agent:
@@ -3990,6 +4287,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -4055,6 +4353,7 @@ spec:
                         type: array
                         x-kubernetes-list-type: atomic
                       sqlTop:
+                        description: Sample the SQL that is running
                         items:
                           properties:
                             agent:
@@ -4063,6 +4362,7 @@ spec:
                               nullable: true
                               properties:
                                 id:
+                                  description: ID of the agent; set this or selector
                                   title: Agent ID
                                   type: string
                                 selector:
@@ -4130,41 +4430,57 @@ spec:
                     title: JVM
                     type: object
                   sqlserver:
+                    description: Captures that make a session on a SQL Server
                     properties:
                       xevent:
                         description: Creates a server-scoped Extended Events session
                         items:
                           properties:
                             apps:
+                              description: Application names to record with * as a
+                                wildcard and ! to leave one out
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             connection:
+                              description: The SQL Server connection to capture on
                               title: Connection
                               type: string
                             databases:
+                              description: Databases to record; empty takes the connection's
+                                own and * takes all
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             events:
+                              description: Extended Events to capture; add sp_statement_completed
+                                for statements inside procedures
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             hosts:
+                              description: Client hosts to record with * as a wildcard
+                                and ! to leave one out
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             maxEvents:
+                              description: Most events that the server holds until
+                                they are read
                               format: int32
                               type: integer
                             maxMemoryKb:
+                              description: Most memory in KB that the server uses
+                                to hold events
                               format: int32
                               type: integer
                             minDuration:
+                              description: Leave out statements that were faster than
+                                this such as 10ms
                               type: string
                             name:
                               description: Names the capture's session; empty takes
@@ -4172,25 +4488,36 @@ spec:
                               title: Name
                               type: string
                             poll:
+                              description: How often to read the events; 1s when empty
                               type: string
                             session:
+                              description: Session that is already there to read instead
+                                of making one
                               enum:
                               - system_health
                               title: Existing session
                               type: string
                             sessionName:
+                              description: Start of the name of the session that is
+                                made; a unique suffix is added
                               type: string
                             tables:
+                              description: Tables that a statement has to use or the
+                                procedure that it runs
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             types:
+                              description: Types of statement to keep such as SELECT
+                                or DML
                               items:
                                 type: string
                               type: array
                               x-kubernetes-list-type: atomic
                             users:
+                              description: Logins to record with * as a wildcard and
+                                ! to leave one out
                               items:
                                 type: string
                               type: array
@@ -4207,6 +4534,7 @@ spec:
                 description: Proxies the command is routed through
                 properties:
                   http:
+                    description: Proxies that record HTTP and can authenticate requests
                     items:
                       properties:
                         auth:
@@ -4263,9 +4591,11 @@ spec:
                             instead of a per-run CA
                           properties:
                             cert:
+                              description: PEM file with the certificate
                               title: Certificate file
                               type: string
                             key:
+                              description: PEM file with the private key
                               title: Key file
                               type: string
                           title: CA
@@ -4282,29 +4612,47 @@ spec:
                           items:
                             properties:
                               connection:
+                                description: The connection whose address and credential
+                                  it uses
                                 type: string
                               inject:
+                                description: When a request gets the credential
                                 properties:
                                   mode:
+                                    description: placeholder (default) needs the placeholder;
+                                      add also takes requests without a credential;
+                                      replace takes every request
                                     type: string
                                 type: object
                               match:
+                                description: The targets to route within the address
+                                  of the connection; empty routes all
                                 items:
                                   type: string
                                 type: array
                                 x-kubernetes-list-type: atomic
                               name:
+                                description: Name that EgressPolicies refer to it
+                                  by
                                 type: string
                               placeholder:
+                                description: What a client sends in place of the credential;
+                                  required unless inject.mode is add or replace
                                 type: string
                               scope:
+                                description: Limits of a credential that the connection
+                                  mints such as a token of a GitHub App
                                 nullable: true
                                 properties:
                                   permissions:
                                     additionalProperties:
                                       type: string
+                                    description: 'What the credential can do such
+                                      as issues: read; empty keeps all of the installation''s'
                                     type: object
                                   repositories:
+                                    description: Repository names without the owner;
+                                      empty keeps all of the installation's
                                     items:
                                       type: string
                                     type: array
@@ -4418,6 +4766,8 @@ spec:
                     type: array
                     x-kubernetes-list-type: atomic
                   postgres:
+                    description: Proxies that record the SQL sent to a PostgreSQL
+                      server
                     items:
                       properties:
                         connection:

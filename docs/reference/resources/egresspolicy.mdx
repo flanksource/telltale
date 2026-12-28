@@ -1,0 +1,69 @@
+---
+description: Every field of the EgressPolicy resource, which says who may do what through a proxy endpoint or an MCP server.
+---
+
+# EgressPolicy
+
+An `EgressPolicy` says which callers may do what through the named endpoints of a proxy, or with a Model Context Protocol (MCP) server that a gateway opens. Nothing is allowed until one of its rules permits it.
+
+For a guide to endpoints and rules, see [Give access without credentials](/proxies/credentials).
+
+## Example
+
+This lets every caller of the `github` endpoint read. The endpoint is in the [TraceDefinition](/reference/resources/tracedefinition) named `agent-egress`.
+
+```yaml
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata:
+  name: readers
+spec:
+  definitionRef: agent-egress
+  endpoints: [github]
+  policy: |
+    @id("reads")
+    permit (principal, action in Action::"read", resource);
+```
+
+Check a policy with `telltale policies validate <path>`.
+
+## Fields
+
+Each heading is a field of `spec`.
+
+<div data-generated="hack/docs-catalog" />
+
+### policy
+
+**Required.** `string`. Cedar policies that say who may do what through the endpoints or with the MCP server.
+
+### definitionRef
+
+`string`. Name of the TraceDefinition whose endpoints this policy authorizes.
+
+### description
+
+`string`. What the policy is for.
+
+### endpoints
+
+`[]string`. Named proxy endpoints this policy is for; required without mcp.
+
+### mcp
+
+`object`. An MCP server the gateway answers for under the policy's name.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `mcp.url` | string | **Required.** The server's https address on the public internet |
+| `mcp.credential` | string | Name of the gateway's credential for this server; empty when it needs none |
+
+### transform
+
+`object`. CEL expressions that change what passes between callers and the MCP server or the endpoints.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `transform.request` | string | The request to send. For an MCP server: its params |
+| `transform.response` | string | The response that callers get. For an MCP server: its result |
+| `transform.tools` | string | For an MCP server only: the list of tools that callers get |

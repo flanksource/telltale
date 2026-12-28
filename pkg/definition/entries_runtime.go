@@ -68,7 +68,7 @@ type InstrumentPProf struct {
 	Named
 	Agent
 	Source  ProfileSource   `json:"source,omitempty" clicky:"title=Source,desc=gops (default) or pprof"`
-	Profile MutatingProfile `json:"profile" clicky:"required,title=Profile"`
+	Profile MutatingProfile `json:"profile" clicky:"required,title=Profile,desc=mutex for contended locks or block for waits"`
 }
 
 func (p *InstrumentPProf) options(Located) (any, any, error) {
@@ -83,7 +83,7 @@ type CollectPProf struct {
 	Named
 	Agent
 	Source  ProfileSource `json:"source,omitempty" clicky:"title=Source,desc=gops (default) or pprof"`
-	Profile ReadProfile   `json:"profile" clicky:"required,title=Profile"`
+	Profile ReadProfile   `json:"profile" clicky:"required,title=Profile,desc=What to read: memory in use or CPU or all allocations or goroutines"`
 	Seconds int           `json:"seconds,omitempty" clicky:"title=Seconds,desc=Duration of a CPU profile window in seconds"`
 }
 
@@ -125,8 +125,8 @@ type FlightRecorder struct {
 	Named
 	Agent
 	Settings      string `json:"settings,omitempty" clicky:"title=JFR settings,desc=profile (default) or default or a .jfc file"`
-	Threads       bool   `json:"threads,omitempty" clicky:"title=Split by thread"`
-	MaxStackDepth int    `json:"maxStackDepth,omitempty" clicky:"title=Maximum stack depth"`
+	Threads       bool   `json:"threads,omitempty" clicky:"title=Split by thread,desc=Keep the samples of each thread apart"`
+	MaxStackDepth int    `json:"maxStackDepth,omitempty" clicky:"title=Maximum stack depth,desc=Keep this many of the innermost frames; 0 keeps all"`
 }
 
 func (f *FlightRecorder) options(Located) (any, any, error) {
@@ -137,11 +137,11 @@ func (f *FlightRecorder) options(Located) (any, any, error) {
 type AsyncProfiler struct {
 	Named
 	Agent
-	Event         jfr.ProfileEvent `json:"event,omitempty" clicky:"title=Event"`
-	Interval      string           `json:"interval,omitempty" clicky:"title=Sampling interval"`
+	Event         jfr.ProfileEvent `json:"event,omitempty" clicky:"title=Event,desc=What to sample"`
+	Interval      string           `json:"interval,omitempty" clicky:"title=Sampling interval,desc=Time between samples such as 10ms; empty takes async-profiler's own"`
 	Executable    string           `json:"asyncProfiler,omitempty" clicky:"title=Async-profiler executable,desc=Local asprof executable for process captures"`
-	Threads       bool             `json:"threads,omitempty" clicky:"title=Split by thread"`
-	MaxStackDepth int              `json:"maxStackDepth,omitempty" clicky:"title=Maximum stack depth"`
+	Threads       bool             `json:"threads,omitempty" clicky:"title=Split by thread,desc=Keep the samples of each thread apart"`
+	MaxStackDepth int              `json:"maxStackDepth,omitempty" clicky:"title=Maximum stack depth,desc=Keep this many of the innermost frames; 0 keeps all"`
 }
 
 func (a *AsyncProfiler) options(Located) (any, any, error) {
@@ -219,8 +219,8 @@ func (p *LLMProbe) options(Located) (any, any, error) { return p.Options, nil, n
 type LogsProbe struct {
 	Named
 	Agent
-	MinLevel string            `json:"minLevel,omitempty" clicky:"title=Minimum level"`
-	Match    string            `json:"match,omitempty" clicky:"title=Match"`
+	MinLevel string            `json:"minLevel,omitempty" clicky:"title=Minimum level,desc=Keep only messages at this level or above such as warn"`
+	Match    string            `json:"match,omitempty" clicky:"title=Match,desc=Keep only messages that contain this text"`
 	Levels   map[string]string `json:"levels,omitempty" clicky:"title=Temporary log levels,desc=Logger names and the levels to apply in instrument.go.logs"`
 }
 

@@ -33,7 +33,7 @@ type Params struct {
 // Options are the connection whose system_health deadlock reports a capture
 // reads, the databases they involve, and the window or follow pacing.
 type Options struct {
-	Connection string   `json:"connection" clicky:"required,title=Connection"`
+	Connection string   `json:"connection" clicky:"required,title=Connection,desc=The SQL Server connection to read from"`
 	Databases  []string `json:"databases,omitempty" clicky:"title=Databases,desc=Participant database patterns; empty selects the connected database"`
 	From       string   `json:"from,omitempty" clicky:"title=From,desc=Historical window start as a timestamp or date math; empty follows from now"`
 	To         string   `json:"to,omitempty" clicky:"title=To,desc=Historical window end as a timestamp or date math; empty uses server time"`

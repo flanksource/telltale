@@ -52,9 +52,9 @@ type JMSProbe struct {
 type JMSTopProbe struct {
 	Named
 	Agent
-	Poll         string   `json:"poll,omitempty"`
-	Top          int      `json:"top,omitempty"`
-	Destinations []string `json:"destinations,omitempty"`
+	Poll         string   `json:"poll,omitempty" clicky:"desc=Sampling interval such as 5s"`
+	Top          int      `json:"top,omitempty" clicky:"desc=Maximum handler mappings per sample; default 50"`
+	Destinations []string `json:"destinations,omitempty" clicky:"desc=Only map handlers for these JMS destinations"`
 }
 
 func (p *JMSTopProbe) options(Located) (any, any, error) {

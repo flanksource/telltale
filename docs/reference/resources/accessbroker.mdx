@@ -1,0 +1,148 @@
+---
+description: Every field of the AccessBroker resource, which runs an access broker on Kubernetes.
+---
+
+# AccessBroker
+
+An `AccessBroker` describes one access broker on Kubernetes. `telltale access operator` makes what the broker needs from it: a Deployment, a volume, a service account, a role and a Service, and also a Gateway and an HTTPRoute if you want them. The broker uses the [AccessPolicy](/reference/resources/accesspolicy) and [VaultPolicy](/reference/resources/vaultpolicy) resources of its own namespace.
+
+To set one up, see [Run a broker on Kubernetes](/access-proxy/broker-kubernetes). For what every broker needs, see [Run a broker](/access-proxy/broker).
+
+## Example
+
+This has the required fields only. The Secret `telltale-access` has the keys `SIGNING_KEY` and `GOOGLE_CLIENT_SECRET`.
+
+```yaml
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessBroker
+metadata:
+  name: telltale-access
+  namespace: telltale-access
+spec:
+  address: https://access.example.com
+  signIn:
+    name: google
+    issuer: https://accounts.google.com
+    clientID: 1234.apps.googleusercontent.com
+    clientSecret: GOOGLE_CLIENT_SECRET
+    require: {hd: example.com}
+  administrators:
+    - provider: google
+      claims: {email: ada@example.com}
+  secretName: telltale-access
+```
+
+## Fields
+
+Each heading is a field of `spec`, except for `status`, which the operator writes.
+
+<div data-generated="hack/docs-catalog" />
+
+### address
+
+**Required.** `string`. The https address that people and workloads reach the broker at.
+
+### administrators
+
+**Required.** `[]object`. Who can change the policies or deploy the broker; they can see and revoke every grant.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `administrators[].anyAuthenticated` | boolean | Explicitly match any caller authenticated by auth.oidc |
+| `administrators[].claims` | map\[string\]string | JWT claim values (exact or glob) the caller's token must carry |
+| `administrators[].provider` | string | OIDC provider name or issuer from spec.proxy.http\[\].auth.oidc |
+| `administrators[].subject` | string | Subject exact value or glob |
+
+### secretName
+
+**Required.** `string`. The Secret with SIGNING\_KEY and the client secret; each key becomes a file.
+
+### signIn
+
+**Required.** `object`. Who people sign in with.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `signIn.clientID` | string | **Required.** The client that you registered with the provider |
+| `signIn.clientSecret` | string | **Required.** The key of the client secret in the Secret; not the secret itself |
+| `signIn.issuer` | string | **Required.** The issuer of its ID tokens such as `https://accounts.google.com` |
+| `signIn.name` | string | **Required.** How policies name this provider |
+| `signIn.require` | map\[string\]string | **Required.** Claims that say whose people may sign in such as hd for a Google Workspace domain |
+
+### accessGateway
+
+`string`. The address of the access gateway for roles with the access remote-proxy.
+
+### clusters
+
+`map[string]object`. Where each cluster is by its name in the policies.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `clusters.<name>.server` | string | **Required.** The https address of its API server |
+| `clusters.<name>.ca` | string | The certificate in PEM of who signed the server's; empty needs a public one |
+
+### gcpProvider
+
+`string`. The workload identity provider that trusts the broker.
+
+### googleGroups
+
+`object`. How to look up the groups that policies name.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `googleGroups.account` | string | **Required.** The service account that can read the groups |
+| `googleGroups.provider` | string | **Required.** The workload identity provider that trusts the broker |
+
+### issuers
+
+`[]object`. Who signs the tokens of workloads; the audience is the address of the broker.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `issuers[].audience` | string | An aud the caller's token must carry |
+| `issuers[].issuer` | string | The iss a caller's token must carry |
+| `issuers[].jwks` | string | URL or file of the issuer's keys or the key set itself as JSON; empty discovers them from the issuer |
+| `issuers[].name` | string | Name EgressPolicy principals refer to this issuer by; defaults to the issuer |
+| `issuers[].require` | map\[string\]string | Claims a token must carry with exactly these values |
+
+### route
+
+`object`. Makes a Gateway and an HTTPRoute for the address; without it something else has to end TLS.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `route.gatewayClassName` | string | **Required.** The GatewayClass that the Gateway is made with |
+| `route.annotations` | map\[string\]string | For the Gateway such as cert-manager.io/cluster-issuer |
+
+### serviceAccount
+
+`object`. Who the broker is for the cluster and for clouds.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `serviceAccount.annotations` | map\[string\]string | Such as those that make it an account of a cloud |
+
+### storage
+
+`object`. The volume with the grants and their record.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `storage.className` | string | Defaults to that of the cluster |
+| `storage.size` | string | Defaults to 1Gi |
+
+### status
+
+`object`. Whether the resource is in use, and otherwise why not.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `status.conditions` | \[\]object | One condition, of type Ready |
+| `status.conditions[].lastTransitionTime` | string | **Required.** When status last changed |
+| `status.conditions[].message` | string | **Required.** Why, in full |
+| `status.conditions[].reason` | string | **Required.** Why, in one word |
+| `status.conditions[].status` | string | **Required.** True if it is |
+| `status.conditions[].type` | string | **Required.** Always Ready |
+| `status.conditions[].observedGeneration` | integer | The metadata.generation that this is about |

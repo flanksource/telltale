@@ -53,36 +53,36 @@ func (sqlXEventProvider) Execute(context.Context, query.ProviderRequest) ([]quer
 // the documented default" rather than a number this struct has to keep in step
 // with xetrace.
 type XEventCaptureOptions struct {
-	Session ExistingSession `json:"session,omitempty" clicky:"title=Existing session"`
+	Session ExistingSession `json:"session,omitempty" clicky:"title=Existing session,desc=Session that is already there to read instead of making one"`
 	// SessionName is the optional base name of a managed session. A unique
 	// suffix keeps concurrent captures from colliding on the server.
-	SessionName string `json:"sessionName,omitempty"`
+	SessionName string `json:"sessionName,omitempty" clicky:"desc=Start of the name of the session that is made; a unique suffix is added"`
 
 	// Databases scopes the session by database name; empty uses the
 	// connection's own, and "*" captures the whole instance.
-	Databases []string `json:"databases,omitempty"`
+	Databases []string `json:"databases,omitempty" clicky:"desc=Databases to record; empty takes the connection's own and * takes all"`
 
-	Users []string `json:"users,omitempty"`
-	Apps  []string `json:"apps,omitempty"`
-	Hosts []string `json:"hosts,omitempty"`
+	Users []string `json:"users,omitempty" clicky:"desc=Logins to record with * as a wildcard and ! to leave one out"`
+	Apps  []string `json:"apps,omitempty" clicky:"desc=Application names to record with * as a wildcard and ! to leave one out"`
+	Hosts []string `json:"hosts,omitempty" clicky:"desc=Client hosts to record with * as a wildcard and ! to leave one out"`
 
 	// Events selects the Extended Events to capture; empty uses xetrace's
 	// defaults. Add sp_statement_completed to see statements inside procedures.
-	Events []string `json:"events,omitempty"`
+	Events []string `json:"events,omitempty" clicky:"desc=Extended Events to capture; add sp_statement_completed for statements inside procedures"`
 
 	// Types narrows to statement types (SELECT/INSERT/UPDATE/DELETE/MERGE/EXEC/DML).
-	Types []string `json:"types,omitempty"`
+	Types []string `json:"types,omitempty" clicky:"desc=Types of statement to keep such as SELECT or DML"`
 	// Tables narrows to referenced tables, or a procedure name for an EXEC.
-	Tables []string `json:"tables,omitempty"`
+	Tables []string `json:"tables,omitempty" clicky:"desc=Tables that a statement has to use or the procedure that it runs"`
 
 	// MinDuration drops statements faster than this threshold, e.g. "10ms".
-	MinDuration string `json:"minDuration,omitempty"`
+	MinDuration string `json:"minDuration,omitempty" clicky:"desc=Leave out statements that were faster than this such as 10ms"`
 	// Poll is the ring-buffer poll cadence, e.g. "1s". Empty uses xetrace's.
-	Poll string `json:"poll,omitempty"`
+	Poll string `json:"poll,omitempty" clicky:"desc=How often to read the events; 1s when empty"`
 
 	// MaxEvents caps the ring buffer's event count; MaxMemoryKB its size.
-	MaxEvents   int `json:"maxEvents,omitempty"`
-	MaxMemoryKB int `json:"maxMemoryKb,omitempty"`
+	MaxEvents   int `json:"maxEvents,omitempty" clicky:"desc=Most events that the server holds until they are read"`
+	MaxMemoryKB int `json:"maxMemoryKb,omitempty" clicky:"desc=Most memory in KB that the server uses to hold events"`
 }
 
 type ExistingSession string

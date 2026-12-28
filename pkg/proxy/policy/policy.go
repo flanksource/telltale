@@ -38,7 +38,7 @@ type EgressPolicy struct {
 
 // Spec is what Policy decides on: named endpoints, or an MCP server.
 type Spec struct {
-	Description string `json:"description,omitempty" clicky:"title=Description"`
+	Description string `json:"description,omitempty" clicky:"title=Description,desc=What the policy is for"`
 	// DefinitionRef names the TraceDefinition this policy applies to; empty
 	// matches whichever definition loads it explicitly (such as a sibling
 	// document in the same YAML file or --policy).

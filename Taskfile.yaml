@@ -22,12 +22,13 @@ tasks:
       - pnpm --filter @flanksource/telltale-webapp build{{if .LOCAL_UI}} --mode local-ui{{end}}
 
   generate:
-    desc: Write the TraceDefinition CRD reflected from pkg/definition to crds/, the GitHub and Cloudflare operation tables to pkg/proxy, the Cloudflare gateway's Cedar schema and the JVM operation catalog to internal/jvm
+    desc: Write the CRDs reflected from their Go types to crds/, the GitHub and Cloudflare operation tables to pkg/proxy, the Cloudflare gateway's Cedar schema, the JVM operation catalog to internal/jvm, and the reference pages of docs/ from all of these
     cmds:
       - go run ./hack/crd
       - go run ./hack/githubops
       - go run ./hack/cloudflareops
       - ./sdk/java/gradlew -p sdk/java jvmCatalog
+      - go run ./hack/docs-catalog
 
   vault:azure:
     desc: Compile the Azure template of the vault, which needs the bicep CLI
@@ -115,9 +116,33 @@ tasks:
       - task: install
         vars: { LOCAL_UI: "true" }
 
-  lint:
-    desc: Check Go, TypeScript, frontend lint, and workflow syntax
+  docs:install:
+    desc: Install the locked dependencies of the documentation site
+    dir: docs
+    status:
+      - test node_modules/.package-lock.json -nt package-lock.json
     cmds:
+      - npm ci
+
+  docs:lint:
+    desc: Check the Markdown that people write, except plans and test data
+    deps: [docs:install]
+    set: [pipefail]
+    cmds:
+      - git ls-files -z -- '*.md' '*.mdx' ':!docs/plans' ':(exclude,glob)**/testdata/**' | xargs -0 docs/node_modules/.bin/markdownlint
+
+  docs:build:
+    desc: Build the documentation site, after checking its components and that its generated parts are current
+    dir: docs
+    cmds:
+      - npm ci
+      - npm test
+      - npm run build
+
+  lint:
+    desc: Check Go, TypeScript, frontend lint, Markdown and workflow syntax
+    cmds:
+      - task: docs:lint
       - gavel lint golangci-lint
       - cmd: gavel lint golangci-lint
         dir: sdk

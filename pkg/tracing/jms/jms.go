@@ -16,11 +16,11 @@ import (
 const Kind = "jms"
 
 type Options struct {
-	Direction    string   `json:"direction,omitempty" clicky:"title=Direction,enum=both,incoming,outgoing"`
+	Direction    string   `json:"direction,omitempty" clicky:"title=Direction,enum=both,incoming,outgoing,desc=Record what the JVM sends or receives or both; both when empty"`
 	Destinations []string `json:"destinations,omitempty" clicky:"title=Destinations,desc=Exact queue or topic names to observe; empty observes all"`
 	Body         bool     `json:"body,omitempty" clicky:"title=Message bodies,desc=Capture bounded text bodies without consuming stream cursors or deserializing objects"`
-	MaxBodyBytes int      `json:"maxBodyBytes,omitempty" clicky:"title=Body byte limit"`
-	Capacity     int      `json:"capacity,omitempty" clicky:"title=Buffer capacity"`
+	MaxBodyBytes int      `json:"maxBodyBytes,omitempty" clicky:"title=Body byte limit,desc=Longest body to keep up to 1048576 bytes; 65536 when zero; needs body"`
+	Capacity     int      `json:"capacity,omitempty" clicky:"title=Buffer capacity,desc=Operations kept until they are read up to 50000; 4096 when zero"`
 }
 
 func (o Options) Validate() error {

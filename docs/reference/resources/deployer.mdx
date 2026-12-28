@@ -1,0 +1,94 @@
+---
+description: Every field of the Deployer resource, which puts the Java agent into the pods that a selector picks.
+---
+
+# Deployer
+
+A `Deployer` puts Telltale's Java agent into the pods that its selector picks, and names the key that signs the tokens for them. `telltale jvm deploy --file <file>` carries it out with your kubeconfig. Nothing in the cluster watches the resource.
+
+To install the agent, see [Install the Java agent](/java-agent). For how deployers work, see [JVM diagnostics](/jvm-diagnostics-port#deployers).
+
+## Example
+
+This attaches the agent to the only JVM in each pod of one StatefulSet. The connection has the signing key as its `signingKey` secret.
+
+```yaml
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: Deployer
+metadata:
+  name: orders
+spec:
+  selector:
+    kind: StatefulSet
+    namespace: shop
+    name: orders
+  javaContainer:
+    kind: attach
+    url: 'portforward://{{.Pod.Name}}.{{.Pod.Namespace}}:7070?kind=pod'
+    directory: /tmp/telltale
+    bind: 127.0.0.1
+    port: 7070
+    service: orders
+  auth:
+    issuer: connection://telltale/issuer
+```
+
+To see which pods a deployer picks, without changing them, run `telltale jvm deploy --dry-run --file <file>`.
+
+## Fields
+
+Each heading is a field of `spec`, except for `status`, which `telltale jvm deploy` writes to the copy that it keeps on your computer.
+
+`javaContainer` also takes the fields of its kind, which the CustomResourceDefinition doesn't list. [JVM diagnostics](/jvm-diagnostics-port#deployers) describes them.
+
+<div data-generated="hack/docs-catalog" />
+
+### auth
+
+`object`. The issuer of execution tokens.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `auth.issuer` | string | connection:// reference holding the signingKey secret (RSA PEM) |
+| `auth.jwks` | object | A Secret or ConfigMap the agents' keys are read from or published to |
+| `auth.jwks.key` | string | Data key holding the JWKS (default jwks.json) |
+| `auth.jwks.kind` | string | ConfigMap or Secret |
+| `auth.jwks.mode` | string | read or publish |
+| `auth.jwks.name` | string | Name of the Secret or ConfigMap in the selector's namespace |
+| `auth.jwksUrl` | string | Where the issuer runtime serves its JWKS |
+
+### javaContainer
+
+`object`. How the agent gets into the JVM.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `javaContainer.kind` | string | **Required.** tomcat attach or javaagent |
+
+### selector
+
+`object`. Pods that receive the agent.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `selector.container` | string | The container running the JVM (default: the pod's only container) |
+| `selector.kind` | string | Deployment StatefulSet or Pod |
+| `selector.labels` | map\[string\]string | Labels of the workloads (or pods) to select |
+| `selector.name` | string | The one workload (or pod) to select instead of labels |
+| `selector.namespace` | string | Namespace of the workloads and their pods |
+
+### status
+
+`object`. What became of each pod that the selector picked.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `status.targets` | \[\]object | The pods that were picked the last time it was deployed |
+| `status.targets[].container` | string | **Required.** Container with the JVM |
+| `status.targets[].namespace` | string | **Required.** Namespace of the pod |
+| `status.targets[].pod` | string | **Required.** Name of the pod |
+| `status.targets[].state` | string | **Required.** selected or deployed or outdated or failed |
+| `status.targets[].target` | string | **Required.** ID to name the pod by in --agent as deployer/\<name\>/\<namespace\>/\<pod\> |
+| `status.targets[].agentAPIVersion` | integer | Version of the agent API that the pod answered with |
+| `status.targets[].endpoint` | string | Address of the agent before a port-forward or proxy is made for it |
+| `status.targets[].error` | string | Why it is outdated or failed |

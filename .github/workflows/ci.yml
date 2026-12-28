@@ -240,6 +240,35 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
+  # docs builds the site, which fails on a dead link, and says whether the pages that
+  # are generated from the program are current.
+  docs:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOWORK: ${{ github.workspace }}/go.work.ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - uses: flanksource/deps@v1.0.61
+        with:
+          GITHUB_TOKEN: ${{ github.token }}
+          tools: |
+            task
+      - uses: actions/download-artifact@v4
+        with:
+          name: build
+      - run: task docs:lint
+      - run: task docs:build
+
   java-compatibility:
     runs-on: ubuntu-latest
     strategy:

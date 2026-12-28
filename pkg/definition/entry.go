@@ -50,7 +50,7 @@ func (n *Named) setEntryName(name string) { n.Name = name }
 // AgentRef points a go or jvm entry at a connected telltale or Java agent
 // instead of the execution's process.
 type AgentRef struct {
-	ID       string            `json:"id,omitempty" clicky:"title=Agent ID"`
+	ID       string            `json:"id,omitempty" clicky:"title=Agent ID,desc=ID of the agent; set this or selector"`
 	Selector map[string]string `json:"selector,omitempty" clicky:"title=Selector,desc=Agent resource attributes to match"`
 	Wait     bool              `json:"wait,omitempty" clicky:"title=Wait,desc=Wait for a matching agent to connect"`
 }

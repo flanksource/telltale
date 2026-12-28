@@ -1498,11 +1498,13 @@
           "properties": {
             "cert": {
               "type": "string",
-              "title": "Certificate file"
+              "title": "Certificate file",
+              "description": "PEM file with the certificate"
             },
             "key": {
               "type": "string",
-              "title": "Key file"
+              "title": "Key file",
+              "description": "PEM file with the private key"
             }
           },
           "title": "CA",
@@ -1538,39 +1540,48 @@
             "type": "object",
             "properties": {
               "connection": {
-                "type": "string"
+                "type": "string",
+                "description": "The connection whose address and credential it uses"
               },
               "inject": {
                 "type": "object",
+                "description": "When a request gets the credential",
                 "properties": {
                   "mode": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "placeholder (default) needs the placeholder; add also takes requests without a credential; replace takes every request"
                   }
                 }
               },
               "match": {
                 "type": "array",
+                "description": "The targets to route within the address of the connection; empty routes all",
                 "items": {
                   "type": "string"
                 }
               },
               "name": {
-                "type": "string"
+                "type": "string",
+                "description": "Name that EgressPolicies refer to it by"
               },
               "placeholder": {
-                "type": "string"
+                "type": "string",
+                "description": "What a client sends in place of the credential; required unless inject.mode is add or replace"
               },
               "scope": {
                 "type": "object",
+                "description": "Limits of a credential that the connection mints such as a token of a GitHub App",
                 "properties": {
                   "permissions": {
                     "type": "object",
+                    "description": "What the credential can do such as issues: read; empty keeps all of the installation's",
                     "additionalProperties": {
                       "type": "string"
                     }
                   },
                   "repositories": {
                     "type": "array",
+                    "description": "Repository names without the owner; empty keeps all of the installation's",
                     "items": {
                       "type": "string"
                     }
@@ -1848,7 +1859,8 @@
                   },
                   "description": {
                     "type": "string",
-                    "title": "Description"
+                    "title": "Description",
+                    "description": "What the policy is for"
                   },
                   "endpoints": {
                     "type": "array",
@@ -2302,14 +2314,14 @@
       {
         "name": "ca-cert",
         "type": "string",
-        "description": "Certificate file",
+        "description": "PEM file with the certificate",
         "default": "",
         "required": false
       },
       {
         "name": "ca-key",
         "type": "string",
-        "description": "Key file",
+        "description": "PEM file with the private key",
         "default": "",
         "required": false
       },
@@ -2786,11 +2798,13 @@
           "properties": {
             "cert": {
               "type": "string",
-              "title": "Certificate file"
+              "title": "Certificate file",
+              "description": "PEM file with the certificate"
             },
             "key": {
               "type": "string",
-              "title": "Key file"
+              "title": "Key file",
+              "description": "PEM file with the private key"
             }
           },
           "title": "CA",
@@ -2826,39 +2840,48 @@
             "type": "object",
             "properties": {
               "connection": {
-                "type": "string"
+                "type": "string",
+                "description": "The connection whose address and credential it uses"
               },
               "inject": {
                 "type": "object",
+                "description": "When a request gets the credential",
                 "properties": {
                   "mode": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "placeholder (default) needs the placeholder; add also takes requests without a credential; replace takes every request"
                   }
                 }
               },
               "match": {
                 "type": "array",
+                "description": "The targets to route within the address of the connection; empty routes all",
                 "items": {
                   "type": "string"
                 }
               },
               "name": {
-                "type": "string"
+                "type": "string",
+                "description": "Name that EgressPolicies refer to it by"
               },
               "placeholder": {
-                "type": "string"
+                "type": "string",
+                "description": "What a client sends in place of the credential; required unless inject.mode is add or replace"
               },
               "scope": {
                 "type": "object",
+                "description": "Limits of a credential that the connection mints such as a token of a GitHub App",
                 "properties": {
                   "permissions": {
                     "type": "object",
+                    "description": "What the credential can do such as issues: read; empty keeps all of the installation's",
                     "additionalProperties": {
                       "type": "string"
                     }
                   },
                   "repositories": {
                     "type": "array",
+                    "description": "Repository names without the owner; empty keeps all of the installation's",
                     "items": {
                       "type": "string"
                     }
@@ -3133,7 +3156,8 @@
                   },
                   "description": {
                     "type": "string",
-                    "title": "Description"
+                    "title": "Description",
+                    "description": "What the policy is for"
                   },
                   "endpoints": {
                     "type": "array",
@@ -3569,14 +3593,14 @@
       {
         "name": "ca-cert",
         "type": "string",
-        "description": "Certificate file",
+        "description": "PEM file with the certificate",
         "default": "",
         "required": false
       },
       {
         "name": "ca-key",
         "type": "string",
-        "description": "Key file",
+        "description": "PEM file with the private key",
         "default": "",
         "required": false
       },
@@ -4557,7 +4581,8 @@
         "capacity": {
           "type": "integer",
           "title": "Buffer capacity",
-          "format": "int32"
+          "format": "int32",
+          "description": "Operations kept until they are read up to 50000; 4096 when zero"
         },
         "destinations": {
           "type": "array",
@@ -4570,12 +4595,14 @@
         "direction": {
           "type": "string",
           "title": "Direction",
+          "description": "Record what the JVM sends or receives or both; both when empty",
           "default": "both"
         },
         "maxBodyBytes": {
           "type": "integer",
           "title": "Body byte limit",
-          "format": "int32"
+          "format": "int32",
+          "description": "Longest body to keep up to 1048576 bytes; 65536 when zero; needs body"
         },
         "target": {
           "properties": {
@@ -4804,7 +4831,7 @@
       {
         "name": "capacity",
         "type": "int",
-        "description": "Buffer capacity",
+        "description": "Operations kept until they are read up to 50000; 4096 when zero",
         "default": "0",
         "required": false
       },
@@ -4832,7 +4859,7 @@
       {
         "name": "direction",
         "type": "string",
-        "description": "Direction",
+        "description": "Record what the JVM sends or receives or both; both when empty",
         "default": "both",
         "required": false
       },
@@ -4944,7 +4971,7 @@
       {
         "name": "max-body-bytes",
         "type": "int",
-        "description": "Body byte limit",
+        "description": "Longest body to keep up to 1048576 bytes; 65536 when zero; needs body",
         "default": "0",
         "required": false
       },
@@ -6180,11 +6207,13 @@
           "type": "integer",
           "title": "Buffer capacity",
           "format": "int32",
+          "description": "Notifications kept until they are read up to 50000; 500 when zero",
           "default": 500
         },
         "mbean": {
           "type": "string",
           "title": "MBean or ObjectName pattern",
+          "description": "The MBean to listen to or an ObjectName pattern",
           "default": "java.lang:type=GarbageCollector,*"
         },
         "target": {
@@ -6236,6 +6265,7 @@
         "types": {
           "type": "array",
           "title": "Notification type prefixes",
+          "description": "Record only the types that start with one of these; empty records all",
           "items": {
             "type": "string"
           }
@@ -6320,7 +6350,7 @@
       {
         "name": "capacity",
         "type": "int",
-        "description": "Buffer capacity",
+        "description": "Notifications kept until they are read up to 50000; 500 when zero",
         "default": "500",
         "required": false
       },
@@ -6446,7 +6476,7 @@
       {
         "name": "mbean",
         "type": "string",
-        "description": "MBean or ObjectName pattern",
+        "description": "The MBean to listen to or an ObjectName pattern",
         "default": "java.lang:type=GarbageCollector,*",
         "required": false
       },
@@ -6544,7 +6574,7 @@
       {
         "name": "types",
         "type": "stringSlice",
-        "description": "Notification type prefixes",
+        "description": "Record only the types that start with one of these; empty records all",
         "default": "[]",
         "required": false
       },
@@ -6581,6 +6611,7 @@
       "type": "object",
       "properties": {
         "expression": {
+          "description": "The expression to evaluate; it can run any code in the JVM",
           "title": "OGNL expression",
           "type": "string",
           "x-clicky-component": "code"
@@ -6593,7 +6624,8 @@
         },
         "loader": {
           "type": "string",
-          "title": "Application loader hash"
+          "title": "Application loader hash",
+          "description": "Hash of the class loader to use when several have the class; list them with telltale jvm loaders"
         },
         "target": {
           "properties": {
@@ -6734,7 +6766,7 @@
       {
         "name": "expression",
         "type": "string",
-        "description": "OGNL expression",
+        "description": "The expression to evaluate; it can run any code in the JVM",
         "default": "",
         "required": true
       },
@@ -6797,7 +6829,7 @@
       {
         "name": "loader",
         "type": "string",
-        "description": "Application loader hash",
+        "description": "Hash of the class loader to use when several have the class; list them with telltale jvm loaders",
         "default": "",
         "required": false
       },
@@ -6968,15 +7000,18 @@
       "properties": {
         "class": {
           "type": "string",
-          "title": "Class"
+          "title": "Class",
+          "description": "Full name of the class to change"
         },
         "classpath": {
           "type": "string",
-          "title": "Compile classpath"
+          "title": "Compile classpath",
+          "description": "Classpath to compile against instead of the one worked out from the class"
         },
         "loader": {
           "type": "string",
-          "title": "Class loader"
+          "title": "Class loader",
+          "description": "Hash of the class loader to use when several have the class; list them with telltale jvm loaders"
         },
         "method": {
           "type": "string",
@@ -6984,6 +7019,7 @@
           "description": "Empty replaces the whole class"
         },
         "source": {
+          "description": "Java source of the class or of the method alone",
           "title": "Source",
           "type": "string",
           "x-clicky-component": "code"
@@ -7096,14 +7132,14 @@
       {
         "name": "class",
         "type": "string",
-        "description": "Class",
+        "description": "Full name of the class to change",
         "default": "",
         "required": true
       },
       {
         "name": "classpath",
         "type": "string",
-        "description": "Compile classpath",
+        "description": "Classpath to compile against instead of the one worked out from the class",
         "default": "",
         "required": false
       },
@@ -7194,7 +7230,7 @@
       {
         "name": "loader",
         "type": "string",
-        "description": "Class loader",
+        "description": "Hash of the class loader to use when several have the class; list them with telltale jvm loaders",
         "default": "",
         "required": false
       },
@@ -7306,7 +7342,7 @@
       {
         "name": "source",
         "type": "string",
-        "description": "Source",
+        "description": "Java source of the class or of the method alone",
         "default": "",
         "required": true
       },
@@ -7372,31 +7408,37 @@
       "properties": {
         "alloc": {
           "type": "boolean",
-          "title": "Allocation counters"
+          "title": "Allocation counters",
+          "description": "Count the bytes that each call allocates"
         },
         "arg-chars": {
           "type": "integer",
           "title": "String character limit",
-          "format": "int32"
+          "format": "int32",
+          "description": "Longest text to record of one value; 16384 characters when zero"
         },
         "args": {
           "type": "boolean",
           "title": "Arguments",
+          "description": "Record the arguments of each call",
           "default": true
         },
         "calls": {
           "type": "boolean",
-          "title": "Nested calls"
+          "title": "Nested calls",
+          "description": "Also record the calls that a method makes"
         },
         "events": {
           "type": "integer",
           "title": "Event limit",
           "format": "int32",
+          "description": "Stop after this many events; 1000 when zero",
           "default": 1000
         },
         "exception": {
           "type": "boolean",
           "title": "Exceptions",
+          "description": "Record what each call throws",
           "default": true
         },
         "exceptionsOnly": {
@@ -7408,11 +7450,13 @@
           "type": "integer",
           "title": "Object graph depth",
           "format": "int32",
+          "description": "How deep to record objects up to 10; 3 when zero",
           "default": 3
         },
         "gc": {
           "type": "boolean",
-          "title": "GC counters"
+          "title": "GC counters",
+          "description": "Count garbage collections during each call"
         },
         "match": {
           "type": "array",
@@ -7424,9 +7468,11 @@
               "index": {
                 "type": "integer",
                 "title": "Argument index",
-                "format": "int32"
+                "format": "int32",
+                "description": "Which argument to test counted from 0; for on arg"
               },
               "on": {
+                "description": "The value to test: arg needs args and return needs return",
                 "enum": [
                   "arg",
                   "return"
@@ -7451,7 +7497,8 @@
               },
               "value": {
                 "type": "string",
-                "title": "Value"
+                "title": "Value",
+                "description": "What to compare it with"
               }
             },
             "required": [
@@ -7468,11 +7515,13 @@
         },
         "platform": {
           "type": "boolean",
-          "title": "Platform calls"
+          "title": "Platform calls",
+          "description": "Also record calls into the JDK; needs calls"
         },
         "return": {
           "type": "boolean",
           "title": "Return values",
+          "description": "Record what each call returns",
           "default": true
         },
         "target": {
@@ -7524,20 +7573,24 @@
         "targets": {
           "type": "array",
           "title": "Methods",
+          "description": "The one to eight methods to watch",
           "items": {
             "type": "object",
             "properties": {
               "class": {
                 "type": "string",
-                "title": "Class"
+                "title": "Class",
+                "description": "Full name of the class"
               },
               "loader": {
                 "type": "string",
-                "title": "Class loader"
+                "title": "Class loader",
+                "description": "Hash of the class loader to use when several have the class; list them with telltale jvm loaders"
               },
               "method": {
                 "type": "string",
-                "title": "Method"
+                "title": "Method",
+                "description": "Name of the method"
               }
             },
             "required": [
@@ -7690,7 +7743,7 @@
       {
         "name": "alloc",
         "type": "bool",
-        "description": "Allocation counters",
+        "description": "Count the bytes that each call allocates",
         "default": "false",
         "required": false
       },
@@ -7704,21 +7757,21 @@
       {
         "name": "arg-chars",
         "type": "int",
-        "description": "String character limit",
+        "description": "Longest text to record of one value; 16384 characters when zero",
         "default": "0",
         "required": false
       },
       {
         "name": "args",
         "type": "bool",
-        "description": "Arguments",
+        "description": "Record the arguments of each call",
         "default": "true",
         "required": false
       },
       {
         "name": "calls",
         "type": "bool",
-        "description": "Nested calls",
+        "description": "Also record the calls that a method makes",
         "default": "false",
         "required": false
       },
@@ -7753,7 +7806,7 @@
       {
         "name": "events",
         "type": "int",
-        "description": "Event limit",
+        "description": "Stop after this many events; 1000 when zero",
         "default": "1000",
         "required": false
       },
@@ -7767,7 +7820,7 @@
       {
         "name": "exception",
         "type": "bool",
-        "description": "Exceptions",
+        "description": "Record what each call throws",
         "default": "true",
         "required": false
       },
@@ -7781,7 +7834,7 @@
       {
         "name": "expand",
         "type": "int",
-        "description": "Object graph depth",
+        "description": "How deep to record objects up to 10; 3 when zero",
         "default": "3",
         "required": false
       },
@@ -7809,7 +7862,7 @@
       {
         "name": "gc",
         "type": "bool",
-        "description": "GC counters",
+        "description": "Count garbage collections during each call",
         "default": "false",
         "required": false
       },
@@ -7914,7 +7967,7 @@
       {
         "name": "platform",
         "type": "bool",
-        "description": "Platform calls",
+        "description": "Also record calls into the JDK; needs calls",
         "default": "false",
         "required": false
       },
@@ -7935,7 +7988,7 @@
       {
         "name": "return",
         "type": "bool",
-        "description": "Return values",
+        "description": "Record what each call returns",
         "default": "true",
         "required": false
       },
@@ -7977,7 +8030,7 @@
       {
         "name": "targets",
         "type": "string",
-        "description": "Methods (JSON array)",
+        "description": "The one to eight methods to watch (JSON array)",
         "default": "",
         "required": true
       },
@@ -13541,10 +13594,12 @@
       "type": "object",
       "properties": {
         "catalog": {
-          "type": "string"
+          "type": "string",
+          "description": "YAML file with rules that sort processes into tools beside the built-in ones; empty takes groups.yaml of the config directories"
         },
         "environment": {
           "type": "object",
+          "description": "Which environment variables to record of each process",
           "properties": {
             "keys": {
               "type": "array",
@@ -13567,6 +13622,7 @@
         },
         "facets": {
           "type": "array",
+          "description": "What to record that a process has open: files or sockets or connections; empty records none",
           "items": {
             "type": "string"
           }
@@ -13577,7 +13633,8 @@
           "description": "How often the tree is sampled such as 1s (at least 250ms)"
         },
         "net": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Read the network bytes of each process with nettop on macOS; costs over a core"
         },
         "target": {
           "properties": {
@@ -13933,7 +13990,7 @@
       {
         "name": "catalog",
         "type": "string",
-        "description": "",
+        "description": "YAML file with rules that sort processes into tools beside the built-in ones; empty takes groups.yaml of the config directories",
         "default": "",
         "required": false
       },
@@ -13982,7 +14039,7 @@
       {
         "name": "facets",
         "type": "stringSlice",
-        "description": "",
+        "description": "What to record that a process has open: files or sockets or connections; empty records none",
         "default": "[]",
         "required": false
       },
@@ -14080,7 +14137,7 @@
       {
         "name": "net",
         "type": "bool",
-        "description": "",
+        "description": "Read the network bytes of each process with nettop on macOS; costs over a core",
         "default": "false",
         "required": false
       },
@@ -16334,6 +16391,7 @@
             "nullable": true,
             "properties": {
               "connection": {
+                "description": "The opentelemetry connection whose index has the spans",
                 "minLength": 1,
                 "title": "Connection",
                 "type": "string",
@@ -16345,15 +16403,18 @@
               },
               "dateField": {
                 "type": "string",
-                "title": "Date field"
+                "title": "Date field",
+                "description": "Field with the time of a span instead of the connection's or @timestamp"
               },
               "followIndex": {
                 "type": "boolean",
-                "title": "Follow index"
+                "title": "Follow index",
+                "description": "Go on reading new spans until the run stops"
               },
               "format": {
                 "type": "string",
                 "title": "Format",
+                "description": "How spans are stored: flat or jaeger; empty takes the connection's or flat",
                 "enum": [
                   "flat",
                   "jaeger"
@@ -16361,24 +16422,29 @@
               },
               "from": {
                 "type": "string",
-                "title": "From"
+                "title": "From",
+                "description": "Start of the window as a time or date math such as now-1h"
               },
               "index": {
                 "type": "string",
-                "title": "Index"
+                "title": "Index",
+                "description": "Index to read instead of the connection's or otel-traces-*"
               },
               "lag": {
                 "type": "string",
-                "title": "Lag"
+                "title": "Lag",
+                "description": "How far behind now to read such as 2s so that late spans are not missed"
               },
               "poll": {
                 "type": "string",
-                "title": "Poll"
+                "title": "Poll",
+                "description": "How often to look for new spans such as 2s"
               },
               "search": {
                 "type": "object",
                 "title": "Structured search",
                 "format": "json",
+                "description": "Query that narrows the spans",
                 "properties": {
                   "aggregations": {
                     "type": "object",
@@ -16660,7 +16726,8 @@
               },
               "to": {
                 "type": "string",
-                "title": "To"
+                "title": "To",
+                "description": "End of the window as a time or date math; not with followIndex"
               }
             },
             "required": [
@@ -16707,6 +16774,7 @@
           "nullable": true,
           "properties": {
             "connection": {
+              "description": "The opentelemetry connection whose index has the spans",
               "minLength": 1,
               "title": "Connection",
               "type": "string",
@@ -16718,15 +16786,18 @@
             },
             "dateField": {
               "type": "string",
-              "title": "Date field"
+              "title": "Date field",
+              "description": "Field with the time of a span instead of the connection's or @timestamp"
             },
             "followIndex": {
               "type": "boolean",
-              "title": "Follow index"
+              "title": "Follow index",
+              "description": "Go on reading new spans until the run stops"
             },
             "format": {
               "type": "string",
               "title": "Format",
+              "description": "How spans are stored: flat or jaeger; empty takes the connection's or flat",
               "enum": [
                 "flat",
                 "jaeger"
@@ -16734,24 +16805,29 @@
             },
             "from": {
               "type": "string",
-              "title": "From"
+              "title": "From",
+              "description": "Start of the window as a time or date math such as now-1h"
             },
             "index": {
               "type": "string",
-              "title": "Index"
+              "title": "Index",
+              "description": "Index to read instead of the connection's or otel-traces-*"
             },
             "lag": {
               "type": "string",
-              "title": "Lag"
+              "title": "Lag",
+              "description": "How far behind now to read such as 2s so that late spans are not missed"
             },
             "poll": {
               "type": "string",
-              "title": "Poll"
+              "title": "Poll",
+              "description": "How often to look for new spans such as 2s"
             },
             "search": {
               "type": "object",
               "title": "Structured search",
               "format": "json",
+              "description": "Query that narrows the spans",
               "properties": {
                 "aggregations": {
                   "type": "object",
@@ -17033,7 +17109,8 @@
             },
             "to": {
               "type": "string",
-              "title": "To"
+              "title": "To",
+              "description": "End of the window as a time or date math; not with followIndex"
             }
           },
           "required": [
@@ -17431,70 +17508,70 @@
       {
         "name": "opensearch-connection",
         "type": "string",
-        "description": "Connection",
+        "description": "The opentelemetry connection whose index has the spans",
         "default": "",
         "required": false
       },
       {
         "name": "opensearch-date-field",
         "type": "string",
-        "description": "Date field",
+        "description": "Field with the time of a span instead of the connection's or @timestamp",
         "default": "",
         "required": false
       },
       {
         "name": "opensearch-follow-index",
         "type": "bool",
-        "description": "Follow index",
+        "description": "Go on reading new spans until the run stops",
         "default": "false",
         "required": false
       },
       {
         "name": "opensearch-format",
         "type": "string",
-        "description": "Format (one of flat, jaeger)",
+        "description": "How spans are stored: flat or jaeger; empty takes the connection's or flat (one of flat, jaeger)",
         "default": "",
         "required": false
       },
       {
         "name": "opensearch-from",
         "type": "string",
-        "description": "From",
+        "description": "Start of the window as a time or date math such as now-1h",
         "default": "",
         "required": false
       },
       {
         "name": "opensearch-index",
         "type": "string",
-        "description": "Index",
+        "description": "Index to read instead of the connection's or otel-traces-*",
         "default": "",
         "required": false
       },
       {
         "name": "opensearch-lag",
         "type": "string",
-        "description": "Lag",
+        "description": "How far behind now to read such as 2s so that late spans are not missed",
         "default": "",
         "required": false
       },
       {
         "name": "opensearch-poll",
         "type": "string",
-        "description": "Poll",
+        "description": "How often to look for new spans such as 2s",
         "default": "",
         "required": false
       },
       {
         "name": "opensearch-search",
         "type": "string",
-        "description": "Structured search (JSON object)",
+        "description": "Query that narrows the spans (JSON object)",
         "default": "",
         "required": false
       },
       {
         "name": "opensearch-to",
         "type": "string",
-        "description": "To",
+        "description": "End of the window as a time or date math; not with followIndex",
         "default": "",
         "required": false
       },
@@ -18281,6 +18358,7 @@
       "type": "object",
       "properties": {
         "connection": {
+          "description": "The SQL Server connection to read from",
           "title": "Connection",
           "type": "string",
           "x-clicky-lookup": {
@@ -18531,7 +18609,7 @@
       {
         "name": "connection",
         "type": "string",
-        "description": "Connection",
+        "description": "The SQL Server connection to read from",
         "default": "",
         "required": true
       },
@@ -20459,11 +20537,13 @@
       "properties": {
         "apps": {
           "type": "array",
+          "description": "Application names to record with * as a wildcard and ! to leave one out",
           "items": {
             "type": "string"
           }
         },
         "connection": {
+          "description": "The SQL Server connection to capture on",
           "title": "Connection",
           "type": "string",
           "x-clicky-lookup": {
@@ -20474,37 +20554,45 @@
         },
         "databases": {
           "type": "array",
+          "description": "Databases to record; empty takes the connection's own and * takes all",
           "items": {
             "type": "string"
           }
         },
         "events": {
           "type": "array",
+          "description": "Extended Events to capture; add sp_statement_completed for statements inside procedures",
           "items": {
             "type": "string"
           }
         },
         "hosts": {
           "type": "array",
+          "description": "Client hosts to record with * as a wildcard and ! to leave one out",
           "items": {
             "type": "string"
           }
         },
         "maxEvents": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "description": "Most events that the server holds until they are read"
         },
         "maxMemoryKb": {
           "type": "integer",
-          "format": "int32"
+          "format": "int32",
+          "description": "Most memory in KB that the server uses to hold events"
         },
         "minDuration": {
-          "type": "string"
+          "type": "string",
+          "description": "Leave out statements that were faster than this such as 10ms"
         },
         "poll": {
-          "type": "string"
+          "type": "string",
+          "description": "How often to read the events; 1s when empty"
         },
         "session": {
+          "description": "Session that is already there to read instead of making one",
           "enum": [
             "system_health"
           ],
@@ -20518,6 +20606,7 @@
         },
         "tables": {
           "type": "array",
+          "description": "Tables that a statement has to use or the procedure that it runs",
           "items": {
             "type": "string"
           }
@@ -20570,12 +20659,14 @@
         },
         "types": {
           "type": "array",
+          "description": "Types of statement to keep such as SELECT or DML",
           "items": {
             "type": "string"
           }
         },
         "users": {
           "type": "array",
+          "description": "Logins to record with * as a wildcard and ! to leave one out",
           "items": {
             "type": "string"
           }
@@ -20777,14 +20868,14 @@
       {
         "name": "apps",
         "type": "stringSlice",
-        "description": "",
+        "description": "Application names to record with * as a wildcard and ! to leave one out",
         "default": "[]",
         "required": false
       },
       {
         "name": "connection",
         "type": "string",
-        "description": "Connection",
+        "description": "The SQL Server connection to capture on",
         "default": "",
         "required": true
       },
@@ -20805,7 +20896,7 @@
       {
         "name": "databases",
         "type": "stringSlice",
-        "description": "",
+        "description": "Databases to record; empty takes the connection's own and * takes all",
         "default": "[]",
         "required": false
       },
@@ -20826,7 +20917,7 @@
       {
         "name": "events",
         "type": "stringSlice",
-        "description": "",
+        "description": "Extended Events to capture; add sp_statement_completed for statements inside procedures",
         "default": "[]",
         "required": false
       },
@@ -20854,7 +20945,7 @@
       {
         "name": "hosts",
         "type": "stringSlice",
-        "description": "",
+        "description": "Client hosts to record with * as a wildcard and ! to leave one out",
         "default": "[]",
         "required": false
       },
@@ -20924,21 +21015,21 @@
       {
         "name": "max-events",
         "type": "int",
-        "description": "",
+        "description": "Most events that the server holds until they are read",
         "default": "0",
         "required": false
       },
       {
         "name": "max-memory-kb",
         "type": "int",
-        "description": "",
+        "description": "Most memory in KB that the server uses to hold events",
         "default": "0",
         "required": false
       },
       {
         "name": "min-duration",
         "type": "string",
-        "description": "",
+        "description": "Leave out statements that were faster than this such as 10ms",
         "default": "",
         "required": false
       },
@@ -20959,7 +21050,7 @@
       {
         "name": "poll",
         "type": "string",
-        "description": "",
+        "description": "How often to read the events; 1s when empty",
         "default": "",
         "required": false
       },
@@ -20987,7 +21078,7 @@
       {
         "name": "session",
         "type": "string",
-        "description": "Existing session (one of system_health)",
+        "description": "Session that is already there to read instead of making one (one of system_health)",
         "default": "",
         "required": false
       },
@@ -21022,7 +21113,7 @@
       {
         "name": "tables",
         "type": "stringSlice",
-        "description": "",
+        "description": "Tables that a statement has to use or the procedure that it runs",
         "default": "[]",
         "required": false
       },
@@ -21050,7 +21141,7 @@
       {
         "name": "types",
         "type": "stringSlice",
-        "description": "",
+        "description": "Types of statement to keep such as SELECT or DML",
         "default": "[]",
         "required": false
       },
@@ -21064,7 +21155,7 @@
       {
         "name": "users",
         "type": "stringSlice",
-        "description": "",
+        "description": "Logins to record with * as a wildcard and ! to leave one out",
         "default": "[]",
         "required": false
       },

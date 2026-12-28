@@ -49,7 +49,7 @@ type Params struct {
 // Options are the SQL Server connection a capture's XE session is created on
 // and the session's own options.
 type Options struct {
-	Connection string `json:"connection" clicky:"required,title=Connection"`
+	Connection string `json:"connection" clicky:"required,title=Connection,desc=The SQL Server connection to capture on"`
 	xeprovider.XEventCaptureOptions
 }
 
