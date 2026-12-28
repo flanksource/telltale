@@ -41,9 +41,8 @@ type Spec struct {
 	// Organizations share the secrets. Administrators of each sign the policy.
 	Organizations []string `json:"organizations" clicky:"required,title=Organizations,desc=Those who share the secrets and have to sign this policy"`
 	Secrets       []string `json:"secrets" clicky:"required,title=Secrets,desc=Names of the secrets that this policy is for"`
-	// Keys are where secrets are that a key service has, in place of shares that
-	// several hold. An access broker uses them, and no vault does.
-	Keys []Key `json:"keys,omitempty" clicky:"title=Keys,desc=Where each secret is that a cloud key service has; in place of groups and trust and executors"`
+	// Keys are for an access broker instead of vaults that hold shares.
+	Keys []Key `json:"keys,omitempty" clicky:"title=Keys,desc=Signing keys for the access broker. Set exactly one of kms or mountedSecret per key"`
 	// Groups are all required. In each, Need of its Members have to agree.
 	Groups []Group `json:"groups" clicky:"title=Groups,desc=Holders of shares; every group is required. Needed without keys"`
 	// AcceptSingleProvider accepts that one cloud provider could satisfy every
@@ -59,10 +58,11 @@ type Spec struct {
 	Operations []Operation `json:"operations" clicky:"required,title=Operations,desc=What the secret can be used for"`
 }
 
-// Key is where a key service has a secret, which never leaves it.
+// Key identifies a remote signer or a private key mounted into the broker.
 type Key struct {
-	Secret string `json:"secret" clicky:"required,title=Secret,desc=Name of the secret as in spec.secrets"`
-	KMS    string `json:"kms" clicky:"required,title=KMS,desc=Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1"`
+	Secret        string `json:"secret" clicky:"required,title=Secret,desc=Name of the secret as in spec.secrets"`
+	KMS           string `json:"kms,omitempty" clicky:"title=KMS,desc=Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1"`
+	MountedSecret string `json:"mountedSecret,omitempty" clicky:"title=Mounted Secret,desc=Name of a GITHUB_APP_ entry in the broker's mounted Secret containing an RSA private key in PEM format"`
 }
 
 // Group is holders, of whom Need have to agree.

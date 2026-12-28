@@ -44,7 +44,7 @@ type Options struct {
 	// Resources and Namespace are where the policies are.
 	Resources dynamic.Interface
 	Namespace string
-	// Sign signs with the key at an address of a VaultPolicy's spec.keys.
+	// Sign signs with a KMS key from a VaultPolicy's spec.keys.
 	Sign github.Sign
 	// Transport reaches the internet. It must keep nothing and follow no redirect.
 	Transport http.RoundTripper
@@ -78,7 +78,7 @@ func New(o Options) (*Server, error) {
 			Database:  func() (driver.Connector, error) { return database, nil },
 			Documents: &documents{transport: o.Transport, kept: map[string]document{}}, Outside: o.Transport,
 		},
-		Policies: policies.current, GitHub: &apps{policies: policies, sign: o.Sign, transport: o.Transport},
+		Policies: policies.current, GitHub: &apps{policies: policies, sign: o.Sign, mounted: github.Secrets(o.secret), transport: o.Transport},
 		Transform: func(_ context.Context, expression string, variables map[string]jsontext.Value) (jsontext.Value, error) {
 			return transform.Evaluate(expression, variables)
 		},
