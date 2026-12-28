@@ -111,20 +111,38 @@ Last, tell the broker where the gateway is, and deploy it. On Cloudflare, set `G
 
 For [Cloudflare roles](/access-proxy/cloudflare), the gateway needs an API token. A command makes one and puts it into Secrets Store, so nobody sees it. It needs a release newer than v0.0.54.
 
-First make a setup token, which may do that. In Cloudflare, a Super Administrator opens **Manage Account** > **Account API Tokens** and creates a token with **Account API Tokens Write** and **Secrets Store Write** that ends the same day. Whoever has it can make tokens with any access to your account, so don't store it.
+You sign in to Cloudflare in your browser, as a Super Administrator or with the role **API Token Provisioning**. The login goes through an OAuth client of your own Cloudflare account, which you make once:
+
+1. Open **Manage Account** > **OAuth clients** and create a client.
+2. Choose the response type `code`, the grant type Authorization Code and the token authentication `none`, and enter the redirect URL `http://localhost:8878/callback`.
+3. Add the scopes `account-api-tokens.write` and `secrets-store.write`, and one for each permission that your tokens need, such as `dns.write`. Make those optional.
+4. Leave the client private, and pass its ID with `--client-id`. The client has no secret.
 
 ```sh
 telltale access cloudflare-token create \
+  --client-id 00112233445566778899aabbccddeeff \
   --account 0123456789abcdef0123456789abcdef --zone 89abcdef0123456789abcdef01234567 \
   --permission "DNS Write" --name access-gateway-dns \
   --store fedcba9876543210fedcba9876543210 --secret access-cloudflare-dns
 ```
 
-This only shows what it would do. Add `--apply` to do it. The command then asks for the setup token, or takes it from `CLOUDFLARE_API_TOKEN`. Delete the setup token afterwards.
+This only shows what it would do. Add `--apply` to do it. The login ends with the command, and nothing of it is kept.
 
-- `--permission` is a permission's name in Cloudflare. Repeat it for more.
-- `--zone` limits the token to one zone. Without it, the token is for the whole account.
+- `--permission` is a permission's name in Cloudflare. Repeat it for more. The login asks for the same permissions, since Cloudflare gives a token no more than its maker has.
+- The scope of `DNS Write` is `dns.write`, and most others follow that pattern. Where Cloudflare calls it something else, name it: `--permission "<name>=<scope>"`.
+- `--zone` is the one zone that permissions such as `DNS Write` are for. Permissions such as `Workers Scripts Write` are for the whole account.
+- Without a browser, set `CLOUDFLARE_API_TOKEN` to a token with **Account API Tokens Write**, **Secrets Store Write** and the permissions of the new token.
 - If the token doesn't work or can't be stored, the command deletes it again.
+
+Make a token for each kind of work, not one for all. For a role that deploys Workers to one zone:
+
+```sh
+telltale access cloudflare-token create \
+  --client-id 00112233445566778899aabbccddeeff \
+  --account 0123456789abcdef0123456789abcdef --zone 89abcdef0123456789abcdef01234567 \
+  --permission "Workers Scripts Write" --permission "Workers Routes Write" --name access-gateway-workers \
+  --store fedcba9876543210fedcba9876543210 --secret access-cloudflare-workers
+```
 
 The token lasts a year, or as long as `--days` says. To replace it, run the same command again: the secret gets the new value. Then revoke the old token in Cloudflare. Each token has its last day in its name.
 

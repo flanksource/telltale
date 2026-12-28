@@ -23,45 +23,58 @@ type Cloudflare struct {
 // Token is what to make, and where it goes.
 type Token struct {
 	Account string
-	// Zone is the only one that the token is for. Without it, it is for the account.
+	// Zone is the only one that permissions of zones are for. Those of accounts are for
+	// the account.
 	Zone          string
 	Name          string
-	Permissions   []string
+	Permissions   []Permission
 	Store, Secret string
 	Expires       time.Time
 }
 
 // Plan is what Create does.
 func (t Token) Plan() []string {
+	names := make([]string, len(t.Permissions))
+	for i, permission := range t.Permissions {
+		names[i] = permission.Name
+	}
 	where := "the account " + t.Account
 	if t.Zone != "" {
-		where = "the zone " + t.Zone + " alone"
+		where += ", and of its zones only for " + t.Zone
 	}
 	return []string{
-		fmt.Sprintf("Make the token %q with %s for %s, until %s", t.Name, strings.Join(t.Permissions, ", "), where, t.Expires.Format(time.DateOnly)),
+		fmt.Sprintf("Make the token %q with %s for %s, until %s", t.Name, strings.Join(names, ", "), where, t.Expires.Format(time.DateOnly)),
 		fmt.Sprintf("Try the token, and put it into the Secrets Store %s as %s", t.Store, t.Secret),
 	}
 }
 
-// Create uses a setup token, which may make tokens and write secrets. It leaves no
+// Scopes are what a login needs for Create. Cloudflare gives a new token no more than
+// the login has, so those of its permissions are among them.
+func (t Token) Scopes() []string {
+	scopes := []string{"account-api-tokens.write", "secrets-store.write"}
+	for _, permission := range t.Permissions {
+		scopes = append(scopes, permission.Scope)
+	}
+	slices.Sort(scopes)
+	return slices.Compact(scopes)
+}
+
+// Create uses a login or a token, which may make tokens and write secrets. It leaves no
 // new token behind that it could not store.
 func (c Cloudflare) Create(ctx context.Context, setup string, token Token) error {
 	client, err := c.client(token.Account, setup)
 	if err != nil {
 		return err
 	}
-	grant := cloudflare.Grant{Resource: cloudflare.OnAccount(token.Account)}
-	if token.Zone != "" {
-		grant.Resource = cloudflare.OnZone(token.Zone)
-	}
-	if grant.Permissions, err = permissions(ctx, client, token.Permissions); err != nil {
+	grants, err := token.grants(ctx, client)
+	if err != nil {
 		return err
 	}
 	// Whether secrets can be written is known only later, and whether they can be seen now.
 	if _, err := client.FindSecret(ctx, token.Store, token.Secret); err != nil {
 		return fmt.Errorf("look into the Secrets Store %s: %w", token.Store, err)
 	}
-	made, err := client.CreateToken(ctx, cloudflare.TokenRequest{Name: token.Name, Expires: token.Expires, Grants: []cloudflare.Grant{grant}})
+	made, err := client.CreateToken(ctx, cloudflare.TokenRequest{Name: token.Name, Expires: token.Expires, Grants: grants})
 	if err != nil {
 		return fmt.Errorf("make the token %q: %w", token.Name, err)
 	}
@@ -84,21 +97,37 @@ func (c Cloudflare) client(account, token string) (*cloudflare.Client, error) {
 	return cloudflare.New(cloudflare.Options{AccountID: account, Endpoint: c.Endpoint, Token: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})})
 }
 
-// permissions are the IDs of permissions by their names.
-func permissions(ctx context.Context, client *cloudflare.Client, names []string) ([]string, error) {
+// grants are the permissions, each on the kind of resource that it is for.
+func (t Token) grants(ctx context.Context, client *cloudflare.Client) ([]cloudflare.Grant, error) {
 	all, err := client.ListPermissions(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list the permissions of the account: %w", err)
 	}
-	ids := make([]string, len(names))
-	for i, name := range names {
-		found := slices.DeleteFunc(slices.Clone(all), func(one cloudflare.Permission) bool { return one.Name != name })
+	var account, zone []string
+	for _, wanted := range t.Permissions {
+		found := slices.DeleteFunc(slices.Clone(all), func(one cloudflare.Permission) bool { return one.Name != wanted.Name })
 		if len(found) != 1 {
-			return nil, fmt.Errorf("the account has %d permissions named %q, not 1", len(found), name)
+			return nil, fmt.Errorf("the account has %d permissions named %q, not 1", len(found), wanted.Name)
 		}
-		ids[i] = found[0].ID
+		switch one := found[0]; {
+		case slices.Contains(one.Scopes, "com.cloudflare.api.account"):
+			account = append(account, one.ID)
+		case !slices.Contains(one.Scopes, "com.cloudflare.api.account.zone"):
+			return nil, fmt.Errorf("the permission %q is for neither accounts nor zones, but for %s", one.Name, strings.Join(one.Scopes, ", "))
+		case t.Zone == "":
+			return nil, fmt.Errorf("the permission %q is for a zone: say which with --zone", one.Name)
+		default:
+			zone = append(zone, one.ID)
+		}
 	}
-	return ids, nil
+	var grants []cloudflare.Grant
+	if len(account) > 0 {
+		grants = append(grants, cloudflare.Grant{Resource: cloudflare.OnAccount(t.Account), Permissions: account})
+	}
+	if len(zone) > 0 {
+		grants = append(grants, cloudflare.Grant{Resource: cloudflare.OnZone(t.Zone), Permissions: zone})
+	}
+	return grants, nil
 }
 
 // try waits until the token works: a new one takes some seconds.
