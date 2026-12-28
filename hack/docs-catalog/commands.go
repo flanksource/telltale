@@ -76,6 +76,10 @@ func (p *commandPages) describe(c *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	// The help of a command with examples of its own has nothing that is not also here.
+	if c.Example != "" {
+		sections = nil
+	}
 	usage, example := "", ""
 	if c.Runnable() {
 		usage = c.UseLine()
