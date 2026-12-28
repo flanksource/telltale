@@ -31,7 +31,7 @@ Both ways run the same broker, with the same policies and the same commands for 
 | Certificate (TLS) | From Cloudflare | From your ingress or Gateway |
 | Secrets | Secrets Store, the Worker's own secrets or 1Password | A Kubernetes Secret |
 | Key of a GitHub App | A secret, in `GITHUB_APPS` | [Google Cloud KMS or a mounted Secret](/access-proxy/broker-kubernetes#use-a-github-app) |
-| [Access gateway](/access-proxy/gateway) | A second Worker | None of its own. It can use the Worker |
+| [Access gateway](/access-proxy/gateway) | A second Worker | Pods that the [operator runs](/access-proxy/gateway-kubernetes), or the Worker |
 
 Choose Cloudflare for the least to look after. Choose Kubernetes if policies should follow your cluster's deployment tool, or if a GitHub App's key must never leave a KMS.
 
@@ -71,7 +71,7 @@ If no rule covers the file, or the rule leaves `stringData` readable, the comman
 
 For Google, open **Clients** in the [Google Cloud console](https://console.cloud.google.com/auth/clients) and create a client of the type **Web application**. Its only redirect URI is the broker's address and `/callback`, such as `https://access.example.com/callback`. Keep the client ID and the client secret.
 
-Or have `telltale` fill in that form. It needs Chrome:
+Or have `telltale` fill in that form. It needs Chrome. In a terminal, `telltale access oauth-client create google` asks for what it needs. With flags, it doesn't ask:
 
 ```sh
 telltale access oauth-client create google --project acme-prod --name "Access broker" \
@@ -104,7 +104,7 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out signing-key.pe
 
 Store it as `SIGNING_KEY` where your broker keeps its secrets, and delete the file.
 
-With a [SOPS file](#prepare-a-sops-file), this makes the key and puts it there as `SIGNING_KEY`:
+With a [SOPS file](#prepare-a-sops-file), this makes the key and puts it there as `SIGNING_KEY`. In a terminal, it asks for the flags that you leave out:
 
 ```sh
 telltale access signing-key create --secret-file secrets.enc.yaml \
@@ -112,7 +112,7 @@ telltale access signing-key create --secret-file secrets.enc.yaml \
 ```
 
 :::warning
-The command replaces a key that is there already, and doesn't ask. To [replace the key](#replace-the-signing-key) of a broker that runs, add `--secret-key OTHER_SIGNING_KEY`.
+The command replaces a key that is there already. In a terminal it shows that and asks first, unless you add `--yes`. A script is not asked. To [replace the key](#replace-the-signing-key) of a broker that runs, add `--secret-key OTHER_SIGNING_KEY`.
 :::
 
 ### Say who signs for workloads
@@ -129,6 +129,8 @@ A job brings a token that its platform signed. For each platform, the broker nee
 ```
 
 Anybody can get a GitHub token for any audience, so always require your own organization. `curl -s https://api.github.com/orgs/acme` shows its ID as `id`. If the broker can't reach an issuer, such as a private cluster's, put the issuer's key set into `jwks` as text.
+
+A job uses `telltale access`, or [exchanges its token](/access-proxy/exchange) at `/token` as any OAuth client would.
 
 ## Have upstreams trust it
 

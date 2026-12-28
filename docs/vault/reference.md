@@ -33,7 +33,7 @@ telltale vault policy validate partner-deploy.yaml
 | `spec.groups` | Every group is required |
 | `groups[].need` | How many of its members have to agree |
 | `groups[].members` | Names of enrolled devices or vaults, without the organization. A member can be in one group only, and no two organizations can use the same name |
-| `spec.acceptSingleProvider` | Set to `true` if all cloud vaults are with one provider. Only AWS works today, so a policy with cloud holders needs it |
+| `spec.acceptSingleProvider` | Set to `true` if all cloud vaults are with one provider. Only AWS and Kubernetes work today, and all clusters count as one provider, so a policy with cloud holders needs it |
 
 ### Say which vault acts
 
@@ -49,10 +49,12 @@ Each entry of `spec.trust` is a set of requirements with a name.
 
 | Field | Meaning |
 | --- | --- |
-| `checks` | [What an observer checks](/vault#what-an-observer-checks): `identity`, `measurements`, `key-policy`, `worm`, `log-integrity`, and `canaries`. The first two are required |
-| `measurements` | The releases that a vault may run. Each has a `release` name and its `pcrs` |
+| `platform` | `aws-nitro` or `kubernetes`. Left out, it is `aws-nitro`. With `kubernetes`, whoever administers the cluster could use the vault's shares: see [choose where a vault runs](/vault#choose-where-a-vault-runs) |
+| `checks` | [What an observer checks](/vault#what-an-observer-checks): `identity`, `measurements`, `key-policy`, `worm`, `log-integrity`, and `canaries`. The first two are required, and the only ones for `kubernetes` |
+| `measurements` | The releases that a vault may run. Each has a `release` name, and its `pcrs` or, for `kubernetes`, its `image` |
+| `measurements[].image` | Digest of the container image, as `sha256:` and 64 hexadecimal digits. Only for `kubernetes` |
 | `measurements[].pcrs` | Platform configuration registers (PCRs) by number, each 48 bytes in hexadecimal. Give 4 and 12, or 7, for an EC2 instance, or 0 for an enclave. PCR 4 always needs 12. A register of only zeros is refused |
-| `minRetention` | How long nobody can delete the logs, such as `8760h` for a year. Required with `worm`. `vault aws init` makes the bucket's lock from it, rounded up to whole days |
+| `minRetention` | How long nobody can delete the logs, such as `8760h` for a year. Required with `worm`, and refused for `kubernetes`. `vault aws init` makes the bucket's lock from it, rounded up to whole days |
 | `observers.need` | How many observers must have seen the vault pass |
 | `observers.independent` | How many of those must be of another organization than the vault. At least 1 if several organizations share the secret, and 0 if there is one |
 | `maxAge` | How old an observation may be, such as `10m`. Keep it longer than the observers need for a round, or requests wait |
@@ -83,7 +85,7 @@ A policy can't have both `sign` and `issue`. A signature could be the one that a
 
 | Field | Meaning |
 | --- | --- |
-| `settle` | How long a request waits before anybody acts, such as `20m`. It then also needs observations whose logs cover the time of the request |
+| `settle` | How long a request waits before anybody acts, such as `20m`. It then also needs observations whose logs cover the time of the request, so it is refused with a trust for `kubernetes` |
 | `policy` | Cedar rules. Required, except for `reshare` |
 | `github.appId` | ID of the GitHub App, from its settings page |
 | `github.installationId` | ID of the app's installation in your GitHub organization. It is the number at the end of the installation's address |
@@ -167,6 +169,16 @@ jq .signed signed.json > member.json
 
 It takes its AWS region and credentials from the usual AWS settings, such as the instance profile.
 
+For a vault in a pod, give `kubernetes` in place of `key` and `attest`. It then reads nothing of AWS, and needs no `member`: it finds its enrolment in the ledger. It isn't a witness.
+
+| Field | Meaning |
+| --- | --- |
+| `kubernetes.url` | Address that others reach it at, for its enrolment |
+| `kubernetes.keys` | Directory on the pod's volume. The vault makes `sign.pem` and `share.pem` there on its first start, for itself alone to read. If only one of them is there, it doesn't start |
+| `kubernetes.api` | `server`, `certificateAuthority` and `token` of another API server. Leave it out in a pod |
+
+Its service account needs the right to `create` `serviceaccounts/token` for its own name, and Kubernetes has to mount its token.
+
 ### telltale-vault observe
 
 | Field | Default | Meaning |
@@ -176,7 +188,9 @@ It takes its AWS region and credentials from the usual AWS settings, such as the
 | `probeWait` | `15m` | How long it waits for its probe to show up in the log |
 | `delivery` | `15m` | How late an event may reach CloudTrail's log files. Observations cover the log only until this long before the end of its last digest |
 
-An observer doesn't listen. It gets AWS credentials for its role from each vault that it checks.
+| `clusters` | | Where it may read the pods of vaults on Kubernetes, by the vault's `organization/name`. Each has `server`, `certificateAuthority` and `token`, the last two as files, or is `{}` for the cluster that the observer runs in. Without an entry, `measurements` fails for that vault |
+
+An observer doesn't listen. It gets AWS credentials for its role from each vault on AWS that it checks. For a vault in a pod it uses its own right to `get` pods in the vault's namespace.
 
 ### telltale-vault ledger
 
@@ -222,7 +236,8 @@ listen: 127.0.0.1:8181
 | `person` | Devices | Whose it is. All devices of a person count once |
 | `device` | Devices | `platform`, `appId`, and Apple's `attestation`, which the [iPhone app](/vault/apps) writes |
 | `url` | Vaults | Address that others reach it at |
-| `aws` | Vaults | What observers look at, which `telltale vault aws init` prints |
+| `aws` | Vaults on AWS | What observers look at, which `telltale vault aws init` prints |
+| `kubernetes` | Vaults in a pod | `issuer`, `keys`, `namespace` and `serviceAccount`, which `telltale-vault member` prints. `keys` are the cluster's public ones, by which every holder checks the vault. A vault has `aws` or `kubernetes`, and never both |
 
 ## Commands for people and jobs
 
@@ -242,6 +257,8 @@ Every command takes `--identity`. The global output flags also apply: `show` and
 | `telltale vault record <draft.json>` | Records a draft that enough administrators signed. Fails and says why if it doesn't count |
 
 ### Set up
+
+In a terminal, `keys`, `init`, `aws init` and `azure init` ask for what you leave out, and so do `enrol`, `put`, `invite` and `join`. The last question of the two for a cloud takes the place of `--apply`.
 
 | Command | Result |
 | --- | --- |
@@ -272,7 +289,7 @@ Every command takes `--identity`. The global output flags also apply: `show` and
 | --- | --- |
 | `telltale vault request <secret> <operation>` | Asks for an operation, waits, and prints the result |
 | `telltale vault result <request>` | Prints the result of a request that you made on this computer. You can read it once |
-| `telltale vault show <request>` | Shows a request, who agreed or refused, and as `problem` why you can't approve it now |
+| `telltale vault show <request>` | Shows a request, who agreed or refused, and as `problem` why you can't approve it now. `cautions` says which vaults are pods, whose cluster's administrators could get at the secret |
 | `telltale vault approve <request>` | Checks a request, and gives your share for it |
 | `telltale vault refuse <request>` | Records that you don't agree. `--reason` is for everybody who takes part |
 
@@ -292,10 +309,11 @@ Every command takes `--identity`. The global output flags also apply: `show` and
 
 ## Commands for services
 
-`telltale-vault` is a program of its own. It isn't in the releases: build it from the source with `make binary`, which puts it in `.bin/`. Each command takes one [settings file](#settings-files), and runs until you stop it.
+`telltale-vault` is a program of its own. It isn't in the releases: build it from the source with `make binary`, which puts it in `.bin/`. Each command takes one [settings file](#settings-files), and all but `member` run until you stop them.
 
 | Command | Runs |
 | --- | --- |
 | `telltale-vault serve <settings.yaml>` | A cloud vault, which holds shares, does operations, and witnesses ledgers |
+| `telltale-vault member <settings.yaml>` | Nothing. It prints the `member.yaml` of a vault in a pod, once that has made its keys |
 | `telltale-vault observe <settings.yaml>` | An observer |
 | `telltale-vault ledger <settings.yaml>` | An organization's ledger |

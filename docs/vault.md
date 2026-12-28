@@ -18,6 +18,7 @@ New to this? Read the [concepts](/vault/concepts), or [share your first secret](
 | Observer | `telltale-vault observe` | Checks vaults against AWS's own answers, and signs what it saw |
 | Ledger | `telltale-vault ledger` | Keeps one organization's signed statements, in an append-only log |
 | Person or job | `telltale vault` | Enrols, asks, approves and refuses |
+| Hub | `telltale-vault-hub serve` | Introduces devices, passes drafts on and tells people what waits. [It is optional](#use-a-hub), and can approve nothing |
 
 Each holder reads the ledgers and decides for itself. No server can approve on its behalf.
 
@@ -76,7 +77,96 @@ A key that one organization uses alone needs no shares. With `spec.keys`, a poli
 - There is one operation, of the kind `issue`. Its `policy` decides on each `context.repository`, and `permissions` is the most that any role can have.
 - Whoever may use the key in Google Cloud can sign with it without this policy.
 
+## Choose where a vault runs
+
+A trust in the policy names its `platform`. Evidence of one platform never meets a trust for the other.
+
+| | `aws-nitro`, also when it is left out | `kubernetes` |
+| --- | --- | --- |
+| Runs on | An EC2 machine that you make for it | A pod in a cluster that you have |
+| Who the vault is | AWS hardware signs the machine, and AWS signs its role | The cluster signs which pod and service account it is |
+| Which release it runs | AWS hardware measures it | **The cluster says which image it runs, and nothing attests that.** An observer asks the cluster for that very pod |
+| Its shares | KMS opens them only for a measured release | A key file on the pod's volume opens them |
+| Its logs, canaries and changes by administrators | Observers see them, and nobody can delete the logs | Nobody proves them |
+| Who could still get at its shares | Nobody without a change that observers see | **Whoever administers the cluster, its nodes or its volumes**, and nobody would notice |
+
+A pod vault still has every use agreed to by the people in the policy, so its shares alone open nothing if a group of devices is required too. But a vault that does operations has the whole secret in its memory while it does one. Whoever can read the pod's memory then has the secret. Use AWS for executors where that matters.
+
+What follows from that for a policy:
+
+- **Checks** are `identity` and `measurements`, and no others. A `minRetention` or an operation with `settle` is refused, since both need logs that a cluster can't prove.
+- **Measurements** name the digest of an image in place of PCRs. A tag could become another image.
+- **`acceptSingleProvider: true` is required.** All clusters count as one provider, because nothing proves that different people run them.
+- **A pod can't be a witness.** It could run beside the ledger, where one administrator has both keys.
+- **All vaults that hold shares are on one platform**, since `vaults` names one trust. Executors can have another.
+
+```yaml
+trust:
+  - name: cluster
+    platform: kubernetes
+    checks: [identity, measurements]
+    measurements:
+      - release: v1.0.0
+        image: "sha256:<digest of the image>"
+    observers: {need: 1, independent: 0}
+    maxAge: 10m
+```
+
+`show` and drafts say in words which vaults are pods, and who could use their shares.
+
+## Run a vault in a pod
+
+The [Helm chart](/server/helm#vault) runs it. This works beside a ledger that you set up from the browser too, without any other setting for the network:
+
+```sh
+helm upgrade telltale oci://ghcr.io/flanksource/charts/telltale --namespace telltale --reset-then-reuse-values \
+  --set vault.pod.enabled=true \
+  --set vault.pod.name=acme/pod \
+  --set vault.pod.url=https://vault.example.com
+```
+
+`vault.pod.url` is where people's devices, observers and other vaults reach it. A production network needs HTTPS there, with `vault.pod.ingress` or `vault.pod.tlsSecret`. Don't use `--wait`: the pod is ready only once it is enrolled.
+
+1. **Get what to enrol.** On its first start the vault makes its two keys on its volume, and logs their public halves with those of its cluster. This prints the same, and nothing secret:
+
+   ```sh
+   kubectl exec -n telltale deploy/telltale-vault -- /usr/local/bin/telltale-vault member /etc/telltale-vault/settings.yaml > pod.yaml
+   ```
+
+2. **Check it.** `kubernetes.keys` has to be what `kubectl get --raw /openid/v1/jwks` prints. Every holder believes the cluster by these keys.
+3. **Enrol it**, as an administrator on your own computer. If more of you have to sign, each runs `telltale vault sign` before one of you records it.
+
+   ```sh
+   telltale vault enrol pod.yaml > draft.json
+   telltale vault record draft.json
+   ```
+
+   The vault finds that in the ledger within seconds, and becomes ready by itself.
+
+4. **Have an observer.** Nobody accepts a pod vault that no observer saw in the last `maxAge`. Enrol a member with the role `observer`, put its `sign.pem` and `member.json` in a Secret, and turn it on with `vault.observer.enabled=true`, `vault.observer.name` and `vault.observer.secret`. In this release it may then read the pods of its namespace.
+5. **Apply a policy** with a trust for `kubernetes`, and [put the secret in](#set-up-an-organization). This gives the digest for `measurements`:
+
+   ```sh
+   kubectl get pods -n telltale -l app.kubernetes.io/component=vault -o jsonpath='{.items[*].status.containerStatuses[*].imageID}'
+   ```
+
+**An observer in another cluster**, such as a partner's, needs an entry in `vault.observer.clusters` and a service account of your cluster that may `get` pods in the vault's namespace. Policies of several organizations need such an independent observer.
+
+**Containers beside the vault** count too, since they could read its files. A mesh that adds a sidecar makes `measurements` fail, so leave this pod out of it.
+
+**Keep the volume.** Its keys are nowhere else, and no backup of it should be easier to read than the shares themselves.
+
+### When the cluster changes its keys
+
+A phone can't ask your cluster for its keys, and has no reason to believe the vault. So administrators sign the cluster's public keys with the vault's enrolment, and every holder checks each offer against those. This is what it costs:
+
+- When the cluster signs with a new key, holders refuse the vault, and say so. The vault logs what to enrol when it starts.
+- Enrol it again with the new keys. **To a policy that is another member, so the share that it had no longer counts.** Apply a new revision. If the other holders and another executor are enough without it, ask for `reshare`. Otherwise `put` the secret in again, so keep its source.
+- **Don't use a cluster that changes its keys often.** Amazon EKS does so [every 7 days](https://docs.aws.amazon.com/eks/latest/userguide/irsa-fetch-keys.html). A cluster that you run yourself keeps its key until you change it.
+
 ## What an observer checks
+
+These are the checks of a vault on AWS. Of a pod there are only the first two: `identity` passes when its cluster signed a token for this challenge, for the enrolled service account, and `measurements` when the cluster says that everything in that pod runs an accepted image. The observation records that this is the cluster's word.
 
 | Check | Passes when |
 | --- | --- |
@@ -104,6 +194,12 @@ The observer's role needs these permissions:
 
 ## Set up an organization
 
+`telltale vault init` in a terminal asks for what it needs: the organization, your name and key, the other administrators and how many of them have to sign. Nothing is written until you agree at the end. It then makes your keys, `network.yaml`, the ledger's seed and the settings below, so go on with step 3. Set `ACCESSIBLE=1` for plain questions, such as for a screen reader.
+
+`keys`, `enrol`, `put`, `invite`, `join`, `aws init` and `azure init` also ask for what you leave out when you run them in a terminal. In a script they need it all, and ask nothing.
+
+To do it by hand, or in a script:
+
 Settings are in `~/.config/telltale/vault-identity.yaml`, or the file given with `--identity`:
 
 ```yaml
@@ -118,7 +214,7 @@ Use `key` and `share` with PEM files in place of `enclave` for a job or an admin
 
 1. **Make keys.** On a Mac, build the helper with `swift build --package-path clients/apple -c release`, then run `telltale vault keys <directory> --enclave <path of telltale-enclave>`. The keys can't leave the Secure Enclave, and each use needs Touch ID.
 2. **Begin the ledger** with `telltale vault init genesis.yaml`. It prints what the other organizations add to their `network.yaml`. A ledger is `test` or `production` for good. In `network.yaml`, list the IDs of your devices' app under `apps`: a device with its keys in any other app isn't enrolled. Every organization needs the same list.
-3. **Start** the ledger, the witnesses, the observers and the vaults, each with its own settings file. A production network needs HTTPS addresses: give a service `certificate` and `certificateKey`, or put something in front of it that answers with HTTPS.
+3. **Start** the ledger, the witnesses, the observers and the vaults, each with its own settings file. A production network needs HTTPS addresses: give a service `certificate` and `certificateKey`, or put something in front of it that answers with HTTPS. The [Helm chart](/server/helm#vault) runs a ledger, an observer and a [vault in a pod](#run-a-vault-in-a-pod) on Kubernetes.
 4. **Enrol members** and apply the policy. Both print a draft with your signature on it. Each other administrator checks and signs it, and one of you records it. Don't sign your own draft again: `record` refuses a statement that somebody signed twice.
 
    ```sh
@@ -129,7 +225,91 @@ Use `key` and `share` with PEM files in place of `enclave` for a job or an admin
 
    `record` fails if the statement doesn't count, and says why.
 
-5. **Put the secret in** from stdin, so that it is in no shell history. That prints a draft too, for as many administrators as your organization needs: `telltale vault put github-app-key < key.pem > draft.json`.
+5. **Put the secret in** from stdin, so that it is in no shell history. That prints a draft too, for as many administrators as your organization needs: `telltale vault put github-app-key < key.pem > draft.json`. In a terminal without `< key.pem`, you type the secret, which isn't shown, or name its file.
+
+### Add another organization
+
+Get the `network.yaml` that its `telltale vault init` wrote from it directly, since it says whose ledger you believe from now on:
+
+```sh
+telltale vault network add partner-network.yaml
+```
+
+Do this before you enrol anybody. A new organization can't read who was enrolled before it came, until they are enrolled again.
+
+## Use a hub
+
+Without a hub, people pass `network.yaml`, `member.json` and drafts around as files, and look for themselves whether something waits. A hub does that for them.
+
+| A hub can | A hub can't |
+| --- | --- |
+| Read members, requests, inputs and reasons, as a member of your organization | Read a secret or a result |
+| Hold back or delay drafts and notifications | Approve, refuse, enrol or sign: ledgers refuse whatever it states |
+| Guess an invite once, with a chance of 1 in 60 million. The invite is over if it is wrong | Swap a device's keys or the network while it joins |
+| See where devices and webhooks are reached | Read on after `telltale vault suspend <organization>/hub` |
+
+Every organization, and every vault and observer, needs a release that knows the role `hub` before one is enrolled. Older ones refuse it.
+
+### Run one
+
+`cmd/telltale-vault-hub` is a program of its own. There is no release of it yet: `task vault-hub:image` builds an image, which reads `/etc/telltale/hub.yaml`.
+
+```yaml
+internet: {listen: ":8443", certificate: hub.crt, certificateKey: hub.key}
+directory: /var/lib/telltale/hub
+key: {gcpKMS: {keyID: projects/acme/locations/europe-west1/keyRings/hub/cryptoKeys/hub}}
+organizations: [<genesis of each organization that may use it>]
+apns: {topic: com.flanksource.telltale.vault, key: {file: AuthKey.p8, keyID: ABC123, teamID: TEAM123}}
+```
+
+- **`organizations`** are the digests that `telltale vault hub well-known` prints as `genesis`. Nobody else can connect.
+- **`key`** protects the hub's own keys. It can be in `enclave`, `awsKMS`, `gcpKMS` or `azureKeyVault`, or `insecure` for tests.
+- **The hub reaches only `https` addresses of the internet**, so that no organization can have it reach your private network. `privateAddresses: true` lifts that, for a hub that is only yours.
+- Run one replica, and keep `directory`. A restart ends invites that are open, and nothing else.
+
+### Connect your organization
+
+```sh
+telltale vault hub connect https://hub.example.com
+```
+
+This drafts the hub's membership. The other administrators run the same command, which tells them what to sign. Serve what `telltale vault hub well-known` prints at `https://<your domain>/.well-known/telltale-vault`, so that devices find your vault by its domain.
+
+### Let a device join
+
+```sh
+telltale vault invite alice-iphone --person alice
+```
+
+It prints three words, and a link for a QR code, and waits for ten minutes. **Say the words only to that person:** whoever has them can join in their place, once. That is why it asks you whether Alice's device says that it joined, and signs nothing unless you say yes.
+
+On the device, `telltale vault join acme.com harbor violin copper` makes its keys and waits until enough administrators signed. A device has to prove what it runs, which only the app can do, so the command needs a program that does it, given with `--attest`. **The apps can't join by words yet.**
+
+### Sign what others drafted
+
+With `--share`, `enrol`, `put`, `clear` and `policy apply` leave their draft at the hub in place of printing it:
+
+```sh
+telltale vault drafts
+telltale vault sign 3f9c21ab77e0
+```
+
+`sign` shows the draft first. The last signature also records it, from that person's own computer. Only the organization whose ledger it is for can do that, so if a partner signed last, one of yours runs `telltale vault record <ID>`.
+
+Once you have a hub, `telltale vault network add` drafts the change too. When enough of you signed, everybody in your organization runs `telltale vault network update`. A changed network can never replace a ledger that is known, or take one away.
+
+### Be told what waits
+
+| Event | Who hears of it |
+| --- | --- |
+| A request needs you | Devices that can agree to it now, and gave no answer |
+| A request settles | Those that will be able to agree, so that they can refuse early |
+| Your request is done | The device that asked |
+| A canary was used | Every device of the affected organizations |
+| A draft needs a signature | The device that each administrator chose with `telltale vault hub watch acme/alice-iphone` |
+| A grant of an [access broker](#use-a-device-as-the-access-brokers-second-factor) waits | The people that the broker names |
+
+`telltale vault hub webhook <url>` tells a chat channel too, except of what concerns one person. A message says what kind of thing happened and its ID, and names nobody, since Apple and lock screens see it.
 
 ## Prepare an AWS account
 
@@ -139,7 +319,7 @@ Sign in to the account as you would for the `aws` command, and see what a vault 
 telltale vault aws init partner-deploy.yaml --vault acme-aws-1 --organization acme --region eu-west-1
 ```
 
-Nothing changes until you add `--apply` and the `--account` that you mean. Give it every policy that names the vault, or the others stop accepting it. It makes one CloudFormation stack:
+In a terminal, it asks for what you leave out, and nothing changes until you type the ID of the account at the end. It shows the whole CloudFormation template and what AWS says will change first, and each call that it makes. In a script, nothing changes until you add `--apply` and the `--account` that you mean. Give it every policy that names the vault, or the others stop accepting it. It makes one CloudFormation stack:
 
 | Makes | So that |
 | --- | --- |
@@ -178,9 +358,11 @@ telltale vault azure init partner-deploy.yaml --vault partner-azure --subscripti
 
 It signs in with `az login`, or with the variables of a service principal. `release.json` is a [Secure Key Release policy](https://learn.microsoft.com/en-us/azure/confidential-computing/skr-policy-examples): what a machine has to prove before it gets the key.
 
+It shows the Bicep template with its parameters, and what Azure says will change, before it makes anything.
+
 Azure never changes a key that is there. To use another release policy, use another resource group, which the command says too.
 
-With `--apply` it makes a resource group with a Key Vault, two identities, a canary, a probe and storage for the logs. Azure can't lock how long logs are kept until that is set up, so run it a second time with `--lock`. **Nobody can undo the lock.** From then on, always use `--lock`.
+With `--apply`, or once you agree in a terminal, it makes a resource group with a Key Vault, two identities, a canary, a probe and storage for the logs. Azure can't lock how long logs are kept until that is set up, so run it a second time with `--lock`. **Nobody can undo the lock.** From then on, always use `--lock`.
 
 ## Use a secret
 
@@ -235,7 +417,7 @@ open ".bin/Telltale vault.app" --args --demo
 
 ## Use a device as the access broker's second factor
 
-`pkg/vault/accessgrants` has the broker's two hooks. `Verify` accepts an answer that an enrolled device signed for exactly this action and grant, at most five minutes ago. Tell it the organization of a caller as well as the name. `Alert` tells a push service the grant's ID, and nothing else.
+`pkg/vault/accessgrants` has the broker's two hooks. `Verify` accepts an answer that an enrolled device signed for exactly this action and grant, at most five minutes ago. Tell it the organization of a caller as well as the name. `Alert` has your [hub](#use-a-hub) tell the people that you name. The broker needs to be a member of the role `requester` for that. `telltale access serve` uses neither yet.
 
 ## Keep a program's secrets in an offline hub
 
@@ -286,6 +468,42 @@ telltale-vault-hub secrets --hub http://telltale-offline issue telltale/apns
 
 The first version of a secret is active at once. A later one waits for `activate <name> <version>`, so that you can go back in the same way. The log has every attempt, allowed or not, before it is answered, with the secret's name and never its value. If the log can't be written, nothing is done.
 
+### Let workloads in without a tailnet
+
+A workload that isn't on your tailnet can use the hub with a token of an [access broker](/access-proxy/broker). Add the hub to the broker's policies as a role with [`oidc`](/access-proxy/oidc), whose `audience` is the hub's own address, and `broker` to the hub's settings. It can be beside `tailnet` or in its place:
+
+```yaml
+broker:
+  listen: :8443
+  certificate: /etc/telltale/tls.crt
+  certificateKey: /etc/telltale/tls.key
+  address: https://hub.example.com # The audience of the role
+  issuer: https://access.example.com # The broker
+```
+
+- **TLS is required.** The hub refuses a token that comes over plain HTTP, on every address that it has. It reads the certificate again for each connection, so a new one needs no restart.
+- **Only tokens for this hub count.** The hub checks that the broker signed the token, that it is for `address`, that it hasn't ended, and that it is a workload's. A token of the same broker for another service is refused, and so is a person's.
+- **`jwks`** is for a hub that can't reach the broker: its keys, as a file or as text. Without it, the hub reads them from `issuer` once a token comes.
+- **Anybody who reaches this address can send requests**, although not without a token. Let only your workloads reach it. All its paths need a token, `/healthz` too, so have Kubernetes check the port alone.
+
+Rules know these callers as `BrokerWorkload`, and those on the tailnet as `Workload`. A `BrokerWorkload` has the `role` that the broker gave it, and the `issuer` and `subject` that the broker knows it by:
+
+```text
+@id("reports")
+permit (principal is BrokerWorkload, action == Action::"get", resource == Secret::"acme/database")
+when { principal.role == "hub-reports" && principal.issuer == "production" && principal.subject == "system:serviceaccount:reports:nightly" };
+
+@id("administrators")
+permit (principal is Workload, action in [Action::"list", Action::"info", Action::"put", Action::"activate", Action::"delete"], resource)
+when { principal.subject == "alice@acme.com" };
+```
+
+Each `permit` has to say which of the two it is for. Otherwise the hub doesn't start with `broker`. The log has these callers as `broker/workload:<role>:<issuer>/<subject>`, and the others as `tailnet/…`.
+
+Whoever has the broker's signing key can be any of these workloads. A grant that you end at the broker counts here once the last token is over, which takes up to 15 minutes. A hub with `broker` has no `organizations`.
+
+Programs that use commons-db can have the secrets as [connections](/vault/connections).
+
 ### Move it to another machine
 
 Copy `file` somewhere else after each change. Nobody can read a copy without the hub's key or enough administrators. For a key in a Mac, `recovery` is required, because that key is lost with the Mac.
@@ -302,9 +520,12 @@ A new list of administrators applies from the next start. Copies from before the
 | Not proven | Why |
 | --- | --- |
 | Nitro attestation and KMS enforcement | The tests imitate both, from AWS's documentation |
+| A vault in a pod | It ran against an imitation of the Kubernetes API, and not in a real cluster |
 | How late CloudTrail is | The imitation has the delay that a test chooses |
 | iPhones | There is an [iPhone app](/vault/apps), which isn't in the App Store yet. Its test runs in a simulator, which has no App Attest. Only a test ledger accepts the app from Xcode or TestFlight |
 | Macs in production | Their keys are real, but App Attest needs macOS 27. A production ledger accepts only iPhones for now, so it refuses every Mac. A test ledger needs App Attest too, which the Mac app doesn't provide yet, so no real Mac can be enrolled |
+| Joining by words | Nobody outside has reviewed the key exchange |
+| Pushes | Tests imitate Apple's service. None has gone to a real device |
 | The CloudFormation stack | MiniStack makes all of it but the trail and the bucket's lock, and observers accept the result. It has not run on AWS |
 | The offline hub | It ran on an imitation of Tailscale, with a key in a file. No real tailnet, cloud key or push to Apple has been tried |
 | GCP and Azure | Not built. `telltale vault azure init` only prepares a subscription, and was tested against an imitation of its API |
@@ -315,4 +536,6 @@ A new list of administrators applies from the next start. Copies from before the
 gavel test --framework ginkgo --recursive=false ./cmd/telltale-vault
 ```
 
-This starts two organizations with their ledgers, observers and three vaults as separate processes, against [MiniStack](https://github.com/ministackorg/ministack) in Docker. It then goes through a normal deployment and the attacks. Docker is required. On a Mac it also uses a key in the Secure Enclave, without Touch ID, so the screen has to be unlocked. Set `TELLTALE_VAULT_SOFTWARE_KEYS=1` to leave the Secure Enclave out.
+One part goes from `telltale vault init` in a terminal to two organizations with a hub and devices that joined by three words, through the commands above. It needs no Docker: add `--focus "from nothing"` to run only that.
+
+The other part starts two organizations with their ledgers, observers and three vaults as separate processes, against [MiniStack](https://github.com/ministackorg/ministack) in Docker. It then goes through a normal deployment and the attacks. Docker is required. On a Mac it also uses a key in the Secure Enclave, without Touch ID, so the screen has to be unlocked. Set `TELLTALE_VAULT_SOFTWARE_KEYS=1` to leave the Secure Enclave out.

@@ -73,14 +73,25 @@ Each heading is a field of `spec`, except for `status`, which the operator write
 
 `string`. The address of the access gateway for roles with the access remote-proxy.
 
+### accessGatewayNamespace
+
+`string`. The namespace of the AccessGateway that the operator runs; leave it out for one that runs elsewhere.
+
 ### clusters
 
-`map[string]object`. Where each cluster is by its name in the policies.
+`[]object`. The Connections of type kubernetes in this namespace that policies can name as a cluster; none may have a credential.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `clusters.<name>.server` | string | **Required.** The https address of its API server |
-| `clusters.<name>.ca` | string | The certificate in PEM of who signed the server's; empty needs a public one |
+| `clusters[].all` | boolean | Explicitly pick every resource of the namespace |
+| `clusters[].matchExpressions` | \[\]object | Conditions on labels as in a Kubernetes label selector |
+| `clusters[].matchExpressions[].key` | string | **Required.** Name of the label |
+| `clusters[].matchExpressions[].operator` | string | **Required.** In or NotIn or Exists or DoesNotExist |
+| `clusters[].matchExpressions[].values` | \[\]string | What In and NotIn compare the label with; the others take none |
+| `clusters[].matchLabels` | map\[string\]string | Labels that the resource has to have |
+| `clusters[].names` | \[\]string | Names of which the resource has to have one (exact or glob) |
+| `clusters[].refs` | \[\]string | Connections of plugins such as connection://acme/billing; nothing else can be said beside them |
+| `clusters[].types` | \[\]string | Types of connection such as anthropic or http; it has to have one of them |
 
 ### gcpProvider
 

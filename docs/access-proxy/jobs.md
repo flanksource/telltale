@@ -50,7 +50,7 @@ Every later step of the job can read the variables, also those of actions by oth
 
 ## In a cluster, or anywhere else
 
-The broker takes part in the standard OAuth 2.0 token exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)), so a program needs no code for Telltale. It works for roles with `remote-proxy` and the approval `auto`.
+The broker takes part in the standard OAuth 2.0 token exchange ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)), so a program needs no code for Telltale. As described here, it works for roles with `remote-proxy` and the approval `auto`. For a role with `install`, put `role:` before its name, and see [Exchange a workload's token](/access-proxy/exchange).
 
 ```sh
 curl -sf https://access.example.com/token \
@@ -60,7 +60,7 @@ curl -sf https://access.example.com/token \
   -d audience=migrate-database
 ```
 
-The `audience` is the name of the role. The answer has an `access_token`, and `expires_in` with how many seconds it lasts, up to 900. Send it as a bearer token to the role's address on the [access gateway](/access-proxy/gateway), which is the gateway's address and the role's name, such as `https://access-gateway.example.com/migrate-database`. Exchange again for the next one.
+The `audience` is the name of the role. The answer has an `access_token`, and `expires_in` with how many seconds it lasts, up to 900. Send it as a bearer token to the role's address on the [access gateway](/access-proxy/gateway), which is the gateway's address and the role's name, such as `https://access-gateway.example.com/migrate-database`. Exchange again for the next one. Each exchange is a grant of its own.
 
 In Kubernetes, mount a token for the broker into the pod:
 

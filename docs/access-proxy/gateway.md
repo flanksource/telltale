@@ -6,7 +6,18 @@ description: Deploy the access gateway, which holds the secrets for remote-proxy
 
 The access gateway opens roles with the access `remote-proxy`: Anthropic, OpenAI, Cloudflare, Model Context Protocol (MCP) servers and other HTTP APIs. These need a stored secret, such as an API key. The gateway holds it, so that neither the people who use a role nor the broker ever has it. You need the gateway only for such roles.
 
-It is a Cloudflare Worker of its own. A broker on [Cloudflare](/access-proxy/broker-cloudflare) and one on [Kubernetes](/access-proxy/broker-kubernetes) can both use it.
+## Choose where it runs
+
+| | [On Kubernetes](/access-proxy/gateway-kubernetes) | On Cloudflare, described below |
+| --- | --- | --- |
+| Broker | On Kubernetes, run by the operator | On [Cloudflare](/access-proxy/broker-cloudflare) or [Kubernetes](/access-proxy/broker-kubernetes) |
+| What you make | An `AccessGateway` resource | A Worker, deployed with Wrangler |
+| Credentials | From a Secret or a vault, or exchanged at the broker | In Secrets Store, or from 1Password |
+| A changed policy | Counts at once | Counts once you deploy the Worker again |
+| Services in the cluster | Yes | No |
+| A role with a mistake | The others go on | The whole gateway stops |
+
+If your broker runs on Kubernetes, use the gateway on Kubernetes, unless the cluster can't have a public address.
 
 ## What happens to a request
 
@@ -17,9 +28,9 @@ It is a Cloudflare Worker of its own. A broker on [Cloudflare](/access-proxy/bro
 
 It refuses requests from web pages, whatever token they bring.
 
-## Before you start
+## Run it on Cloudflare
 
-You need:
+The rest of this page is about the Worker. You need:
 
 - A broker with an address on a domain of your own. A Worker can't reach another one at a `workers.dev` address in the same account, and the gateway has to read the broker's keys.
 - The Workers Paid plan, as for a [broker on Cloudflare](/access-proxy/broker-cloudflare).
@@ -105,7 +116,7 @@ curl https://access-gateway.example.com/health
 
 `{"ok":true}` says that the policies hold, each secret has a value and the broker's keys can be read. No secret is tried.
 
-Last, tell the broker where the gateway is, and deploy it. On Cloudflare, set `GATEWAY = "https://access-gateway.example.com"`. On Kubernetes, set `accessGateway` in the `AccessBroker`. Without this, the broker grants the roles, but nothing can be opened with them.
+Last, tell the broker where the gateway is, and deploy it. On Cloudflare, set `GATEWAY = "https://access-gateway.example.com"`. On Kubernetes, set `accessGateway` in the `AccessBroker`, and leave out `accessGatewayNamespace`. Without this, the broker grants the roles, but nothing can be opened with them.
 
 ## Make a Cloudflare token
 
@@ -174,10 +185,10 @@ The gateway's log has a line for each request, with the caller, the role, the ru
 ## Look after it
 
 - **Deploy the gateway after every policy change**, also if your broker runs on Kubernetes and takes up changes by itself. The gateway has its own copy of the policies.
-- **It doesn't notice every difference.** If what a role opens, its approval or its approvers are not the same in both, the gateway refuses the token. If only the rules in `policy` or the expressions in `transform` differ, it goes on with its old ones, and says nothing.
+- **A difference stops the role.** If what a role opens, its approval or its approvers are not the same in both, the gateway refuses the token with 403. If the rules in `policy` or the expressions in `transform` differ, it refuses with 403 and the code `rules_changed`. `telltale access exec` then gets a new token once, and sends the request again if it still has all of it, which is up to 8 MiB.
 - **Ending a grant takes up to 15 minutes here.** The gateway doesn't ask the broker about each request, so a token that was given out is good until it ends.
 - **One mistake stops all of it.** It answers 500 to everything while a role with `remote-proxy` lacks its credential, or its rules don't hold.
-- **Upgrade** by deploying the files of the broker's release.
+- **Upgrade the broker first**, and then the gateway, by deploying the files of the broker's release. A broker of v0.0.52 or before doesn't say which rules a token is for, and a newer gateway refuses its tokens.
 
 ## When something fails
 
@@ -186,5 +197,8 @@ The gateway's log has a line for each request, with the caller, the role, the ru
 | `/health` answers 500 | The log has the reason, such as a name in `credential` that `CREDENTIALS` doesn't have |
 | 401 | The token has ended, or `BROKER` or `GATEWAY` isn't the same as in the broker |
 | 403, "is another here than the broker granted" | The two have different policies. Deploy both, then ask for the role again |
+| 403 with the code `rules_changed` | The two have other rules or transforms. Deploy both |
+| 403 that says to upgrade the broker | The broker is older than the gateway. Upgrade it first |
+| 503 | The gateway can't read the broker's keys now. Its log says why |
 | 403, "does not cover this request" | The role doesn't have this model, path, method or permission. An AI request over 16 MiB is refused too |
 | 502, "refused the gateway's own credential" | The service doesn't accept the key. Replace it in Secrets Store |
