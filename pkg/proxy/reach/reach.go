@@ -136,15 +136,28 @@ func (d Dialer) Client(settings TLS) (*commons.Client, error) {
 	return client.Use(d.over).Timeout(0).RedirectPolicy(0), nil
 }
 
+// refused sends nothing.
+type refused struct{ error }
+
+func (r refused) RoundTrip(*http.Request) (*http.Response, error) { return nil, r.error }
+
 // Transport is one of Go's own that reaches what d does, for who has no use for
 // commons' client. It verifies certificates, and uses no proxy.
 func (d Dialer) Transport() *http.Transport {
 	return d.over(&http.Transport{TLSHandshakeTimeout: 10 * time.Second}).(*http.Transport)
 }
 
-// over is the transport of a client that dials with d.
+// over is the transport of a client that dials with d. What is around it stays, such as
+// the logging that a program put around Go's default one.
 func (d Dialer) over(next http.RoundTripper) http.RoundTripper {
-	transport := next.(*http.Transport).Clone()
+	if around, is := next.(commons.TransportWrapper); is {
+		return around.Rewrap(d.over(around.Unwrap()))
+	}
+	own, is := next.(*http.Transport)
+	if !is {
+		return refused{fmt.Errorf("a %T cannot be told what to reach", next)}
+	}
+	transport := own.Clone()
 	transport.DialContext, transport.DialTLSContext, transport.Proxy = d.DialContext, nil, nil
 	transport.ForceAttemptHTTP2, transport.IdleConnTimeout, transport.MaxIdleConnsPerHost = true, 90*time.Second, 16
 	return transport

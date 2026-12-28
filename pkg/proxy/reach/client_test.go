@@ -31,6 +31,21 @@ func certificate(server *httptest.Server) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
 }
 
+// logging is a transport as the program puts around Go's own.
+type logging struct {
+	http.RoundTripper
+	count *int
+}
+
+func (l logging) RoundTrip(r *http.Request) (*http.Response, error) {
+	*l.count++
+	return l.RoundTripper.RoundTrip(r)
+}
+func (l logging) Unwrap() http.RoundTripper                        { return l.RoundTripper }
+func (l logging) Rewrap(inner http.RoundTripper) http.RoundTripper { return logging{inner, l.count} }
+
+type only struct{ http.RoundTripper }
+
 var _ = Describe("the client", func() {
 	ask := func(client http.RoundTripper, method, url, body string, header http.Header) (*http.Response, error) {
 		GinkgoHelper()
@@ -63,6 +78,28 @@ var _ = Describe("the client", func() {
 		answer, err := ask(commons.NewClient().RoundTripper(), "GET", server.URL, "", nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(answer.Body.Close()).To(Succeed())
+	})
+
+	It("dials for itself also where a program has put its logging around Go's transport", func() {
+		before := http.DefaultTransport
+		DeferCleanup(func() { http.DefaultTransport = before })
+		logged := 0
+		http.DefaultTransport = logging{before, &logged}
+		server := httptest.NewTLSServer(http.NotFoundHandler())
+		DeferCleanup(server.Close)
+		answer, err := ask(to(server, TLS{CA: certificate(server)}), "GET", "https://example.com/", "", nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(answer.Body.Close()).To(Succeed())
+		Expect(logged).To(Equal(1))
+		client, err := Dialer{}.Client(TLS{})
+		Expect(err).NotTo(HaveOccurred())
+		_, err = ask(client.RoundTripper(), "GET", server.URL, "", nil)
+		Expect(err).To(MatchError(ContainSubstring("not an address of the internet")))
+	})
+
+	It("sends nothing through a transport that it cannot tell what to reach", func() {
+		_, err := ask(Dialer{}.over(only{http.DefaultTransport}), "GET", "https://example.com/", "", nil)
+		Expect(err).To(MatchError(ContainSubstring("cannot be told what to reach")))
 	})
 
 	It("passes a request on as it is", func() {
