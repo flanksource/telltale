@@ -27,11 +27,11 @@ jobs:
       GOWORK: ${{ github.workspace }}/go.work.ci
       SOURCE_SHA: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -39,12 +39,12 @@ jobs:
           distribution: temurin
           java-version: '21'
           verify-signature: true
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: flanksource/deps@v1.0.61
+      - uses: flanksource/deps@b45c38e1ad2218046b2a9697b89426f007049133 # v1.0.61
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -58,7 +58,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.tag }}
         run: make build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: embedded
           if-no-files-found: error
@@ -71,14 +71,14 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: bash hack/release.sh
       - name: Retain Java diagnostics artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: jvm-diagnostics-${{ steps.version.outputs.tag }}
           path: sdk/java/build/libs/*.jar
           if-no-files-found: error
           retention-days: 90
       - name: Retain standalone diagnostics WAR
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: telltale-diag-${{ steps.version.outputs.tag }}
           path: sdk/java/build/libs/telltale-diag.war
@@ -104,10 +104,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: refs/tags/${{ needs.tag.outputs.tag }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - name: Verify published SDK modules resolve from the tagged source
@@ -142,13 +142,13 @@ jobs:
     env:
       GOWORK: ${{ github.workspace }}/go.work.ci
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: refs/tags/${{ needs.tag.outputs.tag }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - uses: flanksource/deps@v1.0.61
+      - uses: flanksource/deps@b45c38e1ad2218046b2a9697b89426f007049133 # v1.0.61
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -161,14 +161,14 @@ jobs:
         run: |
           make binary
           .bin/telltale --version
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Publish container image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           platforms: linux/amd64
@@ -190,7 +190,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ needs.tag.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: refs/tags/${{ needs.tag.outputs.tag }}
           persist-credentials: false
@@ -216,19 +216,19 @@ jobs:
     env:
       GOWORK: ${{ github.workspace }}/go.work.ci
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: refs/tags/${{ needs.tag.outputs.tag }}
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .node-version
           cache: pnpm
-      - uses: flanksource/deps@v1.0.54
+      - uses: flanksource/deps@c3a6606036941e0491bd035532ff3cb7cd94c5b2 # v1.0.54
         with:
           GITHUB_TOKEN: ${{ github.token }}
           tools: |
@@ -237,7 +237,7 @@ jobs:
       - run: task gateway:build
       - run: go test ./pkg/access/... ./pkg/proxy/cloudflare ./pkg/proxy/cedar ./pkg/proxy/gateway ./pkg/proxy/mcp ./pkg/proxy/oauth ./pkg/proxy/policy ./pkg/proxy/signin ./pkg/proxy/transform
       - run: pnpm --filter @flanksource/telltale-gateway test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: gateway
           path: gateway/dist/*
@@ -256,11 +256,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.tag.outputs.tag }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: gateway
           path: files
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: cli
           path: files
