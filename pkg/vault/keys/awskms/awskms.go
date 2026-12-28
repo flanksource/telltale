@@ -4,7 +4,9 @@ package awskms
 import (
 	"context"
 	"crypto"
+	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/flanksource/commons-db/cloud/aws"
 	"github.com/flanksource/commons-db/connection"
@@ -18,6 +20,21 @@ import (
 // the machine or job.
 type Place struct {
 	connection.AWSKMS `json:",inline"`
+}
+
+// MarshalJSON leaves out the credentials that are not there, which the connection writes
+// as empty.
+func (p Place) MarshalJSON() ([]byte, error) {
+	data, err := json.Marshal(p.AWSKMS)
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(fields, func(_ string, value json.RawMessage) bool { return string(value) == "{}" })
+	return json.Marshal(fields)
 }
 
 func (p *Place) Validate() error { return cloud.Validate(p.KeyID) }

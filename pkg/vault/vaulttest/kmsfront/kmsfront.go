@@ -302,7 +302,7 @@ func (f *Front) gcp(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]string{"name": ring})
 		return
 	case "createCryptoKey":
-		key := &Key{ID: name + "/" + r.URL.Query().Get("cryptoKeyId"), Usage: in.Purpose, Spec: in.Template.Algorithm, Level: in.Template.ProtectionLevel, Policy: json.RawMessage(`{}`)}
+		key := &Key{ID: name + "/" + r.URL.Query().Get("cryptoKeyId"), Usage: in.Purpose, Spec: in.Template.Algorithm, Level: in.Template.ProtectionLevel, Policy: json.RawMessage(`{"etag":"1"}`)}
 		if f.keys[key.ID] != nil {
 			fail(http.StatusConflict, "ALREADY_EXISTS")
 			return
@@ -328,7 +328,14 @@ func (f *Front) gcp(w http.ResponseWriter, r *http.Request) {
 	case "getIamPolicy":
 		reply(w, key.Policy)
 	case "setIamPolicy":
-		key.Policy = in.Policy
+		// As the real one, it takes no change of a policy that somebody else changed.
+		var before, after map[string]any
+		if json.Unmarshal(key.Policy, &before) != nil || json.Unmarshal(in.Policy, &after) != nil || before["etag"] != after["etag"] {
+			fail(http.StatusConflict, "ABORTED")
+			return
+		}
+		after["etag"] = fmt.Sprint(before["etag"], "1")
+		key.Policy, _ = json.Marshal(after)
 		reply(w, key.Policy)
 	case "getPublicKey":
 		der, _ := x509.MarshalPKIXPublicKey(key.signer.Public())

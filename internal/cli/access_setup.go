@@ -48,13 +48,7 @@ func defaultAccessSetup(browse func(string) error) accessSetup {
 		cloudflare: accesssetup.Cloudflare{Poll: 5 * time.Second},
 		login:      accesssetup.CloudflareLogin{Web: "https://dash.cloudflare.com", Listen: "localhost:8878", Transport: silentTransport(), Browse: browse},
 		poll:       2 * time.Second,
-		kms: func(ctx context.Context) (*cloudgcp.KMSClient, error) {
-			tokens, err := cloudgcp.DefaultTokenSource(ctx, cloudgcp.ScopeKMS)
-			if err != nil {
-				return nil, fmt.Errorf("%w: sign in with `gcloud auth application-default login`", err)
-			}
-			return cloudgcp.NewKMSClient(cloudgcp.Options{TokenSource: tokens})
-		},
+		kms:        gcpKMS,
 	}
 }
 

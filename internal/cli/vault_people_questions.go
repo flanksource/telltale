@@ -21,6 +21,11 @@ import (
 )
 
 func (v *vaultCommands) askKeys(q *questions, cmd *cobra.Command, args []string) ([]string, error) {
+	for _, name := range cloudKeyFlags {
+		if cmd.Flags().Changed(name) && !cmd.Flags().Changed("in") {
+			return nil, fmt.Errorf("--%s needs --in %s or --in %s", name, inAWSKMS, inGCPKMS)
+		}
+	}
 	return args, q.askPlace(cmd, "")
 }
 
