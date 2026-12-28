@@ -5,6 +5,7 @@ import { planVault, type VaultLevel } from "./api";
 import { fieldID } from "./model";
 import { Command, fieldError, TextField } from "./parts";
 import { PlanReview, type SetupOn } from "./PlanReview";
+import { SeedKeyFields } from "./SeedKeyFields";
 import { EMPTY_VAULT, LEVELS, vaultErrors, vaultInputOf, vaultRequest, vaultStepOf, type Administrator, type VaultDraft, type VaultStepId } from "./vaultModel";
 import { useWizard, WizardFrame, type StepCopy, type Wizard } from "./Wizard";
 
@@ -14,7 +15,7 @@ const COPY: Record<VaultStepId, StepCopy> = {
   level: { label: "Level", title: "Where the vault runs", description: "A vault holds shares of secrets. What it can prove about itself depends on where it runs." },
   organization: { label: "Organization", title: "Organization", description: "Whose ledger this is." },
   administrators: { label: "Administrators", title: "Administrators", description: "Who signs members, policies and secrets, and how many of them have to." },
-  ledger: { label: "Ledger", title: "Ledger", description: "Where others reach your organization's ledger." },
+  ledger: { label: "Ledger", title: "Ledger", description: "Where others reach your organization's ledger, and what protects the key that it signs with." },
   review: { label: "Review", title: "Review and create", description: "Nothing is created until you say so. The ledger is made the same way for both levels." },
 };
 
@@ -116,8 +117,11 @@ function AdministratorsStep({ wizard }: { wizard: VaultWizardState }) {
 
 function LedgerStep({ wizard }: { wizard: VaultWizardState }) {
   return (
-    <TextField field="ledgerUrl" optional label="Ledger's address" value={wizard.draft.ledgerUrl} onChange={ledgerUrl => wizard.change({ ledgerUrl })} error={wizard.errorOf("ledgerUrl")} placeholder="https://ledger.example.com"
-      helper={`Where other organizations and vaults reach the ledger${wizard.draft.environment === "production" ? ", with https" : ""}. If you don't know it yet, leave it empty, and add it to network.yaml before you give that to others.`} />
+    <>
+      <TextField field="ledgerUrl" optional label="Ledger's address" value={wizard.draft.ledgerUrl} onChange={ledgerUrl => wizard.change({ ledgerUrl })} error={wizard.errorOf("ledgerUrl")} placeholder="https://ledger.example.com"
+        helper={`Where other organizations and vaults reach the ledger${wizard.draft.environment === "production" ? ", with https" : ""}. If you don't know it yet, leave it empty, and add it to network.yaml before you give that to others.`} />
+      <SeedKeyFields wizard={wizard} />
+    </>
   );
 }
 

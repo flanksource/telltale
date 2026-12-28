@@ -79,7 +79,7 @@ export function fakeSetup(overrides: Partial<Fake> = {}): Fake {
       fake.state = { ...(fake.state as Extract<SetupState, { enabled: true }>), signedIn: true };
       return json({});
     }
-    if (pathname === "/api/v1/setup/access/plan" || pathname === "/api/v1/setup/vault/plan") return json(fake.plan);
+    if (pathname === "/api/v1/setup/access/plan" || pathname === "/api/v1/setup/vault/plan" || pathname === "/api/v1/setup/vault/key/plan") return json(fake.plan);
     if (pathname === `/api/v1/setup/plans/${fake.plan.id}/apply`) return json({ run: "run-1" }, 202);
     if (pathname === "/api/v1/setup/runs/run-1") return json(fake.runs[Math.min(fake.polls++, fake.runs.length - 1)]);
     return new Response(`unexpected ${method} ${pathname}`, { status: 404 });

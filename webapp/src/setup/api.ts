@@ -43,6 +43,27 @@ export interface VaultPlanRequest {
   need: number;
   administrators: { name: string; key: string }[];
   ledgerUrl: string;
+  /** Encrypts the ledger's seed, which production needs. */
+  seedKey?: CloudKey;
+}
+
+/** The key service of a cloud. */
+export type KeyPlace = "aws-kms" | "gcp-kms";
+
+export interface CloudKey {
+  in: KeyPlace;
+  keyId: string;
+  region?: string;
+}
+
+export interface KeyPlanRequest {
+  in: KeyPlace;
+  /** Whose key it is, as organization/name. */
+  name: string;
+  for: "signing" | "storage";
+  allow: string[];
+  region?: string;
+  keyRing?: string;
 }
 
 export interface Manifest {
@@ -77,6 +98,8 @@ export interface Run {
     address: string;
     next: { title: string; command: string }[] | null;
     files: { name: string; text: string }[] | null;
+    /** One that was made in a cloud. */
+    key?: CloudKey;
   };
 }
 
@@ -125,6 +148,7 @@ export const createSession = (code: string) => post<unknown>("/session", { code 
 export const printCode = async () => { await send("/code", { method: "POST" }); };
 export const planAccess = (body: AccessPlanRequest) => post<Plan>("/access/plan", body);
 export const planVault = (body: VaultPlanRequest) => post<Plan>("/vault/plan", body);
+export const planKey = (body: KeyPlanRequest) => post<Plan>("/vault/key/plan", body);
 export const applyPlan = (id: string) => post<{ run: string }>(`/plans/${encodeURIComponent(id)}/apply`, {});
 export const fetchRun = (run: string, signal?: AbortSignal) => get<Run>(`/runs/${encodeURIComponent(run)}`, signal);
 
