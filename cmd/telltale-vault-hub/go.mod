@@ -3,7 +3,7 @@ module github.com/flanksource/telltale/cmd/telltale-vault-hub
 go 1.27.5
 
 require (
-	github.com/flanksource/commons-db v0.1.174
+	github.com/flanksource/commons-db v0.1.175
 	github.com/flanksource/telltale v0.0.0-00010101000000-000000000000
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/onsi/ginkgo/v2 v2.37.0
