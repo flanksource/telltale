@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -84,7 +85,9 @@ func hubSpecs(ctx context.Context, the func() *world) {
 	// signs has an administrator add their signature to what waits.
 	signs := func(name, id string) *remote.Outcome {
 		GinkgoHelper()
-		signed := must(at(name).Find(ctx, id))
+		var signed *vault.Signed
+		// The hub reads the ledgers of each organization by itself, and may be behind.
+		Eventually(func() (err error) { signed, err = at(name).Find(ctx, id); return err }, patience, "200ms").Should(Succeed(), name)
 		Expect(signed.Sign(w.people[name].node.Signer)).To(Succeed())
 		return must(at(name).Finish(ctx, signed))
 	}
@@ -136,18 +139,30 @@ func hubSpecs(ctx context.Context, the func() *world) {
 			Eventually(apple.of(name), patience, "200ms").Should(ContainElement(HavePrefix("canary ")), name)
 		}
 		admin := w.people["acme/admin-1"].node
-		for trip := range must(admin.Sync(ctx)).Trips {
-			d := must(client.Clear(ctx, admin, trip, "it was a test"))
-			waits := must(at("acme/admin-1").Finish(ctx, &d.Signed))
-			Expect(signs("partner/admin-1", waits.ID).Waits).To(ContainSubstring("1 of the 2 administrators that acme needs"))
-			Expect(signs("acme/admin-2", waits.ID).Waits).To(BeEmpty())
-		}
+		var trips map[string]*vault.Record[vault.Trip]
+		// Each organization has an observer, which records it for itself.
 		Eventually(func() (map[string]*vault.Record[vault.Trip], error) {
 			state, err := admin.Sync(ctx)
 			if err != nil {
 				return nil, err
 			}
+			trips = maps.Clone(state.Trips)
+			return trips, nil
+		}, patience, "500ms").Should(HaveLen(2))
+		for trip := range trips {
+			d := must(client.Clear(ctx, admin, trip, "it was a test"))
+			waits := must(at("acme/admin-1").Finish(ctx, &d.Signed))
+			Expect(signs("partner/admin-1", waits.ID).Waits).To(ContainSubstring("1 of the 2 administrators that acme needs"))
+			Expect(signs("acme/admin-2", waits.ID).Waits).To(BeEmpty())
+		}
+		var ignored []string
+		Eventually(func() (map[string]*vault.Record[vault.Trip], error) {
+			state, err := admin.Sync(ctx)
+			if err != nil {
+				return nil, err
+			}
+			ignored = state.Ignored
 			return state.Trips, nil
-		}, patience, "500ms").Should(BeEmpty())
+		}, patience, "500ms").Should(BeEmpty(), func() string { return "ignored: " + strings.Join(ignored, "\n") })
 	})
 }
