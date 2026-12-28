@@ -95,6 +95,7 @@ export default defineConfig({
             { text: 'Run a broker on Kubernetes', link: '/access-proxy/broker-kubernetes' },
             { text: 'Run the access gateway', link: '/access-proxy/gateway' },
             { text: 'Run the access gateway on Kubernetes', link: '/access-proxy/gateway-kubernetes' },
+            { text: 'Publish the access gateway at Cloudflare', link: '/access-proxy/gateway-publish' },
             { text: 'Exchange a workload\'s token', link: '/access-proxy/exchange' },
             { text: 'Review a policy', link: '/access-policies' },
             { text: 'Approval and delivery modes', link: '/access-proxy/modes' },

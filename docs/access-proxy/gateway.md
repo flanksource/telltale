@@ -17,7 +17,7 @@ The access gateway opens roles with the access `remote-proxy`: Anthropic, OpenAI
 | Services in the cluster | Yes | No |
 | A role with a mistake | The others go on | The whole gateway stops |
 
-If your broker runs on Kubernetes, use the gateway on Kubernetes, unless the cluster can't have a public address.
+If your broker runs on Kubernetes, use the gateway on Kubernetes, unless the cluster can't have a public address. Then let the operator [publish the gateway at Cloudflare](/access-proxy/gateway-publish) for you, and skip the rest of this page.
 
 ## What happens to a request
 
