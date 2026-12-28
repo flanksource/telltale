@@ -277,8 +277,8 @@ github.com/flanksource/clicky v1.21.142 h1:B7XnlP4vVbUO4nywE4R1O9i+pLVMMPYda31mJ
 github.com/flanksource/clicky v1.21.142/go.mod h1:nYP4eBXEr0a3RGQzqLC8QZJHx3bU98Kk72qHjbFPquA=
 github.com/flanksource/commons v1.67.3 h1:i7Fkjcm1gs153VuwisPKdzdWq6Jza+aWDzyUaNZPXxE=
 github.com/flanksource/commons v1.67.3/go.mod h1:4VgDi5b1qw6nTvpF9OQciwudvEpnQCa7HzHt6yasGgs=
-github.com/flanksource/commons-db v0.1.172 h1:AqZ3oKpVdCTzGREEEnGJaY6F7w0g+RHsasCStAtSo54=
-github.com/flanksource/commons-db v0.1.172/go.mod h1:DUdas7XbCkrm90atQcbLT1IMFndUmQUnzunNFz6f7eQ=
+github.com/flanksource/commons-db v0.1.174 h1:0Pnvfe4+2Av43mo5sg5SGBswo+QMjh4mpuyZ3gl9fCk=
+github.com/flanksource/commons-db v0.1.174/go.mod h1:js3M1HLAJvXGnmsADJo3PXhxJPZV7IKn7XXsnrQm1yM=
 github.com/flanksource/deps v1.0.60 h1:oJvfMumsBCNNjZKQbJnRynw56duzrYN1M2vUjFvfKRU=
 github.com/flanksource/deps v1.0.60/go.mod h1:2+MwLoOnk+HIRhFcT7o2oCAvaM3iyH2f1vZBYwxUvv4=
 github.com/flanksource/deps/start v1.0.53 h1:Z+bKyjAzJXoJEI2pVVFIOGblb2c0HbOVoHJ9aXBY/ic=
@@ -318,6 +318,8 @@ github.com/go-git/go-git-fixtures/v4 v4.3.2-0.20231010084843-55a94097c399 h1:eMj
 github.com/go-git/go-git-fixtures/v4 v4.3.2-0.20231010084843-55a94097c399/go.mod h1:1OCfN199q1Jm3HZlxleg+Dw/mwps2Wbk9frAWm+4FII=
 github.com/go-git/go-git/v5 v5.19.2 h1:wkfn7vOlUBu8ivAWKBWisTiwJK4jYHzTF8Ndv1LyGqY=
 github.com/go-git/go-git/v5 v5.19.2/go.mod h1:QqCBE1EFN5ddFmrliLQ3/ntRCUjZU3EJuwuB/jWEHjk=
+github.com/go-jose/go-jose/v4 v4.1.7 h1:Nac/98uT5LPkfbiFuYa8ktf62a2VxwQ4xbq1GK8pV5E=
+github.com/go-jose/go-jose/v4 v4.1.7/go.mod h1:x4oUasVrzR7071A4TnHLGSPpNOm2a21K9Kf04k1rs08=
 github.com/go-json-experiment/json v1.27.2 h1:rZIyqYh+Qq+nEa+Y5iwohr8h7G/MfLJqu2CD4/ZONqM=
 github.com/go-json-experiment/json v1.27.2/go.mod h1:tphK2c80bpPhMOI4v6bIc2xWywPfbqi1Z06+RcrMkDg=
 github.com/go-logr/logr v1.2.2/go.mod h1:jdQByPbusPIv2/zmleS9BjJVeZ6kBagPoEUsqbVz/1A=
@@ -691,6 +693,8 @@ github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiT
 github.com/spf13/pflag v1.0.9/go.mod h1:McXfInJRrz4CZXVZOBLb0bTZqETkiAhM9Iw0y3An2Bg=
 github.com/spf13/pflag v1.0.10 h1:4EBh2KAYBwaONj6b2Ye1GiHfwjqyROoF4RwYO+vPwFk=
 github.com/spf13/pflag v1.0.10/go.mod h1:McXfInJRrz4CZXVZOBLb0bTZqETkiAhM9Iw0y3An2Bg=
+github.com/spiffe/go-spiffe/v2 v2.8.1 h1:eXZMLsu+3MLEPJyGJkolqtVrteZfQdUpOWj6LTiDl/E=
+github.com/spiffe/go-spiffe/v2 v2.8.1/go.mod h1:47Q0Q9/AqGha8QLHp+kxpH4Wca7X7EnOtlIJy3mxZ3U=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
 github.com/stretchr/objx v0.5.3 h1:jmXUvGomnU1o3W/V5h2VEradbpJDwGrzugQQvL0POH4=
 github.com/stretchr/objx v0.5.3/go.mod h1:rDQraq+vQZU7Fde9LOZLr8Tax6zZvy4kuNKF+QYS+U0=
