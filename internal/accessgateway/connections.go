@@ -39,6 +39,9 @@ type ConnectionsOptions struct {
 	Broker, Tokens string
 	// Now is time.Now, but for tests.
 	Now func() time.Time
+	// Away is for a gateway that runs elsewhere, which gets the header of a connection in
+	// place of a transport: see Header.
+	Away bool
 }
 
 // Connections are the upstreams of a gateway in a cluster: the connections that its
@@ -137,7 +140,7 @@ func (c *Connections) refer(text string) *picked {
 
 func (c *Connections) loader(model models.Connection, reference *plugin.Reference) *loader {
 	before := &last{}
-	return newLoader(c.Now, func(ctx context.Context) (*loaded, error) { return c.load(ctx, model, reference, before) })
+	return newLoader(c.Now, c.early(), func(ctx context.Context) (*loaded, error) { return c.load(ctx, model, reference, before) })
 }
 
 // Upstream has the connection that a role names. It asks no source of credentials.

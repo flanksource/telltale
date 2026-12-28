@@ -56,6 +56,61 @@ spec:
                 - namespace
                 title: Broker
                 type: object
+              cloudflare:
+                description: Publishes the gateway as a Worker at Cloudflare where
+                  the credentials are then stored too
+                nullable: true
+                properties:
+                  accountId:
+                    description: The ID of the Cloudflare account
+                    title: Account
+                    type: string
+                  connectionRef:
+                    description: The Connection of this namespace with the API token
+                      that publishes the gateway
+                    properties:
+                      name:
+                        description: The name of the Connection
+                        title: Name
+                        type: string
+                    required:
+                    - name
+                    title: Connection
+                    type: object
+                  secretStore:
+                    description: The name of the Secrets Store of the account that
+                      gets the credentials
+                    title: Secrets Store
+                    type: string
+                  serviceAccount:
+                    description: Who the pod that publishes is for the cluster and
+                      for clouds
+                    properties:
+                      annotations:
+                        additionalProperties:
+                          type: string
+                        description: Such as those that make it an account of a cloud
+                        title: Annotations
+                        type: object
+                    title: Service account
+                    type: object
+                  worker:
+                    description: The name of the Worker; made from the namespace and
+                      name of the gateway by default
+                    title: Worker
+                    type: string
+                  zone:
+                    description: The zone of the account that the address is in such
+                      as example.com
+                    title: Zone
+                    type: string
+                required:
+                - accountId
+                - zone
+                - connectionRef
+                - secretStore
+                title: Cloudflare
+                type: object
               connections:
                 description: Which Connections of this namespace or of a plugin give
                   the upstreams their credentials
@@ -285,6 +340,67 @@ spec:
           status:
             description: Whether the resource is in use, and otherwise why not
             properties:
+              cloudflare:
+                description: What the gateway has at Cloudflare, as its publisher
+                  says. Whatever is not here is not of this gateway
+                properties:
+                  account:
+                    description: The ID of the account
+                    type: string
+                  address:
+                    description: The address of the gateway
+                    type: string
+                  answered:
+                    description: Whether the version has answered
+                    type: boolean
+                  before:
+                    description: The version to go back to if this one does not answer
+                    type: string
+                  beforeRelease:
+                    description: The digest of that version
+                    type: string
+                  credentials:
+                    description: The credentials that are stored there, without their
+                      values
+                    items:
+                      properties:
+                        header:
+                          description: The header that it is sent in
+                          type: string
+                        name:
+                          description: The name of the Connection
+                          type: string
+                        origin:
+                          description: The only place that it goes to
+                          type: string
+                        secret:
+                          description: The name of its secret in the Secrets Store
+                          type: string
+                      required:
+                      - name
+                      - secret
+                      - origin
+                      - header
+                      type: object
+                    nullable: true
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  problem:
+                    description: Why the gateway is not as the resources say
+                    type: string
+                  release:
+                    description: The digest of what that version is made of
+                    type: string
+                  store:
+                    description: The ID of the Secrets Store
+                    type: string
+                  version:
+                    description: The version of the Worker that gets the requests
+                    type: string
+                  worker:
+                    description: The name of the Worker
+                    type: string
+                type: object
               conditions:
                 description: One condition, of type Ready
                 items:
@@ -372,6 +488,10 @@ spec:
                     type: array
                     x-kubernetes-list-type: atomic
                 type: object
+              withdrawn:
+                description: Since when a gateway at Cloudflare has to be down, as
+                  the operator says
+                type: string
             type: object
         required:
         - apiVersion

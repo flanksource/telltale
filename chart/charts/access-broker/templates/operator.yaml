@@ -113,7 +113,7 @@ rules:
     verbs: [get, list, watch]
   - apiGroups: [telltale.flanksource.com]
     resources: [accessgateways]
-    verbs: [get]
+    verbs: [get, list, watch]
   - apiGroups: [telltale.flanksource.com]
     resources: [accessgateways/status]
     verbs: [patch]

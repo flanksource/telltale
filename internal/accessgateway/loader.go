@@ -24,6 +24,8 @@ const (
 type loaded struct {
 	// transport adds the credential to each request.
 	transport http.RoundTripper
+	// header is what a gateway that runs elsewhere sends in place of transport.
+	header *Header
 	// address is what the credential is for, and goes nowhere else.
 	address *url.URL
 	// end is when the credential stops working, or zero, and endless whether any part of
@@ -39,6 +41,8 @@ type loaded struct {
 type loader struct {
 	load func(context.Context) (*loaded, error)
 	now  func() time.Time
+	// early is how long before its end a credential is read again, if it lasts longer.
+	early time.Duration
 
 	mu     sync.Mutex
 	kept   *loaded
@@ -55,8 +59,8 @@ type flight struct {
 	err  error
 }
 
-func newLoader(now func() time.Time, load func(context.Context) (*loaded, error)) *loader {
-	return &loader{load: load, now: now}
+func newLoader(now func() time.Time, early time.Duration, load func(context.Context) (*loaded, error)) *loader {
+	return &loader{load: load, now: now, early: early}
 }
 
 func (l *loader) get(ctx context.Context) (*loaded, error) {
@@ -91,7 +95,7 @@ func (l *loader) run(ctx context.Context, f *flight) {
 	got, err := l.load(ctx)
 	if err == nil {
 		got.since = l.now()
-		got.until, err = until(got.since, got)
+		got.until, err = until(got.since, got, l.early)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -114,7 +118,7 @@ func (l *loader) drop(refused *loaded) {
 }
 
 // until is when to look for a credential again: some time before its end.
-func until(now time.Time, got *loaded) (time.Time, error) {
+func until(now time.Time, got *loaded, before time.Duration) (time.Time, error) {
 	again := now.Add(keep)
 	if got.end.IsZero() {
 		return again, nil
@@ -123,7 +127,7 @@ func until(now time.Time, got *loaded) (time.Time, error) {
 	if left <= 0 {
 		return time.Time{}, says(errors.New("what its source gave is over already"))
 	}
-	early := got.end.Add(-min(time.Minute, left/2))
+	early := got.end.Add(-min(before, left/2))
 	if got.endless && again.Before(early) {
 		return again, nil
 	}

@@ -408,3 +408,20 @@ func listen() net.Listener {
 	Expect(err).NotTo(HaveOccurred())
 	return listener
 }
+
+// key changes one of the Secret keys.
+func (w *world) key(name, value string) {
+	GinkgoHelper()
+	secret, err := w.cluster.CoreV1().Secrets("ai").Get(context.Background(), "keys", metav1.GetOptions{})
+	Expect(err).NotTo(HaveOccurred())
+	secret = secret.DeepCopy()
+	secret.Data[name] = []byte(value)
+	_, err = w.cluster.CoreV1().Secrets("ai").Update(context.Background(), secret, metav1.UpdateOptions{})
+	Expect(err).NotTo(HaveOccurred())
+}
+
+func (w *world) secret(name, key, value string) {
+	GinkgoHelper()
+	_, err := w.cluster.CoreV1().Secrets("ai").Create(context.Background(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ai"}, Data: map[string][]byte{key: []byte(value)}}, metav1.CreateOptions{})
+	Expect(err).NotTo(HaveOccurred())
+}

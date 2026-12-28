@@ -39,7 +39,7 @@ type running struct {
 	image   string
 }
 
-var platforms = []platform{pods{}}
+var platforms = []platform{pods{}, worker{}}
 
 func (s *GatewaySpec) platform() (platform, error) {
 	var found []platform
@@ -77,6 +77,9 @@ func (pods) validate(g *AccessGateway) error {
 
 func (pods) bring(ctx context.Context, m *maker, object *unstructured.Unstructured, r running) (metav1.Condition, error) {
 	g := r.gateway
+	if there := atCloudflare(object); there != "" {
+		return metav1.Condition{}, errRefused{fmt.Errorf("spec.kubernetes: the gateway still runs at Cloudflare, as the Worker %s; delete the AccessGateway and make it again to move it", there)}
+	}
 	settings, err := g.settings(r.broker)
 	if err != nil {
 		return metav1.Condition{}, errRefused{err}

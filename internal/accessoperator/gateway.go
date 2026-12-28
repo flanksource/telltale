@@ -39,7 +39,11 @@ func (o *gateways) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.Re
 		return o.end(ctx, object)
 	}
 	condition, err := o.bring(ctx, object)
-	return o.finish(ctx, object, condition, err)
+	result, err := o.finish(ctx, object, condition, err)
+	if goes(object) {
+		result.RequeueAfter = min(result.RequeueAfter, leaving)
+	}
+	return result, err
 }
 
 // end takes the right to the policies away, and lets the resource go. Everything else
@@ -47,6 +51,14 @@ func (o *gateways) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.Re
 func (o *gateways) end(ctx context.Context, object *unstructured.Unstructured) (ctrl.Result, error) {
 	if !controllerutil.ContainsFinalizer(object, finalizer) {
 		return ctrl.Result{}, nil
+	}
+	if there := atCloudflare(object); there != "" && object.GetAnnotations()[Leave] != "true" {
+		// Its publisher is told by the deletion, and needs its rights until it is done.
+		message := "The Worker " + there + " is being deleted at Cloudflare"
+		if problem, _, _ := unstructured.NestedString(object.Object, "status", "cloudflare", "problem"); problem != "" {
+			message = "The Worker " + there + " could not be deleted at Cloudflare: " + problem + ". To let the resource go and delete the rest by hand, annotate it with " + Leave + "=true"
+		}
+		return o.finish(ctx, object, metav1.Condition{Status: metav1.ConditionFalse, Reason: "Ending", Message: message}, nil)
 	}
 	if _, err := o.unbind(ctx, object, client.ObjectKey{}); err != nil {
 		return o.finish(ctx, object, metav1.Condition{}, fmt.Errorf("take the right to the policies away: %w", err))
@@ -131,9 +143,15 @@ func connectionsBinding(gateway client.ObjectKey) client.ObjectKey {
 }
 
 // stop takes the right to read Secrets away and ends the pods of a gateway, and is why.
-// The right goes first, since pods that are told to end still go on for a while, and a
+// The right goes first, but for one at Cloudflare, since pods that are told to end still go on for a while, and a
 // broker may have come to their namespace.
 func (o *gateways) stop(ctx context.Context, object *unstructured.Unstructured, why error) error {
+	if err := (worker{}).stop(ctx, &o.maker, object); err != nil {
+		return fmt.Errorf("stop the gateway, since %v: %w", why, err)
+	}
+	if goes(object) {
+		return why
+	}
 	if err := o.remove(ctx, o.controlledBy(object), bindingKind, connectionsBinding(client.ObjectKeyFromObject(object))); err != nil {
 		return fmt.Errorf("stop the gateway, since %v: %w", why, err)
 	}

@@ -44,6 +44,7 @@ type GatewaySpec struct {
 	Connections []policy.ConnectionSelector `json:"connections" clicky:"required,title=Connections,desc=Which Connections of this namespace or of a plugin give the upstreams their credentials"`
 	Vault       *Vault                      `json:"vault,omitempty" clicky:"title=Vault,desc=The offline hub of a Telltale vault that Connections can take a secret from"`
 	Kubernetes  *Kubernetes                 `json:"kubernetes,omitempty" clicky:"title=Kubernetes,desc=Runs the gateway as pods in this namespace"`
+	Cloudflare  *Cloudflare                 `json:"cloudflare,omitempty" clicky:"title=Cloudflare,desc=Publishes the gateway as a Worker at Cloudflare where the credentials are then stored too"`
 }
 
 // BrokerRef names an AccessBroker.
@@ -100,8 +101,10 @@ func GatewayCRD() ([]byte, error) {
 	if err != nil || len(versions) != 1 {
 		return nil, fmt.Errorf("the CRD of %s has %d versions and not one: %w", GatewayKind, len(versions), err)
 	}
-	if err := unstructured.SetNestedField(versions[0].(map[string]any), serving(), "schema", "openAPIV3Schema", "properties", "status", "properties", "serving"); err != nil {
-		return nil, err
+	for name, schema := range map[string]map[string]any{"serving": serving(), "cloudflare": publishedAt(), "withdrawn": {"type": "string", "description": "Since when a gateway at Cloudflare has to be down, as the operator says"}} {
+		if err := unstructured.SetNestedField(versions[0].(map[string]any), schema, "schema", "openAPIV3Schema", "properties", "status", "properties", name); err != nil {
+			return nil, err
+		}
 	}
 	if err := unstructured.SetNestedSlice(crd, versions, "spec", "versions"); err != nil {
 		return nil, err
@@ -134,6 +137,27 @@ func serving() map[string]any {
 			"source": text("Where its credential comes from: none or secret or configMap or oidc or connection or plugin"),
 		}, "name", "type", "source"),
 	}}
+}
+
+// publishedAt is the schema of what the publisher of a gateway writes.
+func publishedAt() map[string]any {
+	fields := map[string]any{}
+	for name, description := range map[string]string{
+		"account": "The ID of the account", "store": "The ID of the Secrets Store", "address": "The address of the gateway", "worker": "The name of the Worker",
+		"version": "The version of the Worker that gets the requests", "release": "The digest of what that version is made of",
+		"before": "The version to go back to if this one does not answer", "beforeRelease": "The digest of that version", "problem": "Why the gateway is not as the resources say",
+	} {
+		fields[name] = map[string]any{"type": "string", "description": description}
+	}
+	fields["answered"] = map[string]any{"type": "boolean", "description": "Whether the version has answered"}
+	one := map[string]any{}
+	for name, description := range map[string]string{"name": "The name of the Connection", "secret": "The name of its secret in the Secrets Store", "origin": "The only place that it goes to", "header": "The header that it is sent in"} {
+		one[name] = map[string]any{"type": "string", "description": description}
+	}
+	fields["credentials"] = map[string]any{"type": "array", "nullable": true, "description": "The credentials that are stored there, without their values", "x-kubernetes-list-type": "atomic", "items": map[string]any{
+		"type": "object", "properties": one, "required": []any{"name", "secret", "origin", "header"},
+	}}
+	return map[string]any{"type": "object", "description": "What the gateway has at Cloudflare, as its publisher says. Whatever is not here is not of this gateway", "properties": fields}
 }
 
 func decodeGateway(object *unstructured.Unstructured) (*AccessGateway, error) {
