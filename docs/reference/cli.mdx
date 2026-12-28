@@ -3450,6 +3450,60 @@ telltale vault approve b028a5d1
 | --- | --- | --- |
 | `--identity` | string | File with who you are, your keys and your network. The commands below take it too. Default `~/.config/telltale/vault-identity.yaml`. |
 
+### telltale vault app
+
+Sign a Mac app with a key that only a vault has.
+
+**Examples:**
+
+```sh
+# Find what has to be signed, have others agree to it once, and put the signatures in
+telltale vault app prepare Example.app --certificates developer-id.pem --request request.json > digests.txt
+telltale vault request developer-id sign-files --input-file digests=digests.txt --reason "v1.4.0" > signatures.json
+telltale vault app finish Example.app --request request.json --signatures signatures.json
+```
+
+#### telltale vault app finish
+
+Puts the signatures of a vault in an app. It changes nothing unless all of them are right, and are of the app as it is now.
+
+```text
+telltale vault app finish <app> [flags]
+```
+
+**Examples:**
+
+```sh
+telltale vault app finish Example.app --request request.json --signatures signatures.json
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--request` | string | **Required.** File that prepare kept |
+| `--signatures` | string | File with the result of sign-batch, or - for stdin. Default `-`. |
+| `--timestamps` | string | Server that proves when each signature was made. Empty for none, which Apple does not notarize. Default `http://timestamp.apple.com/ts01`. |
+
+#### telltale vault app prepare
+
+Prints the digests of an app to have signed with sign-batch, and leaves the app as it is. The app needs an ad hoc signature with the hardened runtime: codesign --sign - --options runtime.
+
+```text
+telltale vault app prepare <app> [flags]
+```
+
+**Examples:**
+
+```sh
+# The app needs an ad hoc signature first
+codesign --force --sign - --options runtime Example.app
+telltale vault app prepare Example.app --certificates developer-id.pem --request request.json > digests.txt
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--certificates` | string | **Required.** PEM file with the Developer ID Application certificate, and those that issued it up to the root |
+| `--request` | string | **Required.** File to keep what finish needs in |
+
 ### telltale vault approve
 
 Check a request on this device, and give your share for it.

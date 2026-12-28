@@ -764,6 +764,20 @@ var examples = map[string]string{
   telltale vault show b028a5d1
   telltale vault approve b028a5d1
 `,
+	"vault app": `
+  # Find what has to be signed, have others agree to it once, and put the signatures in
+  telltale vault app prepare Example.app --certificates developer-id.pem --request request.json > digests.txt
+  telltale vault request developer-id sign-files --input-file digests=digests.txt --reason "v1.4.0" > signatures.json
+  telltale vault app finish Example.app --request request.json --signatures signatures.json
+`,
+	"vault app finish": `
+  telltale vault app finish Example.app --request request.json --signatures signatures.json
+`,
+	"vault app prepare": `
+  # The app needs an ad hoc signature first
+  codesign --force --sign - --options runtime Example.app
+  telltale vault app prepare Example.app --certificates developer-id.pem --request request.json > digests.txt
+`,
 	"vault approve": `
   # Look at it first
   telltale vault show b028a5d1

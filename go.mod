@@ -18,6 +18,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.3
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.3
+	github.com/blacktop/go-macho v1.1.303
 	github.com/bwesterb/go-ristretto v1.2.4
 	github.com/cedar-policy/cedar-go v1.9.5
 	github.com/charmbracelet/x/ansi v0.11.6
@@ -93,6 +94,7 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/driver/sqlserver v1.6.4
 	gorm.io/gorm v1.31.2
+	howett.net/plist v1.0.1
 	k8s.io/api v0.36.2
 	k8s.io/apiextensions-apiserver v0.36.2
 	k8s.io/apimachinery v0.36.2
@@ -152,6 +154,7 @@ require (
 	github.com/benbjohnson/immutable v0.4.3 // indirect
 	github.com/benbjohnson/litestream v0.5.18 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
+	github.com/blacktop/go-dwarf v1.1.0 // indirect
 	github.com/blang/semver/v4 v4.0.0 // indirect
 	github.com/bmatcuk/doublestar v1.3.4 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.0 // indirect
