@@ -124,8 +124,6 @@ var _ = Describe("access commands", func() {
 	BeforeEach(func() {
 		DeferCleanup(func(previous *time.Location) { time.Local = previous }, time.Local)
 		time.Local = time.FixedZone("here", 5*3600)
-		saved := *clicky.Flags
-		DeferCleanup(func() { *clicky.Flags = saved; clicky.UseFormatter(saved.FormatOptions) })
 		clicky.UseFormatter(clicky.FormatOptions{Format: "json"})
 		GinkgoT().Setenv(brokerVariable, "")
 		dir := GinkgoT().TempDir()

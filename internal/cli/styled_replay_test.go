@@ -18,8 +18,6 @@ var _ = Describe("styled replay output", func() {
 		GinkgoT().Setenv("TERM", "xterm-256color")
 		GinkgoT().Setenv("NO_COLOR", "")
 		GinkgoT().Setenv("COLOR", "true")
-		saved := *clicky.Flags
-		DeferCleanup(func() { *clicky.Flags = saved; clicky.UseFormatter(saved.FormatOptions) })
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("recorded")) }))
 		DeferCleanup(server.Close)
 		dataDir := GinkgoT().TempDir()
