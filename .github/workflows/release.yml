@@ -292,11 +292,11 @@ jobs:
       contents: read
     env:
       RELEASE_TAG: ${{ needs.tag.outputs.tag }}
-      HAS_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+      HAS_TOKEN: ${{ secrets.FLANKBOT != '' }}
     steps:
       - name: Say so if there is no formula
         if: env.HAS_TOKEN != 'true'
-        run: echo "::warning::flanksource/homebrew-tap was not updated, since there is no secret HOMEBREW_TAP_TOKEN"
+        run: echo "::warning::flanksource/homebrew-tap was not updated, since this repository has no secret FLANKBOT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: env.HAS_TOKEN == 'true'
         with:
@@ -311,7 +311,7 @@ jobs:
         if: env.HAS_TOKEN == 'true'
         with:
           repository: flanksource/homebrew-tap
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          token: ${{ secrets.FLANKBOT }}
           path: tap
       # It is tried before anybody else gets it.
       - name: Install it with Homebrew
