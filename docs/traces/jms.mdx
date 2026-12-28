@@ -1,11 +1,15 @@
+---
+description: Record the messages that a JVM sends, receives, and processes over JMS.
+---
+
 # jms
 
 import { KindReference } from '../_components/KindReference';
 
-Records incoming and outgoing JMS operations inside an attached JVM: producer sends, received messages, and message processing. Spring templates and annotated listeners use the same capture. Records preserve each stage separately, including outgoing replies and redelivery attempts.
+Records incoming and outgoing Java Message Service (JMS) operations inside an attached Java virtual machine (JVM): producer sends, received messages, and message processing. Spring templates and annotated listeners use the same capture. Records preserve each stage separately, including outgoing replies and redelivery attempts.
 
 ```bash
-telltale run jms --agent java/checkout --allow-mutation --direction both --duration 1m
+telltale run jms --agent checkout --direction both --duration 1m
 ```
 
 A receive that ends without a message writes no record, whether it timed out or polled an empty queue. The capture's report counts these as `emptyReceivePolls`. To see which handlers wait for messages, use [jms_top](/traces/jms_top).

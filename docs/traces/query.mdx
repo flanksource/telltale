@@ -1,3 +1,7 @@
+---
+description: Read rows from a query provider or a saved profile, once or at an interval, and keep them with a run.
+---
+
 # query
 
 import { KindReference } from '../_components/KindReference';
@@ -16,6 +20,6 @@ The default is a single read. Set `--from` and `--to` to select a window, `--unt
 
 Each stored record has `time`, `profile`, `provider`, and the provider's original `row`. Each read publishes a complete sample frame for Top. The run retains sequence ranges, summaries, and checkpoint windows.
 
-A query profile defines what to read. A profile session serves live trace or Top views of that profile. Use the `query` kind to record the read in a run. Choose a typed kind such as [spans](./spans), [SQL Top](./sql_top), [SQL plan cache](./sql_plancache), or [Prometheus](./prometheus) when its specialized row schema covers the data.
+A query profile defines what to read. A profile session serves live trace or Top views of that profile. Use the `query` kind to record the read in a run. Choose a typed kind such as [spans](/traces/spans), [SQL Top](/traces/sql_top), [SQL plan cache](/traces/sql_plancache), or [Prometheus](/traces/prometheus) when its specialized row schema covers the data.
 
 <KindReference kind="query" />

@@ -1,68 +1,73 @@
+---
+description: Install Telltale, start its server, and record your first command.
+---
+
 # Quick start
 
-Telltale combines a CLI and an HTTP server with a browser workspace. This guide starts the server and records a command.
+In a few minutes, you install Telltale, record the HTTP request of a command, and look at it in the web workspace. You need macOS or Linux, and `curl`.
 
-## Start the server
+## 1. Install Telltale
 
-Download `telltale` and put it on your `PATH`. For a Mac with Apple silicon:
+For a Mac with Apple silicon:
 
 ```sh
 curl -fsSL https://github.com/flanksource/telltale/releases/latest/download/telltale_darwin_arm64.tar.gz | tar -xz telltale
 sudo mv telltale /usr/local/bin/
+telltale --version
+```
+
+For other systems, and to verify the download, see [Install Telltale](/install).
+
+## 2. Start the server
+
+```sh
 telltale serve
 ```
 
-The [latest release](https://github.com/flanksource/telltale/releases/latest) also has it for Intel Macs and for Linux. With Go 1.27.1 or later you can run `go install github.com/flanksource/telltale/cmd/telltale@latest` instead.
+It prints where it stores things, and then its address:
 
-Open `http://localhost:8080`. The server also exposes `/health` and `/api/openapi.json`. Use `--host` and `--port` to change the listener.
+```text
+Telltale API: http://127.0.0.1:8080
+```
 
-## Record a command
+Open `http://localhost:8080`. If the port is taken, choose another with `--port`. Only this computer can reach the server.
 
-In another terminal, run:
+## 3. Record a command
+
+In another terminal, run a command under Telltale:
 
 ```sh
-telltale trace run -- curl -sS https://example.com
+telltale run http_proxy --mode mitm -- curl -sS -o /dev/null https://example.com
+```
+
+Telltale starts a proxy for the command, and decrypts what goes through it. When the command ends, it prints a summary with the run's ID:
+
+```text
+Run laptop20261228T045929Z · 1.3s · curl -sS -o /dev/null https://example.com exited 0
+  http_proxy · bytes_in 0 · bytes_out 0 · 1 records · durationMs 56.192 · entries 1 · errors 0 · tunnelled 0 · telltale records http_proxy --run laptop20261228T045929Z
+```
+
+## 4. Look at the recording
+
+Your run is in the **Overview** of the web workspace. Open it, and then its **Captures**. In a terminal, use the command that the summary ends with, or list the runs:
+
+```sh
 telltale trace list
+telltale records http_proxy --run <run id>
 ```
 
-The default capture uses the HTTP proxy seam, and Telltale also records the process tree. Open the web workspace to inspect the run. Add `--follow --format ndjson` to print captured records as they arrive, or run `telltale trace run --help` for the available capture kinds and parameters. Arm several kinds with their flags, such as `--http-proxy --process`; to record a process that is already running, use `telltale trace attach --sql --http <pid or name>`, or `-i` to choose it from a list.
+If a run has no records, see [Troubleshooting](/troubleshooting#a-run-has-no-records).
 
-Run `telltale explain` to list trace kinds, or `telltale explain http` to inspect a kind's parameters and record schema. Add `--json` for structured output.
+## 5. Clean up
 
-Runs are stored under `traces/<run id>` in the data directory. Set `--data-dir` to choose it; by default Telltale uses `$XDG_CACHE_HOME/telltale` or the operating system cache directory.
-
-## Persist session state
-
-By default, a run keeps its session state in memory. Configure a Redis or Valkey connection to list a run's sessions after its writer exits or from another Telltale process serving the same data directory.
-
-Save a typed connection in the Telltale config directory under `connections/session-cache.yaml`.
-
-```yaml
-apiVersion: mission-control.flanksource.com/v1
-kind: Connection
-metadata:
-  name: session-cache
-spec:
-  redis:
-    url: redis://127.0.0.1:6379
-```
-
-Set `sessionStore` in `./.telltale/config.yaml` or in the global `$XDG_CONFIG_HOME/telltale/config.yaml` (typically `~/.config/telltale/config.yaml`). Telltale uses the first file it finds. Configure both the writer and the server with the same connection and data directory.
-
-```yaml
-sessionStore: connection://session-cache
-```
-
-Pass `--session-store connection://session-cache` to override the file for a command, or `--session-store=` to use memory for that invocation. Startup fails if the configured connection cannot be reached. Put credentials in the connection's secret references.
-
-Redis or Valkey keeps the start record and session status for up to 30 days. Capture rows remain in the run's SQLite store and `run.json` holds the run manifest. Keys are scoped to the run and a hash of the machine's persistent ID and the canonical data directory, so symlink aliases agree and separate hosts using the same path get different keys. When the next process takes the SQLite lock after a writer exits unexpectedly, it lists the abandoned sessions as `interrupted` with the reason `owner restarted`.
+Press Ctrl+C to stop the server. Your run stays on disk until 20 newer ones replace it. To see how much space the recordings use, run `telltale storage`.
 
 ## Next steps
 
-- Understand [runs and records](/concepts/runs), and [where captures get their data](/concepts/seams).
-- Record a command's [HTTP requests](/proxies/http) or [PostgreSQL statements](/proxies/postgres).
-- Learn how to [navigate the web workspace](/web-ui).
-- [Replay a recorded run](/replay).
+- Record a process that is already running: `telltale trace attach -i` lets you choose it from a list.
+- Record several things at once, such as `telltale trace run --http-proxy --process -- ./server`. `telltale explain` lists every [trace kind](/traces/), and `telltale explain http` shows the options and fields of one.
+- Record your own command's [HTTP requests](/proxies/http), [PostgreSQL statements](/proxies/postgres), or [calls to AI services](/proxies/ai).
+- Learn what [runs and records](/concepts/runs) are, and [where captures get their data](/concepts/seams).
+- Find your way around the [web workspace](/web-ui).
+- Keep the server running [as a service](/server/), and decide [how long recordings stay](/server/storage).
 - [Receive OpenTelemetry traces](/otlp-receiver) from an instrumented application.
-- [Preview resource monitoring rules](/rules) before enabling hooks.
-- Save what you record as a [trace definition](/concepts/definitions), and your [connections](/concepts/connections).

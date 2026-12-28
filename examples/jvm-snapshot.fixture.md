@@ -7,6 +7,8 @@ timeout: 15m
 
 Build and live checks run sequentially to keep the binary and embedded assets consistent.
 
+## Bundle
+
 ### command: Snapshot acceptance
 
 ```yaml

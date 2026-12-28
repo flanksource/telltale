@@ -1,3 +1,7 @@
+---
+description: How a command finds Telltale's HTTP and PostgreSQL proxies, how to use several, and when they stop.
+---
+
 # How proxies work
 
 Telltale's proxies record what a command sends to other systems, without changes to its code. Telltale starts a proxy on your machine, tells the command to use it, and forwards everything to the real server.
@@ -17,9 +21,9 @@ your command
 | Proxy | Records | Guide |
 | --- | --- | --- |
 | HTTP | Requests and responses, or only which servers were contacted | [Record HTTP](/proxies/http) |
-| PostgreSQL | SQL statements, their duration, rows and errors | [Record PostgreSQL](/proxies/postgres) |
+| PostgreSQL | SQL statements, their duration, rows, and errors | [Record PostgreSQL](/proxies/postgres) |
 
-There is no proxy for other databases. For SQL Server, use [its own captures](/sqlserver). For any database behind a JVM, use the [`agent` seam](/concepts/seams).
+There is no proxy for other databases. For SQL Server, use [its own captures](/sqlserver). For any database that a Java application uses, use the [`agent` seam](/concepts/seams).
 
 ## How the command finds the proxy
 
@@ -27,9 +31,9 @@ Telltale sets environment variables for the command it starts.
 
 | Proxy | Variables |
 | --- | --- |
-| HTTP | `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, each in lower case too |
+| HTTP | `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`, each in lower case too |
 | HTTP with `mode: mitm` | Also the certificate variables, such as `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` |
-| PostgreSQL | `DATABASE_URL`, `GAVEL_DB_DSN`, `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE` and `PGSSLMODE`, plus the one you name with `--env` |
+| PostgreSQL | `DATABASE_URL`, `GAVEL_DB_DSN`, `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, and `PGSSLMODE`, plus the one you name with `--env` |
 
 A program that ignores these variables isn't recorded, and nothing fails: it connects directly. **An empty capture usually means this.** To see what the command gets:
 

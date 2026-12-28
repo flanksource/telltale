@@ -1,3 +1,7 @@
+---
+description: Give access to the Cloudflare API through a gateway that keeps the token.
+---
+
 # Cloudflare access
 
 ## Restrict a database migration to the release job
@@ -6,7 +10,7 @@ A GitHub Actions job migrates the storefront database after a merge to main. It 
 
 ### Prepare the policy
 
-Save the following as `cloudflare.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/cloudflare.yaml`. You can [check it](/access-proxy/setup#write-a-policy) without a sign-in or a credential.
+Save the following as `cloudflare.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/cloudflare.yaml`. You can [check it](/access-policies#write-a-policy) without a sign-in or a credential.
 
 ```yaml file="../../examples/access-proxy/cloudflare.yaml"
 ```
@@ -50,7 +54,7 @@ Restore `d1:write` and retain the account ID as a quoted string. Rerun validatio
 
 | Field | Meaning |
 | --- | --- |
-| `cloudflare.credential` | Gateway credential name for the API token. |
+| `cloudflare.credential` | Name of the API token in the [access gateway](/access-proxy/gateway)'s `CREDENTIALS`. |
 | `cloudflare.account` | Account ID of exactly 32 lowercase hexadecimal characters. Quote it to preserve leading zeros. |
 | `cloudflare.permissions` | Nonempty list of colon-separated permissions. Each segment uses lowercase letters, digits or hyphens. |
 

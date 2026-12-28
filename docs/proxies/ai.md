@@ -1,3 +1,7 @@
+---
+description: Record the models, token counts, prompts, and answers of a command's calls to AI services.
+---
+
 # Record AI calls
 
 This records the calls that a command makes to AI models: the model, token counts, errors, and the prompts and answers.
@@ -17,9 +21,9 @@ Prompts and answers are recorded too, up to the `--bodies` limit. They can hold 
 
 | Service | Calls | Recorded under `decoded.ai` |
 | --- | --- | --- |
-| `api.anthropic.com` | Messages and token counting | Model, finish reason, response ID, whether it streamed, and tokens: input, output, read from cache and written to cache |
+| `api.anthropic.com` | Messages and token counting | Model, finish reason, response ID, whether it streamed, and tokens: input, output, read from cache, and written to cache |
 | `api.openai.com` | Responses and Chat Completions | The same, with total tokens |
-| Any other, such as Gemini, Azure OpenAI, OpenRouter or Ollama | | Not recognized as AI. The request and answer are still recorded as HTTP |
+| Any other, such as Gemini, Azure OpenAI, OpenRouter, or Ollama | | Not recognized as AI. The request and answer are still recorded as HTTP |
 | Amazon Bedrock | | Recognized as an [AWS call](/proxies/aws), without the model or tokens |
 
 Telltale records token counts, not prices.
@@ -74,4 +78,4 @@ A policy can't limit tokens or spending.
 | --- | --- |
 | Calls that an application makes through Captain | [llm](/traces/llm). It needs no proxy, and leaves out prompts unless you ask for them |
 | Calls that an application already traces with OpenTelemetry | The [OpenTelemetry receiver](/otlp-receiver) |
-| MCP servers that the agent reaches over HTTP | The same HTTP proxy. They are recorded as HTTP. MCP servers that run as local programs aren't recorded |
+| Model Context Protocol (MCP) servers that the agent reaches over HTTP | The same HTTP proxy. They are recorded as HTTP. MCP servers that run as local programs aren't recorded |

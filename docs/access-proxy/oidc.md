@@ -1,3 +1,7 @@
+---
+description: Give access to any service that trusts OpenID Connect tokens.
+---
+
 # OpenID Connect access
 
 Use `oidc` for a service that has no guide of its own but trusts OpenID Connect tokens, or swaps them for its own. The broker signs a token for one audience. Nobody stores a secret.
@@ -8,7 +12,7 @@ An engineer in the Google group `engineering@example.com` is comparing the resou
 
 ### Prepare the policy
 
-Save the following as `oidc.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/oidc.yaml`. You can [check it](/access-proxy/setup#write-a-policy) without a sign-in or a credential.
+Save the following as `oidc.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/oidc.yaml`. You can [check it](/access-policies#write-a-policy) without a sign-in or a credential.
 
 ```yaml file="../../examples/access-proxy/oidc.yaml"
 ```

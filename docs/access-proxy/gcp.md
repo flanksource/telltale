@@ -1,12 +1,16 @@
+---
+description: Give time-limited access to Google Cloud through a service account.
+---
+
 # Google Cloud access
 
 ## Separate a report export from administrative work
 
-An engineer in the Google group `engineering@example.com` needs to export a weekly report. Start with a 40-minute request for `reporting` and the reason “Prepare the weekly usage report”. Compare the other three roles before deciding whether a human account needs additional permissions.
+An engineer in the Google group `engineering@example.com` needs to export a weekly report. Start with a 40-minute request for `reporting` and the reason "Prepare the weekly usage report". Compare the other three roles before deciding whether a human account needs additional permissions.
 
 ### Prepare the policy
 
-Save the following as `gcp.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/gcp.yaml`. You can [check it](/access-proxy/setup#write-a-policy) without a sign-in or a credential.
+Save the following as `gcp.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/gcp.yaml`. You can [check it](/access-policies#write-a-policy) without a sign-in or a credential.
 
 ```yaml file="../../examples/access-proxy/gcp.yaml"
 ```
@@ -43,7 +47,7 @@ The other three roles are not available yet: `request` records the grant, or wai
 
 The final three rows all show the person's own account. Inspect the YAML to distinguish their scopes. Only the reporting row gives away a credential.
 
-Each role on a person's own account is an IAM binding with a condition that ends it, so Google removes the access on time even if the broker is down.
+In the design, each role on a person's own account is an IAM binding with a condition that ends it, so Google removes the access on time even if the broker is down.
 
 ### Reproduce a validation failure
 
@@ -61,17 +65,18 @@ Restore `roles/container.admin` for the cluster repair. Keep the privileged flag
 
 ## Trust the broker
 
-For service accounts, add the broker as a provider in workload identity federation, and name that provider in the broker's [`GCP_PROVIDER`](https://github.com/flanksource/telltale/blob/main/gateway/ACCESS.md#deploying). Then give `roles/iam.workloadIdentityUser` on each account in your policies to the subjects that may use it. A subject is `role:<role name>:<email>`, such as `role:reporting:ada@example.com`. To allow everybody who has the role, map an attribute of the provider to the part of `google.subject` before the email, and name that.
+For service accounts, enable three APIs in the project that will have the provider: Identity and Access Management (IAM), Security Token Service, and IAM Service Account Credentials. Then add the broker as a provider in workload identity federation, and name that provider in the broker's `GCP_PROVIDER` ([Cloudflare](/access-proxy/broker-cloudflare#settings)) or `gcpProvider` ([Kubernetes](/access-proxy/broker-kubernetes#use-the-operator)). Then give `roles/iam.workloadIdentityUser` on each account in your policies to the subjects that may use it. A subject is `role:<role name>:<email>`, such as `role:reporting:ada@example.com`. To allow everybody who has the role, map an attribute of the provider to the part of `google.subject` before the email, and name that.
 
-For roles on a person's own account, the broker needs permission to change IAM policies. Limit it to the roles in your policies with a condition on `modifiedGrantsByRole`. Give that conditional role to a group that contains the broker, since a principal that holds it directly could remove the condition. Never list a role that can change IAM.
+Roles on a person's own account aren't available yet. For them, the broker will need permission to change IAM policies. Limit it to the roles in your policies with a condition on `modifiedGrantsByRole`. Give that conditional role to a group that contains the broker, since a principal that holds it directly could remove the condition. Never list a role that can change IAM.
 
 ## Look up people's groups
 
 A policy that names a Google group needs the broker to know who is in it. Google's sign-in does not say, so the broker asks as a service account that can only read groups. It asks at each sign-in and each time a person's token is used, so leaving a group counts at once. If Google does not answer, nobody gets access.
 
-1. Enable the Cloud Identity API in a project, and create a service account there. Give it no IAM role and no key.
+1. Enable the Cloud Identity API in a project, beside the three APIs [above](#trust-the-broker), and create a service account there. Give it no IAM role and no key.
 2. As a super administrator, open **Account > Admin roles > Groups Reader** in the Google Admin console and assign the role to the service account. It needs no domain-wide delegation.
-3. Add the broker as a provider in workload identity federation, and give its subject `roles/iam.workloadIdentityUser` on this service account alone.
+3. Add the broker as a provider in workload identity federation. The broker asks with the subject `service:groups`. Give that subject `roles/iam.workloadIdentityUser` on this service account, and no other subject.
+4. Name the service account and the provider in the broker's `GOOGLE_GROUPS` ([Cloudflare](/access-proxy/broker-cloudflare#settings)) or `googleGroups` ([Kubernetes](/access-proxy/broker-kubernetes#use-the-operator)).
 
 Only direct membership counts. A person in `oncall@example.com` is not in `engineering@example.com` because one group contains the other.
 
@@ -79,9 +84,11 @@ Only direct membership counts. A person in `oncall@example.com` is not in `engin
 
 ### Service account
 
-Set `gcp.serviceAccount.email` to a service account address ending in `.gserviceaccount.com` and `scopes` to a nonempty list of HTTPS OAuth scope URLs. Omit `project`, `folder`, `organization` and `roles`. The service account has its own IAM permissions. All four [delivery modes](/access-proxy/modes) are available.
+Set `gcp.serviceAccount.email` to a service account address ending in `.gserviceaccount.com` and `scopes` to a nonempty list of HTTPS OAuth scope URLs. Omit `project`, `folder`, `organization` and `roles`. The service account has its own IAM permissions. A policy accepts all four [delivery modes](/access-proxy/modes). Only `install` works today.
 
 ### Personal IAM roles
+
+A policy can have these, but [nothing opens with them yet](/access-proxy/concepts#what-works-today).
 
 Omit `access` and choose exactly one scope. Supply a project ID in `gcp.project` (6–30 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit), or a quoted numeric ID in `gcp.folder` or `gcp.organization`.
 

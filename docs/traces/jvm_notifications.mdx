@@ -1,8 +1,12 @@
+---
+description: Record JMX notifications from a JVM, with decoded garbage collection details.
+---
+
 # jvm_notifications
 
 import { KindReference } from '../_components/KindReference';
 
-Subscribe to JMX notifications from an MBean name or ObjectName pattern. Garbage collector notifications include decoded GC details. The bounded buffer records dropped-event counts when consumers fall behind.
+Subscribe to Java Management Extensions (JMX) notifications from an MBean name or ObjectName pattern. Garbage collector notifications include decoded garbage collection (GC) details. The bounded buffer records dropped-event counts when consumers fall behind.
 
 ```sh
 telltale run jvm_notifications --agent 1234 --duration 10s --mbean 'java.lang:type=GarbageCollector,*'

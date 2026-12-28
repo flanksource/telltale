@@ -1,6 +1,10 @@
+---
+description: Give people, AI agents, and CI jobs access for a limited time, without handing over credentials.
+---
+
 # Access Proxy
 
-Access Proxy gives people, AI agents and CI jobs access for a limited time. They ask for a role, somebody approves it if the role needs that, and Telltale adds the credential to each request on its way out. When the time is up, access ends.
+Access Proxy gives people, AI agents and CI jobs access for a limited time. They ask for a role, an access broker checks its policies and records the grant, and their tool gets a credential that ends by itself. Secrets that can't end by themselves, such as an API key, stay in a gateway.
 
 ```sh
 telltale access login
@@ -8,25 +12,35 @@ telltale access request inspect-orders --access install --duration 20m --reason 
 telltale access exec inspect-orders -- kubectl logs deployment/checkout -n orders
 ```
 
-Every upstream below can be used today, for roles that need nobody else and no second factor. The guides describe the whole design, and [what works today](/access-proxy/concepts#what-works-today) says which parts are not available yet.
+You can use every upstream below today, for roles that need nobody else and no second factor. The guides also describe parts of the design that aren't available yet, and say so. [What works today](/access-proxy/concepts#what-works-today) has the whole list.
 
-An `AccessPolicy` says who can ask for a role, who has to approve it and how the access reaches their tools. Start with [setup](/access-proxy/setup) to use a role, or [concepts](/access-proxy/concepts) to see how the parts fit together.
+An `AccessPolicy` says who can ask for a role, who has to approve it and how the access reaches their tools. [Concepts](/access-proxy/concepts) shows how the parts fit together.
+
+## Start here
+
+| You want to | Go to |
+| --- | --- |
+| Use a role that somebody offers you | [Set up your computer](/access-proxy/setup) |
+| Try all of it, from nothing to a working grant | [Give access with your first broker](/tutorials/first-broker) |
+| Run a broker for your team | [Run a broker](/access-proxy/broker) |
+| Offer services that need an API key | [Run the access gateway](/access-proxy/gateway) |
+| Write or review a policy | [Review a policy](/access-policies) |
 
 ## Choose an upstream
 
 Each guide has a complete policy, the commands that use it and a mistake to try, with the error it gives.
 
-| Upstream | Example | Available delivery |
+| Upstream | Example | Delivery that works today |
 | --- | --- | --- |
-| [GitHub](/access-proxy/github) | Review pull requests, join a team or request emergency ownership | App via all four modes, or personal account |
-| [AWS](/access-proxy/aws) | Read inventory with an IAM role | All four modes |
-| [Google Cloud](/access-proxy/gcp) | Query reports or request IAM roles | Service account via all four modes, or personal account |
-| [Kubernetes](/access-proxy/kubernetes) | Read logs in selected namespaces or administer a cluster | Local proxy or either install mode |
-| [Anthropic](/access-proxy/anthropic) | Select a model family | Remote proxy |
-| [OpenAI](/access-proxy/openai) | Let a workload use one embedding model | Remote proxy |
-| [Cloudflare](/access-proxy/cloudflare) | Scope migration access to one account | Remote proxy |
-| [MCP](/access-proxy/mcp) | Offer a search tool | Remote proxy |
-| [HTTP](/access-proxy/http) | Read invoices over HTTPS | Remote proxy |
+| [GitHub](/access-proxy/github) | Review pull requests, join a team or request emergency ownership | `install`, for tokens of an App |
+| [AWS](/access-proxy/aws) | Read inventory with an IAM role | `install` |
+| [Google Cloud](/access-proxy/gcp) | Query reports or request IAM roles | `install`, for service accounts |
+| [Kubernetes](/access-proxy/kubernetes) | Read logs in selected namespaces or administer a cluster | `install` |
+| [Anthropic](/access-proxy/anthropic) | Select a model family | `remote-proxy` |
+| [OpenAI](/access-proxy/openai) | Let a workload use one embedding model | `remote-proxy` |
+| [Cloudflare](/access-proxy/cloudflare) | Scope migration access to one account | `remote-proxy` |
+| [MCP](/access-proxy/mcp) | Offer a search tool | `remote-proxy` |
+| [HTTP](/access-proxy/http) | Read invoices over HTTPS | `remote-proxy` |
 | [OpenID Connect](/access-proxy/oidc) | Read Azure resources, or call an API of your own | `install` |
 
 ## Reference

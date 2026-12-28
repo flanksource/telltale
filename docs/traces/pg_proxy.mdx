@@ -1,0 +1,35 @@
+---
+description: Record the SQL statements that a command runs, through a local PostgreSQL proxy.
+---
+
+# pg_proxy
+
+import { KindReference } from '../_components/KindReference';
+
+Records the SQL that a command runs on PostgreSQL, through a proxy that Telltale starts for it. It is [sql](/traces/sql) with the `proxy` [seam](/concepts/seams) already chosen, and its records have the same fields.
+
+```sh
+telltale run pg_proxy --env ORDERS_DB_URL -- go test ./...
+```
+
+`--env` names the variable that holds the database's address. The command gets the same variable with the proxy's address in it. The database must accept connections without Transport Layer Security (TLS). [Record PostgreSQL with a proxy](/proxies/postgres) covers this, how the database is chosen, and what to do if nothing is recorded.
+
+In `telltale trace run`, use the flags that start with `--pg-proxy`:
+
+```sh
+telltale trace run --http-proxy --pg-proxy-env ORDERS_DB_URL -- go test ./...
+```
+
+## How it differs from sql
+
+| | `pg_proxy` | `sql` |
+| --- | --- | --- |
+| Seams | `proxy` only | `self` (the default), `agent`, and `proxy` |
+| Databases | PostgreSQL | With an agent, any database that the program uses through a supported library |
+| Records | A command that you start | Also a running program with an [agent](/concepts/agents), or Telltale itself |
+| `--agent`, `--selector`, `--wait`, `--allow-mutation` | Not available | Choose an agent |
+| `--tables`, `--types` | Refused. They work only with an agent, or on Telltale itself | Keep statements by table or type |
+
+`--connection` only labels the records. It doesn't choose a database. Runs are stored under the kind that you used: find these with `telltale trace list --kind pg_proxy`, and read them with `telltale records pg_proxy`.
+
+<KindReference kind="pg_proxy" />

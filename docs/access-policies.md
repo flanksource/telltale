@@ -1,6 +1,26 @@
+---
+description: Write, check, and review the AccessPolicy that says who can ask for which role.
+---
+
 # Review access policies
 
 An `AccessPolicy` describes which roles people or workloads can request, who must approve them, and how long access can last. Check each change with the CLI before you merge it. These commands read local files. They need no sign-in, and they change no access.
+
+## Write a policy
+
+The file is an ordinary Kubernetes resource, also for a broker that runs on Cloudflare.
+
+1. Choose [an upstream](/access-proxy/) and copy its example into a new YAML file.
+2. Change `metadata.name` and match your identity provider with `spec.principals`. For a job, set `callers: workloads` and use `approval: auto`.
+3. Replace the upstream fields, choose a duration and select [delivery modes](/access-proxy/modes). Keep secrets out of the file. A `credential` field holds a name.
+4. Check it. Neither command needs a cluster, a sign-in or a credential.
+
+```sh
+telltale access policies validate http.yaml
+telltale access policies explain http.yaml --json
+```
+
+For the [HTTP example](/access-proxy/http), look for the role `invoice-reader` with target `http`, approval `self`, duration `45m` and access `remote-proxy`. Keep policies in Git. Then give them to your broker [on Cloudflare](/access-proxy/broker-cloudflare#change-a-policy) or [on Kubernetes](/access-proxy/broker-kubernetes#5-add-a-policy).
 
 ## Check a Kubernetes role
 
@@ -39,7 +59,7 @@ telltale access policies explain staging.yaml
 
 `explain` runs the same checks and prints one row per role. For `staging-admin`, look for target `k8s` (the `kubernetes` field in YAML), callers `people`, approval `two-man`, access `local-proxy` and a maximum duration of `30m`. The row summarizes the role. Check the YAML for the exact requester and approver groups.
 
-Both commands accept multi-document YAML files. To inspect the Kubernetes CustomResourceDefinition, run `telltale access policies crd`. See the [CLI reference](/access-proxy/reference) for input formats and output fields. To use the role, see [setup](/access-proxy/setup).
+Both commands accept multi-document YAML files. To inspect the Kubernetes CustomResourceDefinition, run `telltale access policies crd`. See the [CLI reference](/access-proxy/reference) for input formats and output fields. This role is an example for a review. It [can't be used yet](/access-proxy/concepts#what-works-today), since it needs two people and a local proxy.
 
 ## Choose who can request a role
 
@@ -65,7 +85,10 @@ Each role has exactly one target. List the allowed delivery methods in `access`,
 | `github.app`, `aws`, `gcp.serviceAccount` | `remote-proxy`, `local-proxy`, `install`, `install-auto` |
 | `kubernetes` | `local-proxy`, `install`, `install-auto` |
 | `anthropic`, `openai`, `cloudflare`, `mcp`, `http` | `remote-proxy` only |
+| `oidc` | `install` only |
 | `github.team`, `github.orgRole`, `gcp.roles` | Omit `access`. These roles elevate a person's own account. |
+
+Not all of these work yet. Today a role opens with `install`, or with `remote-proxy` for the targets that have nothing else, and with the approval `auto` or `self`. See [what works today](/access-proxy/concepts#what-works-today).
 
 A remote proxy adds the credential at the gateway. A local proxy adds it in the laptop agent. With `install`, one command gets the credential directly. With `install-auto`, tool helpers keep it for the grant's lifetime. Workloads cannot use `local-proxy`, `install-auto` or personal account elevation.
 

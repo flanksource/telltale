@@ -18,7 +18,7 @@ spec:
       claims:
         email: ada@example.com
   issuers:
-    - name: github
+    - name: github-actions
       issuer: https://token.actions.githubusercontent.com
       audience: https://access.example.com
       require:

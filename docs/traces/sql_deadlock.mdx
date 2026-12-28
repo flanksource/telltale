@@ -1,3 +1,7 @@
+---
+description: Read past SQL Server deadlocks from system_health, or follow new ones.
+---
+
 # sql_deadlock
 
 import { KindReference } from '../_components/KindReference';
@@ -9,4 +13,5 @@ telltale run sql_deadlock --connection connection://orders --duration 1m --poll 
 ```
 
 Set `--from` to an RFC 3339 timestamp for a historical read; `--to` is exclusive and defaults to server time. `--databases` filters participants, defaulting to the connected database. Reading requires the appropriate server-state and event-file permissions. See [SQL Server captures](/sqlserver) for retention, shutdown, and permission details.
+
 <KindReference kind="sql_deadlock" />

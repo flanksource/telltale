@@ -1,12 +1,16 @@
+---
+description: Give access to any HTTP API through a gateway that keeps the credential.
+---
+
 # HTTP access
 
 ## Review a disputed invoice without allowing edits
 
-A Google user in `engineering@example.com` needs 20 minutes to inspect invoice 1042. Use “Investigate invoice 1042” as the reason. The gateway adds the credential named `billing` to each call to `https://billing.example.com`.
+A Google user in `engineering@example.com` needs 20 minutes to inspect invoice 1042. Use "Investigate invoice 1042" as the reason. The gateway adds the credential named `billing` to each call to `https://billing.example.com`.
 
 ### Prepare the policy
 
-Save the following as `http.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/http.yaml`. You can [check it](/access-proxy/setup#write-a-policy) without a sign-in or a credential.
+Save the following as `http.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/http.yaml`. You can [check it](/access-policies#write-a-policy) without a sign-in or a credential.
 
 ```yaml file="../../examples/access-proxy/http.yaml"
 ```
@@ -44,7 +48,7 @@ The request fits the 45-minute cap. Both the method and the path decide what pas
 | `GET /v2/customers/1042` | Refused. Neither path covers customers. |
 | `GET /v2/invoices/%2e%2e/customers` | Refused. A server could read the path as another one. |
 
-The three CEL expressions return their inputs unchanged. To leave a field out of what the caller gets, change `response`.
+The three CEL expressions return their inputs unchanged. Any `transform` needs the [transform Worker](/access-proxy/broker-cloudflare#run-transforms), so leave out what you don't use. To leave a field out of what the caller gets, change `response`.
 
 ### Reproduce a validation failure
 
@@ -65,7 +69,7 @@ Restore `GET` in uppercase. Keep `PATCH` out of the list to preserve read-only a
 | Field | Meaning |
 | --- | --- |
 | `http.url` | Base address following the [public URL rules](/access-proxy/reference#public-urls). |
-| `http.credential` | Name of the gateway credential. |
+| `http.credential` | Name of the credential in the [access gateway](/access-proxy/gateway)'s `CREDENTIALS`. |
 | `http.methods` | One or more of `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH` and `DELETE`. |
 | `http.paths` | Nonempty list of patterns starting with `/`. Use `*` within a path segment and `**` for multiple segments. |
 

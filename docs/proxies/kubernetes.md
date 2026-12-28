@@ -1,6 +1,10 @@
+---
+description: Record the verb, resource, namespace, and name of every call that a command makes to a Kubernetes API server.
+---
+
 # Record Kubernetes calls
 
-This records what `kubectl`, a controller or any other client asks a Kubernetes API server: the verb, resource, namespace and name.
+This records what `kubectl`, a controller, or any other client asks a Kubernetes API server: the verb, resource, namespace, and name.
 
 ```sh
 telltale run http_proxy --mode mitm --upstream-ca cluster-ca.pem -- \
@@ -35,14 +39,14 @@ For other clients, point their certificate authority at the same file. Inside a 
 | `401`, or `system:anonymous` is forbidden | Your kubeconfig signs in with a client certificate. That can't pass through `mitm`. Sign in with a token, use `connect`, or use an [endpoint](#give-a-program-access-without-its-credentials) |
 | No records for a local cluster | Go programs, including `kubectl`, never use a proxy for `localhost` or `127.0.0.1`. Give the API server another name, which its certificate must include |
 
-In the default `connect` mode, `kubectl` needs no extra settings and any sign-in works. You see only the server, duration and bytes.
+In the default `connect` mode, `kubectl` needs no extra settings and any sign-in works. You see only the server, duration, and bytes.
 
 ## What is recorded
 
 | Field | Example |
 | --- | --- |
-| `operation` | `get`, `list`, `watch`, `create`, `update`, `patch`, `delete`, `deletecollection` or `discover` |
-| `decoded.kubernetes` | Group, version, namespace, resource, name and subresource. Custom resources are included |
+| `operation` | `get`, `list`, `watch`, `create`, `update`, `patch`, `delete`, `deletecollection`, or `discover` |
+| `decoded.kubernetes` | Group, version, namespace, resource, name, and subresource. Custom resources are included |
 | `decoded.errorCode` | `NotFound` or `Forbidden` |
 | `decoded.requestId` | The audit ID, to find the call in the cluster's audit log |
 
@@ -101,6 +105,6 @@ Error from server (Forbidden): telltale-proxy: http:GET on /api/v1/namespaces/ot
 | --- | --- |
 | Pod logs | [logs](/traces/logs), with a namespace and label selector |
 | Metrics from a service in the cluster | [prometheus](/traces/prometheus), with a `portforward://` or `proxy://` address |
-| HTTP and SQL of a JVM in a pod | [The Java agent](/java-agent) |
+| HTTP and SQL of a Java application in a pod | [The Java agent](/java-agent) |
 
 To record a pod's own traffic through a proxy, [run one that other programs can use](/concepts/proxies#use-a-proxy-from-another-program), and set the variables in the pod.

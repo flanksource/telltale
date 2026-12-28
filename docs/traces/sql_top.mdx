@@ -1,18 +1,22 @@
+---
+description: Sample the SQL that a PostgreSQL or SQL Server database, or a JVM, is running now.
+---
+
 # sql_top
 
 import { KindReference } from '../_components/KindReference';
 
-Samples active SQL executions in database connections or attached JVMs. The agent seam observes JDBC and R2DBC executions with an agent target and mutation permission:
+Samples active SQL executions in database connections or attached Java virtual machines (JVMs). The agent seam observes JDBC and R2DBC executions. It needs an agent, but not `--allow-mutation`:
 
 ```bash
-telltale run sql_top --agent java/checkout --allow-mutation --poll 5s --top 50 --duration 1m
+telltale run sql_top --agent checkout --poll 5s --top 50 --duration 1m
 ```
 
 JDBC rows describe the execute-call lifetime; R2DBC rows distinguish execution, result consumption, and results awaiting consumption. Spring JDBC templates, Spring Data JDBC, JPA/Hibernate, and reactive templates use these same execution boundaries. SQL prepared before attachment may have unavailable text, which is reported explicitly while retaining its observed timing.
 
 The common `active` result powers Top for both connection and JVM captures. Native database detail remains available for connection captures. JVM observations do not invent database session IDs, blockers, waits, transaction ages, or server CPU measurements. Empty complete Profiles snapshots clear the active view; sampled elapsed ages are never summed across snapshots.
 
-Samples what a Postgres or SQL Server is running right now, top style. Each poll reads `pg_stat_activity` or `sys.dm_exec_requests` on the connection and records one row per running request, longest first: session, user, application, state, wait, blocker, elapsed time, transaction age and SQL. SQL Server rows also carry CPU, reads, writes, granted memory and the query hash. The engine follows the connection's type.
+Samples what a Postgres or SQL Server is running right now, top style. Each poll reads `pg_stat_activity` or `sys.dm_exec_requests` on the connection and records one row per running request, longest first: session, user, application, state, wait, blocker, elapsed time, transaction age, and SQL. SQL Server rows also carry CPU, reads, writes, granted memory, and the query hash. The engine follows the connection's type.
 
 SQL Server Top leads with a syntax-highlighted statement. Open a row to see and copy the full SQL text, followed by available diagnostics. For requests running more than 60 seconds, the table shows the command, transaction state, and estimated time remaining when available. **Progress** shows the percentage SQL Server reports for commands such as `ROLLBACK`, `KILLED/ROLLBACK`, backup, and restore. The row detail also shows the transaction ID, rows returned, and last wait when available. Ordinary queries show available activity counters and a blank percentage.
 
@@ -29,7 +33,7 @@ After five minutes, row detail also shows transaction log records and bytes used
 telltale run sql_top --connection connection://orders --duration 2m --poll 2s
 ```
 
-Sessions that hold an open transaction are always recorded, even when idle, because they are usually the blockers. `--idle` records every idle session as well. `--databases` and `--text` filter with wildcard and exclusion patterns, and `--min-elapsed` drops short requests. `--top` keeps the longest requests per poll and defaults to 50; `--poll` defaults to 5 seconds. Every recorded column can be filtered and sorted, for example `blocked`, `waitType` or `elapsedMs`. This connection capture does not need a local process. Run `telltale run sql_top --help` for all options.
+Sessions that hold an open transaction are always recorded, even when idle, because they are usually the blockers. `--idle` records every idle session as well. `--databases` and `--text` filter with wildcard and exclusion patterns, and `--min-elapsed` drops short requests. `--top` keeps the longest requests per poll and defaults to 50; `--poll` defaults to 5 seconds. Every recorded column can be filtered and sorted, for example `blocked`, `waitType`, or `elapsedMs`. This connection capture does not need a local process. Run `telltale run sql_top --help` for all options.
 
 In a TraceDefinition, `collect.postgres.top` and `collect.sqlserver.top` arm it against that section's default connection.
 

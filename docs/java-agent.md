@@ -1,10 +1,16 @@
+---
+description: Attach the Telltale agent to a running JVM on this machine, over SSH, or in Kubernetes, and check that it works.
+---
+
 # Install the Java agent
 
-Attach Telltale's agent to a running JVM to record it, inspect it or change it. This page covers one JVM on this machine, over SSH or in Kubernetes. To manage the agents of a whole workload, use a [Deployer](jvm-diagnostics-port.md#deployers). [Profiling a local JVM](traces/jvm_jfr.mdx#local-jvm) works without the agent.
+Attach Telltale's [agent](/concepts/agents) to a running Java virtual machine (JVM) to record it, inspect it, or change it. This page covers one JVM on this machine, over SSH, or in Kubernetes. For a first try, follow [Find a slow method in a JVM](/tutorials/diagnose-jvm). To manage the agents of a whole workload, use a [Deployer](jvm-diagnostics-port.md#deployers). [Profiling a local JVM](traces/jvm_jfr.mdx#local-jvm) works without the agent.
 
 ## Local JVM
 
-The Java agent supports Java 8 with JFR and Java 11+. It bundles async-profiler libraries for Linux x64/arm64 and macOS. Native profiling needs the platform permissions required by the selected event. The installer uses a JDK with Attach API; for Java 8, set `--java-home` to the target-compatible JDK so its `tools.jar` is included. Dynamic attachment must be enabled and the installer must have permission to attach to the target JVM.
+The Java agent supports Java 8 and later. Recording a [JFR profile](/traces/jvm_jfr) on Java 8 needs an update that includes Java Flight Recorder (JFR). The agent bundles async-profiler libraries for Linux x64/arm64 and macOS. Native profiling needs the platform permissions required by the selected event. The installer uses a JDK with Attach API; for Java 8, set `--java-home` to the target-compatible JDK so its `tools.jar` is included. Dynamic attachment must be enabled and the installer must have permission to attach to the target JVM.
+
+**Without `--allow-mutation`, callers can already record the application's HTTP, SQL, messages, and spans, with their content.** They can also read threads, memory, classes, and logging settings. Tracing methods, evaluating expressions, and changing classes, log levels, or JMX need `--allow-mutation` here, and again on each command. See [What an agent can change](/concepts/agents#what-an-agent-can-change).
 
 ```sh
 telltale agents install java --pid 1234 --directory /home/example/.local/share/telltale --java-home /opt/jdk --service orders
@@ -27,7 +33,7 @@ telltale agents list --server https://telltale.example.com
 
 SSH uses native SSH configuration, batch authentication, and optionally `--ssh-config`. Kubernetes uses native kubeconfig, or `--kubeconfig` and `--context`, and requires explicit namespace, pod, and container.
 
-`telltale agents install java` is the same command as `telltale jvm deploy`. Instead of a hub, a Kubernetes JVM can verify short-lived tokens itself: name a target (`telltale agents install java --namespace shop sts/orders`), or add `--issuer connection://<ns>/<name>`, and the command deploys a Deployer built from the flags, signed by `connection://telltale/issuer` unless you name another, reached later as `--agent deployer/<name>/<namespace>/<pod>` over a port-forward. Neither a hub nor a token file is needed. See [Deployers](jvm-diagnostics-port.md#deployers). Destinations require POSIX `ps`, `install`, `dd`, `mv`, `rm`, `uname`, and `sha256sum` (or `shasum` on macOS). The installer copies and attaches the agent; profiling then uses the agent protocol.
+`telltale agents install java` is the same command as `telltale jvm deploy`. Instead of a hub, a Kubernetes JVM can verify short-lived tokens itself: name a target (`telltale agents install java --namespace shop sts/orders`), or add `--issuer connection://<ns>/<name>`, and the command deploys a Deployer built from the flags, signed by `connection://telltale/issuer` unless you name another, reached later as `--agent deployer/<name>/<namespace>/<pod>` over a port-forward. Neither a hub nor a token file is needed. See [Deployers](jvm-diagnostics-port.md#deployers). Linux destinations need `sh`, `uname`, `cat`, `readlink`, `install`, `tar`, `mv`, `rm`, `env`, and `sha256sum`. macOS destinations need `ps` and `shasum` in place of `cat`, `readlink`, and `sha256sum`. The installer copies and attaches the agent; profiling then uses the agent protocol.
 
 Start remote captures in the connected hub's browser, selecting the agent seam and an agent ID or resource selector such as `service.name=orders`. Remote agent identities are namespaced and cannot be confused with a controller's local PID. A JVM disconnect releases its recordings; the dial-out connection retries with bounded backoff. Recording blobs are limited to 64 MiB.
 
@@ -42,3 +48,16 @@ The generated `/api/openapi.json` also exposes `agents install java`. Calls to i
 ```sh
 telltale jvm status --agent orders
 ```
+
+It prints whether changes are allowed, whether instrumentation is attached, and how many classes are patched. `--agent` also accepts the process ID and other [names of an agent](/concepts/agents#name-an-agent).
+
+## Remove the agent
+
+No command takes the agent out of a running JVM. It stays until the process ends, and a new process starts without it. While no capture runs and no class is patched, the application's own code is unchanged. Afterwards, delete the folder that you gave as `--directory`: it holds the agent and a private token for each process.
+
+## Next steps
+
+- [JVM diagnostics](/jvm-diagnostics-port): threads, classes, logging, tracing, and patches.
+- [JVM Top](/jvm-top): follow CPU, memory, and the busiest threads.
+- [JVM support snapshots](/jvm-snapshot): collect evidence in one file.
+- [Agents](/concepts/agents): how Telltale finds agents, and the tokens that they use.

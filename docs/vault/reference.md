@@ -1,0 +1,298 @@
+---
+description: Look up VaultPolicy fields by task, the settings files of each vault service, and every vault command.
+---
+
+# Vault policy and CLI reference
+
+Use this page to write a `VaultPolicy`, configure a vault service, or find a command. For the full list of fields and flags, see the generated [VaultPolicy](/reference/resources/vaultpolicy) and [command line](/reference/cli) pages. For the ideas behind them, see [Vault concepts](/vault/concepts).
+
+## VaultPolicy
+
+Start from [an example](https://github.com/flanksource/telltale/blob/main/examples/vault/partner-deploy.yaml), and check your changes:
+
+```sh
+telltale vault policy validate partner-deploy.yaml
+```
+
+`validate` reads only the file. `apply` also checks the members: that they are enrolled, and that no person, organization, or cloud provider could act alone.
+
+### Say who shares which secrets
+
+| Field | Meaning |
+| --- | --- |
+| `metadata.name` | Name of the policy. A secret belongs to one policy, and can't move to one of another name |
+| `spec.description` | What it is for |
+| `spec.revision` | Starts at 1. A change needs a higher number |
+| `spec.organizations` | Those that share the secrets. Administrators of each sign the policy |
+| `spec.secrets` | Names of the secrets |
+
+### Say who has to agree
+
+| Field | Meaning |
+| --- | --- |
+| `spec.groups` | Every group is required |
+| `groups[].need` | How many of its members have to agree |
+| `groups[].members` | Names of enrolled devices or vaults, without the organization. A member can be in one group only, and no two organizations can use the same name |
+| `spec.acceptSingleProvider` | Set to `true` if all cloud vaults are with one provider. Only AWS works today, so a policy with cloud holders needs it |
+
+### Say which vault acts
+
+| Field | Meaning |
+| --- | --- |
+| `spec.executors.members` | Cloud vaults that may use the secret. A request goes to the first one, unless it names another |
+| `spec.executors.trust` | Name of the trust that they need |
+| `spec.vaults` | Name of the trust that cloud holders need. Required if a cloud vault holds a share |
+
+### Say what a cloud vault has to prove
+
+Each entry of `spec.trust` is a set of requirements with a name.
+
+| Field | Meaning |
+| --- | --- |
+| `checks` | [What an observer checks](/vault#what-an-observer-checks): `identity`, `measurements`, `key-policy`, `worm`, `log-integrity`, and `canaries`. The first two are required |
+| `measurements` | The releases that a vault may run. Each has a `release` name and its `pcrs` |
+| `measurements[].pcrs` | Platform configuration registers (PCRs) by number, each 48 bytes in hexadecimal. Give 4 and 12, or 7, for an EC2 instance, or 0 for an enclave. PCR 4 always needs 12. A register of only zeros is refused |
+| `minRetention` | How long nobody can delete the logs, such as `8760h` for a year. Required with `worm`. `vault aws init` makes the bucket's lock from it, rounded up to whole days |
+| `observers.need` | How many observers must have seen the vault pass |
+| `observers.independent` | How many of those must be of another organization than the vault. At least 1 if several organizations share the secret, and 0 if there is one |
+| `maxAge` | How old an observation may be, such as `10m`. Keep it longer than the observers need for a round, or requests wait |
+
+Durations use `s`, `m`, and `h`. There is no unit for days.
+
+### Have vaults witness the ledgers
+
+| Field | Meaning |
+| --- | --- |
+| `spec.witnesses.members` | Cloud vaults that cosign each ledger. Leave `witnesses` out to need none |
+| `spec.witnesses.need` | How many have to. It must be more than half of those that count for each ledger |
+
+A vault doesn't count for its own organization's ledger, unless there is only one organization. See [have vaults witness the ledgers](/vault#have-vaults-witness-the-ledgers).
+
+### Say what the secret can do
+
+Each entry of `spec.operations` has a `name` and a `kind`.
+
+| Kind | The secret is | Settings | Input of a request |
+| --- | --- | --- | --- |
+| `sign` | An RSA or elliptic curve private key in PEM, as PKCS #1 or #8 | None | `sha256`: the digest in hexadecimal |
+| `issue` | The private key of a GitHub App in PEM | `github` | `repository`: its name, without the owner |
+| `call` | Any text that goes in a header | `http` | `method`, `path`, and optionally `body` |
+| `reshare` | Any | None, and no `policy` | None. Only an administrator can ask |
+
+A policy can't have both `sign` and `issue`. A signature could be the one that a token is made with.
+
+| Field | Meaning |
+| --- | --- |
+| `settle` | How long a request waits before anybody acts, such as `20m`. It then also needs observations whose logs cover the time of the request |
+| `policy` | Cedar rules. Required, except for `reshare` |
+| `github.appId` | ID of the GitHub App, from its settings page |
+| `github.installationId` | ID of the app's installation in your GitHub organization. It is the number at the end of the installation's address |
+| `github.permissions` | What each token can do, such as `contents: read` |
+| `github.api` | Another GitHub API address. The default is `https://api.github.com` |
+| `http.url` | The `https` address that requests go below |
+| `http.header`, `http.prefix` | The header that gets the secret, and what comes before it, such as `Bearer ` with its space |
+
+Put numbers such as `appId` in quotes, since they are strings.
+
+A `call` doesn't follow redirects. Its answer can have up to 1 MiB, and it fails if the answer has the secret in it.
+
+### Write the rules
+
+Without a rule that permits a request, nobody can approve it. A `forbid` always wins.
+
+| In Cedar | Is |
+| --- | --- |
+| `principal` | `Workload::"organization/name"` of whoever asks. Its tags are `role` and, for a device, `person` |
+| `action` | `Action::"vault:<operation>"`. You can leave it open, since the rules are only for this operation |
+| `resource` | `Secret::"<secret>"` |
+| `context` | The input of the request, all as strings |
+
+This operation lets one job publish incidents, and nothing else:
+
+```yaml
+operations:
+  - name: publish-incident
+    kind: call
+    http: {url: "https://status.example.com/api", header: Authorization, prefix: "Bearer "}
+    policy: |
+      @id("incidents-only")
+      permit (principal == Workload::"acme/deploy-job", action, resource) when { context.method == "POST" && context.path == "/v1/incidents" };
+```
+
+### Use a key in a cloud key service instead
+
+| Field | Meaning |
+| --- | --- |
+| `spec.keys[].secret` | A name from `spec.secrets`. Every secret needs its key |
+| `spec.keys[].kms` | A version of a Google Cloud Key Management Service (KMS) key, as `gcpkms://projects/…/cryptoKeyVersions/1` |
+
+Such a policy is for the access broker and not for a vault. It has no `groups`, `trust`, `witnesses`, `vaults`, `executors`, or `acceptSingleProvider`, and exactly one operation, of the kind `issue`. That one can't have `settle` or `github.api`. `validate` still prints that the policy needs no witnesses, which doesn't matter here. See [keep a key in a cloud key service](/vault#keep-a-key-in-a-cloud-key-service).
+
+## Settings files
+
+Each file is YAML. An unknown field is an error. Relative paths are relative to the folder that you start the command in.
+
+### Who you are
+
+`telltale vault` reads `~/.config/telltale/vault-identity.yaml`, or the file in `--identity`.
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Who you are, as `organization/name` |
+| `key` | PEM file with your P-256 signing key |
+| `share` | PEM file with the key that opens your shares. Only a device has one |
+| `enclave` | File with keys in this Mac's Secure Enclave, in place of `key` and `share` |
+| `member` | File with the statement that enrolled you. Administrators need none |
+| `network` | The `network.yaml` with every organization's ledger |
+| `directory` | Where copies of the ledgers and your open requests are kept. Keep it: the copies show if a ledger goes back |
+
+`member` is the signed statement alone. `sign` and `enrol` print it inside `signed`, so take it out:
+
+```sh
+jq .signed signed.json > member.json
+```
+
+### telltale-vault serve
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `name`, `key`, `member`, `network`, `directory` | | As above. `witnessed.jsonl` in `directory` stops the vault from signing two versions of a ledger |
+| `listen` | | Address to answer on, such as `127.0.0.1:8443` |
+| `certificate`, `certificateKey` | | PEM files, to answer with HTTPS. Give both or neither |
+| `interval` | `5s` | How often it looks for something to do |
+| `attest` | `/usr/bin/nitro-tpm-attest` | Program that gets the machine's attestation document |
+
+It takes its AWS region and credentials from the usual AWS settings, such as the instance profile.
+
+### telltale-vault observe
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `name`, `key`, `member`, `network`, `directory` | | As above. What it already verified is in `directory` |
+| `interval` | `2m` | Pause between rounds |
+| `probeWait` | `15m` | How long it waits for its probe to show up in the log |
+| `delivery` | `15m` | How late an event may reach CloudTrail's log files. Observations cover the log only until this long before the end of its last digest |
+
+An observer doesn't listen. It gets AWS credentials for its role from each vault that it checks.
+
+### telltale-vault ledger
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `organization` | | Whose ledger it is |
+| `network` | | The `network.yaml`, which has to list this ledger |
+| `seed` | | File with the seed of the ledger's key, which `telltale vault init` makes. Whoever has it can sign as the ledger |
+| `directory` | | Where the entries are kept |
+| `listen`, `certificate`, `certificateKey` | | As for `serve` |
+| `refresh` | `30s` | How old its latest signed state may get before it signs again and asks its witnesses |
+
+For example:
+
+```yaml
+organization: acme
+network: /etc/telltale-vault/network.yaml
+seed: /etc/telltale-vault/ledger.seed
+directory: /var/lib/telltale-vault/ledger
+listen: 127.0.0.1:8181
+```
+
+### genesis.yaml
+
+`telltale vault init` begins a ledger from this file. It can't be changed later.
+
+| Field | Meaning |
+| --- | --- |
+| `organization` | Name of the organization |
+| `admins` | Each administrator's `name`, and `key`: the `signKey` that `telltale vault keys` prints |
+| `need` | How many of them have to sign a member, policy, or secret |
+
+### member.yaml
+
+`telltale vault enrol` drafts a member from this file.
+
+| Field | For | Meaning |
+| --- | --- | --- |
+| `organization`, `name` | All | Who it is. An administrator's name can't be used again |
+| `role` | All | `device`, `vault`, `observer`, or `requester` |
+| `signKey` | All | Public key that it signs with |
+| `shareKey` | Devices and vaults | Public key that its shares are sealed to |
+| `person` | Devices | Whose it is. All devices of a person count once |
+| `device` | Devices | `platform`, `appId`, and Apple's `attestation`, which the [iPhone app](/vault/apps) writes |
+| `url` | Vaults | Address that others reach it at |
+| `aws` | Vaults | What observers look at, which `telltale vault aws init` prints |
+
+## Commands for people and jobs
+
+Every command takes `--identity`. The global output flags also apply: `show` and `log` print JSON with `--json`.
+
+### Make drafts and record them
+
+`enrol`, `policy apply`, `put`, and `clear` print a draft that **has your signature already**. Send it to the other administrators who have to sign, each of whom runs `sign`. If you alone are enough, go straight to `record`. A draft that one person signed twice is refused.
+
+| Command | Result |
+| --- | --- |
+| `telltale vault enrol <member.yaml>` | Drafts a member |
+| `telltale vault policy apply <policy.yaml>` | Drafts a policy with its members as they are now |
+| `telltale vault put <secret>` | Reads a secret from stdin, splits it for the policy in force, and drafts that. The secret itself is not sent |
+| `telltale vault clear <trip>` | Drafts the end of a tripped canary. `--reason` says what you found |
+| `telltale vault sign <draft.json>` | Shows what a draft says, and prints it with your signature added |
+| `telltale vault record <draft.json>` | Records a draft that enough administrators signed. Fails and says why if it doesn't count |
+
+### Set up
+
+| Command | Result |
+| --- | --- |
+| `telltale vault keys <directory>` | Makes keys to sign and to open shares with, and prints their public halves. It never replaces a key |
+| `telltale vault init <genesis.yaml>` | Begins an organization's ledger, and prints what every `network.yaml` needs of it |
+| `telltale vault policy validate <policy.yaml>` | Checks a policy, and prints the groups that have to agree. Needs no identity |
+| `telltale vault policy crd` | Prints the Kubernetes CustomResourceDefinition |
+| `telltale vault aws init <policy.yaml>...` | Shows what a vault needs in an AWS account. `--apply` makes it. See [prepare an AWS account](/vault#prepare-an-aws-account) |
+| `telltale vault azure init <policy.yaml>...` | The same for an Azure subscription. No vault runs there yet. See [prepare an Azure subscription](/vault#prepare-an-azure-subscription) |
+
+| Command | Flag | Meaning |
+| --- | --- | --- |
+| `keys` | `--enclave <path>` | Path of `telltale-enclave`, to make the keys in this Mac's Secure Enclave. Otherwise they are files |
+| | `--touch-id` | Ask for a finger at each use of a key in the Secure Enclave. On by default |
+| `init` | `--environment` | `test` or `production`, for good. The default is `test` |
+| | `--seed <file>` | Seed of the ledger's key, made if it isn't there. The default is `ledger.seed` |
+| | `--url` | Address of the ledger |
+| `aws init` | `--vault`, `--organization` | Required. The vault's name in the policy, and its organization |
+| | `--region`, `--stack` | AWS region, and name of the stack. By default `telltale-vault-<vault>` |
+| | `--apply`, `--account` | Make the changes, in the account that you mean. `--apply` needs `--account` |
+| `azure init` | `--vault`, `--subscription`, `--location`, `--release-policy` | Required |
+| | `--resource-group`, `--endpoint` | Resource group, by default `telltale-vault-<vault>`, and the address of another Azure cloud |
+| | `--apply`, `--lock` | Make the changes, and lock the logs' retention for good |
+
+### Use a secret
+
+| Command | Result |
+| --- | --- |
+| `telltale vault request <secret> <operation>` | Asks for an operation, waits, and prints the result |
+| `telltale vault result <request>` | Prints the result of a request that you made on this computer. You can read it once |
+| `telltale vault show <request>` | Shows a request, who agreed or refused, and as `problem` why you can't approve it now |
+| `telltale vault approve <request>` | Checks a request, and gives your share for it |
+| `telltale vault refuse <request>` | Records that you don't agree. `--reason` is for everybody who takes part |
+
+| Flag of `request` | Meaning |
+| --- | --- |
+| `--input name=value` | What the operation needs. Repeat it for more |
+| `--reason` | Why, for those who have to agree |
+| `--executor` | The vault that should do it, as `organization/name` |
+| `--wait` | How long to wait for the result, such as `10m`. By default, until the request is over |
+
+### Watch and react
+
+| Command | Result |
+| --- | --- |
+| `telltale vault log` | Checks every ledger, and shows secrets, open requests, tripped canaries, and statements that were ignored |
+| `telltale vault suspend <organization/member>` | Takes a member of your organization out at once. Needs one administrator. `--reason` says why |
+
+## Commands for services
+
+`telltale-vault` is a program of its own. It isn't in the releases: build it from the source with `make binary`, which puts it in `.bin/`. Each command takes one [settings file](#settings-files), and runs until you stop it.
+
+| Command | Runs |
+| --- | --- |
+| `telltale-vault serve <settings.yaml>` | A cloud vault, which holds shares, does operations, and witnesses ledgers |
+| `telltale-vault observe <settings.yaml>` | An observer |
+| `telltale-vault ledger <settings.yaml>` | An organization's ledger |

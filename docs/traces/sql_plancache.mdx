@@ -1,3 +1,7 @@
+---
+description: Sample SQL Server's plan cache, and rank plans by the CPU they used in each interval.
+---
+
 # sql_plancache
 
 import { KindReference } from '../_components/KindReference';
@@ -9,4 +13,5 @@ telltale run sql_plancache --connection connection://warehouse --duration 2m --p
 ```
 
 `--databases` and `--text` filter with wildcard and exclusion patterns; `--min-executions` sets a minimum interval execution count. `--top` defaults to 200 and `--poll` to 30 seconds. This connection capture does not need a local process. Run `telltale run sql_plancache --help` for all options.
+
 <KindReference kind="sql_plancache" />

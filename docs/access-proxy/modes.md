@@ -1,6 +1,20 @@
+---
+description: Choose who approves a grant, and where its credential goes.
+---
+
 # Approval and delivery modes
 
-Approval controls who must agree to a grant. Delivery controls where the credential goes. The example below uses five roles so you can compare both choices in one review. Not all of them are available yet: see [what works today](/access-proxy/concepts#what-works-today).
+Approval controls who must agree to a grant. Delivery controls where the credential goes. The example below uses five roles so you can compare both choices in one review.
+
+Today, a role works with the approval `auto` or `self`, and with `install` or `remote-proxy`:
+
+| Delivery | Works today for |
+| --- | --- |
+| `install` | GitHub Apps, AWS, Google Cloud service accounts, Kubernetes and OpenID Connect |
+| `remote-proxy` | Anthropic, OpenAI, Cloudflare, MCP and HTTP, through the [access gateway](/access-proxy/gateway) |
+| `local-proxy`, `install-auto`, a person's own account | Nothing yet |
+
+A policy can already name the others, and `telltale access request` warns if a grant opens nothing. See [what works today](/access-proxy/concepts#what-works-today).
 
 ## Delivery
 
@@ -12,7 +26,7 @@ Approval controls who must agree to a grant. Delivery controls where the credent
 | `tool-helper` | `install-auto` | The tool's helper keeps it during the grant | No |
 | `team-member` | Omit `access` | The person's own account gains membership | No |
 
-A role can offer several methods. Put the default first. `telltale access request --access` chooses another. Even one install option means the role can bypass proxy inspection. Compare the [AWS example](/access-proxy/aws) for a proxy-only role and a separate role that offers both install methods.
+A role can offer several methods. Put the default first. Without `--access`, `telltale access request` takes the first one that gives you something to use today. Even one install option means the role can bypass proxy inspection. Compare the [AWS example](/access-proxy/aws) for a proxy-only role and a separate role that offers both install methods.
 
 ## Approval
 
@@ -23,7 +37,7 @@ A role can offer several methods. Put the default first. `telltale access reques
 | `self-2fa` | Inventory command | The requester supplies a reason and confirms with a passkey. |
 | `two-man` | Reporting helper | A different person matching `approvers` must agree, on their phone or in a browser. Both people confirm with a passkey. |
 
-For emergency access, see [GitHub emergency ownership](/access-proxy/github). It combines `self-2fa`, `emergency: true` and a list of people to notify. The grant starts without waiting for another person and lasts one hour or less. It stays open for review until somebody else signs it off.
+For emergency access, see [GitHub emergency ownership](/access-proxy/github). It combines `self-2fa`, `emergency: true` and a list of people to notify. In the design, the grant starts without waiting for another person, lasts one hour or less, and is reviewed by somebody else afterwards. None of this is available yet. Today, the broker refuses every request for an emergency role, since it can't tell the approvers.
 
 ## Work through a support incident
 

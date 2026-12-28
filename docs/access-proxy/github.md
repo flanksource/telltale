@@ -1,12 +1,16 @@
+---
+description: Give time-limited access to GitHub repositories through a GitHub App.
+---
+
 # GitHub access
 
 ## Review a patch without granting merge access
 
-Maya signs in through Google with the group `engineering@example.com`. She needs to review pull request 83 in `storefront` for 45 minutes. Choose the `review` role and use “Review checkout retry logic in PR 83” as the reason. The other roles illustrate different tasks for the same audience.
+A reviewer signs in through Google with the group `engineering@example.com`, and needs to review pull request 83 in `storefront` for 45 minutes. Choose the `review` role and use "Review checkout retry logic in PR 83" as the reason. The other roles illustrate different tasks for the same audience.
 
 ### Prepare the policy
 
-Save the following as `github.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/github.yaml`. You can [check it](/access-proxy/setup#write-a-policy) without a sign-in or a credential.
+Save the following as `github.yaml` in a new working directory. In a repository checkout, you can also copy `examples/access-proxy/github.yaml`. You can [check it](/access-policies#write-a-policy) without a sign-in or a credential.
 
 ```yaml file="../../examples/access-proxy/github.yaml"
 ```
@@ -36,11 +40,11 @@ telltale access request read-source --duration 45m --reason "Read checkout retry
 telltale access exec read-source -- git clone https://github.com/example/storefront
 ```
 
-`git` uses the token for `https://github.com`, and `gh` works too. The token is limited to `storefront` and to reading, and is revoked when the command ends. The other roles are not available yet, since they need a proxy, a passkey or a change to the person's own account. `request` records the grant, or waits for a passkey, but nothing can be opened with it. See [what works today](/access-proxy/concepts#what-works-today).
+`git` uses the token for `https://github.com`, and `gh` works too. The token is limited to `storefront` and to reading, and is revoked when the command ends. The other roles are not available yet, since they need a proxy, a passkey or a change to the person's own account. `request` records the grant for `review`, waits for a passkey for `join-support`, and is refused for `emergency-owner`. Nothing can be opened with any of them. See [what works today](/access-proxy/concepts#what-works-today).
 
-1. **Review a patch.** The gateway adds a token of the App `review-app` that can read the contents of `storefront` and write to its pull requests. A 45-minute request fits the two-hour cap. To use the laptop proxy instead, add `--access local-proxy`. The `no-merge` rule refuses `github:pulls/merge` through either proxy, so the request never reaches GitHub.
-2. **Join the support rotation.** For 30 minutes of team membership, ask for `join-support` with a reason and confirm with a passkey. Maya's own account joins `example/support`, and leaves it when the grant ends. There is no App token to deliver. The App role's merge restriction is scoped to that role alone.
-3. **Recover organization ownership.** For an incident such as “OPS-417 restore owner access”, `emergency-owner` makes the account an organization admin for up to 15 minutes, with a second factor. It starts at once, and everybody in the owners group is told. A 30-minute request exceeds this role's limit.
+1. **Review a patch.** Not available yet. The gateway adds a token of the App `review-app` that can read the contents of `storefront` and write to its pull requests. A 45-minute request fits the two-hour cap. To use the laptop proxy instead, add `--access local-proxy`. The `no-merge` rule refuses `github:pulls/merge` through either proxy, so the request never reaches GitHub.
+2. **Join the support rotation.** Not available yet. For 30 minutes of team membership, ask for `join-support` with a reason and confirm with a passkey. The person's own account joins `example/support`, and leaves it when the grant ends. There is no App token to deliver. The App role's merge restriction is scoped to that role alone.
+3. **Recover organization ownership.** Not available yet. For an incident such as "OPS-417 restore owner access", `emergency-owner` makes the account an organization admin for up to 15 minutes, with a second factor. It starts at once, and everybody in the owners group is told. A 30-minute request exceeds this role's limit.
 
 All the roles are offered to the same group. If emergency access belongs to a smaller group, move that role into a separate policy with narrower principals.
 
@@ -60,13 +64,18 @@ Restore both proxy options. Removing `no-merge` would change the review requirem
 
 ## Trust the broker
 
-Create a GitHub App with the permissions that your roles list, install it on their repositories, and store its key in the broker under the name in `credential`. Each token is limited to the repositories and permissions of the role. [`GITHUB_APPS`](https://github.com/flanksource/telltale/blob/main/gateway/ACCESS.md#deploying) says which App a name is for and where its key is.
+Create a GitHub App with the permissions that your roles list, install it on their repositories, and generate a private key for it. The broker signs with that key to get a token for each grant. Each token is limited to the repositories and permissions of the role.
 
-On Kubernetes, a [`VaultPolicy`](/vault#keep-a-key-in-a-cloud-key-service) says that instead. The key stays in Google Cloud KMS, and the policy limits the repositories and permissions of every role that names it.
+Where the key is, and which App the name in `credential` stands for, depends on where the broker runs:
+
+| Broker | App and installation | Private key |
+| --- | --- | --- |
+| [Cloudflare](/access-proxy/broker-cloudflare#settings) | `GITHUB_APPS` | A secret of the Worker, or a reference to 1Password |
+| [Kubernetes](/access-proxy/broker-kubernetes#use-a-github-app) | A `VaultPolicy` | In Google Cloud Key Management Service (KMS), which signs for the broker. The broker never has the key. The policy also limits the repositories and permissions of every role that names it |
 
 With `install`, the holder gets the token itself. The broker checks the grant again for each new one, at least every 15 minutes. **GitHub ends a token only after an hour**, so one that was given out can outlast a revoked grant by that long. `telltale access exec` revokes its token when the command ends. To end others at once, suspend the App's installation.
 
-Memberships need an App with write access to the organization's members, which makes it as powerful as an owner. Use a separate App for them. GitHub does not end a membership by itself, so a scheduled job in the broker removes the ones that are over.
+Memberships aren't available yet. They will need a separate App with write access to the organization's members, which makes it as powerful as an owner.
 
 ## GitHub fields
 
@@ -80,7 +89,7 @@ Set all three fields under `github.app`.
 | `repositories` | Nonempty list of repository names without owners. Use letters, digits, dots, underscores and hyphens. |
 | `permissions` | Nonempty map of permission names to `read`, `write` or `admin`. Keys start with a lowercase letter and contain lowercase letters and underscores. |
 
-App roles accept all four [delivery modes](/access-proxy/modes). GitHub makes each token for an hour, so a role that gives it away needs a `maxDuration` of at least `1h`. The example forbids merging through the proxy. Adding `install` would let a tool bypass that rule, so validation would fail. Mark `administration: write` as privileged.
+A policy accepts all four [delivery modes](/access-proxy/modes) for App roles. Only `install` works today. GitHub makes each token for an hour, so a role that gives it away needs a `maxDuration` of at least `1h`. The example forbids merging through the proxy. Adding `install` would let a tool bypass that rule, so validation would fail. Mark `administration: write` as privileged.
 
 ### Personal accounts
 
