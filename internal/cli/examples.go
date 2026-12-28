@@ -13,6 +13,19 @@ var examples = map[string]string{
   telltale access exec inventory-cli -- aws ec2 describe-instances
   telltale access revoke inventory-cli
 `,
+	"access gateway": `
+  telltale access gateway serve --listen :8080
+`,
+	"access gateway serve": `
+  # As the operator runs it, with the settings as environment variables
+  export GATEWAY=https://access-gateway.example.com BROKER=https://access.example.com
+  export NAME=main NAMESPACE=telltale-access POLICIES_NAMESPACE=telltale-access
+  export CONNECTIONS='[{"matchLabels":{"gateway":"main"}}]'
+  telltale access gateway serve
+
+  # With a minute for streams to end when it stops
+  telltale access gateway serve --grace 1m
+`,
 	"access login": `
   # The first time, name the broker
   telltale access login --broker https://access.example.com
@@ -683,6 +696,11 @@ var examples = map[string]string{
   # Watch resource rules, and run their hooks
   telltale serve --rules rules.yaml --enforce-rules
 `,
+	"serve setup": `
+  # Beside a server that has its address
+  telltale serve setup --release telltale
+  telltale serve --setup-address http://127.0.0.1:8082
+`,
 	"storage": `
   telltale storage
   telltale storage --data-dir /srv/telltale
@@ -774,18 +792,64 @@ var examples = map[string]string{
   telltale vault sign draft.json > signed.json
   telltale vault record signed.json
 `,
+	"vault drafts": `
+  # What waits for you, then sign one of them
+  telltale vault drafts
+  telltale vault drafts --format json
+`,
 	"vault enrol": `
   # Draft a member, sign it as an administrator, and record it
   telltale vault enrol alice-mac.yaml > draft.json
   telltale vault sign draft.json > signed.json
   telltale vault record signed.json
 `,
+	"vault hub": `
+  telltale vault hub connect https://hub.example.com
+  telltale vault hub watch acme/alice-iphone
+`,
+	"vault hub connect": `
+  # Give the hub's operator what this prints first
+  telltale vault hub well-known > telltale-vault
+  telltale vault hub connect https://hub.example.com
+`,
+	"vault hub watch": `
+  # Tell this device what waits for you
+  telltale vault hub watch acme/alice-iphone
+
+  # Tell none
+  telltale vault hub watch
+`,
+	"vault hub webhook": `
+  # Tell a chat channel what happens
+  telltale vault hub webhook https://chat.example.com/hooks/vault
+
+  # Tell none
+  telltale vault hub webhook
+`,
+	"vault hub well-known": `
+  # Serve this file at https://acme.example.com/.well-known/telltale-vault
+  telltale vault hub well-known > telltale-vault
+`,
 	"vault init": `
-  # A ledger to try things with
+  # Asks for what it needs, and writes nothing until you agree
+  telltale vault init
+
+  # A ledger to try things with, from a file
   telltale vault init genesis.yaml
 
   # One for production, which it stays
   telltale vault init genesis.yaml --environment production --seed ledger.seed --url https://ledger.example.com
+`,
+	"vault invite": `
+  # Say the three words to Alice only
+  telltale vault invite alice-iphone --person alice
+`,
+	"vault join": `
+  # With the three words of an administrator
+  telltale vault join acme.com harbor violin copper
+
+  # Wait again after you stopped it
+  telltale vault join
 `,
 	"vault keys": `
   # In files
@@ -797,6 +861,21 @@ var examples = map[string]string{
 	"vault log": `
   telltale vault log
   telltale vault log --format json
+`,
+	"vault network": `
+  telltale vault network add partner-network.yaml
+  telltale vault network update
+`,
+	"vault network add": `
+  # Another organization, by the file that it gave you
+  telltale vault network add partner-network.yaml
+
+  # An app that devices may use
+  telltale vault network add --app ABCDE12345.com.flanksource.telltale.vault
+`,
+	"vault network update": `
+  # After enough administrators signed the change
+  telltale vault network update
 `,
 	"vault policy": `
   telltale vault policy validate partner-deploy.yaml

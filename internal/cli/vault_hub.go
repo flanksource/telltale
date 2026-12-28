@@ -279,8 +279,7 @@ func about(statement *vault.Statement) string {
 func (v *vaultCommands) invite() *cobra.Command {
 	var person string
 	cmd := &cobra.Command{Use: "invite <device>", Short: "Let a device join by three words, and draft its membership", Args: cobra.ExactArgs(1),
-		Example: "  telltale vault invite alice-iphone --person alice",
-		Long:    "Prints three words, and a link for a QR code, and waits for the device. Say the words to that person only: whoever has them can join in their place. That is why it asks you at the end whether their device joined.",
+		Long: "Prints three words, and a link for a QR code, and waits for the device. Say the words to that person only: whoever has them can join in their place. That is why it asks you at the end whether their device joined.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			node, h, err := v.atHub("invite " + args[0])
 			if err != nil {

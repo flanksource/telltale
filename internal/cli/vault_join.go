@@ -41,7 +41,6 @@ type joinOptions struct {
 func (v *vaultCommands) join() *cobra.Command {
 	var o joinOptions
 	cmd := &cobra.Command{Use: "join [domain|link] [word word word]", Short: "Join a vault as a device, by the words of an administrator", Args: cobra.MaximumNArgs(4),
-		Example: "  telltale vault join acme.com harbor violin copper",
 		Long: `Finds the vault at https://<domain>/.well-known/telltale-vault, or by the link that telltale vault invite printed. Makes this device's keys, writes its settings next to the file of --identity, and waits until enough administrators signed.
 
 If you stop it while it waits, run it again without arguments.`,
