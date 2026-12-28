@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/flanksource/clicky"
 	"github.com/flanksource/telltale/internal/cli"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -14,10 +15,13 @@ import (
 
 func TestCLI(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "CLI") }
 
-// Every spec keeps its trace data and config in temp dirs, never the user's.
+// Every spec keeps its trace data and config in temp dirs, never the user's, and leaves the
+// output format, which clicky keeps for the whole process, as it found it.
 var _ = BeforeEach(func() {
 	GinkgoT().Setenv("XDG_CACHE_HOME", GinkgoT().TempDir())
 	GinkgoT().Setenv("XDG_CONFIG_HOME", GinkgoT().TempDir())
+	saved := *clicky.Flags
+	DeferCleanup(func() { *clicky.Flags = saved; clicky.UseFormatter(saved.FormatOptions) })
 })
 
 // captureStdout is what run printed to os.Stdout, where clicky prints results.

@@ -120,8 +120,6 @@ spec:
 	It("lists deployed targets as JSON for the web UI's request", func() {
 		GinkgoT().Setenv("XDG_CONFIG_HOME", GinkgoT().TempDir())
 		// A serving process chose no output format of its own.
-		saved := *clicky.Flags
-		DeferCleanup(func() { *clicky.Flags = saved; clicky.UseFormatter(saved.FormatOptions) })
 		clicky.UseFormatter(clicky.FormatOptions{})
 		deployer, err := deploy.Decode([]byte(`
 apiVersion: telltale.flanksource.com/v1alpha1

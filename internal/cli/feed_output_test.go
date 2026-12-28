@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/flanksource/clicky"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -16,8 +15,6 @@ var _ = Describe("live capture stderr", func() {
 		GinkgoT().Setenv("TERM", "xterm-256color")
 		GinkgoT().Setenv("NO_COLOR", "")
 		GinkgoT().Setenv("COLOR", "true")
-		saved := *clicky.Flags
-		DeferCleanup(func() { *clicky.Flags = saved; clicky.UseFormatter(saved.FormatOptions) })
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte("child-output"))
 		}))
