@@ -20,7 +20,7 @@ var examples = map[string]string{
   # As the operator runs it, with the settings of telltale access gateway serve and these
   export WORKER=main-access-gateway WORKER_DIR=/usr/local/lib/telltale/worker
   export CLOUDFLARE_ACCOUNT=0123456789abcdef0123456789abcdef CLOUDFLARE_ZONE=example.com
-  export CLOUDFLARE_STORE=telltale CLOUDFLARE_CONNECTION=cloudflare-api
+  export CLOUDFLARE_STORE=credentials CLOUDFLARE_CONNECTION=cloudflare-api
   telltale access gateway publish
 `,
 	"access gateway serve": `
