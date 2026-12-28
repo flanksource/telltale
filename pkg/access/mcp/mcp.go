@@ -16,14 +16,14 @@ const Type = "mcp"
 
 // Role are tools of an MCP server.
 type Role struct {
-	URL        string   `json:"url" clicky:"required,title=URL,desc=The server's https address on the public internet"`
+	URL        string   `json:"url" clicky:"required,title=URL,desc=The server's https address on the public internet, or that of a service in the gateway's cluster such as http://orders.shop.svc:8080"`
 	Credential string   `json:"credential,omitempty" clicky:"title=Credential,desc=Name of the gateway's credential for this server; empty when it needs none"`
 	Tools      []string `json:"tools" clicky:"required,title=Tools,desc=Tools by name; * is all and those added later"`
 }
 
 func (r *Role) Validate() error {
 	errs := []error{credential.List{Field: "tools", Values: r.Tools, Valid: func(tool string) bool { return strings.TrimSpace(tool) != "" }, Want: "the name of a tool"}.Check()}
-	if err := policy.PublicAddress(r.URL); err != nil {
+	if err := policy.UpstreamAddress(r.URL); err != nil {
 		errs = append(errs, fmt.Errorf("url: %w", err))
 	}
 	return errors.Join(errs...)

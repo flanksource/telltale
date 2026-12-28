@@ -1,0 +1,37 @@
+# An access gateway for the remote-proxy roles of the broker in broker.yaml, which the
+# operator in operator.yaml runs. It uses the Connections of its own namespace that have
+# the label gateway: ai.
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessGateway
+metadata:
+  name: ai
+  namespace: ai-gateway
+spec:
+  # The broker accepts this gateway by accessGateway, which is this address, and
+  # accessGatewayNamespace, which is the namespace above.
+  address: https://ai.example.com
+  # Always in another namespace, since a gateway can read the Secrets of its own.
+  brokerRef:
+    name: telltale-access
+    namespace: telltale-access
+  # Left out, all of the broker's policies count.
+  policies:
+    - matchLabels:
+        team: ai
+  connections:
+    - matchLabels:
+        gateway: ai
+  vault:
+    hub: https://hub.example.com
+    role: hub-reader
+    tokens:
+      deploy-token:
+        secret: acme/github
+        input:
+          repository: deploy
+  kubernetes:
+    replicas: 2
+    route:
+      gatewayClassName: envoy
+      annotations:
+        cert-manager.io/cluster-issuer: letsencrypt

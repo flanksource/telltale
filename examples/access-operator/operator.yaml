@@ -1,9 +1,17 @@
-# The operator for the access brokers of one namespace. Apply the CRDs of a release
-# first, and set its image in both places below.
+# The operator for the access brokers of one namespace and the access gateways of
+# another. Apply the CRDs of a release first, and set its image in both places below.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: telltale-access
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# A gateway can read the Secrets of its namespace, so it has one of its own.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-gateway
   labels:
     pod-security.kubernetes.io/enforce: restricted
 ---
@@ -13,19 +21,23 @@ metadata:
   name: telltale-access-operator
   namespace: telltale-access
 ---
-# It cannot read Secrets itself. But it can run a pod that mounts any of this namespace,
-# so keep other things out of here.
+# It cannot read Secrets itself. But it can run a pod that mounts any Secret where it has
+# this role, so keep other things out of there. For all namespaces, bind it with a
+# ClusterRoleBinding in place of the RoleBindings below, and leave out --namespace.
 apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
+kind: ClusterRole
 metadata:
   name: telltale-access-operator
-  namespace: telltale-access
 rules:
   - apiGroups: [telltale.flanksource.com]
     resources: [accessbrokers]
     verbs: [get, list, watch]
+  # Update is for the finalizer.
   - apiGroups: [telltale.flanksource.com]
-    resources: [accessbrokers/status, accessbrokers/finalizers]
+    resources: [accessgateways]
+    verbs: [get, list, watch, update]
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accessbrokers/status, accessbrokers/finalizers, accessgateways/status, accessgateways/finalizers]
     verbs: [update]
   # What a broker may do, which the operator can only give if it may do so too.
   - apiGroups: [telltale.flanksource.com]
@@ -34,6 +46,12 @@ rules:
   - apiGroups: [telltale.flanksource.com]
     resources: [accesspolicies/status, vaultpolicies/status]
     verbs: [update]
+  # What a gateway and a broker with clusters may do, which the operator can give without
+  # having it.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [telltale-access-gateway, telltale-access-gateway-policies, telltale-access-broker-clusters]
+    verbs: [bind]
   - apiGroups: [""]
     resources: [serviceaccounts, services]
     verbs: [get, list, watch, create, patch]
@@ -43,9 +61,17 @@ rules:
   - apiGroups: [apps]
     resources: [deployments]
     verbs: [get, list, watch, create, patch]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch, create, patch, delete]
   - apiGroups: [rbac.authorization.k8s.io]
-    resources: [roles, rolebindings]
+    resources: [roles]
     verbs: [get, list, watch, create, patch]
+  # Delete is for the rights of a gateway that its broker no longer accepts, and of a broker
+  # that no longer has clusters.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [get, list, watch, create, patch, delete]
   - apiGroups: [gateway.networking.k8s.io]
     resources: [gateways, httproutes]
     verbs: [get, create, patch, delete]
@@ -57,12 +83,70 @@ metadata:
   namespace: telltale-access
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: Role
+  kind: ClusterRole
   name: telltale-access-operator
 subjects:
   - kind: ServiceAccount
     name: telltale-access-operator
     namespace: telltale-access
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: telltale-access-operator
+  namespace: ai-gateway
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: telltale-access-operator
+subjects:
+  - kind: ServiceAccount
+    name: telltale-access-operator
+    namespace: telltale-access
+---
+# What the pods of an access gateway may do in their own namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: telltale-access-gateway
+rules:
+  # A Connection names what it needs, so there is no reason to list them.
+  - apiGroups: [""]
+    resources: [secrets, configmaps]
+    verbs: [get]
+  - apiGroups: [mission-control.flanksource.com]
+    resources: [connections]
+    verbs: [get, list, watch]
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accessgateways]
+    verbs: [get]
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accessgateways/status]
+    verbs: [patch]
+---
+# What they may do in the namespace of their broker, as long as it accepts them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: telltale-access-gateway-policies
+rules:
+  - apiGroups: [telltale.flanksource.com]
+    resources: [accesspolicies]
+    verbs: [get, list, watch]
+---
+# What a broker with clusters may do in its namespace beside its own Role: read the
+# Connections that say where the clusters are, and the ConfigMaps that these name.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: telltale-access-broker-clusters
+rules:
+  - apiGroups: [mission-control.flanksource.com]
+    resources: [connections]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get]
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -95,7 +179,11 @@ spec:
             - access
             - operator
             - --namespace=telltale-access
+            - --namespace=ai-gateway
             - --image=ghcr.io/flanksource/telltale:REPLACE
+            - --gateway-role=telltale-access-gateway
+            - --gateway-policies-role=telltale-access-gateway-policies
+            - --broker-clusters-role=telltale-access-broker-clusters
           ports:
             - name: health
               containerPort: 8081

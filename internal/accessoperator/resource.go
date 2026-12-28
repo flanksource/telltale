@@ -1,21 +1,23 @@
-// Package accessoperator runs access brokers on Kubernetes: an AccessBroker resource
-// says what one is, and the operator makes the objects that it needs.
+// Package accessoperator runs access brokers and access gateways on Kubernetes: an
+// AccessBroker or AccessGateway resource says what one is, and the operator makes the
+// objects that it needs.
 package accessoperator
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation"
 
-	"github.com/flanksource/telltale/pkg/access/kubernetes"
 	"github.com/flanksource/telltale/pkg/definition"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
@@ -28,8 +30,7 @@ const (
 	CRDFile = "crds/" + policy.Group + "_" + Plural + ".yaml"
 )
 
-// GroupVersionKind is that of an AccessBroker.
-var GroupVersionKind = schema.GroupVersionKind{Group: policy.Group, Version: policy.Version, Kind: Kind}
+var brokerKind = schema.GroupVersionKind{Group: policy.Group, Version: policy.Version, Kind: Kind}
 
 // AccessBroker is one access broker, which uses the AccessPolicy and VaultPolicy
 // resources of its namespace.
@@ -46,12 +47,16 @@ type Spec struct {
 	SignIn         SignIn             `json:"signIn" clicky:"required,title=Sign-in,desc=Who people sign in with"`
 	Administrators []policy.Principal `json:"administrators" clicky:"required,title=Administrators,desc=Who can change the policies or deploy the broker; they can see and revoke every grant"`
 	Issuers        []identity.Config  `json:"issuers,omitempty" clicky:"title=Issuers,desc=Who signs the tokens of workloads; the audience is the address of the broker"`
-	// Clusters are what kubernetes roles name.
-	Clusters     map[string]kubernetes.Cluster `json:"clusters,omitempty" clicky:"title=Clusters,desc=Where each cluster is by its name in the policies"`
-	GCPProvider  string                        `json:"gcpProvider,omitempty" clicky:"title=Google Cloud provider,desc=The workload identity provider that trusts the broker"`
-	GoogleGroups *GoogleGroups                 `json:"googleGroups,omitempty" clicky:"title=Google groups,desc=How to look up the groups that policies name"`
+	// Clusters are what kubernetes roles name: the broker takes the server and the CA of
+	// each, and signs tokens of its own.
+	Clusters     []policy.ConnectionSelector `json:"clusters,omitempty" clicky:"title=Clusters,desc=The Connections of type kubernetes in this namespace that policies can name as a cluster; none may have a credential"`
+	GCPProvider  string                      `json:"gcpProvider,omitempty" clicky:"title=Google Cloud provider,desc=The workload identity provider that trusts the broker"`
+	GoogleGroups *GoogleGroups               `json:"googleGroups,omitempty" clicky:"title=Google groups,desc=How to look up the groups that policies name"`
 	// AccessGateway is Telltale's own, and not one of the Gateway API.
 	AccessGateway string `json:"accessGateway,omitempty" clicky:"title=Access gateway,desc=The address of the access gateway for roles with the access remote-proxy"`
+	// AccessGatewayNamespace is the other half of the broker's consent: an address is
+	// public, so anybody could make a gateway with it.
+	AccessGatewayNamespace string `json:"accessGatewayNamespace,omitempty" clicky:"title=Access gateway namespace,desc=The namespace of the AccessGateway that the operator runs; leave it out for one that runs elsewhere"`
 	// SecretName is a Secret with SIGNING_KEY and what signIn.clientSecret names.
 	SecretName     string         `json:"secretName" clicky:"required,title=Secret,desc=The Secret with SIGNING_KEY and the client secret; each key becomes a file"`
 	Storage        Storage        `json:"storage,omitempty" clicky:"title=Storage,desc=The volume with the grants and their record"`
@@ -82,12 +87,12 @@ type Storage struct {
 	ClassName string `json:"className,omitempty" clicky:"title=Storage class,desc=Defaults to that of the cluster"`
 }
 
-// ServiceAccount is that of the broker, which has its name.
+// ServiceAccount is who a broker or a gateway is.
 type ServiceAccount struct {
 	Annotations map[string]string `json:"annotations,omitempty" clicky:"title=Annotations,desc=Such as those that make it an account of a cloud"`
 }
 
-// Route is how the Gateway API reaches the broker.
+// Route is how the Gateway API reaches a broker or a gateway.
 type Route struct {
 	GatewayClassName string            `json:"gatewayClassName" clicky:"required,title=Gateway class,desc=The GatewayClass that the Gateway is made with"`
 	Annotations      map[string]string `json:"annotations,omitempty" clicky:"title=Annotations,desc=For the Gateway such as cert-manager.io/cluster-issuer"`
@@ -103,13 +108,18 @@ func CRD() ([]byte, error) {
 }
 
 func decode(object *unstructured.Unstructured) (*AccessBroker, error) {
-	document := object.DeepCopy()
-	delete(document.Object, "status")
 	var broker AccessBroker
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructuredWithValidation(document.Object, &broker, true); err != nil {
+	if err := read(object, &broker); err != nil {
 		return nil, err
 	}
 	return &broker, broker.Validate()
+}
+
+// read is strict, and leaves out the status, which is not of whoever wrote the spec.
+func read(object *unstructured.Unstructured, into any) error {
+	document := object.DeepCopy()
+	delete(document.Object, "status")
+	return runtime.DefaultUnstructuredConverter.FromUnstructuredWithValidation(document.Object, into, true)
 }
 
 // labels end where a pod's labels and a Service's name do.
@@ -124,12 +134,7 @@ func (b *AccessBroker) Validate() error {
 	if len(b.Name) > maxName {
 		errs = append(errs, fmt.Errorf("metadata.name is longer than %d characters", maxName))
 	}
-	at, err := url.Parse(b.Spec.Address)
-	if err != nil || at.Scheme != "https" || at.Hostname() == "" || at.User != nil || at.Path != "" || at.RawQuery != "" || at.Fragment != "" {
-		errs = append(errs, fmt.Errorf("spec.address %q is not an https address without a path", b.Spec.Address))
-	} else if b.Spec.Route != nil && at.Port() != "" {
-		errs = append(errs, fmt.Errorf("spec.address %q: a route is on port 443 alone", b.Spec.Address))
-	}
+	errs = append(errs, checkAddress("spec.address", b.Spec.Address, b.Spec.Route != nil))
 	if len(b.Spec.SignIn.Require) == 0 {
 		errs = append(errs, errors.New(`spec.signIn.require: say whose people may sign in, such as {"hd": "example.com"}`))
 	}
@@ -157,13 +162,60 @@ func (b *AccessBroker) Validate() error {
 			errs = append(errs, fmt.Errorf("spec.issuers[%d] has no name", i))
 		}
 	}
-	if _, err := kubernetes.NewIssuer(nil, b.Spec.Clusters); err != nil {
-		errs = append(errs, fmt.Errorf("spec.clusters: %w", err))
+	for i, one := range b.Spec.Clusters {
+		if err := checkCluster(one); err != nil {
+			errs = append(errs, fmt.Errorf("spec.clusters[%d]: %w", i, err))
+		}
 	}
+	errs = append(errs, b.checkGatewayNamespace())
 	if _, err := b.Spec.Storage.size(); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
+}
+
+// apart is what to do about a gateway whose pods could read the Secrets of a broker, with
+// its SIGNING_KEY.
+const apart = "a gateway can read the Secrets of its namespace, so give it a namespace of its own"
+
+func (b *AccessBroker) checkGatewayNamespace() error {
+	namespace := b.Spec.AccessGatewayNamespace
+	if namespace == "" {
+		return nil
+	}
+	var errs []error
+	if wrong := validation.IsDNS1123Label(namespace); len(wrong) > 0 {
+		errs = append(errs, fmt.Errorf("spec.accessGatewayNamespace %q is not the name of a namespace: %s", namespace, strings.Join(wrong, "; ")))
+	}
+	if b.Spec.AccessGateway == "" {
+		errs = append(errs, errors.New("spec.accessGatewayNamespace needs spec.accessGateway, the address of that gateway"))
+	}
+	if namespace == b.Namespace {
+		errs = append(errs, errors.New("spec.accessGatewayNamespace is that of the broker: "+apart))
+	}
+	return errors.Join(errs...)
+}
+
+// checkAddress takes an https address without a path, and with a route also without a port.
+func checkAddress(field, address string, route bool) error {
+	at, err := url.Parse(address)
+	if err != nil || at.Hostname() == "" || "https://"+at.Host != address {
+		return fmt.Errorf("%s %q is not an https address without a path", field, address)
+	}
+	if route && at.Port() != "" {
+		return fmt.Errorf("%s %q: a route is on port 443 alone", field, address)
+	}
+	return nil
+}
+
+func checkCluster(one policy.ConnectionSelector) error {
+	if len(one.Refs) > 0 {
+		return errors.New("refs: a cluster is a Connection resource of this namespace, which refs do not name")
+	}
+	if slices.ContainsFunc(one.Types, func(kind string) bool { return kind != "kubernetes" }) {
+		return errors.New("types: a cluster is a Connection of type kubernetes")
+	}
+	return one.Validate()
 }
 
 func (s Storage) size() (resource.Quantity, error) {
@@ -177,40 +229,18 @@ func (s Storage) size() (resource.Quantity, error) {
 	return size, nil
 }
 
-// setting is one that `telltale access serve` reads from its environment.
-type setting struct{ name, value string }
-
 // settings are in a fixed order, so that the same spec makes the same pod.
 func (s Spec) settings() ([]setting, error) {
 	signIn := map[string]any{"address": s.Address, "provider": map[string]any{
 		"name": s.SignIn.Name, "issuer": s.SignIn.Issuer, "client_id": s.SignIn.ClientID, "secret": s.SignIn.ClientSecret, "require": s.SignIn.Require,
 	}}
-	var made []setting
-	for _, one := range []struct {
-		name  string
-		set   bool
-		value any
-	}{
+	return encode([]given{
 		{"SIGN_IN", true, signIn},
 		{"ADMINISTRATORS", true, s.Administrators},
 		{"ISSUERS", len(s.Issuers) > 0, s.Issuers},
-		{"CLUSTERS", len(s.Clusters) > 0, s.Clusters},
+		{"CLUSTER_CONNECTIONS", len(s.Clusters) > 0, s.Clusters},
 		{"GOOGLE_GROUPS", s.GoogleGroups != nil, s.GoogleGroups},
-	} {
-		if !one.set {
-			continue
-		}
-		text, err := json.Marshal(one.value)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", one.name, err)
-		}
-		made = append(made, setting{one.name, string(text)})
-	}
-	if s.GCPProvider != "" {
-		made = append(made, setting{"GCP_PROVIDER", s.GCPProvider})
-	}
-	if s.AccessGateway != "" {
-		made = append(made, setting{"GATEWAY", s.AccessGateway})
-	}
-	return made, nil
+		{"GCP_PROVIDER", s.GCPProvider != "", s.GCPProvider},
+		{"GATEWAY", s.AccessGateway != "", s.AccessGateway},
+	})
 }

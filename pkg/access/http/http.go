@@ -17,7 +17,7 @@ const Type = "http"
 
 type Role struct {
 	Credential string   `json:"credential" clicky:"required,title=Credential,desc=Name of the credential in the gateway"`
-	URL        string   `json:"url" clicky:"required,title=URL,desc=The API's https address on the public internet"`
+	URL        string   `json:"url" clicky:"required,title=URL,desc=The API's https address on the public internet, or that of a service in the gateway's cluster such as http://orders.shop.svc:8080"`
 	Methods    []string `json:"methods" clicky:"required,title=Methods,desc=HTTP methods such as GET"`
 	Paths      []string `json:"paths" clicky:"required,title=Paths,desc=Paths under the address; * is within one part and ** any number of them"`
 }
@@ -30,7 +30,7 @@ func (r *Role) Validate() error {
 		credential.List{Field: "methods", Values: r.Methods, Valid: func(method string) bool { return slices.Contains(methods, method) }, Want: "one of " + strings.Join(methods, ", ")}.Check(),
 		credential.List{Field: "paths", Values: r.Paths, Valid: func(at string) bool { return strings.HasPrefix(at, "/") && credential.Glob(at) }, Want: "a path that starts with /"}.Check(),
 	}
-	if err := policy.PublicAddress(r.URL); err != nil {
+	if err := policy.UpstreamAddress(r.URL); err != nil {
 		errs = append(errs, fmt.Errorf("url: %w", err))
 	}
 	return errors.Join(errs...)

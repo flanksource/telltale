@@ -245,7 +245,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		}
 		fallthrough
 	default:
-		oauth.WriteError(w, http.StatusBadRequest, "unsupported_grant_type", "grant_type must be authorization_code or refresh_token")
+		oauth.WriteError(w, http.StatusBadRequest, "unsupported_grant_type", "grant_type must be one of "+strings.Join(s.metadata().GrantTypes, ", "))
 		return
 	}
 	failed := func(err error) {
@@ -319,7 +319,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		failed(err)
 		return
 	}
-	oauth.WriteTokens(w, kindOf, access, refresh, seconds)
+	oauth.WriteTokens(w, oauth.Tokens{Type: kindOf, Access: access, Refresh: refresh, Seconds: seconds})
 }
 
 func refusedProof(err error) string {

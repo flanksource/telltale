@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +34,7 @@ import (
 	"k8s.io/client-go/dynamic/fake"
 	"sigs.k8s.io/yaml"
 
+	"github.com/flanksource/telltale/internal/accessresources"
 	"github.com/flanksource/telltale/internal/accessserver"
 )
 
@@ -90,6 +92,17 @@ func resource(document string) *unstructured.Unstructured {
 	return object
 }
 
+// plain is a kubeconfig without a user.
+const plain = `{apiVersion: v1, kind: Config, current-context: c, contexts: [{name: c, context: {cluster: c, user: me}}], users: [], clusters: [{name: c, cluster: {server: "https://staging.example.com"}}]}`
+
+func cluster(name, kubeconfig string) string {
+	return connected(name, "{value: '"+kubeconfig+"'}")
+}
+
+func connected(name, certificate string) string {
+	return "{apiVersion: mission-control.flanksource.com/v1, kind: Connection, metadata: {name: " + name + ", namespace: access, labels: {access: clusters}}, spec: {kubernetes: {certificate: " + certificate + "}}}"
+}
+
 func pemOf(key *rsa.PrivateKey) []byte {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	Expect(err).NotTo(HaveOccurred())
@@ -98,7 +111,7 @@ func pemOf(key *rsa.PrivateKey) []byte {
 
 var _ = Describe("the access broker on Kubernetes", func() {
 	var (
-		cluster  *rsa.PrivateKey
+		issuing  *rsa.PrivateKey
 		app      *rsa.PrivateKey
 		settings map[string]string
 		options  accessserver.Options
@@ -109,14 +122,14 @@ var _ = Describe("the access broker on Kubernetes", func() {
 	)
 	BeforeEach(func() {
 		var err error
-		cluster, err = rsa.GenerateKey(rand.Reader, 2048)
+		issuing, err = rsa.GenerateKey(rand.Reader, 2048)
 		Expect(err).NotTo(HaveOccurred())
 		app, err = rsa.GenerateKey(rand.Reader, 2048)
 		Expect(err).NotTo(HaveOccurred())
 		signed, asked = nil, nil
 		log.Reset()
 		number := func(n *big.Int) string { return base64.RawURLEncoding.EncodeToString(n.Bytes()) }
-		keys := fmt.Sprintf(`{"keys":[{"kty":"RSA","kid":"k","alg":"RS256","use":"sig","n":%q,"e":%q}]}`, number(cluster.N), number(big.NewInt(int64(cluster.E))))
+		keys := fmt.Sprintf(`{"keys":[{"kty":"RSA","kid":"k","alg":"RS256","use":"sig","n":%q,"e":%q}]}`, number(issuing.N), number(big.NewInt(int64(issuing.E))))
 		issuers, err := json.Marshal([]map[string]string{{"name": "beta", "issuer": "https://kubernetes.default.svc.cluster.local", "audience": address, "jwks": keys}})
 		Expect(err).NotTo(HaveOccurred())
 		settings = map[string]string{
@@ -125,7 +138,7 @@ var _ = Describe("the access broker on Kubernetes", func() {
 			"ISSUERS":        string(issuers),
 		}
 		directory := GinkgoT().TempDir()
-		Expect(os.WriteFile(filepath.Join(directory, "SIGNING_KEY"), pemOf(cluster), 0o600)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(directory, "SIGNING_KEY"), pemOf(issuing), 0o600)).To(Succeed())
 		Expect(os.WriteFile(filepath.Join(directory, "GOOGLE_CLIENT_SECRET"), []byte("s\n"), 0o600)).To(Succeed())
 		options = accessserver.Options{
 			Setting: func(name string) string { return settings[name] }, Secrets: directory, Database: filepath.Join(directory, "a db?.sqlite"), Namespace: "access",
@@ -163,6 +176,7 @@ var _ = Describe("the access broker on Kubernetes", func() {
 		}
 		client := fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 			accessserver.AccessPolicies: "AccessPolicyList", accessserver.VaultPolicies: "VaultPolicyList",
+			accessresources.Connections: "ConnectionList", {Version: "v1", Resource: "configmaps"}: "ConfigMapList",
 		}, objects...)
 		options.Resources = client
 		server, err := accessserver.New(options)
@@ -179,7 +193,7 @@ var _ = Describe("the access broker on Kubernetes", func() {
 		made := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"iss": "https://kubernetes.default.svc.cluster.local", "aud": address, "sub": subject,
 			"iat": time.Now().Unix(), "exp": time.Now().Add(10 * time.Minute).Unix()})
 		made.Header["kid"] = "k"
-		text, err := made.SignedString(cluster)
+		text, err := made.SignedString(issuing)
 		Expect(err).NotTo(HaveOccurred())
 		return text
 	}
@@ -242,6 +256,169 @@ var _ = Describe("the access broker on Kubernetes", func() {
 		Expect(signed).To(BeEmpty())
 	})
 
+	Describe("the exchange of a workload's token", func() {
+		const more = `
+    - {name: orders, oidc: {audience: "https://orders.example.com"}, approval: auto, access: [install]}
+    - {name: staging, kubernetes: {cluster: staging, clusterRole: view}, approval: auto, maxDuration: 10m, access: [install]}
+    - {name: files, gcp: {serviceAccount: {email: files@acme.iam.gserviceaccount.com, scopes: ["https://www.googleapis.com/auth/devstorage.read_only"]}}, approval: auto, access: [install]}
+`
+		exchange := func(server http.Handler, role, token string) (int, map[string]any) {
+			GinkgoHelper()
+			// What commons-db sends for valueFrom.oidc.exchange, to where the broker says.
+			_, configuration := call(server, "GET", "/.well-known/openid-configuration", "", nil)
+			Expect(configuration).To(And(HaveKeyWithValue("issuer", address), HaveKeyWithValue("token_endpoint", address+"/token"),
+				HaveKeyWithValue("grant_types_supported", ContainElement("urn:ietf:params:oauth:grant-type:token-exchange"))))
+			form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "audience": {"role:" + role}, "subject_token": {token}, "subject_token_type": {"urn:ietf:params:oauth:token-type:jwt"}}
+			r := httptest.NewRequest("POST", address+"/token", strings.NewReader(form.Encode()))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			recorder := httptest.NewRecorder()
+			server.ServeHTTP(recorder, r)
+			answer := map[string]any{}
+			Expect(json.Unmarshal(recorder.Body.Bytes(), &answer)).To(Succeed())
+			return recorder.Code, answer
+		}
+		BeforeEach(func() {
+			settings["CLUSTER_CONNECTIONS"] = `[{"types":["kubernetes"],"all":true}]`
+			settings["GCP_PROVIDER"] = "projects/1/locations/global/workloadIdentityPools/p/providers/telltale"
+			github := options.Transport
+			options.Transport = outside(func(r *http.Request) (int, string) {
+				switch r.URL.Host {
+				case "sts.googleapis.com":
+					return 200, `{"access_token":"federated"}`
+				case "iamcredentials.googleapis.com":
+					return 200, `{"accessToken":"ya29.the-token"}`
+				}
+				response, err := github.RoundTrip(r)
+				Expect(err).NotTo(HaveOccurred())
+				body, _ := io.ReadAll(response.Body)
+				return response.StatusCode, string(body)
+			})
+		})
+
+		It("gives the one token of each type of role, and one grant for all that a workload asks for", func() {
+			server, _ := start(strings.TrimRight(role, "\n")+more, vault, cluster("staging", plain))
+			for name, want := range map[string]struct {
+				lasts int
+				token func(string)
+			}{
+				"runners": {900, func(token string) { Expect(token).To(Equal("ghs_the-token")) }},
+				"files":   {900, func(token string) { Expect(token).To(Equal("ya29.the-token")) }},
+				"orders": {900, func(token string) {
+					claims := jwt.MapClaims{}
+					_, err := jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) { return &issuing.PublicKey, nil }, jwt.WithAudience("https://orders.example.com"), jwt.WithIssuer(address))
+					Expect(err).NotTo(HaveOccurred())
+					Expect(claims["sub"]).To(Equal("workload:orders:beta/" + builder))
+				}},
+				"staging": {600, func(token string) {
+					_, err := jwt.Parse(token, func(*jwt.Token) (any, error) { return &issuing.PublicKey, nil }, jwt.WithAudience("telltale:staging"))
+					Expect(err).NotTo(HaveOccurred())
+				}},
+			} {
+				for range 2 {
+					status, answer := exchange(server, name, token(builder))
+					Expect(status).To(Equal(200), "%s: %v", name, answer)
+					Expect(answer).To(And(HaveKeyWithValue("token_type", "Bearer"), HaveKeyWithValue("expires_in", BeNumerically("~", want.lasts, 5)), HaveLen(4)), name)
+					want.token(answer["access_token"].(string))
+				}
+			}
+			var held []map[string]any
+			r := httptest.NewRequest("GET", address+"/access/grants", nil)
+			r.Header.Set("Authorization", "Bearer "+token(builder))
+			recorder := httptest.NewRecorder()
+			server.ServeHTTP(recorder, r)
+			Expect(json.Unmarshal(recorder.Body.Bytes(), &held)).To(Succeed())
+			Expect(held).To(HaveLen(4))
+			mu.Lock()
+			defer mu.Unlock()
+			Expect(log.String()).NotTo(Or(ContainSubstring("ghs_"), ContainSubstring("ya29."), ContainSubstring("eyJ")))
+		})
+
+		It("is for no other workload, nor for a token of another audience or issuer, or one that is over", func() {
+			server, _ := start(role, vault)
+			status, answer := exchange(server, "runners", token("system:serviceaccount:other:builder"))
+			Expect(status).To(Equal(400))
+			Expect(answer).To(Equal(map[string]any{"error": "invalid_target", "error_description": "refused: role 'runners' is not offered to them"}))
+			for _, wrong := range []jwt.MapClaims{{"aud": "https://elsewhere.example.com"}, {"iss": "https://elsewhere.example.com"}, {"exp": time.Now().Add(-time.Hour).Unix()}, {"iss": address}} {
+				claims := jwt.MapClaims{"iss": "https://kubernetes.default.svc.cluster.local", "aud": address, "sub": builder, "exp": time.Now().Add(10 * time.Minute).Unix()}
+				for name, value := range wrong {
+					claims[name] = value
+				}
+				made := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+				made.Header["kid"] = "k"
+				text, err := made.SignedString(issuing)
+				Expect(err).NotTo(HaveOccurred())
+				status, answer = exchange(server, "runners", text)
+				Expect(status).To(Equal(400), "%v", wrong)
+				Expect(answer).To(HaveKeyWithValue("error", "invalid_request"))
+			}
+			for _, forged := range []string{"telltale_a-persons-token", "x", "eyJ.x.y"} {
+				status, answer = exchange(server, "runners", forged)
+				Expect(status).To(Equal(400))
+				Expect(answer).To(HaveKeyWithValue("error", "invalid_request"))
+			}
+			Expect(signed).To(BeEmpty())
+		})
+	})
+
+	Describe("the clusters of Connection resources", func() {
+		const staging = `
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: staging, namespace: access, creationTimestamp: "2030-01-01T00:00:00Z"}
+spec:
+  callers: workloads
+  principals: [{provider: beta, subject: "system:serviceaccount:builder:builder"}]
+  roles:
+    - {name: staging, kubernetes: {cluster: staging, clusterRole: view}, approval: auto, maxDuration: 10m, access: [install]}
+`
+		BeforeEach(func() {
+			settings["CLUSTER_CONNECTIONS"] = `[{"matchLabels":{"access":"clusters"}}]`
+		})
+
+		It("count at once, with nothing but the server and its certificate authority", func() {
+			server, client := start(staging, cluster("staging", plain))
+			Eventually(ready(client, accessserver.AccessPolicies, "staging")).Should(HavePrefix("True"))
+			status, granted := call(server, "POST", "/access/grants", token(builder), map[string]any{"policy": "staging", "role": "staging", "reason": "jobs", "minutes": 10, "access": "install"})
+			Expect(status).To(Equal(200), "%v", granted)
+			where := func() any {
+				_, answer := call(server, "POST", "/access/grants/"+granted["id"].(string)+"/credential", token(builder), nil)
+				given, _ := answer["kubernetes"].(map[string]any)
+				return given["server"]
+			}
+			Expect(where()).To(Equal("https://staging.example.com"))
+			connections := client.Resource(accessresources.Connections).Namespace("access")
+			_, err := connections.Update(context.Background(), resource(cluster("staging", strings.Replace(plain, "staging.example", "moved.example", 1))), metav1.UpdateOptions{})
+			Expect(err).NotTo(HaveOccurred())
+			Eventually(where).Should(Equal("https://moved.example.com"))
+			unlabelled := resource(cluster("staging", plain))
+			unlabelled.SetLabels(nil)
+			_, err = connections.Update(context.Background(), unlabelled, metav1.UpdateOptions{})
+			Expect(err).NotTo(HaveOccurred())
+			Eventually(ready(client, accessserver.AccessPolicies, "staging")).Should(And(HavePrefix("False"), ContainSubstring("not one that this broker knows")))
+		})
+
+		It("may have their kubeconfig in a ConfigMap", func() {
+			_, client := start(staging, connected("staging", "{valueFrom: {configMapKeyRef: {name: staging, key: config}}}"),
+				"{apiVersion: v1, kind: ConfigMap, metadata: {name: staging, namespace: access}, data: {config: '"+plain+"'}}")
+			Eventually(ready(client, accessserver.AccessPolicies, "staging")).Should(HavePrefix("True"))
+		})
+
+		DescribeTable("are refused", func(document, why string) {
+			_, client := start(staging, document)
+			Eventually(ready(client, accessserver.AccessPolicies, "staging")).Should(And(HavePrefix("False"), ContainSubstring(`cluster "staging" cannot be used`), ContainSubstring(why), Not(ContainSubstring("hunter2"))))
+		},
+			Entry("with a token", cluster("staging", strings.Replace(plain, "users: []", "users: [{name: me, user: {token: hunter2}}]", 1)), "the user me of its kubeconfig has a credential"),
+			Entry("with a program that gives one", cluster("staging", strings.Replace(plain, "users: []", "users: [{name: me, user: {exec: {apiVersion: v1, command: hunter2}}}]", 1)), "has a credential"),
+			Entry("from a Secret", connected("staging", "{valueFrom: {secretKeyRef: {name: staging, key: config}}}"), "reads no Secrets"),
+			Entry("from 1Password", connected("staging", "{valueFrom: {onePassword: op://a/b/c}}"), "reads no Secrets"),
+			Entry("without a check of certificates", cluster("staging", strings.Replace(plain, "server:", "insecure-skip-tls-verify: true, server:", 1)), "insecure-skip-tls-verify"),
+			Entry("with a file of the broker", cluster("staging", strings.Replace(plain, "server:", "certificate-authority: /secrets/SIGNING_KEY, server:", 1)), "names a file"),
+			Entry("in the clear", cluster("staging", strings.Replace(plain, "https:", "http:", 1)), "must be an https address"),
+			Entry("that are no kubeconfig", cluster("staging", "hunter2"), "cannot be read"),
+			Entry("with a field that there is not", strings.Replace(cluster("staging", plain), "certificate:", "certificat: {}, certificate:", 1), "unknown field"),
+		)
+	})
+
 	DescribeTable("does not use a policy that does not hold, and says why", func(kind schema.GroupVersionResource, name, why string, documents ...string) {
 		server, client := start(documents...)
 		Eventually(ready(client, kind, name)).Should(And(HavePrefix("False"), ContainSubstring(why)))
@@ -281,6 +458,8 @@ var _ = Describe("the access broker on Kubernetes", func() {
 		Entry("without a signing key", "SIGNING_KEY", func() { Expect(os.Remove(filepath.Join(options.Secrets, "SIGNING_KEY"))).To(Succeed()) }),
 		Entry("without administrators", "ADMINISTRATORS is not set", func() { settings["ADMINISTRATORS"] = "" }),
 		Entry("without a sign-in", "SIGN_IN is not set", func() { settings["SIGN_IN"] = "" }),
+		Entry("with the Worker's clusters", "CLUSTER_CONNECTIONS picks Connection", func() { settings["CLUSTERS"] = "{}" }),
+		Entry("with connections of plugins as clusters", "which the broker does not run", func() { settings["CLUSTER_CONNECTIONS"] = `[{"refs":["connection://acme/staging"]}]` }),
 		Entry("with the Worker's Apps", "VaultPolicy with spec.keys", func() { settings["GITHUB_APPS"] = "{}" }),
 	)
 })

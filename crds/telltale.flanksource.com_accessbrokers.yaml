@@ -38,6 +38,11 @@ spec:
                   access remote-proxy
                 title: Access gateway
                 type: string
+              accessGatewayNamespace:
+                description: The namespace of the AccessGateway that the operator
+                  runs; leave it out for one that runs elsewhere
+                title: Access gateway namespace
+                type: string
               address:
                 description: The https address that people and workloads reach the
                   broker at
@@ -72,21 +77,75 @@ spec:
                 type: array
                 x-kubernetes-list-type: atomic
               clusters:
-                additionalProperties:
+                description: The Connections of type kubernetes in this namespace
+                  that policies can name as a cluster; none may have a credential
+                items:
                   properties:
-                    ca:
-                      description: The certificate in PEM of who signed the server's;
-                        empty needs a public one
-                      type: string
-                    server:
-                      description: The https address of its API server
-                      type: string
-                  required:
-                  - server
+                    all:
+                      description: Explicitly pick every resource of the namespace
+                      title: All
+                      type: boolean
+                    matchExpressions:
+                      description: Conditions on labels as in a Kubernetes label selector
+                      items:
+                        properties:
+                          key:
+                            description: Name of the label
+                            title: Label
+                            type: string
+                          operator:
+                            description: In or NotIn or Exists or DoesNotExist
+                            title: Operator
+                            type: string
+                          values:
+                            description: What In and NotIn compare the label with;
+                              the others take none
+                            items:
+                              type: string
+                            title: Values
+                            type: array
+                            x-kubernetes-list-type: atomic
+                        required:
+                        - key
+                        - operator
+                        type: object
+                      title: Label expressions
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    matchLabels:
+                      additionalProperties:
+                        type: string
+                      description: Labels that the resource has to have
+                      title: Labels
+                      type: object
+                    names:
+                      description: Names of which the resource has to have one (exact
+                        or glob)
+                      items:
+                        type: string
+                      title: Names
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    refs:
+                      description: Connections of plugins such as connection://acme/billing;
+                        nothing else can be said beside them
+                      items:
+                        type: string
+                      title: References
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    types:
+                      description: Types of connection such as anthropic or http;
+                        it has to have one of them
+                      items:
+                        type: string
+                      title: Types
+                      type: array
+                      x-kubernetes-list-type: atomic
                   type: object
-                description: Where each cluster is by its name in the policies
                 title: Clusters
-                type: object
+                type: array
+                x-kubernetes-list-type: atomic
               gcpProvider:
                 description: The workload identity provider that trusts the broker
                 title: Google Cloud provider

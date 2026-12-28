@@ -6,18 +6,17 @@ package gateway
 import (
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/flanksource/telltale/internal/callers"
 	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
-	"github.com/flanksource/telltale/pkg/proxy/mcp"
 )
 
 // Options are what a gateway is made of.
@@ -26,17 +25,14 @@ type Options struct {
 	Policies []access.AccessPolicy
 	// Deployment are Cedar rules above those of every policy, if any.
 	Deployment *cedar.Policies
-	// Verify checks a token that the broker signed for this gateway.
+	// Verify checks a token that the broker signed for this gateway. Its error must be
+	// a callers.ErrOutage where it could not find out, as that of
+	// callers.Environment.Workload is: any other says that the token is not good.
 	Verify func(ctx context.Context, raw string) (*identity.Caller, error)
-	// Origins are the only places that each credential may go, by its name.
-	Origins map[string]string
-	// Credential reads one of Origins for a type of target. It is asked for each
-	// request that is allowed.
-	Credential func(ctx context.Context, name, kind string) (mcp.Header, error)
+	// Upstreams send what is allowed.
+	Upstreams Upstreams
 	// Transform evaluates CEL. Without it, no policy may have transforms on requests.
 	Transform func(ctx context.Context, expression string, variables map[string]jsontext.Value) (jsontext.Value, error)
-	// Transport reaches the upstreams. It must not follow redirects.
-	Transport http.RoundTripper
 	Log       func(entry any)
 }
 
@@ -67,25 +63,44 @@ type opened struct {
 
 // New is a gateway whose policies Check has yet to look at.
 func New(options Options) (*Gateway, error) {
-	if len(options.Policies) == 0 || options.Verify == nil || options.Credential == nil || options.Transport == nil || options.Log == nil {
-		return nil, errors.New("an access gateway needs policies, a verifier, credentials, a transport and a log")
+	if options.Verify == nil || options.Upstreams == nil || options.Log == nil {
+		return nil, errors.New("an access gateway needs a verifier, upstreams and a log")
 	}
 	return &Gateway{options}, nil
 }
 
-// Check refuses policies with a role that this gateway is to open and cannot. It
-// compiles the rules of every role, which is too much to do for each request.
-func (g *Gateway) Check() error {
-	var errs []error
+// Served is whether the gateway can open a role that is for it.
+type Served struct {
+	Role, Policy string
+	// Err is why it cannot, and holds no secret.
+	Err error
+}
+
+// Roles are all that this gateway is to open. It compiles the rules of each, which is
+// too much to do for each request.
+func (g *Gateway) Roles() []Served {
+	var roles []Served
 	for i := range g.Policies {
 		for j := range g.Policies[i].Spec.Roles {
 			to, err := open(&g.Policies[i], &g.Policies[i].Spec.Roles[j])
-			if err == nil && to != nil {
+			if to == nil && err == nil {
+				continue
+			}
+			if err == nil {
 				err = g.usable(to)
 			}
-			if err != nil {
-				errs = append(errs, fmt.Errorf("role %s: %w", g.Policies[i].Spec.Roles[j].Name, err))
-			}
+			roles = append(roles, Served{Role: g.Policies[i].Spec.Roles[j].Name, Policy: g.Policies[i].Name, Err: err})
+		}
+	}
+	return roles
+}
+
+// Check refuses policies with a role that this gateway is to open and cannot.
+func (g *Gateway) Check() error {
+	var errs []error
+	for _, role := range g.Roles() {
+		if role.Err != nil {
+			errs = append(errs, fmt.Errorf("role %s: %w", role.Role, role.Err))
 		}
 	}
 	return errors.Join(errs...)
@@ -105,9 +120,6 @@ func open(policy *access.AccessPolicy, role *access.Role) (*opened, error) {
 }
 
 func (g *Gateway) usable(to *opened) error {
-	if name := to.upstream.Credential; name != "" && g.Origins[name] == "" {
-		return fmt.Errorf("CREDENTIALS does not have %s", name)
-	}
 	if to.transforms() && g.Transform == nil {
 		return errors.New("it has transforms, which this gateway is not set up for")
 	}
@@ -126,19 +138,28 @@ func (g *Gateway) find(name string) (*opened, error) {
 	return nil, nil
 }
 
-// handler serves one role to one caller, at the paths under the role's name.
+// handler serves one role to one caller, at the paths under the role's name. Its error
+// is a closed where nothing can send the role's requests.
 func (g *Gateway) handler(to *opened, caller *identity.Caller) (http.Handler, error) {
+	target, err := to.target()
+	if err != nil {
+		return nil, err
+	}
+	upstream, err := g.Upstreams.Upstream(target)
+	if err != nil {
+		return nil, closed{err}
+	}
 	rules, err := g.rules(to)
 	if err != nil {
 		return nil, err
 	}
 	switch to.upstream.Engine {
 	case credential.HTTP:
-		return g.http(to, caller, rules)
+		return g.http(to, target.Address, caller, rules, &sending{to: upstream})
 	case credential.MCP:
-		return g.mcp(to, caller, rules)
+		return g.mcp(to, caller, rules, &sending{to: upstream})
 	case credential.Cloudflare:
-		return g.cloudflare(to, caller, rules)
+		return g.cloudflare(to, caller, rules, &sending{to: upstream, refuses: true})
 	}
 	return nil, fmt.Errorf("there is no gateway for %s", to.kind)
 }
@@ -178,7 +199,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if name != "" {
 		inner.URL.Path, inner.URL.RawPath = strings.TrimPrefix(r.URL.Path, "/"+name), strings.TrimPrefix(r.URL.EscapedPath(), "/"+name)
 	}
-	for _, secret := range []string{"Authorization", "X-Api-Key", "Cookie", "Proxy-Authorization"} {
+	for _, secret := range keys {
 		inner.Header.Del(secret)
 	}
 	handler.ServeHTTP(w, inner)
@@ -192,6 +213,9 @@ func (g *Gateway) admit(r *http.Request, entry *Entry) (handler http.Handler, na
 		return nil, "", http.StatusForbidden, errors.New("requests from web pages are not accepted")
 	}
 	verified, err := g.Verify(r.Context(), token(r))
+	if errors.Is(err, callers.ErrOutage) {
+		return nil, "", http.StatusServiceUnavailable, fmt.Errorf("read the broker's keys: %w", err)
+	}
 	if err != nil {
 		return nil, "", http.StatusUnauthorized, fmt.Errorf("the token was not accepted: %w", err)
 	}
@@ -213,13 +237,40 @@ func (g *Gateway) admit(r *http.Request, entry *Entry) (handler http.Handler, na
 	if digest, err := to.role.Digest(); err != nil || digest != pass.Digest {
 		return nil, "", http.StatusForbidden, errors.Join(fmt.Errorf("the role %s is another here than the broker granted: ask for it again, or wait until both have the same policies", pass.Role), err)
 	}
+	if err := sameRules(to, pass); err != nil {
+		return nil, "", http.StatusForbidden, err
+	}
 	if handler, err = g.handler(to, caller); err != nil {
+		if _, is := errors.AsType[closed](err); is {
+			return nil, "", http.StatusServiceUnavailable, fmt.Errorf("this gateway cannot open the role %s now: %w", pass.Role, err)
+		}
 		return nil, "", http.StatusInternalServerError, err
 	}
 	if to.upstream.Engine == credential.MCP {
 		return handler, "", 0, nil
 	}
 	return handler, pass.Role, 0, nil
+}
+
+// closed is why nothing can send a role's requests, which callers are told.
+type closed struct{ error }
+
+var errRulesChanged = errors.New("get a new one, or wait until both have the same policies")
+
+// sameRules refuses a pass that was given by other rules than this gateway's: one of
+// the two has a change that the other lacks.
+func sameRules(to *opened, pass *access.Pass) error {
+	if pass.Rules == "" {
+		return errors.New("the token does not say which rules it was given by, since the broker is older than this gateway: upgrade the broker first")
+	}
+	rules, err := to.policy.RulesDigest(to.role)
+	if err != nil {
+		return err
+	}
+	if rules != pass.Rules {
+		return fmt.Errorf("the role %s has other rules here than at the broker when it gave the token: %w", pass.Role, errRulesChanged)
+	}
+	return nil
 }
 
 // token is what a request brings, as each service's tools send their keys.
@@ -234,20 +285,22 @@ func token(r *http.Request) string {
 func (g *Gateway) refuse(w http.ResponseWriter, r *http.Request, entry Entry, status int, err error) {
 	entry.Status, entry.Reason = status, err.Error()
 	g.Log(entry)
-	told := err.Error()
-	if status == http.StatusInternalServerError {
-		told = "the gateway failed; see its log"
-	}
-	if status == http.StatusUnauthorized {
+	told := credential.Refusal{Message: err.Error()}
+	switch {
+	case errors.Is(err, errRulesChanged):
+		told.Code = credential.RulesChanged
+	case status == http.StatusInternalServerError:
+		told.Message = "the gateway failed; see its log"
+	case errors.Is(err, callers.ErrOutage):
+		told.Message = "the gateway cannot check the token now: try again"
+	case status == http.StatusUnauthorized:
 		w.Header().Set("WWW-Authenticate", "Bearer")
 	}
 	drain(r.Body)
 	answer(w, status, told)
 }
 
-// answer is a failure in the shape that the tools of AI services print.
-func answer(w http.ResponseWriter, status int, reason string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.MarshalWrite(w, map[string]any{"type": "error", "error": map[string]any{"type": "telltale_error", "message": "telltale access gateway: " + reason}})
+func answer(w http.ResponseWriter, status int, told credential.Refusal) {
+	told.Message = "telltale access gateway: " + told.Message
+	told.Write(w, status)
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/flanksource/commons-db/connection"
+	dbcontext "github.com/flanksource/commons-db/context"
 	"github.com/flanksource/commons-db/git"
 	"github.com/flanksource/commons-db/models"
 
@@ -29,17 +30,19 @@ func Connect(ctx connection.ConnectionContext) egress.Connect {
 			return egress.Upstream{}, fmt.Errorf("connection %s not found", policy.Connection)
 		}
 		return egress.Upstream{Type: conn.Type, URL: conn.URL, Transport: func() (http.RoundTripper, error) {
-			return newAuthTransport(ctx, *conn, policy.Scope)
+			return Authenticated(ctx, *conn, policy.Scope)
 		}}, nil
 	}
 }
 
-// newAuthTransport builds the transport an authenticated request goes upstream
-// through: an http connection's own commons-db client, or, for types
+// Authenticated is the transport that a request of conn, whose references are
+// resolved, goes upstream through: an http connection's own commons-db client, or, for types
 // commons-db has no client for yet, one that sets the credential header. A
 // GitHub App connection sets a short-lived installation token limited to
-// scope, minting one now so bad App credentials or scope fail the start.
-func newAuthTransport(ctx connection.ConnectionContext, conn models.Connection, scope *endpoint.Scope) (http.RoundTripper, error) {
+// scope, minting one now so bad App credentials or scope fail the start. A
+// transport attached to ctx with WithHTTPTransport sends the requests, but not
+// those for the tokens of a GitHub App.
+func Authenticated(ctx connection.ConnectionContext, conn models.Connection, scope *endpoint.Scope) (http.RoundTripper, error) {
 	header, scheme := egress.Credential(conn.Type)
 	if conn.Type == models.ConnectionTypeGithub && conn.Properties["authType"] == "github-app" {
 		var appScope git.GitHubAppTokenScope
@@ -53,7 +56,10 @@ func newAuthTransport(ctx connection.ConnectionContext, conn models.Connection, 
 		if _, err := token(ctx); err != nil {
 			return nil, err
 		}
-		base := baseTransport(conn)
+		base, err := baseTransport(ctx, conn)
+		if err != nil {
+			return nil, err
+		}
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
 			value, err := token(r.Context())
 			if err != nil {
@@ -71,13 +77,16 @@ func newAuthTransport(ctx connection.ConnectionContext, conn models.Connection, 
 		if err != nil {
 			return nil, err
 		}
-		return client.Transport(), nil
+		return client.TransportContext(ctx), nil
 	}
 	if conn.Password == "" {
 		return nil, errors.New("has no credential")
 	}
 	value := strings.TrimSpace(scheme + " " + conn.Password)
-	base := baseTransport(conn)
+	base, err := baseTransport(ctx, conn)
+	if err != nil {
+		return nil, err
+	}
 	return roundTripper(func(r *http.Request) (*http.Response, error) {
 		r.Header.Set(header, value)
 		return base.RoundTrip(r)
@@ -86,13 +95,19 @@ func newAuthTransport(ctx connection.ConnectionContext, conn models.Connection, 
 
 // baseTransport is the transport a credential header is set on, verifying
 // the upstream's certificate unless the connection says insecureTLS, as
-// commons-db's own clients for it do.
-func baseTransport(conn models.Connection) *http.Transport {
+// commons-db's own clients for it do, or the one attached to ctx.
+func baseTransport(ctx connection.ConnectionContext, conn models.Connection) (http.RoundTripper, error) {
+	if attached := dbcontext.HTTPTransport(ctx); attached != nil {
+		if conn.InsecureTLS {
+			return nil, errors.New("insecureTLS cannot be had from the transport that it goes through")
+		}
+		return attached, nil
+	}
 	transport := &http.Transport{TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 60 * time.Second}
 	if conn.InsecureTLS {
 		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	}
-	return transport
+	return transport, nil
 }
 
 type roundTripper func(*http.Request) (*http.Response, error)

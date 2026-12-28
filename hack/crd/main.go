@@ -1,13 +1,15 @@
 // Command crd writes the CustomResourceDefinitions reflected from
 // pkg/definition (TraceDefinition), pkg/proxy/policy (EgressPolicy), pkg/access
-// (AccessPolicy), pkg/vault/policy (VaultPolicy), internal/accessoperator (AccessBroker)
-// and pkg/deploy (Deployer) to crds/, run from the repository root by `task generate`.
+// (AccessPolicy), pkg/vault/policy (VaultPolicy), internal/accessoperator (AccessBroker
+// and AccessGateway) and pkg/deploy (Deployer) to crds/, and those of access brokers and
+// gateways also to the Helm chart, run from the repository root by `task generate`.
 package main
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/flanksource/telltale/internal/accessoperator"
 	"github.com/flanksource/telltale/pkg/access"
@@ -26,12 +28,13 @@ func main() {
 
 func write() error {
 	for file, generate := range map[string]func() ([]byte, error){
-		definition.CRDFile:     definition.CRD,
-		policy.CRDFile:         definition.PolicyCRD,
-		access.CRDFile:         definition.AccessPolicyCRD,
-		vaultpolicy.CRDFile:    definition.VaultPolicyCRD,
-		deploy.CRDFile:         deploy.CRD,
-		accessoperator.CRDFile: accessoperator.CRD,
+		accessoperator.GatewayCRDFile: accessoperator.GatewayCRD,
+		definition.CRDFile:            definition.CRD,
+		policy.CRDFile:                definition.PolicyCRD,
+		access.CRDFile:                definition.AccessPolicyCRD,
+		vaultpolicy.CRDFile:           definition.VaultPolicyCRD,
+		deploy.CRDFile:                deploy.CRD,
+		accessoperator.CRDFile:        accessoperator.CRD,
 	} {
 		data, err := generate()
 		if err != nil {
@@ -41,6 +44,12 @@ func write() error {
 			return err
 		}
 		if err := os.WriteFile(file, data, 0o644); err != nil {
+			return err
+		}
+		if !slices.Contains([]string{access.CRDFile, vaultpolicy.CRDFile, accessoperator.CRDFile, accessoperator.GatewayCRDFile}, file) {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join("chart/charts/access-broker/crds", filepath.Base(file)), data, 0o644); err != nil {
 			return err
 		}
 	}

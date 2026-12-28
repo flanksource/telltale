@@ -1,11 +1,9 @@
 package accessserver
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,18 +13,16 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/dynamic/dynamicinformer"
-	"k8s.io/client-go/tools/cache"
 
+	"github.com/flanksource/telltale/internal/accessresources"
 	"github.com/flanksource/telltale/pkg/access"
 	"github.com/flanksource/telltale/pkg/proxy/policy"
-	"github.com/flanksource/telltale/pkg/proxy/transform"
 	vaultpolicy "github.com/flanksource/telltale/pkg/vault/policy"
 )
 
 // Resources are the kinds that a server reads.
 var (
-	AccessPolicies = schema.GroupVersionResource{Group: policy.Group, Version: policy.Version, Resource: access.Plural}
+	AccessPolicies = accessresources.AccessPolicies
 	VaultPolicies  = schema.GroupVersionResource{Group: policy.Group, Version: policy.Version, Resource: vaultpolicy.Plural}
 )
 
@@ -42,8 +38,10 @@ type policies struct {
 	// opens refuses roles that the broker cannot open.
 	opens func([]access.AccessPolicy) error
 
-	informers map[schema.GroupVersionResource]cache.SharedIndexInformer
-	changed   chan struct{}
+	follower *accessresources.Follower
+	needed   []schema.GroupVersionResource
+	// clusters are those of Connection resources, or nil without any.
+	clusters *clusters
 
 	mu     sync.RWMutex
 	synced bool
@@ -51,45 +49,23 @@ type policies struct {
 	vaults []*vaultpolicy.VaultPolicy
 }
 
-func newPolicies(resources dynamic.Interface, namespace string, log func(any)) (*policies, error) {
-	p := &policies{resources: resources, namespace: namespace, log: log, changed: make(chan struct{}, 1), informers: map[schema.GroupVersionResource]cache.SharedIndexInformer{}}
-	changed := func() {
-		select {
-		case p.changed <- struct{}{}:
-		default:
-		}
+func newPolicies(resources dynamic.Interface, namespace string, clusters *clusters, log func(any)) (*policies, error) {
+	p := &policies{resources: resources, namespace: namespace, log: log, clusters: clusters, needed: []schema.GroupVersionResource{AccessPolicies, VaultPolicies}}
+	if clusters != nil {
+		p.needed = append(p.needed, accessresources.Connections)
 	}
-	for _, kind := range []schema.GroupVersionResource{AccessPolicies, VaultPolicies} {
-		informer := dynamicinformer.NewFilteredDynamicInformer(resources, kind, namespace, 0, cache.Indexers{}, nil).Informer()
-		if _, err := informer.AddEventHandler(cache.ResourceEventHandlerFuncs{
-			AddFunc: func(any) { changed() }, UpdateFunc: func(any, any) { changed() }, DeleteFunc: func(any) { changed() },
-		}); err != nil {
-			return nil, err
-		}
-		p.informers[kind] = informer
+	var sources []accessresources.Source
+	for _, kind := range p.needed {
+		sources = append(sources, accessresources.Source{Kind: kind, Namespace: namespace})
 	}
-	return p, nil
+	var err error
+	p.follower, err = accessresources.New(resources, sources...)
+	return p, err
 }
 
 // run follows the resources until ctx is done.
 func (p *policies) run(ctx context.Context) error {
-	var synced []cache.InformerSynced
-	for _, informer := range p.informers {
-		go informer.RunWithContext(ctx)
-		synced = append(synced, informer.HasSynced)
-	}
-	if !cache.WaitForCacheSync(ctx.Done(), synced...) {
-		return context.Cause(ctx)
-	}
-	for {
-		p.reconcile(ctx)
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-p.changed:
-		case <-time.After(retry):
-		}
-	}
+	return p.follower.Run(ctx, retry, p.reconcile, p.needed...)
 }
 
 // ready is whether the resources were read once.
@@ -126,11 +102,14 @@ func (p *policies) vault(secret string) *vaultpolicy.VaultPolicy {
 // reconcile takes up the resources as they are now. The oldest come first, so that
 // a new one cannot take a role or a secret from another.
 func (p *policies) reconcile(ctx context.Context) {
+	if p.clusters != nil {
+		p.clusters.take(ctx, p.follower.Objects(accessresources.Connections))
+	}
 	var vaults []*vaultpolicy.VaultPolicy
-	keys := p.objects(VaultPolicies)
+	keys := p.follower.Objects(VaultPolicies)
 	refused := make([]error, len(keys))
 	for i, object := range keys {
-		one, err := decode(object, vaultpolicy.Decode)
+		one, err := accessresources.Decode(object, vaultpolicy.Decode)
 		if err == nil {
 			err = usable(one, vaults)
 		}
@@ -145,22 +124,12 @@ func (p *policies) reconcile(ctx context.Context) {
 		p.report(ctx, VaultPolicies, object, refused[i])
 	}
 
-	// Whether a role can be opened depends on the keys, which are taken up by now.
-	var roles []access.AccessPolicy
-	offers := p.objects(AccessPolicies)
-	refused = make([]error, len(offers))
-	for i, object := range offers {
-		one, err := decode(object, access.Decode)
-		if err == nil {
-			err = errors.Join(access.Validate(append(slices.Clone(roles), *one)), one.CheckTransforms(transform.Check))
-		}
-		if err == nil {
-			err = p.opens([]access.AccessPolicy{*one})
-		}
-		if refused[i] = err; err == nil {
-			roles = append(roles, *one)
-		}
-	}
+	// Whether a role can be opened depends on the keys and clusters, which are taken up
+	// by now.
+	offers := p.follower.Objects(AccessPolicies)
+	roles, refused := accessresources.Accept(offers, func(_ *unstructured.Unstructured, one *access.AccessPolicy) error {
+		return p.opens([]access.AccessPolicy{*one})
+	})
 	p.mu.Lock()
 	p.roles, p.synced = roles, true
 	p.mu.Unlock()
@@ -184,29 +153,6 @@ func usable(one *vaultpolicy.VaultPolicy, before []*vaultpolicy.VaultPolicy) err
 		}
 	}
 	return nil
-}
-
-func (p *policies) objects(kind schema.GroupVersionResource) []*unstructured.Unstructured {
-	var objects []*unstructured.Unstructured
-	for _, item := range p.informers[kind].GetStore().List() {
-		objects = append(objects, item.(*unstructured.Unstructured))
-	}
-	slices.SortFunc(objects, func(a, b *unstructured.Unstructured) int {
-		return cmp.Or(a.GetCreationTimestamp().Compare(b.GetCreationTimestamp().Time), strings.Compare(a.GetName(), b.GetName()))
-	})
-	return objects
-}
-
-// decode reads a resource as its file is read, which has no status.
-func decode[T any](object *unstructured.Unstructured, read func([]byte) (*T, error)) (*T, error) {
-	document := object.DeepCopy()
-	delete(document.Object, "status")
-	document.SetManagedFields(nil)
-	data, err := document.MarshalJSON()
-	if err != nil {
-		return nil, err
-	}
-	return read(data)
 }
 
 // report writes whether a resource is in use into its status, if that is new.

@@ -513,4 +513,105 @@ spec:
 		Expect(err).NotTo(HaveOccurred())
 		Expect(b.Redeem(ctx, job, grant.ID, "")).To(HaveField("Until", now.Add(10*time.Minute)))
 	})
+
+	Describe("that a workload has by exchanging its token", func() {
+		const workloads = `
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: gateways}
+spec:
+  callers: workloads
+  principals: [{provider: cluster, subject: "system:serviceaccount:ai:*"}]
+  roles:
+    - {name: orders, oidc: {audience: "https://orders.example.com"}, approval: auto, access: [install]}
+    - {name: brief, oidc: {audience: "https://brief.example.com"}, approval: auto, maxDuration: 6m, access: [install]}
+    - {name: models, openai: {credential: a, models: [b]}, approval: auto, access: [remote-proxy]}
+    - {name: buckets, aws: {role: "arn:aws:iam::123456789012:role/reader", region: eu-west-1}, approval: auto, access: [install]}
+`
+		pod := &identity.Caller{Provider: "cluster", Subject: "system:serviceaccount:ai:gateway"}
+		BeforeEach(func() {
+			policy = workloads
+			b.Opens = func(role *access.Role) []credential.Access { return role.Access }
+		})
+		exchange := func(role string) *broker.Lease {
+			GinkgoHelper()
+			lease, err := b.Exchange(ctx, pod, role)
+			Expect(err).NotTo(HaveOccurred())
+			return lease
+		}
+
+		It("is one for an hour of credentials, and then the next", func() {
+			first := exchange("orders")
+			Expect(first.Until).To(Equal(now.Add(15 * time.Minute)))
+			Expect(first.Grant).To(MatchFields(IgnoreExtras, Fields{"Policy": Equal("gateways"), "Role": Equal("orders"), "Access": Equal(credential.Install), "State": Equal(broker.Active), "Ends": Equal(now.Add(time.Hour)), "Requester": Equal(&identity.Caller{Provider: "cluster", Subject: pod.Subject, Claims: jwt.MapClaims{}})}))
+			grants := map[string]int{}
+			for range 24 * 60 / 14 {
+				now = now.Add(14 * time.Minute)
+				lease := exchange("orders")
+				Expect(lease.Until).To(Equal(now.Add(15*time.Minute)), "a credential for less would be asked for again at once")
+				grants[lease.Grant.ID]++
+			}
+			Expect(len(grants)).To(BeNumerically("<=", 26), "in a day")
+			Expect(events(first.Grant.ID)).To(Equal([]string{"requested " + pod.Subject, "redeemed " + pod.Subject, "renewed " + pod.Subject, "renewed " + pod.Subject, "renewed " + pod.Subject, "expired "}))
+		})
+
+		It("is not longer than the role allows, and is used while half of it is left", func() {
+			first := exchange("brief")
+			Expect(first.Until).To(Equal(now.Add(6 * time.Minute)))
+			now = now.Add(3 * time.Minute)
+			Expect(exchange("brief").Grant.ID).To(Equal(first.Grant.ID))
+			now = now.Add(time.Second)
+			Expect(exchange("brief").Grant.ID).NotTo(Equal(first.Grant.ID))
+		})
+
+		It("is another once the role is, and is asked of the rules each time", func() {
+			first := exchange("orders")
+			policy = strings.Replace(workloads, "https://orders.example.com", "https://orders2.example.com", 1)
+			second := exchange("orders")
+			Expect(second.Grant.ID).NotTo(Equal(first.Grant.ID))
+			Expect(second.Role.OIDC.Audience).To(Equal("https://orders2.example.com"))
+			policy = strings.Replace(policy, "spec:\n", "spec:\n  policy: '@id(\"closed\") forbid (principal, action == Action::\"access:renew\", resource);'\n", 1)
+			Expect(b.Exchange(ctx, pod, "orders")).Error().To(refused("gateways/closed"))
+		})
+
+		It("does not come back for the rest of its time after somebody revoked it, but does after the workload gave it back", func() {
+			first := exchange("orders")
+			Expect(b.Revoke(ctx, pod, first.Grant.ID)).To(Succeed())
+			second := exchange("orders")
+			Expect(second.Grant.ID).NotTo(Equal(first.Grant.ID))
+			admins["grace"] = true
+			Expect(b.RevokeAll(ctx, grace, broker.Whose{Person: pod.Subject})).To(HaveField("Grants", HaveLen(1)))
+			Expect(b.Exchange(ctx, pod, "orders")).Error().To(refused("was revoked"))
+			exchange("brief")
+			now = now.Add(time.Hour)
+			exchange("orders")
+		})
+
+		It("is one that a transform makes shorter, and none where it chooses a proxy", func() {
+			policy = strings.Replace(workloads, "spec:\n", "spec:\n  transform: {grant: 'grant.merge({\"minutes\": 20})'}\n", 1)
+			Expect(exchange("orders").Grant.Ends).To(Equal(now.Add(20 * time.Minute)))
+			policy = strings.Replace(workloads, "access: [install]}\n    - {name: brief", "access: [install, remote-proxy], transform: {grant: 'grant.merge({\"access\": \"remote-proxy\"})'}}\n    - {name: brief", 1)
+			loose, err := access.Decode([]byte(policy))
+			Expect(err).NotTo(HaveOccurred())
+			b.Policies = func(context.Context) ([]access.AccessPolicy, error) { return []access.AccessPolicy{*loose}, nil }
+			other := &identity.Caller{Provider: "cluster", Subject: "system:serviceaccount:ai:other"}
+			Expect(b.Exchange(ctx, other, "orders")).Error().To(refused("transform.grant changes the access"))
+			Expect(b.Held(ctx, other)).To(BeEmpty())
+		})
+
+		DescribeTable("is refused, and leaves nothing behind", func(caller *identity.Caller, role, why string) {
+			Expect(b.Exchange(ctx, caller, role)).Error().To(refused(why))
+			var rows int
+			Expect(database.QueryRow(`SELECT count(*) FROM access_grants`).Scan(&rows)).To(Succeed())
+			Expect(rows).To(BeZero())
+		},
+			Entry("to a person", ada, "orders", "only a workload"),
+			Entry("to nobody", nil, "orders", "only a workload"),
+			Entry("to another workload", &identity.Caller{Provider: "cluster", Subject: "system:serviceaccount:shop:x"}, "orders", `role "orders" is not offered to them`),
+			Entry("to one of the same name elsewhere", &identity.Caller{Provider: "elsewhere", Subject: "system:serviceaccount:ai:gateway"}, "orders", `role "orders" is not offered to them`),
+			Entry("for a role that there is not", pod, "missing", `role "missing" is not offered to them`),
+			Entry("for one of the gateway's, so that no gateway gets a pass", pod, "models", "gives no credential away"),
+			Entry("for AWS", pod, "buckets", "is not one token"),
+		)
+	})
 })

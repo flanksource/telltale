@@ -138,6 +138,11 @@ var _ = Describe("Issuer", func() {
 		signer.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/.well-known/openid-configuration", nil))
 		Expect(w.Header().Get("Content-Type")).To(Equal("application/json"))
 		Expect(w.Body.String()).To(MatchJSON(`{"issuer":"` + address + `","jwks_uri":"` + address + `/.well-known/jwks.json","response_types_supported":["id_token"],"subject_types_supported":["public"],"id_token_signing_alg_values_supported":["RS256"]}`))
+		exchanging, err := issuer.New(issuer.Options{Address: address, Keys: []*rsa.PrivateKey{first}, TokenEndpoint: address + "/token", GrantTypes: []string{"a", "b"}})
+		Expect(err).NotTo(HaveOccurred())
+		w = httptest.NewRecorder()
+		exchanging.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/.well-known/openid-configuration", nil))
+		Expect(w.Body.String()).To(And(ContainSubstring(`"token_endpoint":"`+address+`/token"`), ContainSubstring(`"grant_types_supported":["a","b"]`)))
 		w = httptest.NewRecorder()
 		signer.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/.well-known/jwks.json", nil))
 		Expect(w.Code).To(Equal(http.StatusMethodNotAllowed))
@@ -200,7 +205,19 @@ var _ = Describe("The subject of a role", func() {
 	It("has a workload's issuer and subject, in a form that no person's has", func() {
 		job := &identity.Caller{Provider: "https://ci.example.com/x", Subject: "repo:acme/app:ref:refs/heads/main",
 			Claims: jwt.MapClaims{"email": "ada@example.com", "email_verified": true}}
-		Expect(issuer.Subject("deploy", job)).To(Equal("workload:deploy:https:%2F%2Fci.example.com%2Fx/repo:acme/app:ref:refs/heads/main"))
+		subject, err := issuer.Subject("deploy", job)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(subject).To(Equal("workload:deploy:https:%2F%2Fci.example.com%2Fx/repo:acme/app:ref:refs/heads/main"))
+		of, ok := issuer.ParseWorkload(subject)
+		Expect(ok).To(BeTrue())
+		Expect(of).To(Equal(issuer.Workload{Role: "deploy", Issuer: "https://ci.example.com/x", Subject: "repo:acme/app:ref:refs/heads/main"}))
+	})
+
+	It("is no workload's for a person, a service of the broker or anything cut short", func() {
+		for _, other := range []string{"role:admin:ada@example.com", "service:groups", "alice@acme.com", "", "workload:", "workload:deploy", "workload:deploy:ci", "workload:deploy:ci/", "workload:deploy:/x", "workload::ci/x", "workload:de ploy:ci/x", "workload:deploy:%zz/x"} {
+			_, ok := issuer.ParseWorkload(other)
+			Expect(ok).To(BeFalse(), other)
+		}
 	})
 
 	DescribeTable("is refused", func(role string, caller *identity.Caller) {

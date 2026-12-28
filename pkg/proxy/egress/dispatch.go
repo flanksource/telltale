@@ -29,6 +29,9 @@ const maxScannedBody = 1 << 20
 type Upstream struct {
 	Type string
 	URL  string
+	// Plain lets URL be without TLS where it is that of a service of a Kubernetes
+	// cluster, and nowhere else.
+	Plain bool
 	// Transport authenticates what it sends. It is built once the address is
 	// known to be good, and may mint a credential to prove that it can.
 	Transport func() (http.RoundTripper, error)
@@ -165,7 +168,9 @@ func newRoute(connect Connect, policy endpoint.Policy) (*route, error) {
 	if err != nil || u.Host == "" {
 		return nil, fmt.Errorf("connection %s has no http(s) url", policy.Connection)
 	}
-	if u.Scheme != "https" {
+	// Whoever sets Plain does not decide what is a service.
+	service := upstream.Plain && egresspolicy.IsService(u.Hostname()) && egresspolicy.UpstreamAddress(raw) == nil
+	if u.Scheme != "https" && !service {
 		return nil, fmt.Errorf("connection %s url %s is not https: credentials only travel over TLS", policy.Connection, u.Redacted())
 	}
 	if f.judged {

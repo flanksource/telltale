@@ -1,8 +1,10 @@
 package credential
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 )
 
@@ -63,6 +65,47 @@ func (o Options) Session(issued Issued) (Session, error) {
 		return session, nil
 	}
 	return o.Relay(issued.Role, session)
+}
+
+// RulesChanged is the code of a gateway that has other rules for the role than the
+// broker had for the token. Nothing was sent to the upstream, and a new token of the
+// same grant may be accepted.
+const RulesChanged = "rules_changed"
+
+// Refusal is how a gateway or a relay to one refuses, in the shape that the tools of
+// AI services print.
+type Refusal struct {
+	Message string `json:"message"`
+	// Code is for programs, where there is something that they can do about it.
+	Code string `json:"code,omitempty"`
+}
+
+const refusalType = "telltale_error"
+
+type refusalBody struct {
+	Type  string `json:"type"`
+	Error struct {
+		Type string `json:"type"`
+		Refusal
+	} `json:"error"`
+}
+
+// Write answers with the refusal.
+func (r Refusal) Write(w http.ResponseWriter, status int) {
+	body := refusalBody{Type: "error"}
+	body.Error.Type, body.Error.Refusal = refusalType, r
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.MarshalWrite(w, body)
+}
+
+// ReadRefusal is the refusal in an answer, or nil if it has none.
+func ReadRefusal(text []byte) *Refusal {
+	var body refusalBody
+	if err := json.Unmarshal(text, &body); err != nil || body.Error.Type != refusalType {
+		return nil
+	}
+	return &body.Error.Refusal
 }
 
 // Named installs each session in two variables, whose names start with what

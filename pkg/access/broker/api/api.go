@@ -88,6 +88,9 @@ type Entry struct {
 	Path   string `json:"path"`
 	Status int    `json:"status"`
 	Reason string `json:"reason,omitempty"`
+	// Role and Grant are those of an exchange, whose path does not say them.
+	Role  string `json:"role,omitempty"`
+	Grant string `json:"grant,omitempty"`
 }
 
 // Options are what the API is made of.

@@ -178,7 +178,7 @@ func (r *Role) validateDuration() error {
 // validateLifetime refuses to give away a credential that would last longer than
 // any grant of the role.
 func (r *Role) validateLifetime(kind string, lifetime time.Duration) error {
-	if lifetime <= r.longest() || !slices.ContainsFunc(r.Access, func(access credential.Access) bool { return !access.Proxied() }) {
+	if lifetime <= r.Longest() || !slices.ContainsFunc(r.Access, func(access credential.Access) bool { return !access.Proxied() }) {
 		return nil
 	}
 	return fmt.Errorf("maxDuration must be at least %s with access install or install-auto: a token of %s always lasts that long", lifetime, kind)
@@ -256,8 +256,8 @@ func (r *Role) validateRules(kind string, possible []credential.Access, spec Spe
 	return errors.Join(errs...)
 }
 
-// longest is how long a grant of the role can last.
-func (r *Role) longest() time.Duration {
+// Longest is how long a grant of the role can last.
+func (r *Role) Longest() time.Duration {
 	if limit := r.Duration(); limit != 0 {
 		return limit
 	}

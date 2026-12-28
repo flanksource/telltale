@@ -73,7 +73,7 @@ type Options struct {
 	// Exchange answers requests to /token that bring a token of another issuer
 	// (RFC 8693), whose form has been read. Without it they are refused.
 	Exchange http.HandlerFunc
-	Log   func(Entry)
+	Log      func(Entry)
 	// Now is time.Now, but for tests.
 	Now func() time.Time
 }
@@ -199,17 +199,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case oauth.TokenPath:
 		oauth.CORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { method(w, r, http.MethodPost, s.token) })).ServeHTTP(w, r)
 	case oauth.ServerMetadataPath:
-		metadata := oauth.NewServerMetadata(s.Address, false)
-		if s.Proof != nil {
-			metadata.ProofAlgorithms = []string{"ES256"}
-		}
-		if s.Exchange != nil {
-			metadata.GrantTypes = append(metadata.GrantTypes, oauth.GrantTypeExchange)
-		}
-		oauth.CORS(metadata).ServeHTTP(w, r)
+		oauth.CORS(s.metadata()).ServeHTTP(w, r)
 	default:
 		oauth.CORS(http.HandlerFunc(s.resource)).ServeHTTP(w, r)
 	}
+}
+
+// metadata describes the server to clients.
+func (s *Server) metadata() oauth.ServerMetadata {
+	metadata := oauth.NewServerMetadata(s.Address, false)
+	if s.Exchange != nil {
+		metadata.GrantTypes = append(metadata.GrantTypes, oauth.GrantTypeExchange)
+	}
+	if s.Proof != nil {
+		metadata.ProofAlgorithms = []string{"ES256"}
+	}
+	return metadata
 }
 
 func method(w http.ResponseWriter, r *http.Request, allowed string, handle http.HandlerFunc) {

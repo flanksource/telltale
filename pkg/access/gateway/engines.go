@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/flanksource/telltale/pkg/access"
+	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/egress"
 	"github.com/flanksource/telltale/pkg/proxy/endpoint"
@@ -54,43 +55,8 @@ func (g *Gateway) evaluate(role *access.Role) func(context.Context, string, map[
 	}
 }
 
-// credential is what the role's requests are sent with. It goes only where whoever
-// supplied it said, whatever address a policy has.
-func (g *Gateway) credential(ctx context.Context, to *opened, target *url.URL) (mcp.Header, error) {
-	name := to.upstream.Credential
-	header, err := g.Credential(ctx, name, to.kind)
-	switch {
-	case err != nil:
-		return mcp.Header{}, fmt.Errorf("the credential %s: %w", name, err)
-	case header.Name == "" || strings.TrimSpace(header.Value) == "":
-		return mcp.Header{}, fmt.Errorf("the credential %s is empty", name)
-	case !strings.EqualFold(header.Origin, target.Scheme+"://"+target.Host):
-		return mcp.Header{}, fmt.Errorf("the credential %s is for %s, and not for %s", name, header.Origin, target.Host)
-	}
-	return header, nil
-}
-
-// authenticated adds the credential to what was allowed.
-type authenticated struct {
-	*Gateway
-	to *opened
-}
-
-func (a authenticated) RoundTrip(r *http.Request) (*http.Response, error) {
-	header, err := a.credential(r.Context(), a.to, r.URL)
-	if err != nil {
-		return nil, unsent{err}
-	}
-	r = r.Clone(r.Context())
-	r.Header.Set(header.Name, header.Prefix+strings.TrimSpace(header.Value))
-	return a.Transport.RoundTrip(r)
-}
-
-// unsent is a request that no upstream has seen.
-type unsent struct{ error }
-
 // http serves an API by its methods, paths and models.
-func (g *Gateway) http(to *opened, caller *identity.Caller, rules *cedar.Policies) (http.Handler, error) {
+func (g *Gateway) http(to *opened, base *url.URL, caller *identity.Caller, rules *cedar.Policies, through http.RoundTripper) (http.Handler, error) {
 	var changes []intercept.Interceptor
 	for _, level := range []struct {
 		name      string
@@ -100,18 +66,9 @@ func (g *Gateway) http(to *opened, caller *identity.Caller, rules *cedar.Policie
 			changes = append(changes, intercept.Interceptor{Name: level.name, Request: t.Request, Response: t.Response, Evaluate: g.evaluate(to.role)})
 		}
 	}
-	var base *url.URL
 	dispatcher, err := egress.New(func(endpoint.Policy) (egress.Upstream, error) {
-		address := to.upstream.Address
-		if address == "" {
-			address = egress.Address(to.kind)
-		}
-		var err error
-		if base, err = url.Parse(address); err != nil {
-			return egress.Upstream{}, err
-		}
-		return egress.Upstream{Type: to.kind, URL: address, Policies: rules, Changes: changes,
-			Transport: func() (http.RoundTripper, error) { return authenticated{g, to}, nil }}, nil
+		return egress.Upstream{Type: to.kind, URL: base.String(), Plain: egresspolicy.IsService(base.Hostname()), Policies: rules, Changes: changes,
+			Transport: func() (http.RoundTripper, error) { return through, nil }}, nil
 	}, []endpoint.Policy{{Name: to.role.Name, Connection: "connection://" + to.upstream.Credential, Match: to.upstream.Targets, Inject: endpoint.Inject{Mode: endpoint.InjectReplace}}}, nil, nil)
 	if err != nil {
 		return nil, err
@@ -154,7 +111,7 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		entry.Status = decision.Status
 		a.Log(entry)
 		drain(r.Body)
-		answer(w, decision.Status, decision.Reason)
+		answer(w, decision.Status, credential.Refusal{Message: decision.Reason})
 		return
 	}
 	entry.Allow = true
@@ -167,14 +124,14 @@ func (a *api) send(w http.ResponseWriter, entry Entry, decision egress.Decision)
 	response, err := decision.Via(nil).RoundTrip(decision.Upstream)
 	if err != nil {
 		told := "the request was allowed, but it failed, so it may or may not have been done"
-		if _, not := errors.AsType[unsent](err); not {
-			told = "the request was allowed, but the gateway has no working credential for it, so nothing was sent"
+		entry.Status, entry.Reason = http.StatusBadGateway, err.Error()
+		if failed, is := errors.AsType[*Failure](err); is {
+			entry.Status, told = failed.Status, failed.Told
 		} else if failure, changed := errors.AsType[*intercept.Failure](err); changed {
 			told = failure.Reply()
 		}
-		entry.Status, entry.Reason = http.StatusBadGateway, err.Error()
 		a.Log(entry)
-		answer(w, entry.Status, told)
+		answer(w, entry.Status, credential.Refusal{Message: told})
 		return
 	}
 	defer func() { _ = response.Body.Close() }()
@@ -182,7 +139,7 @@ func (a *api) send(w http.ResponseWriter, entry Entry, decision egress.Decision)
 	a.Log(entry)
 	if response.StatusCode == http.StatusUnauthorized {
 		// Passed on, it would have a tool sign in again, which cannot help.
-		answer(w, http.StatusBadGateway, "the service refused the gateway's own credential")
+		answer(w, http.StatusBadGateway, credential.Refusal{Message: refusedKey})
 		return
 	}
 	for name, values := range response.Header {
@@ -220,7 +177,7 @@ func (o *opened) merged() (tools, request, response string, err error) {
 }
 
 // mcp serves the tools of one MCP server, at /<role>/mcp.
-func (g *Gateway) mcp(to *opened, caller *identity.Caller, rules *cedar.Policies) (http.Handler, error) {
+func (g *Gateway) mcp(to *opened, caller *identity.Caller, rules *cedar.Policies, through *sending) (http.Handler, error) {
 	if t := to.policy.Spec.Transform; t != nil && (t.Request != "" || t.Response != "") {
 		// Those of a policy get an HTTP request, and an MCP server's its messages.
 		return nil, errors.New("spec.transform.request and response cannot reach an MCP server through this gateway: put them on the role, or the role in another policy")
@@ -229,23 +186,23 @@ func (g *Gateway) mcp(to *opened, caller *identity.Caller, rules *cedar.Policies
 	if err != nil {
 		return nil, err
 	}
-	target, err := url.Parse(to.upstream.Address)
+	served, err := mcp.New(mcp.Options{
+		Server: func(context.Context, string) (*mcp.Server, error) {
+			return &mcp.Server{URL: to.upstream.Address, Policies: rules, Transform: egresspolicy.Transform{Tools: tools, Request: request, Response: response}}, nil
+		},
+		// The server has none for the engine to add: through adds it.
+		Credential: func(context.Context, string) (mcp.Header, error) { return mcp.Header{}, errors.ErrUnsupported },
+		Verify:     func(context.Context, string, string) (*identity.Caller, error) { return caller, nil },
+		Transform:  g.evaluate(to.role), Transport: through, Log: func(entry mcp.Entry) { g.Log(entry) },
+	})
 	if err != nil {
 		return nil, err
 	}
-	served, err := mcp.New(mcp.Options{
-		Server: func(context.Context, string) (*mcp.Server, error) {
-			return &mcp.Server{URL: to.upstream.Address, Credential: to.upstream.Credential, Policies: rules, Transform: egresspolicy.Transform{Tools: tools, Request: request, Response: response}}, nil
-		},
-		Credential: func(ctx context.Context, _ string) (mcp.Header, error) { return g.credential(ctx, to, target) },
-		Verify:     func(context.Context, string, string) (*identity.Caller, error) { return caller, nil },
-		Transform:  g.evaluate(to.role), Transport: g.Transport, Log: func(entry mcp.Entry) { g.Log(entry) },
-	})
-	return verified{served}, err
+	return told{verified{served}, through}, nil
 }
 
 // cloudflare serves one account of Cloudflare's.
-func (g *Gateway) cloudflare(to *opened, caller *identity.Caller, rules *cedar.Policies) (http.Handler, error) {
+func (g *Gateway) cloudflare(to *opened, caller *identity.Caller, rules *cedar.Policies, through *sending) (http.Handler, error) {
 	_, request, response, err := to.merged()
 	if err != nil {
 		return nil, err
@@ -254,23 +211,17 @@ func (g *Gateway) cloudflare(to *opened, caller *identity.Caller, rules *cedar.P
 	if request != "" || response != "" {
 		transform = &egresspolicy.HTTPTransform{Request: request, Response: response}
 	}
-	target, err := url.Parse(to.upstream.Address)
-	if err != nil {
-		return nil, err
-	}
 	served, err := cloudflaregateway.New(cloudflaregateway.Options{
-		Account: to.upstream.Account, Policies: rules.Prefixed("cloudflare:"), Transform: transform, Evaluate: g.evaluate(to.role), Transport: g.Transport,
+		Account: to.upstream.Account, Policies: rules.Prefixed("cloudflare:"), Transform: transform, Evaluate: g.evaluate(to.role), Transport: through,
 		Verify: func(string) (*identity.Caller, error) { return caller, nil },
-		Token: func() (string, error) {
-			header, err := g.credential(context.Background(), to, target)
-			return header.Value, err
-		},
-		Log: func(entry cloudflaregateway.Entry) { g.Log(entry) },
+		// The engine wants one, which through takes out again.
+		Token: func() (string, error) { return "added-later", nil },
+		Log:   func(entry cloudflaregateway.Entry) { g.Log(entry) },
 	})
 	if err != nil {
 		return nil, err
 	}
-	return verified{served}, nil
+	return told{verified{served}, through}, nil
 }
 
 // verified serves with a proxy that wants a token of its own, for a caller whose

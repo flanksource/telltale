@@ -294,6 +294,29 @@ it("gives a workload the token of a GitHub App, for the token that its platform 
   expect((await job(`/access/grants/${id}/credential`)).status).toBe(403);
 });
 
+it("exchanges the token of a workload for the one of a role, at the address that the issuer says", async () => {
+  const { issuer, token_endpoint } = await (await ask("/.well-known/openid-configuration")).json();
+  expect([issuer, token_endpoint]).toEqual([address, `${address}/token`]);
+  const swap = async (sub: string, role: string) => {
+    const answer = await ask("/token", {
+      method: "POST",
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", audience: `role:${role}`, subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+        subject_token: rs256({ iss: github, aud: address, sub, repository_owner_id: "1" }, githubKeys),
+      }),
+    });
+    return [answer.status, answer.headers.get("cache-control"), await answer.json()];
+  };
+  const [status, cached, made] = await swap("repo:acme/app:ref:refs/heads/main", "runners");
+  expect([status, cached, made]).toEqual([200, "no-store", { access_token: "ghs_1", issued_token_type: "urn:ietf:params:oauth:token-type:access_token", token_type: "Bearer", expires_in: made.expires_in }]);
+  expect(made.expires_in).toBeGreaterThan(890);
+  expect(made.expires_in).toBeLessThanOrEqual(900);
+  for (const [sub, role] of [["repo:acme/app:ref:refs/heads/other", "runners"], ["repo:acme/app:ref:refs/heads/main", "models"], ["repo:acme/app:ref:refs/heads/main", "review"]]) {
+    const [refused, , why] = await swap(sub, role);
+    expect([refused, why.error]).toEqual([400, "invalid_target"]);
+  }
+});
+
 it.each([
   ["an App that a role needs is missing", "{}"],
   ["a key is in the settings", JSON.stringify({ "runner-app": { client_id: "a", installation_id: 7, key: pem(appKeys) } })],
