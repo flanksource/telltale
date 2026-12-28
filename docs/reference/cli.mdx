@@ -88,6 +88,30 @@ telltale access exec inspect-orders inventory-cli -- ./compare.sh
 | --- | --- | --- |
 | `--variable` | list | Variable for the credential of a role that has no name of its own, such as an oidc one: NAME for the only role, or role=NAME (repeatable) |
 
+### telltale access github-actions
+
+Give the later steps of a GitHub Actions job the credentials of roles, as masked environment variables. The job signs in with the token that GitHub signs for it, which needs the permission `id-token: write`.
+
+The action flanksource/telltale/actions/access runs this, and gives the roles back as the job ends.
+
+```text
+telltale access github-actions <role>... [flags]
+```
+
+**Examples:**
+
+```sh
+telltale access github-actions dns-read --broker https://access.example.com
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--broker` | string | **Required.** Address of the access broker |
+| `--duration` | duration | How long the job needs the roles, up to each one's maxDuration. Default `15m0s`. |
+| `--reason` | string | Why, for the broker's log (default: the repository and the run) |
+| `--release` | bool | Give back what this job was given |
+| `--variable` | list | Variable for the credential of a role that has no name of its own, such as an oidc one: NAME for the only role, or role=NAME (repeatable) |
+
 ### telltale access github-app
 
 GitHub Apps whose tokens an access broker gives out.

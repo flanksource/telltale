@@ -1,0 +1,28 @@
+name: Telltale access
+description: Give the later steps of a job the credentials of roles, as masked environment variables. The job needs the permission id-token write.
+inputs:
+  broker:
+    description: Address of the access broker, such as https://access.example.com
+    required: true
+  roles:
+    description: Names of the roles, one to a line
+    required: true
+  duration:
+    description: How long the job needs them, in whole minutes, up to each role's maxDuration
+    default: 15m
+  reason:
+    description: Why, for the broker's log. By default the repository and the run
+    default: ""
+  variables:
+    description: Names for the credentials of roles that have none of their own, one role=NAME to a line
+    default: ""
+  version:
+    description: Release of telltale to use, such as v0.0.53. By default the one that the action is taken from, if it is taken by a release's tag
+    default: ""
+  telltale:
+    description: Path of a telltale that is there already, to download none
+    default: ""
+runs:
+  using: node24
+  main: main.mjs
+  post: post.mjs

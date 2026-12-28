@@ -42,6 +42,13 @@ export default defineConfig({
       "./gateway/vitest.config.ts",
       {
         test: {
+          name: "actions",
+          environment: "node",
+          include: ["actions/**/*.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "api",
           environment: "node",
           include: ["packages/api/test/*.spec.ts"],

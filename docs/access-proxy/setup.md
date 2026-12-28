@@ -87,18 +87,7 @@ This ends every grant and request that you have of the role.
 
 ## Give a CI job access
 
-A job exchanges the token that GitHub signs for it for one from the broker, so the repository stores no secret. Write a policy with `callers: workloads` that names the repository and branch, such as the ones in the [OpenAI](/access-proxy/openai) and [Cloudflare](/access-proxy/cloudflare) guides.
-
-The commands above are for people only. A job calls the [broker's API](https://github.com/flanksource/telltale/blob/main/pkg/access/broker/api/api.go) itself. This step of a GitHub Actions job needs the permission `id-token: write`:
-
-```sh
-broker=https://access.example.com
-identity=$(curl -sf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$broker" | jq -r .value)
-grant=$(curl -sf "$broker/access/grants" -H "Authorization: Bearer $identity" --json '{"policy": "openai-access", "role": "index-docs", "minutes": 15}' | jq -r .id)
-made=$(curl -sf -X POST "$broker/access/grants/$grant/credential" -H "Authorization: Bearer $identity")
-```
-
-For a role with `remote-proxy`, `made` has the credential under the name of its upstream, as in the policy. Here `openai.address` is the address of the role on the gateway, and `openai.token` is what to send there as a bearer token. The token lasts up to 15 minutes. Repeat the last call for a new one, with a new token from GitHub if the first has expired.
+The commands above are for people only. To give a job or a program in a cluster a role, see [Give jobs and workloads access](/access-proxy/jobs).
 
 ## When something fails
 
