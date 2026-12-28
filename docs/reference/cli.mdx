@@ -88,6 +88,41 @@ telltale access exec inspect-orders inventory-cli -- ./compare.sh
 | --- | --- | --- |
 | `--variable` | list | Variable for the credential of a role that has no name of its own, such as an oidc one: NAME for the only role, or role=NAME (repeatable) |
 
+### telltale access github-app
+
+GitHub Apps whose tokens an access broker gives out.
+
+#### telltale access github-app create
+
+Makes a GitHub App in your organization, and puts its key into an HSM of Google Cloud KMS. The key is never on a disk, and cannot be read from there again.
+
+You confirm the App and choose its repositories in your browser. It ends with the VaultPolicy for the App. Without --apply, it only shows what it would do.
+
+```text
+telltale access github-app create [flags]
+```
+
+**Examples:**
+
+```sh
+telltale access github-app create --organization acme --name acme-runners --homepage https://acme.example.com \
+  --repository storefront --permission administration=write --permission metadata=read \
+  --key-ring projects/acme-prod/locations/europe-west1/keyRings/telltale-access --apply
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--apply` | bool | Make the changes, and not only show them |
+| `--homepage` | string | **Required.** Address that says what the App is for |
+| `--key-ring` | string | **Required.** projects/\<project\>/locations/\<location\>/keyRings/\<id\>, which is made if it is not there |
+| `--name` | string | **Required.** Name of the App, which no other on GitHub may have |
+| `--namespace` | string | Namespace of the VaultPolicy |
+| `--organization` | string | **Required.** GitHub organization of the App |
+| `--permission` | key=value | **Required.** Permission that it has, such as metadata=read |
+| `--repository` | list | **Required.** Repository that it is for, without the owner |
+| `--secret` | string | Name of the key, and of its secret in the VaultPolicy (default the App's name) |
+| `--signer` | string | IAM member to let sign with the key, such as `serviceAccount:broker@acme-prod.iam.gserviceaccount.com` |
+
 ### telltale access list
 
 List the roles you can have, with how each is approved and delivered.
@@ -113,6 +148,51 @@ telltale access login --broker https://access.example.com
 | Flag | Type | Description |
 | --- | --- | --- |
 | `--broker` | string | Address of the access broker (default: TELLTALE\_ACCESS\_BROKER, then the last one) |
+
+### telltale access oauth-client
+
+Clients that people sign in with.
+
+#### telltale access oauth-client create
+
+Make a client, and put its secret into a file that SOPS encrypts.
+
+#### telltale access oauth-client create github
+
+Makes a GitHub App without permissions for people to sign in with. GitHub has no way for a tool to make its older OAuth Apps. The access broker cannot use it: it needs OpenID Connect, which GitHub does not have for people.
+
+```text
+telltale access oauth-client create github [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--callback` | list | **Required.** Address that GitHub sends them back to |
+| `--homepage` | string | **Required.** Address of what they sign in to |
+| `--name` | string | **Required.** Name that people see, which no other on GitHub may have |
+| `--organization` | string | **Required.** GitHub organization of the App |
+| `--secret-file` | string | **Required.** Kubernetes Secret that SOPS encrypts, which is made if it is not there |
+| `--secret-key` | string | Key in the Secret. Default `GITHUB_CLIENT_SECRET`. |
+| `--secret-name` | string | Name of a new Secret |
+| `--secret-namespace` | string | Namespace of a new Secret |
+
+#### telltale access oauth-client create google
+
+Opens the Google Cloud console in a new Chrome window, where you sign in. It fills in the form and takes the secret from the page. If the page is not as it expects, it says what to enter. The window and its sign-in are gone afterwards.
+
+```text
+telltale access oauth-client create google [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--name` | string | **Required.** Name of the client in the console |
+| `--project` | string | **Required.** Google Cloud project of the client |
+| `--redirect` | string | **Required.** Redirect URI, such as `https://access.example.com/callback` |
+| `--secret-file` | string | **Required.** Kubernetes Secret that SOPS encrypts, which is made if it is not there |
+| `--secret-key` | string | Key in the Secret. Default `GOOGLE_CLIENT_SECRET`. |
+| `--secret-name` | string | Name of a new Secret |
+| `--secret-namespace` | string | Namespace of a new Secret |
 
 ### telltale access operator
 
@@ -220,6 +300,25 @@ telltale access serve [flags]
 | `--listen` | string | Address to listen on, behind something that ends TLS. Default `:8080`. |
 | `--namespace` | string | Namespace of the policies (default the one that it runs in) |
 | `--secrets` | string | Directory with a file for each secret. Default `/secrets`. |
+
+### telltale access signing-key
+
+The key that an access broker signs with.
+
+#### telltale access signing-key create
+
+Make a key, and put it into a file that SOPS encrypts.
+
+```text
+telltale access signing-key create [flags]
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--secret-file` | string | **Required.** Kubernetes Secret that SOPS encrypts, which is made if it is not there |
+| `--secret-key` | string | Key in the Secret. Default `SIGNING_KEY`. |
+| `--secret-name` | string | Name of a new Secret |
+| `--secret-namespace` | string | Namespace of a new Secret |
 
 ### telltale access status
 

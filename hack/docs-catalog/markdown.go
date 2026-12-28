@@ -6,8 +6,9 @@ import (
 	"strings"
 )
 
-// verbatim is a code span or an address, which is written as code.
-var verbatim = regexp.MustCompile("`[^`]+`|https?://[^\\s,;)]*[^\\s,;).:]")
+// verbatim is a code span, an address or an account such as name@example.com, which is
+// written as code.
+var verbatim = regexp.MustCompile("`[^`]+`|https?://[^\\s,;)]*[^\\s,;).:]|[\\w:.+-]+@[\\w-]+(?:\\.[\\w-]+)+")
 
 var special = regexp.MustCompile("[\\\\{}<>*_|\\[\\]`]")
 

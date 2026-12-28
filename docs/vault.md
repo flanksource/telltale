@@ -265,7 +265,7 @@ secrets:
 - **`operations`** are what the hub does with a secret: `apns` and `github` make tokens for an hour at most, `sign` signs a digest, and `http` makes a request with the secret in a header.
 - **`rules`** are Cedar policies. Without one that permits it, everything is refused. A person's `subject` is their login, and a machine with tags has them as its `groups`:
 
-```cedar
+```text
 @id("push")
 permit (principal, action == Action::"issue", resource == Secret::"telltale/apns")
 when { principal.groups.contains("tag:telltale-public-hub") };
@@ -303,7 +303,7 @@ A new list of administrators applies from the next start. Copies from before the
 | --- | --- |
 | Nitro attestation and KMS enforcement | The tests imitate both, from AWS's documentation |
 | How late CloudTrail is | The imitation has the delay that a test chooses |
-| iPhones | There is an [iPhone app](/vault/apps), which you build yourself, since it isn't distributed. Its test runs in a simulator, which has no App Attest. On an iPhone it uses App Attest's development environment, which only a test ledger accepts |
+| iPhones | There is an [iPhone app](/vault/apps), which isn't in the App Store yet. Its test runs in a simulator, which has no App Attest. Only a test ledger accepts the app from Xcode or TestFlight |
 | Macs in production | Their keys are real, but App Attest needs macOS 27. A production ledger accepts only iPhones for now, so it refuses every Mac. A test ledger needs App Attest too, which the Mac app doesn't provide yet, so no real Mac can be enrolled |
 | The CloudFormation stack | MiniStack makes all of it but the trail and the bucket's lock, and observers accept the result. It has not run on AWS |
 | The offline hub | It ran on an imitation of Tailscale, with a key in a file. No real tailnet, cloud key or push to Apple has been tried |

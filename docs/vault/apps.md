@@ -6,7 +6,7 @@ description: Build the Telltale vault apps for Mac and iPhone, join a network, a
 
 The vault apps show what is waiting for you, check it on your device, and let you approve or refuse it. This page says what each app does today and how to build it.
 
-Neither app is released. There is no download, App Store, or TestFlight version: you build them from the [Telltale source](https://github.com/flanksource/telltale).
+Releases of the Mac app are on the [releases page](https://github.com/flanksource/telltale/releases), with tags that start with `apple-v`. The iPhone app goes to TestFlight, Apple's service for test versions. If there is none for your device yet, build the app from the [Telltale source](https://github.com/flanksource/telltale), as below. A pre-release for the Mac can be unsigned, and macOS blocks an unsigned app at first.
 
 | | Mac | iPhone |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Neither app is released. There is no download, App Store, or TestFlight version:
 | Joins a network in the app | No. It only makes keys | Yes |
 | Can be enrolled today | No: it can't get evidence from Apple yet | In a test network |
 
-A production ledger accepts neither. It refuses every Mac, and it refuses the iPhone app as the project builds it, because its evidence is from Apple's development environment.
+A production ledger accepts neither. It refuses every Mac, and it accepts an iPhone only if its app came from the App Store. An app from Xcode or TestFlight has other evidence, and there is no App Store version yet.
 
 ## Look around with sample data
 
