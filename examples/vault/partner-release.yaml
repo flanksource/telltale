@@ -32,4 +32,11 @@ spec:
       policy: |
         @id("releases")
         permit (principal, action, resource);
+    # One approval for a list of digests, such as all files of a release.
+    - name: sign-files
+      kind: sign-batch
+      settle: 20m
+      policy: |
+        @id("releases-of-files")
+        permit (principal, action, resource);
     - {name: reshare, kind: reshare, settle: 20m}

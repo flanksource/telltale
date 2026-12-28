@@ -37,7 +37,7 @@ telltale vault policy validate examples/vault/partner-deploy.yaml
 - **Whoever shares a secret now has to agree to a change.** A new revision needs the administrators of the organizations that it lists, and of those that the revision in force lists.
 - **`trust`** lists the checks that a vault must pass, how many observers must agree and how old their word may be.
 - **`witnesses`** are the vaults that must have seen the ledgers, and how many of them. [They are optional](#have-vaults-witness-the-ledgers).
-- **`operations`** are `sign`, `issue`, `call` and `reshare`. There is none that reveals a secret. Each has Cedar rules. A policy can't have both `sign` and `issue`: a signature can be the one that a token is made with. Give a key that signs a policy of its own, like [this one](https://github.com/flanksource/telltale/blob/main/examples/vault/partner-release.yaml).
+- **`operations`** are `sign`, `sign-batch`, `issue`, `call` and `reshare`. There is none that reveals a secret. Each has Cedar rules. A policy can't have `issue` beside `sign` or `sign-batch`: a signature can be the one that a token is made with. Give a key that signs a policy of its own, like [this one](https://github.com/flanksource/telltale/blob/main/examples/vault/partner-release.yaml).
 - **A canary is a whole secret ARN**, with the six characters at its end.
 - **`settle`** is the least time that a dangerous operation waits, because cloud logs arrive late. It runs only after a check that covers the time of the request. CloudTrail signs its logs once an hour, so expect more than an hour on AWS.
 
@@ -444,7 +444,7 @@ secrets:
 ```
 
 - **`key`** protects the file. It is in the Secure Enclave of a Mac (`enclave`), or in a cloud's key service (`awsKMS`, `gcpKMS` or `azureKeyVault`). For a Mac, make it with `telltale-vault-hub key hub <file>`. After that Mac starts, somebody has to log in once before the hub can use it.
-- **`operations`** are what the hub does with a secret: `apns` and `github` make tokens for an hour at most, `sign` signs a digest, and `http` makes a request with the secret in a header.
+- **`operations`** are what the hub does with a secret: `apns` and `github` make tokens for an hour at most, `sign` signs a digest and `sign-batch` a list of them, and `http` makes a request with the secret in a header.
 - **`rules`** are Cedar policies. Without one that permits it, everything is refused. A person's `subject` is their login, and a machine with tags has them as its `groups`:
 
 ```text
@@ -464,6 +464,7 @@ Run the hub with `telltale-vault-hub serve <settings.yaml>`. It is no part of a 
 ```sh
 telltale-vault-hub secrets --hub http://telltale-offline put telltale/apns < AuthKey_ABC123DEFG.p8
 telltale-vault-hub secrets --hub http://telltale-offline issue telltale/apns
+shasum -a 256 dist/* | telltale-vault-hub secrets --hub http://telltale-offline sign-batch acme/release
 ```
 
 The first version of a secret is active at once. A later one waits for `activate <name> <version>`, so that you can go back in the same way. The log has every attempt, allowed or not, before it is answered, with the secret's name and never its value. If the log can't be written, nothing is done.

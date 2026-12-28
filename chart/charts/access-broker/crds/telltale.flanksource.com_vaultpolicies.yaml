@@ -172,9 +172,10 @@ spec:
                       title: HTTP
                       type: object
                     kind:
-                      description: sign or issue or call or reshare
+                      description: sign or sign-batch or issue or call or reshare
                       enum:
                       - sign
+                      - sign-batch
                       - issue
                       - call
                       - reshare

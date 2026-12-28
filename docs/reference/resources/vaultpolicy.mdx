@@ -50,7 +50,7 @@ Each heading is a field of `spec`, except for `status`, which the access broker 
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `operations[].kind` | string | **Required.** sign or issue or call or reshare. One of `sign`, `issue`, `call`, `reshare`. |
+| `operations[].kind` | string | **Required.** sign or sign-batch or issue or call or reshare. One of `sign`, `sign-batch`, `issue`, `call`, `reshare`. |
 | `operations[].name` | string | **Required.** What a request names it by; each has one of its own |
 | `operations[].github` | object | The GitHub App whose private key is the secret; for kind issue |
 | `operations[].github.appId` | string | **Required.** ID of the GitHub App |

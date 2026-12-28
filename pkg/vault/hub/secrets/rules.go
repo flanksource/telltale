@@ -26,13 +26,14 @@ const (
 	Activate Action = "activate"
 	Delete   Action = "delete"
 	// These use a secret, as operations of a vault do.
-	Sign  = Action(policy.Sign)
-	Issue = Action(policy.Issue)
-	Call  = Action(policy.Call)
+	Sign      = Action(policy.Sign)
+	SignBatch = Action(policy.SignBatch)
+	Issue     = Action(policy.Issue)
+	Call      = Action(policy.Call)
 )
 
 // Actions are all of them.
-var Actions = []Action{List, Show, Get, Put, Activate, Delete, Sign, Issue, Call}
+var Actions = []Action{List, Show, Get, Put, Activate, Delete, Sign, SignBatch, Issue, Call}
 
 // Broker is the provider of a caller with a token of the access broker. Nobody on a
 // tailnet has it, in rules or in the log.
@@ -54,13 +55,14 @@ entity BrokerWorkload = { issuer: String, subject: String, groups: Set<String>, 
 entity Secret;
 action "list", "info", "get", "put", "activate", "delete" appliesTo { principal: [Workload, BrokerWorkload], resource: [Secret], context: {} };
 action "sign" appliesTo { principal: [Workload, BrokerWorkload], resource: [Secret], context: { sha256?: String } };
+action "sign-batch" appliesTo { principal: [Workload, BrokerWorkload], resource: [Secret], context: { digests?: String } };
 action "issue" appliesTo { principal: [Workload, BrokerWorkload], resource: [Secret], context: { repository?: String } };
 action "call" appliesTo { principal: [Workload, BrokerWorkload], resource: [Secret], context: { method?: String, path?: String, body?: String } };
 `))
 })
 
 // inputs are those that rules can read, by action.
-var inputs = map[Action][]string{Sign: {"sha256"}, Issue: {"repository"}, Call: {"method", "path", "body"}}
+var inputs = map[Action][]string{Sign: {"sha256"}, SignBatch: {"digests"}, Issue: {"repository"}, Call: {"method", "path", "body"}}
 
 // Rules say who may do what. Without one that permits, it is refused.
 type Rules struct{ policies *cedar.Policies }

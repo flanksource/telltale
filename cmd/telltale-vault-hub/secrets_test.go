@@ -58,9 +58,11 @@ var _ = Describe("the commands of an offline hub", func() {
 		do("", "delete", "acme/database", "1")
 		do("", "info", "acme/database")
 		Expect(do("", "issue", "acme/github", "--input", "repository=deploy")).To(ContainSubstring("ghs_x"))
+		do("abcd  app.zip\n", "sign-batch", "acme/release")
 		Expect(asked).To(Equal([]string{
 			`list {}`, `get {"name":"acme/database"}`, `put {"name":"acme/database","value":"bmV3"}`, `activate {"name":"acme/database","version":2}`,
 			`delete {"name":"acme/database","version":1}`, `info {"name":"acme/database"}`, `issue {"name":"acme/github","input":{"repository":"deploy"}}`,
+			`sign-batch {"name":"acme/release","input":{"digests":"abcd  app.zip\n"}}`,
 		}))
 		Expect(run(nil, io.Discard, "secrets", "list")).To(MatchError("--hub is required"))
 		Expect(run(nil, io.Discard, "secrets", "--hub", server.URL, "activate", "a", "two")).To(MatchError(ContainSubstring("is not a number")))

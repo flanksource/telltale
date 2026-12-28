@@ -11,8 +11,9 @@ import (
 
 // All are by their names in a file of settings.
 var All = operation.Registry{
-	"sign":   func() operation.Operation { return &sign.Operation{} },
-	"github": func() operation.Operation { return &github.Operation{} },
-	"apns":   func() operation.Operation { return &apns.Operation{} },
-	"http":   func() operation.Operation { return &call.Operation{} },
+	"sign":       func() operation.Operation { return &sign.Operation{} },
+	"sign-batch": func() operation.Operation { return &sign.Batch{} },
+	"github":     func() operation.Operation { return &github.Operation{} },
+	"apns":       func() operation.Operation { return &apns.Operation{} },
+	"http":       func() operation.Operation { return &call.Operation{} },
 }

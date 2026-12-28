@@ -215,6 +215,18 @@ var _ = Describe("an offline hub's secrets", func() {
 		Expect(err).To(MatchError(ContainSubstring("no operation of kind call")))
 	})
 
+	It("does not take a rule for one signature as one for a list", func() {
+		both, err := ParseRules("rules", []byte(`@id("one") permit (principal, action == Action::"sign", resource);`))
+		Expect(err).NotTo(HaveOccurred())
+		list := map[string]any{"digests": strings.Repeat("ab", 32) + "  app.zip"}
+		Expect(both.decide(alice, SignBatch, "acme/release", list).Allow).To(BeFalse())
+		files, err := ParseRules("rules", []byte(`@id("files") permit (principal, action == Action::"sign-batch", resource) when { context has digests && context.digests like "*  app.zip" };`))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(files.decide(alice, SignBatch, "acme/release", list).Allow).To(BeTrue())
+		Expect(files.decide(alice, SignBatch, "acme/release", map[string]any{"digests": "x"}).Allow).To(BeFalse())
+		Expect(files.decide(alice, Sign, "acme/release", list).Allow).To(BeFalse())
+	})
+
 	It("does nothing that the log does not have", func() {
 		put("acme/database", "one")
 		Expect(service.journal.file.Close()).To(Succeed())

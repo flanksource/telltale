@@ -109,6 +109,26 @@ struct PhaseTests {
 
 @Suite("How a request reads")
 struct WordingTests {
+    static let digests = [String(repeating: "ab", count: 32), String(repeating: "cd", count: 32)]
+
+    static func list(_ digests: String) -> VaultRequest {
+        VaultRequest(id: "r1", secret: "release-key", operation: "sign-files", input: ["digests": .string(digests)], by: "acme/deploy-job", executor: "acme/acme-aws-1", expires: noon)
+    }
+
+    @Test("a list of digests has a row for each file")
+    func files() {
+        let request = Self.list("\(Self.digests[0])  app (arm64)\n\(Self.digests[1]) *telltale\n")
+        #expect(request.title == "Sign files: 2 files")
+        #expect(request.inputs.map(\.name) == ["File 1 of 2", "File 2 of 2"])
+        #expect(request.inputs.map(\.value) == ["app (arm64), SHA-256 \(Self.digests[0])", "telltale, SHA-256 \(Self.digests[1])"])
+    }
+
+    @Test("a list that isn't one is shown as it was signed", arguments: ["abcd  app", "", "\(WordingTests.digests[0])  app\n\n", WordingTests.digests[0]])
+    func noFiles(_ text: String) {
+        #expect(Self.list(text).inputs.map(\.name) == ["digests"])
+        #expect(Self.list(text).inputs.map(\.value) == [text.plain])
+    }
+
     @Test("the title has the operation and its target")
     func title() {
         #expect(sample().request.title == "GitHub token for deploy")

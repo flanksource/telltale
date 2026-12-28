@@ -18,6 +18,7 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/hub/secrets"
 	"github.com/flanksource/telltale/pkg/vault/keys/device"
 	"github.com/flanksource/telltale/pkg/vault/operation"
+	"github.com/flanksource/telltale/pkg/vault/operation/sign"
 	"github.com/flanksource/telltale/pkg/vault/service"
 )
 
@@ -105,6 +106,17 @@ func newSecretsCommand() *cobra.Command {
 			return err
 		}},
 		issue,
+		&cobra.Command{Use: "sign-batch <name>", Short: "Sign the digests on stdin with a secret, as shasum -a 256 prints them", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+			list, err := io.ReadAll(cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			var signed sign.Signatures
+			if err := do(cmd, secrets.SignBatch, secrets.Ask{Name: args[0], Input: map[string]any{"digests": string(list)}}, &signed); err != nil {
+				return err
+			}
+			return show(cmd, signed)
+		}},
 	)
 	return root
 }

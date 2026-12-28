@@ -40,7 +40,7 @@ type Ask struct {
 	Have int `json:"have,omitempty"`
 	// Value is for put.
 	Value []byte `json:"value,omitempty"`
-	// Input is for sign, issue and call.
+	// Input is for sign, sign-batch, issue and call.
 	Input map[string]any `json:"input,omitempty"`
 }
 

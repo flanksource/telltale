@@ -2,6 +2,7 @@ package kinds_test
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -115,6 +117,32 @@ var _ = Describe("an operation", func() {
 		Expect(err).To(MatchError("the secret is not a private key in PEM"))
 	})
 
+	It("signs every digest of a list, or none", func() {
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		Expect(err).NotTo(HaveOccurred())
+		do := func(list string) (any, error) {
+			return operation.Do(ctx, &sign.Batch{}, operation.Use{Secret: inPEM(key), Input: map[string]any{"digests": list}})
+		}
+		names, list := []string{"app (arm64)", "app (x86_64)", "telltale (arm64)"}, ""
+		for _, name := range names {
+			list += fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(name)), name)
+		}
+		result, err := do(list)
+		Expect(err).NotTo(HaveOccurred())
+		signed := result.(*sign.Signatures)
+		Expect(signed.Signatures).To(HaveLen(len(names)))
+		for i, name := range names {
+			digest := sha256.Sum256([]byte(name))
+			Expect(signed.Signatures[i]).To(And(HaveField("Name", name), HaveField("SHA256", hex.EncodeToString(digest[:]))))
+			Expect(rsa.VerifyPKCS1v15(&key.PublicKey, crypto.SHA256, digest[:], signed.Signatures[i].Signature)).To(Succeed())
+		}
+		Expect(x509.ParsePKIXPublicKey(signed.PublicKey)).To(Equal(&key.PublicKey))
+
+		result, err = do(list + "abcd  one that is wrong\n")
+		Expect(err).To(MatchError(ContainSubstring("line 4")))
+		Expect(result).To(BeNil())
+	})
+
 	It("never tells the secret in an error", func() {
 		_, err := operation.Do(ctx, &failing{}, operation.Use{Secret: []byte(secret)})
 		Expect(err).To(MatchError("the operation failed, with an error that has the secret in it"))
@@ -165,11 +193,12 @@ var _ = Describe("an operation", func() {
 		_, err := kinds.All.Read(given)
 		Expect(err).To(MatchError(ContainSubstring(why)))
 	},
-		Entry("a kind that is not there", `{"reveal":{}}`, `no operation "reveal": give one of apns, github, http, sign`),
+		Entry("a kind that is not there", `{"reveal":{}}`, `no operation "reveal": give one of apns, github, http, sign, sign-batch`),
 		Entry("a mistyped setting", `{"apns":{"keyID2":"x"}}`, "unknown field"),
 		Entry("a key ID that Apple never gives", `{"apns":{"keyId":"abc","teamId":"TEAM123456"}}`, "10 capital letters"),
 		Entry("an address without TLS", `{"http":{"url":"http://acme.example","header":"X"}}`, "https url"),
 		Entry("two that issue", `{"apns":{"keyId":"ABC123DEFG","teamId":"TEAM123456"},"github":{"appId":"1","installationId":"2","permissions":{"contents":"read"}}}`, "second operation of kind issue"),
+		Entry("one that signs a list of what another issues", `{"sign-batch":{},"apns":{"keyId":"ABC123DEFG","teamId":"TEAM123456"}}`, "do not go together"),
 		Entry("one that signs what another issues", `{"sign":{},"apns":{"keyId":"ABC123DEFG","teamId":"TEAM123456"}}`, "do not go together"),
 	)
 })
