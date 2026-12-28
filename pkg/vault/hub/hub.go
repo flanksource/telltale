@@ -25,9 +25,16 @@ type Place interface {
 type Door interface {
 	net.Listener
 	// Caller is who sent a request, or nil where nothing says who that is. An error
-	// refuses the request.
+	// refuses the request: see ErrToken and ErrUnavailable.
 	Caller(r *http.Request) (*identity.Caller, error)
 }
+
+var (
+	// ErrToken is a token that a door does not take, or that is missing.
+	ErrToken = errors.New("the token is not accepted")
+	// ErrUnavailable is when a door cannot find out who calls now.
+	ErrUnavailable = errors.New("who calls cannot be checked now")
+)
 
 // Open opens every place, or none.
 func Open(ctx context.Context, places ...Place) ([]Door, error) {
@@ -64,7 +71,15 @@ func Caller(ctx context.Context) *identity.Caller {
 func admit(door Door, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		caller, err := door.Caller(r)
-		if err != nil {
+		switch {
+		case errors.Is(err, ErrToken):
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			http.Error(w, ErrToken.Error(), http.StatusUnauthorized)
+			return
+		case errors.Is(err, ErrUnavailable):
+			http.Error(w, ErrUnavailable.Error()+": try again", http.StatusServiceUnavailable)
+			return
+		case err != nil:
 			http.Error(w, "nobody knows who calls", http.StatusForbidden)
 			return
 		}

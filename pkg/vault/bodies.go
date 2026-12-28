@@ -48,6 +48,9 @@ func (g Genesis) validate() error {
 	return nil
 }
 
+// IsSignKey says whether that is the public half of a key that signs.
+func IsSignKey(point []byte) bool { return onP256(point) }
+
 func onP256(point []byte) bool {
 	_, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), point)
 	return err == nil
@@ -83,6 +86,8 @@ type Member struct {
 	Device   *Device `json:"device,omitempty"`
 	URL      string  `json:"url,omitempty"`
 	AWS      *AWS    `json:"aws,omitempty"`
+	// Kubernetes is in place of AWS, for a vault that is a pod.
+	Kubernetes *Kubernetes `json:"kubernetes,omitempty"`
 }
 
 // Platform is what a device is.
@@ -157,13 +162,19 @@ func (m *Member) validate(network *Network, at time.Time, roots *x509.CertPool) 
 	if (m.Role == RoleDevice) != (m.Device != nil) || (m.Role == RoleDevice) != (m.Person != "") {
 		return errors.New("devices need a person and an attestation, and only they")
 	}
-	if (m.Role == RoleVault) != (m.AWS != nil) || (m.Role == RoleVault) != (m.URL != "") {
-		return errors.New("vaults need a URL and an AWS account, and only they")
+	if (m.Role == RoleVault) != (m.On() != "") || (m.Role == RoleVault) != (m.URL != "") {
+		return errors.New("vaults need a URL and either an AWS account or a Kubernetes cluster, and only they")
+	}
+	if m.AWS != nil && m.Kubernetes != nil {
+		return errors.New("a vault is on AWS or on Kubernetes, and never on both")
 	}
 	switch m.Role {
 	case RoleDevice:
 		return m.validateDevice(network, at, roots)
 	case RoleVault:
+		if m.Kubernetes != nil {
+			return errors.Join(network.private(m.URL), m.Kubernetes.validate())
+		}
 		return errors.Join(network.private(m.URL), m.AWS.validate())
 	case RoleObserver, RoleRequester, RoleHub:
 		return nil
@@ -235,12 +246,14 @@ type Request struct {
 // Offer is an executor's key for one request, and the proof that it is in a
 // vault that may have it.
 type Offer struct {
-	Request  string `json:"request"`
-	Key      []byte `json:"key"`
+	Request string `json:"request"`
+	Key     []byte `json:"key"`
+	// Document is one of the Nitro hypervisor, or a token of the pod's cluster.
 	Document []byte `json:"document"`
 }
 
-// OfferData is what the document of an offer has to have as its user data.
+// OfferData is what the document of an offer has to have as its user data, and a
+// token as its audience.
 func OfferData(request string, key, signKey []byte) []byte {
 	text, _ := json.Marshal([]any{"telltale vault offer v1", request, key, signKey})
 	sum := sha256.Sum256(text)
@@ -290,6 +303,8 @@ type Observation struct {
 	// Covers is until when the vault's log is known to show everything.
 	Covers time.Time     `json:"covers"`
 	Heads  []ledger.Head `json:"heads"`
+	// Reported is what a pod runs, by the word of its cluster.
+	Reported *Reported `json:"reported,omitempty"`
 }
 
 // Trip is a canary that somebody used. It stays until it is cleared.

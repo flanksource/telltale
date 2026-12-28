@@ -1,0 +1,8 @@
+# Built by `task vault-hub:image`. The hub keeps its database in its `directory`, so mount something there.
+FROM gcr.io/distroless/static:nonroot
+
+COPY .bin/telltale-vault-hub-linux /usr/local/bin/telltale-vault-hub
+
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/telltale-vault-hub"]
+CMD ["serve", "/etc/telltale/hub.yaml"]

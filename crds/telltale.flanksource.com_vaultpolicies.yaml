@@ -227,8 +227,8 @@ spec:
                 items:
                   properties:
                     checks:
-                      description: identity and measurements and key-policy and worm
-                        and log-integrity and canaries
+                      description: identity and measurements; with aws-nitro also
+                        key-policy and worm and log-integrity and canaries
                       items:
                         type: string
                       title: Checks
@@ -239,13 +239,20 @@ spec:
                       title: Maximum age
                       type: string
                     measurements:
-                      description: Accepted releases by their PCR values
+                      description: Accepted releases by their PCR values or their
+                        image
                       items:
                         properties:
+                          image:
+                            description: 'Digest of the container image as sha256:
+                              and 64 hexadecimal digits; needed for kubernetes'
+                            title: Image
+                            type: string
                           pcrs:
                             additionalProperties:
                               type: string
-                            description: Values in hexadecimal by register number
+                            description: Values in hexadecimal by register number;
+                              needed for aws-nitro
                             title: PCRs
                             type: object
                           release:
@@ -254,7 +261,6 @@ spec:
                             type: string
                         required:
                         - release
-                        - pcrs
                         type: object
                       title: Measurements
                       type: array
@@ -287,6 +293,15 @@ spec:
                       - independent
                       title: Observers
                       type: object
+                    platform:
+                      description: aws-nitro unless it is given; kubernetes is weaker
+                        since whoever administers the cluster could use the vault's
+                        shares
+                      enum:
+                      - aws-nitro
+                      - kubernetes
+                      title: Platform
+                      type: string
                   required:
                   - name
                   - checks

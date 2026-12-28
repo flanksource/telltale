@@ -27,10 +27,12 @@ import (
 
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/attest"
+	"github.com/flanksource/telltale/pkg/vault/cluster"
 	"github.com/flanksource/telltale/pkg/vault/enclave"
 	"github.com/flanksource/telltale/pkg/vault/executor"
 	"github.com/flanksource/telltale/pkg/vault/ledger"
 	"github.com/flanksource/telltale/pkg/vault/observe"
+	"github.com/flanksource/telltale/pkg/vault/platform/nitro"
 )
 
 // Load reads settings, refusing those that nobody knows.
@@ -101,6 +103,8 @@ type Person struct {
 	Share string `json:"share,omitempty"`
 	// Enclave is a file with keys of this Mac, in place of Key and Share.
 	Enclave string `json:"enclave,omitempty"`
+	// Hub is the address of the organization's hub.
+	Hub string `json:"hub,omitempty"`
 }
 
 // Open makes the node of a person, and the key for their shares if they have
@@ -183,6 +187,8 @@ type Vault struct {
 	Interval string `json:"interval,omitempty"`
 	// Attest is the program that gets attestation documents.
 	Attest string `json:"attest,omitempty"`
+	// Pod is for a vault that is a Kubernetes pod, in place of a machine on AWS.
+	Pod *Pod `json:"kubernetes,omitempty"`
 }
 
 // Observer are the settings of an observer.
@@ -194,6 +200,9 @@ type Observer struct {
 	// it is given. It is an allowance, since AWS promises no time: observations
 	// cover the log only until this long before the end of its last digest.
 	Delivery string `json:"delivery,omitempty"`
+	// Clusters are where it may read the pods of vaults on Kubernetes, by the vault's
+	// organization/name. An empty one is the cluster that this runs in.
+	Clusters map[string]cluster.API `json:"clusters,omitempty"`
 }
 
 func duration(value string, usual time.Duration) (time.Duration, error) {
@@ -223,21 +232,19 @@ func (s *Vault) Run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	node, err := s.Open()
+	v := &executor.Vault{HTTP: &http.Client{Timeout: 30 * time.Second}, Log: log}
+	if s.Pod != nil {
+		v.Node, v.Platform, err = s.openPod(ctx, interval, log)
+		if ctx.Err() != nil {
+			return nil
+		}
+	} else {
+		err = s.openMachine(ctx, v)
+	}
 	if err != nil {
 		return err
 	}
-	v := &executor.Vault{Node: node, Machine: attest.NitroTPM, HTTP: &http.Client{Timeout: 30 * time.Second}, Log: log}
-	if s.Attest != "" {
-		v.Machine = attest.Command(s.Attest)
-	}
-	if v.Config, err = config.LoadDefaultConfig(ctx); err != nil {
-		return err
-	}
-	if v.Outside, err = Outside(node.Network); err != nil {
-		return err
-	}
-	if v.Witness, err = node.Witness(s.Directory); err != nil {
+	if v.Outside, err = Outside(v.Node.Network); err != nil {
 		return err
 	}
 	return s.serve(ctx, v, func(ctx context.Context) {
@@ -249,6 +256,23 @@ func (s *Vault) Run(ctx context.Context, log *slog.Logger) error {
 			}
 		})
 	})
+}
+
+// openMachine makes a vault on AWS, which can also witness ledgers.
+func (s *Vault) openMachine(ctx context.Context, v *executor.Vault) (err error) {
+	if v.Node, err = s.Open(); err != nil {
+		return err
+	}
+	platform := nitro.Platform{Machine: attest.NitroTPM}
+	if s.Attest != "" {
+		platform.Machine = attest.Command(s.Attest)
+	}
+	if platform.Config, err = config.LoadDefaultConfig(ctx); err != nil {
+		return err
+	}
+	v.Platform = platform
+	v.Witness, err = v.Node.Witness(s.Directory)
+	return err
 }
 
 // Run observes until the context ends.
@@ -265,11 +289,17 @@ func (s *Observer) Run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	clusters := map[string]cluster.API{}
+	for name, api := range s.Clusters {
+		if clusters[name], err = api.Resolve(); err != nil {
+			return fmt.Errorf("the cluster of %s: %w", name, err)
+		}
+	}
 	node, err := s.Open()
 	if err != nil {
 		return err
 	}
-	o := &observe.Observer{Node: node, HTTP: &http.Client{Timeout: 30 * time.Second}, ProbeWait: wait, Delivery: delivery, Directory: s.Directory}
+	o := &observe.Observer{Node: node, HTTP: &http.Client{Timeout: 30 * time.Second}, ProbeWait: wait, Delivery: delivery, Directory: s.Directory, Clusters: clusters}
 	every(ctx, interval, func() {
 		state, err := node.Sync(ctx)
 		if err != nil {

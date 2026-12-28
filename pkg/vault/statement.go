@@ -59,10 +59,15 @@ const (
 	KindAlert Kind = "alert"
 	// KindNetwork is a network that administrators changed.
 	KindNetwork Kind = "network"
+	// KindDraft leaves a statement for other administrators to sign, or adds a
+	// signature to one that is there.
+	KindDraft Kind = "draft"
+	// KindFetch asks for what waits for somebody.
+	KindFetch Kind = "fetch"
 )
 
 // Unrecorded are the kinds that no ledger takes once it has begun.
-var Unrecorded = []Kind{KindGenesis, KindChallenge, KindConnect, KindInvite, KindAddress, KindWebhook, KindWatch, KindAlert, KindNetwork}
+var Unrecorded = []Kind{KindGenesis, KindChallenge, KindConnect, KindInvite, KindAddress, KindWebhook, KindWatch, KindAlert, KindNetwork, KindDraft, KindFetch}
 
 // Statement is what somebody signs. Ledger is the origin of the one that it is
 // for, so that it counts in no other. Audience are the organizations that get to

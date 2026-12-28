@@ -19,23 +19,35 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/kms"
-	"github.com/aws/aws-sdk-go-v2/service/sts"
-	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
-
 	"github.com/flanksource/telltale/pkg/vault"
-	"github.com/flanksource/telltale/pkg/vault/attest"
 	"github.com/flanksource/telltale/pkg/vault/envelope"
 	"github.com/flanksource/telltale/pkg/vault/holder"
-	"github.com/flanksource/telltale/pkg/vault/observe"
 )
+
+// Platform is what a vault runs on: how it proves what it is, and opens its shares.
+type Platform interface {
+	// Offer is evidence for one offer, whose OfferData is the claim. It has to be good
+	// for as long as the request is open.
+	Offer(ctx context.Context, claim []byte, open time.Duration) ([]byte, error)
+	// Prove answers an observer.
+	Prove(ctx context.Context, challenged Challenged) (*vault.Proof, error)
+	// ShareKey opens what is sealed to the vault.
+	ShareKey(ctx context.Context, member *vault.Member) (ecdh.KeyExchanger, error)
+}
+
+// Challenged is what a vault has to answer, and as whom.
+type Challenged struct {
+	// By is the observer, as organization/name.
+	By        string
+	Challenge vault.Challenge
+	Member    *vault.Member
+	SignKey   []byte
+}
 
 // Vault is one that runs.
 type Vault struct {
-	Node    *vault.Node
-	Machine attest.Machine
-	Config  aws.Config
+	Node     *vault.Node
+	Platform Platform
 	// HTTP is for other vaults, and Outside for what operations call.
 	HTTP    *http.Client
 	Outside *http.Client
@@ -188,7 +200,7 @@ func (v *Vault) offer(ctx context.Context, c *holder.Case) error {
 		return err
 	}
 	body := vault.Offer{Request: c.Request.ID, Key: key.PublicKey().Bytes()}
-	if body.Document, err = v.Machine.Attest(ctx, attest.Claims{UserData: vault.OfferData(c.Request.ID, body.Key, signKey)}); err != nil {
+	if body.Document, err = v.Platform.Offer(ctx, vault.OfferData(c.Request.ID, body.Key, signKey), c.Request.Body.Expires.Sub(v.Node.Now())); err != nil {
 		return err
 	}
 	signed, err := v.Node.State(ctx, vault.KindOffer, c.Audience(), body)
@@ -217,12 +229,10 @@ func (v *Vault) give(ctx context.Context, c *holder.Case) error {
 		if err := c.May(ctx, v.Node.Signer.Name, ids[0]); err != nil {
 			return v.refuse(ctx, c, err)
 		}
-		member := c.State.Members[v.Node.Signer.Name]
-		public, err := ecdh.P256().NewPublicKey(member.ShareKey)
+		key, err := v.Platform.ShareKey(ctx, &c.State.Members[v.Node.Signer.Name].Member)
 		if err != nil {
 			return err
 		}
-		key := &attest.KMSKey{Context: ctx, Client: kms.NewFromConfig(v.Config), ID: member.AWS.Key, Machine: v.Machine, Public: public}
 		// What goes wrong after this is no decision.
 		if share, err = c.Give(ctx, v.Node, key, ids[0]); errors.Is(err, holder.ErrWait) {
 			return nil
@@ -348,8 +358,7 @@ func read(w http.ResponseWriter, r *http.Request, into any, most int64) error {
 	return json.Unmarshal(body, into)
 }
 
-// prove answers an observer: what runs here, in whose account, and credentials
-// to look for itself.
+// prove answers an observer.
 func (v *Vault) prove(ctx context.Context, signed *vault.Signed) (*vault.Proof, error) {
 	state, err := v.Node.Sync(ctx)
 	if err != nil {
@@ -362,28 +371,9 @@ func (v *Vault) prove(ctx context.Context, signed *vault.Signed) (*vault.Proof, 
 	if challenge.Vault != v.Node.Signer.Name {
 		return nil, fmt.Errorf("the challenge is for %s", challenge.Vault)
 	}
-	place := state.Members[v.Node.Signer.Name].AWS
-	client := sts.NewFromConfig(v.Config)
-	token, err := client.GetWebIdentityToken(ctx, &sts.GetWebIdentityTokenInput{Audience: []string{vault.Audience(by)}, SigningAlgorithm: aws.String("ES384"), DurationSeconds: aws.Int32(300),
-		Tags: []ststypes.Tag{{Key: aws.String(attest.NonceTag), Value: aws.String(string(challenge.Nonce))}}})
-	if err != nil {
-		return nil, err
-	}
-	// The observer waits for its probe first, and may then have much to read. An
-	// hour is the most that AWS gives to who has a role already.
-	assumed, err := client.AssumeRole(ctx, &sts.AssumeRoleInput{RoleArn: &place.ObserverRole, RoleSessionName: aws.String(strings.ReplaceAll(by, "/", "@")), DurationSeconds: aws.Int32(int32(time.Hour.Seconds()))})
-	if err != nil {
-		return nil, err
-	}
 	signKey, err := vault.Point(v.Node.Signer.Key.Public())
 	if err != nil {
 		return nil, err
 	}
-	proof := &vault.Proof{Token: aws.ToString(token.WebIdentityToken)}
-	if proof.Document, err = v.Machine.Attest(ctx, attest.Claims{Nonce: challenge.Nonce, UserData: vault.ProofData(*challenge, proof.Token, signKey)}); err != nil {
-		return nil, err
-	}
-	given := assumed.Credentials
-	proof.Credentials, err = observe.SealCredentials(challenge.Key, vault.Credentials{AccessKeyID: aws.ToString(given.AccessKeyId), SecretAccessKey: aws.ToString(given.SecretAccessKey), SessionToken: aws.ToString(given.SessionToken)})
-	return proof, err
+	return v.Platform.Prove(ctx, Challenged{By: by, Challenge: *challenge, Member: &state.Members[v.Node.Signer.Name].Member, SignKey: signKey})
 }

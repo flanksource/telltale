@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -85,14 +86,36 @@ const (
 // Checks are all of them.
 var Checks = []string{CheckIdentity, CheckMeasurements, CheckKeyPolicy, CheckWORM, CheckLogs, CheckCanaries}
 
+// Platform is what vouches for a vault.
+type Platform string
+
+const (
+	// AWSNitro is a machine that AWS's hardware measures. It is also what a trust
+	// means that names none.
+	AWSNitro Platform = "aws-nitro"
+	// Kubernetes is a pod. Its cluster signs which service account it has, and says
+	// which image it runs. Whoever administers the cluster could use its shares.
+	Kubernetes Platform = "kubernetes"
+)
+
+func (Platform) JSONSchema() map[string]any {
+	return map[string]any{"type": "string", "enum": []any{string(AWSNitro), string(Kubernetes)}}
+}
+
+// InCluster are the checks that can be made of a vault on Kubernetes.
+var InCluster = []string{CheckIdentity, CheckMeasurements}
+
 // Trust is what a cloud vault must have been seen to be, by whom and how
 // recently.
 type Trust struct {
-	Name   string   `json:"name" clicky:"required,title=Name,desc=Name that vaults and executors.trust refer to"`
-	Checks []string `json:"checks" clicky:"required,title=Checks,desc=identity and measurements and key-policy and worm and log-integrity and canaries"`
+	Name string `json:"name" clicky:"required,title=Name,desc=Name that vaults and executors.trust refer to"`
+	// Platform is left out of the JSON when it is empty, so that policies from before
+	// there were others keep their digests.
+	Platform Platform `json:"platform,omitempty" clicky:"title=Platform,desc=aws-nitro unless it is given; kubernetes is weaker since whoever administers the cluster could use the vault's shares"`
+	Checks   []string `json:"checks" clicky:"required,title=Checks,desc=identity and measurements; with aws-nitro also key-policy and worm and log-integrity and canaries"`
 	// Measurements are the releases that are accepted: for each, its PCRs in
-	// hexadecimal by their number.
-	Measurements []Measurement `json:"measurements" clicky:"required,title=Measurements,desc=Accepted releases by their PCR values"`
+	// hexadecimal by their number, or on Kubernetes its image.
+	Measurements []Measurement `json:"measurements" clicky:"required,title=Measurements,desc=Accepted releases by their PCR values or their image"`
 	// MinRetention is how long logs must be kept where nobody can delete them.
 	MinRetention string    `json:"minRetention,omitempty" clicky:"title=Minimum retention,desc=How long logs are kept in compliance mode such as 8760h"`
 	Observers    Observers `json:"observers" clicky:"required,title=Observers,desc=Who must have seen it"`
@@ -102,7 +125,10 @@ type Trust struct {
 // Measurement is one release of the vault.
 type Measurement struct {
 	Release string            `json:"release" clicky:"required,title=Release,desc=Version of the vault that has these values"`
-	PCRs    map[string]string `json:"pcrs" clicky:"required,title=PCRs,desc=Values in hexadecimal by register number"`
+	PCRs    map[string]string `json:"pcrs,omitempty" clicky:"title=PCRs,desc=Values in hexadecimal by register number; needed for aws-nitro"`
+	// Image is the digest of a container image, which the cluster reports and
+	// nothing attests.
+	Image string `json:"image,omitempty" clicky:"title=Image,desc=Digest of the container image as sha256: and 64 hexadecimal digits; needed for kubernetes"`
 }
 
 // Observers says how many have to agree on what they saw. Independent of them
@@ -177,6 +203,36 @@ type HTTP struct {
 func duration(value string) time.Duration {
 	d, _ := time.ParseDuration(value)
 	return d
+}
+
+// On is the platform that the trust is for.
+func (t *Trust) On() Platform {
+	if t.Platform == "" {
+		return AWSNitro
+	}
+	return t.Platform
+}
+
+// AcceptsImage reports whether a release has the image with a digest.
+func (t *Trust) AcceptsImage(digest string) bool {
+	return digest != "" && slices.ContainsFunc(t.Measurements, func(m Measurement) bool { return m.Image == digest })
+}
+
+// Cautions are what somebody has to know before they agree to the policy.
+func (p *VaultPolicy) Cautions() (cautions []string) {
+	for i := range p.Spec.Trust {
+		t := &p.Spec.Trust[i]
+		if t.On() != Kubernetes {
+			continue
+		}
+		if p.Spec.Executors.Trust == t.Name {
+			cautions = append(cautions, fmt.Sprintf("%s can be pods in a Kubernetes cluster, by trust %s. Whoever administers that cluster could read a secret while they use it.", strings.Join(p.Spec.Executors.Members, ", "), t.Name))
+		}
+		if p.Spec.Vaults == t.Name {
+			cautions = append(cautions, fmt.Sprintf("Vaults that hold shares can be pods in a Kubernetes cluster, by trust %s. Whoever administers that cluster, its nodes or its volumes could use their shares.", t.Name))
+		}
+	}
+	return cautions
 }
 
 func (t *Trust) Age() time.Duration           { return duration(t.MaxAge) }

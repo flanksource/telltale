@@ -1,0 +1,99 @@
+// Package wire is what a hub and those who use it say to each other. Somebody
+// who is known signs a vault.Statement of one of the kinds that no ledger takes,
+// with one of these as its body, and posts it to Statements.
+package wire
+
+import (
+	"time"
+
+	"github.com/flanksource/telltale/pkg/vault"
+)
+
+// Paths of a hub.
+const (
+	Statements = "/v1/statements"
+	Join       = "/v1/join"
+	// Boxes has the messages of an invite at /<id>/<number>.
+	Boxes = "/v1/boxes"
+	// Members tells a device whether it is enrolled, at /<digest>?ledger=.
+	Members = "/v1/members"
+)
+
+// Connect has the hub follow the ledgers of a network, for one organization.
+type Connect struct {
+	Network vault.Network `json:"network"`
+}
+
+// Connected is the hub's own member there, which administrators enrol.
+type Connected struct {
+	Member vault.Member `json:"member"`
+}
+
+// Invite opens a mailbox. The hub learns only the first of the words.
+type Invite struct {
+	Word  string    `json:"word"`
+	Until time.Time `json:"until"`
+}
+
+// Hello is a device's first message, which finds the invite by its word.
+type Hello struct {
+	Ledger string `json:"ledger"`
+	Word   string `json:"word"`
+	Body   []byte `json:"body"`
+}
+
+// Box is a mailbox, and what one of the two sides shows to use it.
+type Box struct {
+	ID     string `json:"id"`
+	Secret string `json:"secret"`
+}
+
+// Enrolment is how far a device's enrolment is. Signed is there once it counts.
+type Enrolment struct {
+	Signed *vault.Signed `json:"signed,omitempty"`
+	Has    int           `json:"has"`
+	Need   int           `json:"need"`
+}
+
+// Draft is a statement for others to sign.
+type Draft struct {
+	Signed vault.Signed `json:"signed"`
+}
+
+// Fetch has nothing to say.
+type Fetch struct{}
+
+// Fetched is what waits for an administrator, and the network as administrators
+// last changed it. Anybody of the organization gets that.
+type Fetched struct {
+	Drafts  []vault.Signed `json:"drafts,omitempty"`
+	Network *vault.Signed  `json:"network,omitempty"`
+}
+
+// Address is where Apple reaches the app of the device that signs this. Without a
+// token the device gets nothing any more.
+type Address struct {
+	Token string `json:"token"`
+}
+
+// Webhook gets the organization's notifications. Without a URL there is none.
+type Webhook struct {
+	URL string `json:"url"`
+}
+
+// Watch has a device, as organization/name, get what waits for the administrator
+// who signs this. Without one, none does.
+type Watch struct {
+	Device string `json:"device"`
+}
+
+// Alert is for people of the organization to look at a grant of an access broker.
+type Alert struct {
+	Grant  string   `json:"grant"`
+	People []string `json:"people"`
+}
+
+// Failure is every answer that is not a success.
+type Failure struct {
+	Error string `json:"error"`
+}

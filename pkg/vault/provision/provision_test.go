@@ -62,6 +62,14 @@ var _ = Describe("what a vault needs", func() {
 		Expect(err).To(MatchError(ContainSubstring("no release in common")))
 	})
 
+	It("is nothing in AWS for a vault in a cluster", func() {
+		p.Spec.Trust[0].Platform = policy.Kubernetes
+		p.Spec.Trust[0].Checks = policy.InCluster
+		_, err := provision.Needs("acme-aws-1", p)
+		Expect(err).To(MatchError(ContainSubstring("trust hardened-cloud is for a vault on kubernetes, and this makes only what one on aws-nitro needs")))
+		Expect(provision.Vaults(p)).To(BeEmpty())
+	})
+
 	It("is what every policy asks that names the vault", func() {
 		other := *p
 		other.Spec.Trust = []policy.Trust{p.Spec.Trust[0]}
@@ -262,3 +270,18 @@ func withoutGenerator(template []byte) any {
 	strip(root)
 	return root
 }
+
+var _ = Describe("the vaults of policies", func() {
+	named := func(executors ...string) *policy.VaultPolicy {
+		return &policy.VaultPolicy{Spec: policy.Spec{
+			Groups:    []policy.Group{{Members: []string{"a-phone", "z-cloud"}}},
+			Trust:     []policy.Trust{{Name: "hard", Checks: []string{policy.CheckWORM}}},
+			Vaults:    "hard",
+			Executors: policy.Executors{Trust: "hard", Members: executors},
+		}}
+	}
+	It("are those that every policy has, with the ones that are surely in the cloud first", func() {
+		Expect(provision.Vaults(named("z-cloud", "only-here"), named("z-cloud"))).To(Equal([]string{"z-cloud", "a-phone"}))
+		Expect(provision.Vaults()).To(BeEmpty())
+	})
+})

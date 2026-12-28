@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/spf13/cobra"
+	"sigs.k8s.io/yaml"
 
 	"github.com/flanksource/telltale/pkg/vault/service"
 )
@@ -32,6 +33,20 @@ func newCommand() *cobra.Command {
 		command("observe", "Check the vaults that the policies name, again and again", func(ctx context.Context, s *service.Observer) error { return s.Run(ctx, log) }),
 		command("ledger", "Keep an organization's ledger", func(ctx context.Context, s *service.Ledger) error { return s.Run(ctx, log) }),
 	)
+	var member *cobra.Command
+	member = command("member", "Describe a vault that is a pod, for administrators to enrol", func(ctx context.Context, s *service.Vault) error {
+		described, err := s.Describe(ctx)
+		if err != nil {
+			return err
+		}
+		text, err := yaml.Marshal(described)
+		if err != nil {
+			return err
+		}
+		_, err = member.OutOrStdout().Write(text)
+		return err
+	})
+	root.AddCommand(member)
 	return root
 }
 

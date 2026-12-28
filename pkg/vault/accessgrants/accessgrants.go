@@ -3,16 +3,15 @@
 package accessgrants
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/flanksource/telltale/pkg/access/broker"
 	"github.com/flanksource/telltale/pkg/vault"
+	"github.com/flanksource/telltale/pkg/vault/hub/remote"
 )
 
 // KindStep is a device's agreement to one step of a grant. It is in no ledger.
@@ -96,29 +95,15 @@ func Verify(node *vault.Node, person func(broker.Step) (organization, name strin
 	}
 }
 
-// Alert is for the broker's Options: it tells a push service that a grant
-// waits. That learns its ID and nothing else. Devices fetch the rest.
-func Alert(client *http.Client, url string) func(context.Context, broker.Grant) error {
+// Alert is for the broker's Options: it has the organization's hub tell some people
+// that a grant waits. The broker is a member of the role requester there. The hub
+// learns the grant's ID and who has to look, and phones show neither.
+func Alert(h remote.Hub, people func(broker.Grant) []string) func(context.Context, broker.Grant) error {
 	return func(ctx context.Context, grant broker.Grant) error {
-		body, err := json.Marshal(map[string]string{"grant": grant.ID})
-		if err != nil {
-			return err
+		who := people(grant)
+		if len(who) == 0 {
+			return fmt.Errorf("nobody is there to look at grant %s", grant.ID)
 		}
-		request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-		if err != nil {
-			return err
-		}
-		request.Header.Set("Content-Type", "application/json")
-		response, err := client.Do(request)
-		if err != nil {
-			return err
-		}
-		if err := response.Body.Close(); err != nil {
-			return err
-		}
-		if response.StatusCode/100 != 2 {
-			return fmt.Errorf("the push service answers with status %d", response.StatusCode)
-		}
-		return nil
+		return h.Alert(ctx, grant.ID, who)
 	}
 }

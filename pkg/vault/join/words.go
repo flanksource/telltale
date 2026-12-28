@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/flanksource/telltale/pkg/vault/ledger"
 )
 
 // The list is the EFF's long one for passphrases, under CC BY 3.0:
@@ -88,4 +90,30 @@ func ParseLink(link string) (p Place, w Words, err error) {
 	}
 	w, err = ParseWords(query.Get("words"))
 	return p, w, err
+}
+
+// IsWord reports whether an invite can have a word.
+func IsWord(word string) bool {
+	_, known := slices.BinarySearch(list, word)
+	return known
+}
+
+// Check finds a place that a device should not join: anybody could read what goes
+// to a hub without HTTPS, and only a test may do without.
+func (p Place) Check() error {
+	environment, _, err := ledger.ParseOrigin(p.Ledger)
+	if err != nil {
+		return err
+	}
+	u, err := url.Parse(p.Hub)
+	if err != nil {
+		return err
+	}
+	if u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || environment != ledger.Test) {
+		return fmt.Errorf("%q is not the https address of a hub", p.Hub)
+	}
+	if p.Genesis == "" {
+		return errors.New("nothing says which vault that is")
+	}
+	return nil
 }
