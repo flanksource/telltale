@@ -83,5 +83,6 @@ func NewRoot(version string) *cobra.Command {
 		root.AddCommand(newPresetCommand(def))
 	}
 	rpc.InstallInteractive(root)
+	withHelp(root)
 	return root
 }

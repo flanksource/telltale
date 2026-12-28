@@ -22,17 +22,30 @@ const (
 	mutedStyle   = "text-muted"
 )
 
-// setHelp renders cmd's help with render: colored on a terminal unless
-// --no-color, NO_COLOR or TERM=dumb say otherwise, plain everywhere else.
+// HelpPage is the annotation of a command with a help page of its own, whose sections
+// say more than its description and examples.
+const HelpPage = "telltale.help.page"
+
+// setHelp gives cmd a help page of its own.
 func setHelp(cmd *cobra.Command, render func(*cobra.Command) api.Text) {
-	cmd.SetHelpFunc(func(c *cobra.Command, _ []string) {
+	if cmd.Annotations == nil {
+		cmd.Annotations = map[string]string{}
+	}
+	cmd.Annotations[HelpPage] = "true"
+	cmd.SetHelpFunc(helpFunc(render))
+}
+
+// helpFunc is colored on a terminal unless --no-color, NO_COLOR or TERM=dumb say
+// otherwise, and plain everywhere else.
+func helpFunc(render func(*cobra.Command) api.Text) func(*cobra.Command, []string) {
+	return func(c *cobra.Command, _ []string) {
 		text, out := render(c), c.OutOrStdout()
 		if colored(out) {
 			_, _ = fmt.Fprintln(out, text.ANSI()) // help has nowhere to report a failed write
 			return
 		}
 		_, _ = fmt.Fprintln(out, text.String())
-	})
+	}
 }
 
 func colored(w io.Writer) bool {

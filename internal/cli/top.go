@@ -47,8 +47,7 @@ func newTopCommand() *cobra.Command {
 			"b cycles grouping, n reads network bytes, q quits.\n\n" +
 			"Nothing is kept unless --record records a run into the data dir, which `telltale trace list` and `telltale serve` show. " +
 			"Rules come from the built-in catalog and groups.yaml in ./.telltale, else the global config dir (or --catalog).",
-		Example: "  telltale top\n  telltale top --groups claude --sort mem\n  telltale top --record --duration 10m --net\n  telltale top --once --format json",
-		Args:    cobra.NoArgs,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return flags.run(cmd)
 		},
