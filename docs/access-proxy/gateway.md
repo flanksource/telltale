@@ -107,6 +107,25 @@ curl https://access-gateway.example.com/health
 
 Last, tell the broker where the gateway is, and deploy it. On Cloudflare, set `GATEWAY = "https://access-gateway.example.com"`. On Kubernetes, set `accessGateway` in the `AccessBroker`. Without this, the broker grants the roles, but nothing can be opened with them.
 
+## Make a Cloudflare token
+
+For [Cloudflare roles](/access-proxy/cloudflare), the gateway needs an API token. This makes one and puts it into Secrets Store, so nobody sees it. It needs a release newer than v0.0.53, pnpm, and your own Wrangler login:
+
+```sh
+telltale access cloudflare-token create \
+  --account 0123456789abcdef0123456789abcdef --zone 89abcdef0123456789abcdef01234567 \
+  --permission "DNS Write" --scope dns.write --name access-gateway-dns \
+  --store fedcba9876543210fedcba9876543210 --secret access-cloudflare-dns
+```
+
+This only shows what it would do. Add `--apply` to do it. You then sign in to Cloudflare in your browser, where you switch on **Account API Tokens Write**. You need to be a Super Administrator or have the API Token Provisioning role. The command removes that login at the end.
+
+- `--permission` is a permission's name in Cloudflare, and `--scope` is what your login needs to give it to a token. Repeat them for more.
+- `--zone` limits the token to one zone. Without it, the token is for the whole account.
+- If the token doesn't work or can't be stored, the command deletes it again.
+
+The token lasts a year, or as long as `--days` says. To replace it, run the same command again: the secret gets the new value. Then revoke the old token in Cloudflare. Each token has its last day in its name.
+
 ## Settings
 
 | Binding | Contents |

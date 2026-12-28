@@ -49,6 +49,40 @@ Every command takes these flags, and `-h`, `--help`.
 
 Time-limited access to clouds, clusters and APIs.
 
+### telltale access cloudflare-token
+
+Cloudflare tokens that an access gateway adds to requests.
+
+#### telltale access cloudflare-token create
+
+Makes an API token that belongs to the account, tries it, and puts it into Cloudflare's Secrets Store, where the access gateway reads it. Nobody sees the token. If it cannot be stored, it is deleted again. A secret of that name gets the new token as its value, and the old token goes on working until you revoke it.
+
+You sign in to Cloudflare in your browser, and that login is removed at the end. You need to be a Super Administrator or have the API Token Provisioning role, and to switch on "Account API Tokens Write" as you sign in. The secret is stored with your own Wrangler login. It needs pnpm, which runs Cloudflare's tools. Without --apply, it only shows what it would do.
+
+```text
+telltale access cloudflare-token create [flags]
+```
+
+**Examples:**
+
+```sh
+telltale access cloudflare-token create --account 0123456789abcdef0123456789abcdef --zone fedcba9876543210fedcba9876543210 \
+  --permission "DNS Write" --scope dns.write --name access-gateway-dns \
+  --store 00112233445566778899aabbccddeeff --secret access-gateway-cloudflare-dns --apply
+```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--account` | string | **Required.** ID of the Cloudflare account |
+| `--apply` | bool | Make the changes, and not only show them |
+| `--days` | int | How many days the token lasts. Default `365`. |
+| `--name` | string | **Required.** Name of the token in Cloudflare, which gets its last day added |
+| `--permission` | list | **Required.** Permission of the token by its name in Cloudflare, such as "DNS Write" |
+| `--scope` | list | Scope that your login needs to give the token its permissions, such as dns.write |
+| `--secret` | string | **Required.** Name of the secret in the store |
+| `--store` | string | **Required.** ID of the Secrets Store |
+| `--zone` | string | ID of the only zone that the token is for (default the whole account) |
+
 ### telltale access env
 
 Print the credentials of roles that you have as environment variables for a shell. They end after up to 15 minutes, and whatever that shell starts can use them: prefer `telltale access exec`.
