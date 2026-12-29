@@ -294,7 +294,35 @@ jobs:
       - run: task docs:lint
       - run: task docs:build
 
+  # Whether anything changed that java-compatibility tests: the Java code, and what its
+  # Gradle build reads from outside sdk/java.
+  java-changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      found: ${{ steps.diff.outputs.found }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: diff
+        env:
+          # A pull request is checked out merged into its base.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          found=true
+          # Without a commit to compare with, as when it is started by hand, the tests run.
+          if [ -n "$BASE" ] && git rev-parse --quiet --verify "$BASE^{commit}"; then
+            files=$(git diff --name-only --no-renames "$BASE" HEAD -- sdk/java hack/jvm-demo/java internal/jvm/catalog.json)
+            if [ -z "$files" ]; then found=false; fi
+            echo "$files"
+          fi
+          echo "found=$found" | tee -a "$GITHUB_OUTPUT"
+
   java-compatibility:
+    needs: java-changes
+    if: needs.java-changes.outputs.found == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
