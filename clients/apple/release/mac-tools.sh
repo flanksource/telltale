@@ -6,7 +6,7 @@
 #   mac-tools.sh <app> <folder with telltale_darwin_*.tar.gz> <version of those> <output folder>
 # macOS blocks a .pkg that is not signed, so there is none without MACOS_INSTALLER_IDENTITY.
 # UNSIGNED_PKG=1 makes one to look at. NOTARY_KEY_FILE, NOTARY_KEY_ID and NOTARY_ISSUER_ID
-# are for Apple to notarize it.
+# are for notarize.sh.
 set -euo pipefail
 
 helper="$1/Contents/MacOS/telltale-enclave" archives=$2 version=$3
@@ -45,9 +45,6 @@ package=(pkgbuild --root "$work/root" --identifier com.flanksource.telltale --ve
 if [[ -n "${MACOS_INSTALLER_IDENTITY:-}" ]]; then package+=(--sign "$MACOS_INSTALLER_IDENTITY" --timestamp); fi
 "${package[@]}" "$output/telltale_macos.pkg"
 if [[ -n "${NOTARY_KEY_FILE:-}" ]]; then
-  xcrun notarytool submit "$output/telltale_macos.pkg" --wait \
-    --key "$NOTARY_KEY_FILE" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID"
-  xcrun stapler staple "$output/telltale_macos.pkg"
-  spctl --assess --type install --verbose "$output/telltale_macos.pkg"
+  "$(dirname "$0")/notarize.sh" "$output/telltale_macos.pkg" "$output/telltale_macos.pkg" install
 fi
 checksum telltale_macos.pkg

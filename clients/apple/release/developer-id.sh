@@ -4,6 +4,7 @@
 #   developer-id.sh request                              makes the keys, and what to give Apple
 #   developer-id.sh install <application> <installer>    takes the two .cer files from Apple
 #   developer-id.sh chain                                adds only Apple's intermediate certificate
+# install and chain use sudo, for the system keychain.
 # KEYCHAIN and SETTINGS are other places, to try it.
 set -euo pipefail
 umask 077
@@ -11,8 +12,10 @@ umask 077
 settings=${SETTINGS:-$HOME/.config/apple-signing}
 keychain=${KEYCHAIN:-$HOME/Library/Keychains/ios-signing.keychain-db}
 kinds=(application installer)
-# What connects both certificates to Apple's root. codesign must find it in this same keychain,
-# since a runner's session doesn't look in the login keychain.
+# What connects both certificates to Apple's root. It has to be in the system keychain: nobody is
+# signed in where the runner works, so the system's own trust service checks the certificates, and
+# that can't read a user's keychains. Over SSH they look trusted either way.
+system=/Library/Keychains/System.keychain
 intermediate=https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
 intermediate_sha256=f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
 
@@ -42,8 +45,8 @@ install_one() {
 chain() {
   curl -fsSL --max-time 60 -o "$work/intermediate.cer" "$intermediate"
   echo "$intermediate_sha256  $work/intermediate.cer" | shasum -a 256 -c - > /dev/null
-  if [[ "$(security find-certificate -a -Z "$keychain" | tr '[:upper:]' '[:lower:]')" != *"$intermediate_sha256"* ]]; then
-    security import "$work/intermediate.cer" -k "$keychain"
+  if [[ "$(security find-certificate -a -Z "$system" | tr '[:upper:]' '[:lower:]')" != *"$intermediate_sha256"* ]]; then
+    sudo security add-certificates -k "$system" "$work/intermediate.cer"
   fi
 }
 
@@ -53,8 +56,8 @@ install_both() {
   install_one application "Developer ID Application" "$1"
   install_one installer "Developer ID Installer" "$2"
   password=$(cat "$settings/keychain-password")
-  security unlock-keychain -p "$password" "$keychain"
   chain
+  security unlock-keychain -p "$password" "$keychain"
   for kind in "${kinds[@]}"; do
     security import "$work/$kind.p12" -k "$keychain" -P "$once" -T /usr/bin/codesign -T /usr/bin/pkgbuild
   done
@@ -68,10 +71,6 @@ trap 'rm -rf "$work"' EXIT
 case "${1:-}:$#" in
   request:1) request ;;
   install:3) install_both "$2" "$3" ;;
-  chain:1)
-    security unlock-keychain -p "$(cat "$settings/keychain-password")" "$keychain"
-    chain
-    security lock-keychain "$keychain"
-    ;;
+  chain:1) chain ;;
   *) echo "developer-id.sh request | install <application.cer> <installer.cer> | chain" >&2; exit 2 ;;
 esac

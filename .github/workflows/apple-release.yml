@@ -103,10 +103,10 @@ jobs:
     runs-on: [self-hosted, macOS, mac-builder]
     # Apple's notary service can take long.
     timeout-minutes: 150
-    outputs:
-      notarized: ${{ steps.own.outputs.notarized }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      # Only a full release waits for Apple.
+      NOTARY_LATER: ${{ inputs.kind == 'pre-release' && '1' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -141,15 +141,12 @@ jobs:
             echo "::warning::There is no telltale_macos.pkg: MACOS_CERTIFICATES has no Developer ID Installer certificate"
           fi
       - name: Use the certificates of this Mac
-        id: own
         if: inputs.kind != 'check only' && needs.version.outputs.mac != 'true'
         env:
           KIND: ${{ inputs.kind }}
         run: |
           clients/apple/release/keychain.sh unlock | tee "$RUNNER_TEMP/signing.env" >> "$GITHUB_ENV"
-          if grep -q "^NOTARY_KEY_FILE=" "$RUNNER_TEMP/signing.env"; then
-            echo "notarized=true" >> "$GITHUB_OUTPUT"
-          elif [ "$KIND" = "full release" ]; then
+          if [ "$KIND" = "full release" ] && ! grep -q "^NOTARY_KEY_FILE=" "$RUNNER_TEMP/signing.env"; then
             echo "::error::A full release needs both Developer ID certificates and the notary key on mac-builder: see clients/apple/README.md"
             exit 1
           fi
@@ -292,12 +289,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.version.outputs.tag }}
           KIND: ${{ inputs.kind }}
-          MAC: ${{ needs.version.outputs.mac == 'true' || needs.mac.outputs.notarized == 'true' }}
           IPHONE: ${{ needs.testflight.result }}
         run: |
           mac="**Mac:** unpack \`telltale-vault-macos.zip\` and move the app to Applications. It brings its own \`telltale\`."
-          [ "$MAC" = true ] || mac="$mac It is signed **only for development**, so macOS blocks it at first."
           [ ! -f dist/telltale_macos.pkg ] || mac="$mac \`telltale_macos.pkg\` installs only the commands \`telltale\` and \`telltale-enclave\`."
+          [ "$KIND" = "full release" ] || mac="$mac Apple may not have checked this pre-release yet. If macOS blocks it, allow it under **System Settings › Privacy & Security**."
           iphone="**iPhone:** this version is in TestFlight, not in the files below."
           [ "$IPHONE" = success ] || iphone="**iPhone:** \`telltale-vault-iphone-development.ipa\` runs only on the iPhones that are registered in our developer account, with Developer Mode on. Only a test network accepts it."
           printf '%s\n\n%s\n' "$mac" "$iphone" | tee notes.md >> "$GITHUB_STEP_SUMMARY"

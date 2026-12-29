@@ -34,6 +34,10 @@ case "${1:-}" in
     found=$(security find-identity -v "$own")
     echo "$found" >&2
     if [[ "$found" == *"Developer ID Application"* && "$found" == *"Developer ID Installer"* && -s "$settings/notary.p8" ]]; then
+      if grep -q "Developer ID.*CSSMERR_" <<< "$found"; then
+        echo "::error::This Mac doesn't trust its Developer ID certificates, so codesign would fail. If Apple's intermediate certificate is missing, run clients/apple/release/developer-id.sh chain on it" >&2
+        exit 1
+      fi
       id=$(cat "$settings/notary-key-id") issuer=$(cat "$settings/notary-issuer-id")
       echo "MACOS_APP_IDENTITY=Developer ID Application"
       echo "MACOS_INSTALLER_IDENTITY=Developer ID Installer"

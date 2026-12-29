@@ -12,8 +12,8 @@
 On GitHub, open **Actions › Apple apps › Run workflow**, and choose what to publish. The two releases need the branch to be `main`:
 
 - **check only** builds and tests the apps of the chosen branch, without any secret. Run it before merging a change to the apps, because pull requests don't.
-- **pre-release** (`apple-v1.2.3-rc.1`) needs no secrets. An app without them is signed with the development certificate of `mac-builder`: macOS blocks the Mac app at first, and the iPhone app runs only on the iPhones that are registered in our developer account.
-- **full release** (`apple-v1.2.3`) stops unless `mac-builder` can have Apple notarize the Mac app. Without the iPhone secrets, it has the same iPhone app as a pre-release.
+- **pre-release** (`apple-v1.2.3-rc.1`) needs no secrets. It sends the Mac app to Apple to notarize, but doesn't wait, since that can take days for a new Developer ID. Until Apple is done, macOS blocks the app at first. Without the iPhone secrets, the iPhone app is signed with the development certificate of `mac-builder`, and runs only on the iPhones that are registered in our developer account.
+- **full release** (`apple-v1.2.3`) waits until Apple has notarized the Mac app, and stops if `mac-builder` can't ask for that. Without the iPhone secrets, it has the same iPhone app as a pre-release.
 
 The Mac app goes to a GitHub release, which never becomes the repository's latest one. Two more files go there:
 
@@ -36,7 +36,7 @@ For the Mac app that macOS doesn't block, and `telltale_macos.pkg`, it also need
 
 1. On `mac-builder`, run `clients/apple/release/developer-id.sh request`. It makes both keys there, and two requests in `~/.config/apple-signing`.
 2. As the **Account Holder**, open [Certificates](https://developer.apple.com/account/resources/certificates/add), and create a **Developer ID Application** and a **Developer ID Installer** certificate, each from its own request. Choose the G2 intermediate.
-3. On `mac-builder`, run `clients/apple/release/developer-id.sh install <application.cer> <installer.cer>`.
+3. On `mac-builder`, run `clients/apple/release/developer-id.sh install <application.cer> <installer.cer>`. It uses `sudo` to put Apple's intermediate certificate into the system keychain, since the runner can't use one in a user's keychain.
 4. In App Store Connect, under **Users and Access › Integrations**, create a team key with the **Developer** role. Put it on `mac-builder` as `~/.config/apple-signing/notary.p8`, with its IDs in `notary-key-id` and `notary-issuer-id` beside it. Only the owner may read these files.
 
 **Whoever can start this workflow on a branch can run code on that Mac.** Keep its runner group closed to workflows of pull requests.

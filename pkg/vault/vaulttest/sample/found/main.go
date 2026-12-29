@@ -5,6 +5,7 @@
 //	link.txt    the code to begin a vault
 //	attest.txt  what the app wants vouched for, answered with device.json
 //	invite.txt  the app's invite for bob, who uses only its three words
+//	told.txt    is there once somebody read bob the words from the screen
 //
 // It prints what the page shows, and what bob sees.
 //
@@ -125,6 +126,9 @@ func vouch(ctx context.Context, folder string) error {
 
 // administer is bob, with a phone of his own.
 func administer(ctx context.Context, folder, address string) error {
+	if _, err := wait(ctx, filepath.Join(folder, "told.txt")); err != nil {
+		return err
+	}
 	text, err := wait(ctx, filepath.Join(folder, "invite.txt"))
 	if err != nil {
 		return err
