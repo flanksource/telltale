@@ -22,8 +22,8 @@ struct LiveTests {
     }
 
     /// Asks as a job does. telltale says the ID, and then gives up waiting.
-    private func ask(_ name: String, _ operation: String, reason: String) throws -> String {
-        let text = String(decoding: try run(name, ["request", "--input=repository=deploy", "--reason=" + reason, "--wait=1ms", "--", "github-app-key", operation]).said, as: UTF8.self)
+    private func ask(_ name: String, _ operation: String, of secret: String = "github-app-key", input: String = "repository=deploy", reason: String) throws -> String {
+        let text = String(decoding: try run(name, ["request", "--input=" + input, "--reason=" + reason, "--wait=1ms", "--", secret, operation]).said, as: UTF8.self)
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
         return try #require(words.first { $0.count == 64 && $0.allSatisfy(\.isHexDigit) }, "\(text)")
     }
@@ -69,7 +69,7 @@ struct LiveTests {
         let overview = try #require(model.overview.value, "\(model.overview)")
         #expect(overview.ledgers.map(\.organization) == ["acme", "partner"])
         #expect(overview.ledgers.allSatisfy { !$0.isProduction && $0.size > 0 })
-        #expect(overview.secrets == ["github-app-key": 1])
+        #expect(overview.secrets == ["github-app-key": 1, "release-key": 1])
         #expect(overview.events.map(\.vault) == ["acme/acme-aws-2"], "once, though each organization reports it")
         try record("log.json", "partner/dan-mac", ["log", "--json"])
         try await ScreenTests().draw(model, "30-live-main", ScreenTests.looks[0])
@@ -98,7 +98,7 @@ struct LiveTests {
     @Test("a dangerous one settles first, and a device can't approve its own")
     func blocked() async throws {
         let mac = vault("partner/dan-mac")
-        let release = try ask("acme/deploy-job", "sign-release", reason: "release")
+        let release = try ask("acme/deploy-job", "sign-release", of: "release-key", input: "sha256=" + String(repeating: "a", count: 64), reason: "release")
         let settling = ReviewModel(id: release, client: mac)
         await settling.check()
         let phase = try #require(settling.checked.value?.phase(at: Date()))

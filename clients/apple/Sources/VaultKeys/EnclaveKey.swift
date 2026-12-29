@@ -99,19 +99,6 @@ public struct EnclaveKey: Codable, Equatable, Sendable {
         return EnclaveKey(stored: key.dataRepresentation, point: key.publicKey.x963Representation, fingers: access == .person ? fingers() : nil)
     }
 
-    /// Signs a SHA-256 digest that somebody else computed.
-    public static func sign(digest: Data, with stored: Data, reason: String) throws -> Data {
-        guard digest.count == Given.byteCount else { throw KeyFailure(.badRequest, "the digest has \(digest.count) bytes") }
-        let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: stored, authenticationContext: context(reason))
-        return try key.signature(for: Given(bytes: [UInt8](digest))).derRepresentation
-    }
-
-    /// Agrees on a secret with somebody else's point.
-    public static func agree(with peer: Data, using stored: Data, reason: String) throws -> Data {
-        let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: stored, authenticationContext: context(reason))
-        return try key.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: peer)).withUnsafeBytes { Data($0) }
-    }
-
     /// Whether this device can make a key with that access. It asks nobody for anything.
     public static func available(_ access: Access) throws {
         guard SecureEnclave.isAvailable else { throw KeyFailure(.noEnclave, "this device has no Secure Enclave") }
@@ -128,12 +115,48 @@ public struct EnclaveKey: Codable, Equatable, Sendable {
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return nil }
         return context.evaluatedPolicyDomainState
     }
+}
 
-    private static func context(_ reason: String) -> LAContext {
-        let context = LAContext()
-        context.localizedReason = reason
-        return context
+/// Touch is one request for a finger or face, for everything that is done with it. The
+/// device asks at the first use of a key that needs a person.
+public final class Touch {
+    private var context = LAContext()
+
+    public init() {}
+
+    /// Signs a SHA-256 digest that somebody else computed.
+    public func sign(digest: Data, with stored: Data, reason: String) throws -> Data {
+        guard digest.count == Given.byteCount else { throw KeyFailure(.badRequest, "the digest has \(digest.count) bytes") }
+        return try use(reason) { context in
+            let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: stored, authenticationContext: context)
+            return try key.signature(for: Given(bytes: [UInt8](digest))).derRepresentation
+        }
     }
+
+    /// Agrees on a secret with somebody else's point.
+    public func agree(with peer: Data, using stored: Data, reason: String) throws -> Data {
+        try use(reason) { context in
+            let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: stored, authenticationContext: context)
+            return try key.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: peer)).withUnsafeBytes { Data($0) }
+        }
+    }
+
+    /// Forgets the finger, so that the next use asks again.
+    public func end() {
+        context.invalidate()
+        context = LAContext()
+    }
+
+    private func use(_ reason: String, _ work: (LAContext) throws -> Data) throws -> Data {
+        context.localizedReason = reason
+        do { return try work(context) } catch {
+            // One that was refused does not count for what comes next.
+            end()
+            throw error
+        }
+    }
+
+    deinit { context.invalidate() }
 }
 
 private struct Given: Digest {

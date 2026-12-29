@@ -38,7 +38,7 @@ func newVaultCommand() *cobra.Command {
 		v.settings = filepath.Join(home, ".config", "telltale", "vault-identity.yaml")
 	}
 	root.PersistentFlags().StringVar(&v.settings, "identity", v.settings, "File with who you are, your keys and your network")
-	root.AddCommand(v.keys(), newVaultSealCommand(), v.init(), v.member(), v.policy(), v.sign(), v.record(), v.put(), v.request(), v.result(), v.show(), v.approve(), v.refuse(), v.suspend(), v.clear(), v.log(), newVaultAWSCommand(), newVaultAzureCommand(), v.hub(), v.drafts(), v.invite(), v.join(), v.network(), newVaultAppCommand())
+	root.AddCommand(v.keys(), newVaultSealCommand(), v.init(), v.member(), v.policy(), v.sign(), v.record(), v.put(), v.request(), v.result(), v.show(), v.approve(), v.refuse(), v.suspend(), v.clear(), v.log(), v.lock(), newVaultAWSCommand(), newVaultAzureCommand(), v.hub(), v.drafts(), v.invite(), v.join(), v.network(), newVaultAppCommand())
 	return root
 }
 
@@ -92,7 +92,7 @@ For a service or job, --in aws-kms or --in gcp-kms makes a key in the cloud that
 	cmd.Flags().StringVar(&in, "in", "", "Where the keys are kept: enclave, for this Mac's Secure Enclave with Touch ID, or keychain. For a service or job, aws-kms or gcp-kms. A terminal asks")
 	c.flags(cmd)
 	cmd.Flags().StringVar(&o.From, "from", "", "Directory with sign.pem and share.pem, to move those keys into the keychain")
-	cmd.Flags().BoolVar(&o.TouchID, "touch-id", true, "Ask for a finger each time that a key in the Secure Enclave is used")
+	cmd.Flags().BoolVar(&o.TouchID, "touch-id", true, "Have keys in the Secure Enclave need a finger: once to read for an hour, and once for each approval")
 	return asking(cmd, v.askKeys)
 }
 
@@ -191,7 +191,7 @@ func (v *vaultCommands) sign() *cobra.Command {
 		Long: "Shows a draft, and adds your signature. A file is printed again with it. The ID of one that waits at your hub, or the start of it, leaves the signature there, and records the draft if it was the last one needed.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if isDraftID(args[0]) {
-				node, h, err := v.atHub(cmd.Context(), "sign a draft")
+				_, h, err := v.atHub(cmd.Context(), "read the drafts at your hub")
 				if err != nil {
 					return err
 				}
@@ -200,6 +200,11 @@ func (v *vaultCommands) sign() *cobra.Command {
 					return err
 				}
 				if err := describe(cmd, signed); err != nil {
+					return err
+				}
+				// The finger that asked the hub came before anybody saw the draft.
+				node, h, err := v.atHub(cmd.Context(), signReason(signed))
+				if err != nil {
 					return err
 				}
 				if err := signed.Sign(node.Signer); err != nil {
@@ -214,13 +219,18 @@ func (v *vaultCommands) sign() *cobra.Command {
 			if err := describe(cmd, &draft.Signed); err != nil {
 				return err
 			}
-			node, _, err := v.open(cmd.Context(), "sign a draft")
+			node, _, err := v.open(cmd.Context(), signReason(&draft.Signed))
 			if err != nil {
 				return err
 			}
 			return printDraft(cmd, draft, draft.Signed.Sign(node.Signer))
 		}}
 }
+
+func signReason(signed *vault.Signed) string { return "sign draft " + shortID(signed.ID()) }
+
+// shortID is enough of an ID for somebody to compare.
+func shortID(id string) string { return id[:min(8, len(id))] }
 
 func (v *vaultCommands) record() *cobra.Command {
 	return &cobra.Command{Use: "record <draft.json|ID>", Short: "Record a draft that enough administrators signed", Args: cobra.ExactArgs(1),
@@ -375,12 +385,21 @@ func (v *vaultCommands) show() *cobra.Command {
 
 func (v *vaultCommands) approve() *cobra.Command {
 	return &cobra.Command{Use: "approve <request>", Short: "Check a request on this device, and give your share for it", Args: cobra.ExactArgs(1),
+		Long: "Checks a request on this device, records your approval and gives your share. With keys in the Secure Enclave, one touch is for all of that, and says what you approve. Reading the ledgers takes one more touch if none did in the last hour.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			person, err := service.Load[service.Person](v.settings)
 			if err != nil {
 				return err
 			}
-			node, share, err := person.Open(cmd.Context(), "approve request "+args[0][:min(8, len(args[0]))])
+			reader, _, err := person.Open(cmd.Context(), "read a request")
+			if err != nil {
+				return err
+			}
+			asked, err := client.Show(cmd.Context(), reader, args[0])
+			if err != nil {
+				return err
+			}
+			node, share, err := person.Open(cmd.Context(), fmt.Sprintf("approve %s with %s, request %s", asked.Operation, asked.Secret, shortID(asked.ID)))
 			if err != nil {
 				return err
 			}
@@ -395,7 +414,7 @@ func (v *vaultCommands) refuse() *cobra.Command {
 	var reason string
 	cmd := &cobra.Command{Use: "refuse <request>", Short: "Record that you do not agree", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			node, _, err := v.open(cmd.Context(), "refuse a request")
+			node, _, err := v.open(cmd.Context(), "refuse request "+shortID(args[0]))
 			if err != nil {
 				return err
 			}
@@ -423,7 +442,7 @@ func (v *vaultCommands) clear() *cobra.Command {
 	var reason string
 	cmd := &cobra.Command{Use: "clear <trip>", Short: "Draft the end of a tripped canary, for every affected organization to sign", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			node, _, err := v.open(cmd.Context(), "clear a canary")
+			node, _, err := v.open(cmd.Context(), "draft the end of canary "+shortID(args[0]))
 			if err != nil {
 				return err
 			}
@@ -446,5 +465,26 @@ func (v *vaultCommands) log() *cobra.Command {
 				return err
 			}
 			return printState(cmd, overview)
+		}}
+}
+
+func (v *vaultCommands) lock() *cobra.Command {
+	return &cobra.Command{Use: "lock", Short: "End the hour in which your vault is read without another touch", Args: cobra.NoArgs,
+		Long: "Ends the hour in which your vault is read without another touch, so that the next command asks for your finger. A command that runs now goes on until it ends. Only keys in the Secure Enclave have such an hour.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			person, err := service.Load[service.Person](v.settings)
+			if err != nil {
+				return err
+			}
+			was, err := person.Lock()
+			if err != nil {
+				return err
+			}
+			said := "Reading your vault needs a touch again."
+			if !was {
+				said = "Nothing was open: your vault was not read for an hour with one touch."
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), said)
+			return err
 		}}
 }

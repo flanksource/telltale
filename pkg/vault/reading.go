@@ -59,18 +59,59 @@ func (r *Reading) check(by, origin string, key []byte, now time.Time) error {
 	return nil
 }
 
-// hourly makes a new reading key in memory each time that the last one is nearly over.
-// The key of a member can be in a cloud's key service, which charges for each use and
-// can be away.
+// ReadHourly is how somebody reads for an hour with one signature.
+type ReadHourly struct {
+	// Key lets a reading key read. It is that of the signer, and without one it is the
+	// signer's own. A person's asks for a finger, and says there that this is to read.
+	Key crypto.Signer
+	// Kept has the reading key, for the next program to use. Without it, the key is only
+	// in memory.
+	Kept ReadingKeys
+}
+
+// ReadingKeys makes and keeps the key of one reading hour.
+type ReadingKeys interface {
+	New() (crypto.Signer, error)
+	// Load gives nothing where nothing is kept.
+	Load() (crypto.Signer, *Reading, error)
+	// Save is for the key that New gave last.
+	Save(reading *Reading) error
+}
+
+// inMemory is for a program that runs for long.
+type inMemory struct{}
+
+func (inMemory) New() (crypto.Signer, error) {
+	return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+}
+func (inMemory) Load() (crypto.Signer, *Reading, error) { return nil, nil, nil }
+func (inMemory) Save(*Reading) error                    { return nil }
+
+// hourly makes a new reading key each time that the last one is nearly over. The key
+// of a member can be in a cloud's key service, which charges for each use and can be
+// away, or need a finger.
 type hourly struct {
+	ReadHourly
+
 	mu      sync.Mutex
-	key     *ecdsa.PrivateKey
+	key     crypto.Signer
 	reading *Reading
 }
 
 func (h *hourly) current(signer Signer, origin string, now time.Time) (crypto.Signer, *Reading, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.Kept == nil {
+		h.Kept = inMemory{}
+	}
+	if h.Key != nil {
+		signer.Key = h.Key
+	}
+	if h.reading == nil {
+		if err := h.load(signer, origin, now); err != nil {
+			return nil, nil, err
+		}
+	}
 	left := time.Duration(0)
 	// One from the future is of a clock that went back.
 	if h.reading != nil && !now.Before(time.Unix(h.reading.From, 0).Add(-Clocks)) {
@@ -79,11 +120,7 @@ func (h *hourly) current(signer Signer, origin string, now time.Time) (crypto.Si
 	if left > Clocks {
 		return h.key, h.reading, nil
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return nil, nil, err
-	}
-	reading, err := NewReading(signer, origin, key.Public(), now, ReadingHour)
+	key, reading, err := h.begin(signer, origin, now)
 	if err != nil {
 		if left > 0 {
 			return h.key, h.reading, nil
@@ -91,5 +128,30 @@ func (h *hourly) current(signer Signer, origin string, now time.Time) (crypto.Si
 		return nil, nil, fmt.Errorf("start to read as %s: %w", signer.Name, err)
 	}
 	h.key, h.reading = key, reading
-	return key, reading, nil
+	return key, reading, h.Kept.Save(reading)
+}
+
+// load takes what is kept only if a ledger would: it can be of another key or network.
+func (h *hourly) load(signer Signer, origin string, now time.Time) error {
+	key, reading, err := h.Kept.Load()
+	if err != nil || reading == nil {
+		return err
+	}
+	point, err := Point(signer.Key.Public())
+	if err != nil {
+		return err
+	}
+	if reading.check(signer.Name, origin, point, now) == nil {
+		h.key, h.reading = key, reading
+	}
+	return nil
+}
+
+func (h *hourly) begin(signer Signer, origin string, now time.Time) (crypto.Signer, *Reading, error) {
+	key, err := h.Kept.New()
+	if err != nil {
+		return nil, nil, err
+	}
+	reading, err := NewReading(signer, origin, key.Public(), now, ReadingHour)
+	return key, reading, err
 }

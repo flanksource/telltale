@@ -40,8 +40,9 @@ type Pod struct {
 // podKeys are those of the vault. It signs with a key in a cloud's key service if its
 // settings name one, and else with one on the volume.
 type podKeys struct {
-	sign  crypto.Signer
-	share *ecdh.PrivateKey
+	sign       crypto.Signer
+	readHourly *vault.ReadHourly
+	share      *ecdh.PrivateKey
 }
 
 func (p *Pod) signPath() string  { return filepath.Join(p.Keys, "sign.pem") }
@@ -121,7 +122,7 @@ func (p *Pod) read(ctx context.Context, sign Key, storage keeper.Keeper) (*podKe
 		if err != nil {
 			return nil, err
 		}
-		keys.sign = opened.Sign
+		keys.sign, keys.readHourly = opened.Sign, opened.ReadHourly
 		return keys, nil
 	}
 	keys.sign, err = ReadKey(p.signPath())
@@ -288,7 +289,7 @@ func (s *Vault) openPod(ctx context.Context, interval time.Duration, log *slog.L
 	if err != nil {
 		return nil, nil, err
 	}
-	node, err := s.open(keys.sign)
+	node, err := s.open(&Keys{Sign: keys.sign, ReadHourly: keys.readHourly})
 	if err != nil {
 		return nil, nil, err
 	}

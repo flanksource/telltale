@@ -33,6 +33,16 @@ type Key struct {
 	Fingers []byte `json:"fingers,omitempty"`
 	// Reason is shown with the request for a finger.
 	Reason string `json:"-"`
+	// Touch has keys share one request for a finger. Without it, each use asks.
+	Touch *Touch `json:"-"`
+}
+
+func (k *Key) ask(r request) (*response, error) {
+	r.Key, r.Fingers, r.Reason = k.Blob, k.Fingers, k.Reason
+	if k.Touch != nil {
+		return k.Touch.ask(r)
+	}
+	return ask(r)
 }
 
 // Pair are a device's two keys.
@@ -91,7 +101,7 @@ func (s *Signer) Sign(_ io.Reader, digest []byte, options crypto.SignerOpts) ([]
 	if options.HashFunc() != crypto.SHA256 {
 		return nil, errors.New("the Secure Enclave signs SHA-256 digests")
 	}
-	answer, err := ask(request{Op: "sign", Key: s.Blob, Fingers: s.Fingers, Digest: digest, Reason: s.Reason})
+	answer, err := s.ask(request{Op: "sign", Digest: digest})
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +124,7 @@ func (e *Exchanger) PublicKey() *ecdh.PublicKey { return e.public }
 func (e *Exchanger) Curve() ecdh.Curve          { return ecdh.P256() }
 
 func (e *Exchanger) ECDH(remote *ecdh.PublicKey) ([]byte, error) {
-	answer, err := ask(request{Op: "agree", Key: e.Blob, Fingers: e.Fingers, Peer: remote.Bytes(), Reason: e.Reason})
+	answer, err := e.ask(request{Op: "agree", Peer: remote.Bytes()})
 	if err != nil {
 		return nil, err
 	}
