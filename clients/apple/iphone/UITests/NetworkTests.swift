@@ -90,6 +90,7 @@ final class NetworkTests: XCTestCase {
         app.buttons["Make three words"].tap()
         XCTAssert(app.staticTexts["Read these to bob"].waitForExistence(timeout: 30), app.debugDescription)
         picture("5 words")
+        try Data().write(to: folder.appendingPathComponent("told.txt"))
         press(app, "Yes, that was bob", within: 90)
         XCTAssert(app.staticTexts["Adds bob, who is bob."].waitForExistence(timeout: 20), app.debugDescription)
         picture("6 change")
