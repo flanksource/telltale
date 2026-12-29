@@ -68,8 +68,8 @@ var _ = Describe("joining by three words", func() {
 		words, made = join.Words{"harbor", "violin", "copper"}, nil
 	})
 
-	makes := func(change func(*vault.Member)) func(context.Context, join.Invitation) (*vault.Member, error) {
-		return func(_ context.Context, i join.Invitation) (*vault.Member, error) {
+	makes := func(change func(*vault.Member)) func(context.Context, join.Invitation) (*join.Newcomer, error) {
+		return func(_ context.Context, i join.Invitation) (*join.Newcomer, error) {
 			sign, share := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader)), must(ecdh.P256().GenerateKey(rand.Reader))
 			m := vault.Member{Organization: i.Organization, Name: i.Name, Role: vault.RoleDevice, Person: i.Person, SignKey: must(vault.Point(sign.Public())), ShareKey: share.PublicKey().Bytes()}
 			if change != nil {
@@ -77,16 +77,16 @@ var _ = Describe("joining by three words", func() {
 			}
 			m.Device = o.Attest(m, vault.Simulated)
 			made = &m
-			return &m, nil
+			return &join.Newcomer{Member: &m}, nil
 		}
 	}
 
 	type outcome struct {
-		member            *vault.Member
+		newcomer          *join.Newcomer
 		joined            *join.Invitation
 		onAdmin, onDevice error
 	}
-	meet := func(ctx context.Context, b *box, theirs join.Place, typed join.Words, keys func(context.Context, join.Invitation) (*vault.Member, error)) (got outcome) {
+	meet := func(ctx context.Context, b *box, theirs join.Place, typed join.Words, keys func(context.Context, join.Invitation) (*join.Newcomer, error)) (got outcome) {
 		// Whoever gives up would leave the other waiting.
 		ctx, stop := context.WithTimeout(ctx, 10*time.Second)
 		defer stop()
@@ -99,7 +99,7 @@ var _ = Describe("joining by three words", func() {
 				stop()
 			}
 		}()
-		got.member, got.onAdmin = join.Invite(ctx, b, place, words, invitation, time.Now)
+		got.newcomer, got.onAdmin = join.Invite(ctx, b, place, words, invitation, time.Now)
 		if got.onAdmin != nil {
 			stop()
 		}
@@ -111,7 +111,7 @@ var _ = Describe("joining by three words", func() {
 		b := newBox()
 		got := meet(ctx, b, place, words, makes(nil))
 		Expect(errors.Join(got.onAdmin, got.onDevice)).NotTo(HaveOccurred())
-		Expect(got.member).To(Equal(made))
+		Expect(got.newcomer.Member).To(Equal(made))
 		Expect(*got.joined).To(Equal(invitation))
 		for _, private := range []string{"alice", "violin", "copper", place.Genesis} {
 			Expect(b.seen.String()).NotTo(ContainSubstring(private))
@@ -122,7 +122,7 @@ var _ = Describe("joining by three words", func() {
 		got := meet(ctx, newBox(), place, join.Words{"harbor", "violin", "orbit"}, makes(nil))
 		Expect(got.onDevice).To(MatchError(join.ErrWords))
 		Expect(got.onAdmin).To(HaveOccurred())
-		Expect([]any{got.member, got.joined, made}).To(HaveEach(BeNil()))
+		Expect([]any{got.newcomer, got.joined, made}).To(HaveEach(BeNil()))
 	})
 
 	It("makes no keys for another vault than the domain names", func(ctx context.Context) {
@@ -168,12 +168,45 @@ var _ = Describe("joining by three words", func() {
 	)
 
 	It("refuses keys that no app vouches for", func(ctx context.Context) {
-		got := meet(ctx, newBox(), place, words, func(ctx context.Context, i join.Invitation) (*vault.Member, error) {
+		got := meet(ctx, newBox(), place, words, func(ctx context.Context, i join.Invitation) (*join.Newcomer, error) {
 			m, err := makes(nil)(ctx, i)
-			m.ShareKey = must(ecdh.P256().GenerateKey(rand.Reader)).PublicKey().Bytes()
+			m.Member.ShareKey = must(ecdh.P256().GenerateKey(rand.Reader)).PublicKey().Bytes()
 			return m, err
 		})
 		Expect(got.onAdmin).To(MatchError(ContainSubstring("another challenge")))
+	})
+
+	Describe("as an administrator", func() {
+		signs := func(change func(*vault.Administrator)) func(context.Context, join.Invitation) (*join.Newcomer, error) {
+			return func(_ context.Context, i join.Invitation) (*join.Newcomer, error) {
+				key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+				a := vault.Administrator{Name: i.Name, Person: i.Person, Key: must(vault.Point(key.Public()))}
+				Expect(a.Accept(place.Ledger, key)).To(Succeed())
+				if change != nil {
+					change(&a)
+				}
+				return &join.Newcomer{Administrator: &a}, nil
+			}
+		}
+		BeforeEach(func() { invitation.Administrator = true })
+
+		It("gives a key that agreed to it", func(ctx context.Context) {
+			got := meet(ctx, newBox(), place, words, signs(nil))
+			Expect(errors.Join(got.onAdmin, got.onDevice)).NotTo(HaveOccurred())
+			Expect(got.newcomer.Administrator.Check(place.Ledger)).To(Succeed())
+			Expect(got.joined.Administrator).To(BeTrue(), "they see what they are invited to")
+		})
+
+		It("is nobody else, and no key that did not agree", func(ctx context.Context) {
+			Expect(meet(ctx, newBox(), place, words, signs(func(a *vault.Administrator) { a.Name = "root" })).onAdmin).To(MatchError(ContainSubstring("was invited")))
+			Expect(meet(ctx, newBox(), place, words, signs(func(a *vault.Administrator) { a.Accepts = nil })).onAdmin).To(MatchError(ContainSubstring("did not agree")))
+		})
+
+		It("is never a device that was invited, nor the other way round", func(ctx context.Context) {
+			Expect(meet(ctx, newBox(), place, words, makes(nil)).onAdmin).To(MatchError(ContainSubstring("is not what was invited")))
+			invitation.Administrator = false
+			Expect(meet(ctx, newBox(), place, words, signs(nil)).onAdmin).To(MatchError(ContainSubstring("is not what was invited")))
+		})
 	})
 
 	It("reads words as people type them, and links as phones scan them", func() {

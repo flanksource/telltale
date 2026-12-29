@@ -27,21 +27,24 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/service"
 )
 
-// joining is a device that waits for administrators to enrol it.
+// joining is a device or an administrator that waits for administrators to sign.
 type joining struct {
-	Place  join.Place   `json:"place"`
-	Member vault.Member `json:"member"`
+	Place         join.Place `json:"place"`
+	join.Newcomer `json:",inline"`
 }
 
 type joinOptions struct {
-	in, attest string
-	every      time.Duration
+	in, attest    string
+	every         time.Duration
+	administrator bool
 }
 
 func (v *vaultCommands) join() *cobra.Command {
 	var o joinOptions
-	cmd := &cobra.Command{Use: "join [domain|link] [word word word]", Short: "Join a vault as a device, by the words of an administrator", Args: cobra.MaximumNArgs(4),
+	cmd := &cobra.Command{Use: "join [domain|link] [word word word]", Short: "Join a vault as a device or an administrator, by the words of one", Args: cobra.MaximumNArgs(4),
 		Long: `Finds the vault at https://<domain>/.well-known/telltale-vault, or by the link that telltale vault invite printed. Makes this device's keys, writes its settings next to the file of --identity, and waits until enough administrators signed.
+
+With --administrator, you join to sign for your organization, and not as a device that holds shares.
 
 If you stop it while it waits, run it again without arguments.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -66,6 +69,7 @@ If you stop it while it waits, run it again without arguments.`,
 			return v.awaitEnrolment(cmd, waiting, o.every)
 		}}
 	inFlag(cmd, &o.in)
+	cmd.Flags().BoolVar(&o.administrator, "administrator", false, "Join as an administrator, whom telltale vault admins add invited")
 	cmd.Flags().StringVar(&o.attest, "attest", "", "Program that has Apple vouch for the keys: it gets a hash in base64 on stdin, and prints platform, appId and attestation as JSON")
 	cmd.Flags().DurationVar(&o.every, "every", 3*time.Second, "How often to ask whether it is enrolled")
 	return asking(cmd, func(q *questions, cmd *cobra.Command, args []string) ([]string, error) {
@@ -79,7 +83,7 @@ func (v *vaultCommands) beside(name ...string) string {
 
 // canJoin finds what would stop a device, before anybody gives an invite away.
 func (v *vaultCommands) canJoin(o joinOptions) error {
-	if o.attest == "" {
+	if o.attest == "" && !o.administrator {
 		return errors.New("a device has to prove what it runs, which only the Telltale vault app can do yet: give --attest a program that does")
 	}
 	for _, path := range []string{v.settings, v.beside("network.yaml"), v.beside("joining.json")} {
@@ -107,7 +111,19 @@ func (v *vaultCommands) meet(cmd *cobra.Command, args []string, o joinOptions) e
 		return err
 	}
 	var waiting joining
-	invitation, err := remote.Join(cmd.Context(), hubClient, place, words, func(ctx context.Context, i join.Invitation) (*vault.Member, error) {
+	invitation, err := remote.Join(cmd.Context(), hubClient, place, words, func(ctx context.Context, i join.Invitation) (*join.Newcomer, error) {
+		if i.Administrator != o.administrator {
+			return nil, errors.New("--administrator is for who was invited with telltale vault admins add, and only for them: ask for new words")
+		}
+		if i.Administrator {
+			a, person, err := v.newAdministrator(ctx, in, i)
+			if err != nil {
+				return nil, err
+			}
+			person.Hub = place.Hub
+			waiting = joining{Place: place, Newcomer: join.Newcomer{Administrator: a}}
+			return &waiting.Newcomer, v.writeJoining(*person, i.Network, &waiting)
+		}
 		made, err := service.NewKeys{In: in, Directory: v.beside("keys"), TouchID: true}.Make()
 		if err != nil {
 			return nil, err
@@ -116,19 +132,23 @@ func (v *vaultCommands) meet(cmd *cobra.Command, args []string, o joinOptions) e
 		if m.Device, err = attestDevice(ctx, o.attest, &m); err != nil {
 			return nil, err
 		}
-		waiting = joining{Place: place, Member: m}
+		waiting = joining{Place: place, Newcomer: join.Newcomer{Member: &m}}
 		person := service.Person{Identity: service.Identity{Name: m.ID(), Key: made.Key, Member: v.beside("member.json"), Network: v.beside("network.yaml"), Directory: v.beside("ledgers")}, Hub: place.Hub}
-		return &m, v.writeJoining(person, i.Network, waiting)
+		return &waiting.Newcomer, v.writeJoining(person, i.Network, &waiting)
 	})
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(cmd.ErrOrStderr(), "This device joined %s as %s. Tell the administrator that it did.\n", invitation.Organization, waiting.Member.ID())
+	_, err = fmt.Fprintf(cmd.ErrOrStderr(), "This device joined %s as %s/%s. Tell the administrator that it did.\n", invitation.Organization, invitation.Organization, invitation.Name)
 	return err
 }
 
-func (v *vaultCommands) writeJoining(person service.Person, network vault.Network, waiting joining) error {
-	for path, value := range map[string]any{person.Network: network, v.settings: person, v.beside("joining.json"): waiting} {
+func (v *vaultCommands) writeJoining(person service.Person, network vault.Network, waiting *joining) error {
+	files := map[string]any{person.Network: network, v.settings: person}
+	if waiting != nil {
+		files[v.beside("joining.json")] = waiting
+	}
+	for path, value := range files {
 		data, err := yaml.Marshal(value)
 		if err != nil {
 			return err
@@ -203,22 +223,32 @@ func (v *vaultCommands) awaitEnrolment(cmd *cobra.Command, waiting *joining, eve
 	}
 	last := ""
 	for {
-		got, err := remote.Enrolment(cmd.Context(), hubClient, waiting.Place, network, &waiting.Member)
+		got, err := remote.Enrolment(cmd.Context(), hubClient, waiting.Place, network, &waiting.Newcomer)
 		switch {
 		case err != nil:
 			return err
 		case got.Signed != nil:
-			data, err := json.Marshal(got.Signed)
+			who := ""
+			if waiting.Member != nil {
+				who = waiting.Member.ID() + " is enrolled"
+				data, err := json.Marshal(got.Signed)
+				if err != nil {
+					return err
+				}
+				if err := service.WriteNew(v.beside("member.json"), data); err != nil {
+					return err
+				}
+			} else {
+				who = waiting.Administrator.Name + " is an administrator now"
+			}
+			data, err := yaml.Marshal(got.Network)
 			if err != nil {
 				return err
 			}
-			if err := service.WriteNew(v.beside("member.json"), data); err != nil {
+			if err := errors.Join(service.Replace(v.beside("network.yaml"), data), os.Remove(v.beside("joining.json"))); err != nil {
 				return err
 			}
-			if err := os.Remove(v.beside("joining.json")); err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s is enrolled\n", waiting.Member.ID())
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), who)
 			return err
 		}
 		if now := fmt.Sprintf("%d of %d administrators signed", got.Has, got.Need); now != last {
@@ -276,6 +306,18 @@ Do this before you enrol anybody: a new organization cannot read who was enrolle
 		}}
 	add.Flags().StringSliceVar(&apps, "app", nil, "ID of an app that devices may use, as team and bundle ID")
 	cmd.AddCommand(add,
+		&cobra.Command{Use: "show", Short: "Print your network with everybody who administers it now, for a partner or a new administrator", Args: cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				node, _, err := v.open(cmd.Context(), "read the network")
+				if err != nil {
+					return err
+				}
+				state, err := node.Sync(cmd.Context())
+				if err != nil {
+					return err
+				}
+				return printYAML(cmd, state.Complete(node.Network))
+			}},
 		&cobra.Command{Use: "update", Short: "Take the network that your administrators changed, from your hub", Args: cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
 				node, h, err := v.atHub(cmd.Context(), "read the network")
@@ -329,13 +371,13 @@ func updateNetwork(cmd *cobra.Command, node *vault.Node, h remote.Hub, person *s
 	if statement.At.Equal(since) {
 		return say("you have the latest network")
 	}
-	state, err := vault.NewState(node.Network, nil)
+	state, err := node.Sync(cmd.Context())
 	if err != nil {
 		return err
 	}
 	next, at, err := state.NextNetwork(node.Signer.Organization(), fetched.Network, since)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w. If one of them is no administrator any more, have yours run telltale vault network add again without a file", err)
 	}
 	if err := writeNetwork(person, next); err != nil {
 		return err

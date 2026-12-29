@@ -114,7 +114,7 @@ func (n *Node) FindEnrolment(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	state, err := newMembership(n.Network, map[string]Books{organization: {Entries: entries, Fresh: n.Now()}})
+	state, err := newMembership(n.Network, map[string]Books{organization: {Entries: entries, Fresh: n.Now()}}, nil)
 	if err != nil {
 		return err
 	}
@@ -140,6 +140,18 @@ func (n *Node) Sync(ctx context.Context) (*State, error) {
 		}}
 	}
 	return NewState(n.Network, books)
+}
+
+// Membership is who takes part by the ledger of this node's organization alone, which
+// says who may still speak for it while others are away.
+func (n *Node) Membership(ctx context.Context) (*State, error) {
+	organization := n.Signer.Organization()
+	replica := n.replicas[organization]
+	if err := replica.Sync(ctx); err != nil {
+		return nil, err
+	}
+	entries, latest := replica.Entries()
+	return newMembership(n.Network, map[string]Books{organization: {Entries: entries, Fresh: latest.At}}, nil)
 }
 
 // Heads are the states of the ledgers that this node has seen.

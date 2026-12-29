@@ -10,22 +10,32 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/flanksource/clicky"
+	"github.com/flanksource/commons-db/secret/keeper"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"sigs.k8s.io/yaml"
 
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/client"
+	"github.com/flanksource/telltale/pkg/vault/hub"
 	"github.com/flanksource/telltale/pkg/vault/keychain"
 	"github.com/flanksource/telltale/pkg/vault/service"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/keychaintest"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/network"
 )
+
+// writes hands on what a command says while it still runs.
+type writes func(string)
+
+func (w writes) Write(text []byte) (int, error) { w(string(text)); return len(text), nil }
 
 var _ = Describe("telltale vault", func() {
 	ctx := context.Background()
@@ -90,6 +100,72 @@ var _ = Describe("telltale vault", func() {
 		second, err := vault.LoadNetwork(again)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(second.Organizations[0].Ledger.Key).To(Equal(begun.Organizations[0].Ledger.Key), "the seed is kept")
+	})
+
+	It("adds an administrator without a hub, who then removes the first one", func() {
+		path := write("shown.yaml", []byte(run("admin.yaml", "", "network", "show")))
+		Expect(os.Mkdir(filepath.Join(directory, "carla"), 0o700)).To(Succeed())
+		prepare := []string{"admins", "prepare", path, "--name", "acme/carla", "--person", "carla", "--in", "keychain"}
+		prepared := write("carla.yaml", []byte(run("carla/me.yaml", "", prepare...)))
+		_, err := try("carla/me.yaml", "", prepare...)
+		Expect(err).To(MatchError(ContainSubstring("is there already")))
+
+		_, err = try("admin.yaml", "", "admins", "add", "carla", "--person", "mallory", "--from", prepared)
+		Expect(err).To(MatchError(ContainSubstring("is of carla, person carla")))
+		run("admin.yaml", "", "record", write("add.json", []byte(run("admin.yaml", "", "admins", "add", "carla", "--person", "carla", "--from", prepared))))
+		_, err = try("admin.yaml", "", "admins", "remove", "admin")
+		Expect(err).To(MatchError(ContainSubstring("another administrator has to remove you")))
+
+		run("carla/me.yaml", "", "record", write("remove.json", []byte(run("carla/me.yaml", "", "admins", "remove", "admin", "--reason", "left"))))
+		var now vault.Administrators
+		Expect(yaml.Unmarshal([]byte(run("carla/me.yaml", "", "admins")), &now)).To(Succeed())
+		Expect(now.Admins).To(HaveExactElements(HaveField("Name", "carla")))
+		Expect([]any{now.Revision, now.Need, now.Reason}).To(Equal([]any{2, 1, "left"}))
+		_, err = try("admin.yaml", "", "admins")
+		Expect(err).To(MatchError(ContainSubstring("nobody knows acme/admin")))
+
+		later := write("later.yaml", []byte(run("carla/me.yaml", "", "network", "show")))
+		known, err := vault.LoadNetwork(later)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(known.Organizations[0].Administrators).To(HaveLen(2), "for a partner who comes later")
+	})
+
+	It("lets an administrator join by three words at a hub", func(ctx SpecContext) {
+		h, err := hub.New(ctx, hub.Options{Directory: GinkgoT().TempDir(), Key: keeper.NewLocal([32]byte{1}), Organizations: []string{o.Organizations[0].Ledger.Genesis}, Client: http.DefaultClient, Interval: 50 * time.Millisecond})
+		Expect(err).NotTo(HaveOccurred())
+		server := httptest.NewServer(h)
+		running, stop := context.WithCancel(context.WithoutCancel(ctx))
+		done := make(chan struct{})
+		go func() { defer close(done); h.Run(running) }()
+		DeferCleanup(func() { server.Close(); stop(); <-done; Expect(h.Close()).To(Succeed()) })
+		run("admin.yaml", "", "hub", "connect", server.URL)
+
+		_, err = try("admin.yaml", "", "admins", "add", "carla", "--person", "carla", "--need", "3")
+		Expect(err).To(MatchError(ContainSubstring("3 people cannot have to sign where there are 2")), "before anybody is invited")
+		Expect(os.Mkdir(filepath.Join(directory, "carla"), 0o700)).To(Succeed())
+		joined := make(chan error, 1)
+		var said string
+		cmd := newVaultCommand()
+		cmd.SetArgs([]string{"--identity", filepath.Join(directory, "admin.yaml"), "admins", "add", "carla", "--person", "carla"})
+		cmd.SetIn(strings.NewReader("yes\n"))
+		cmd.SetOut(GinkgoWriter)
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		cmd.SetErr(writes(func(text string) {
+			said += text
+			if _, link, found := strings.Cut(text, "Link:"); found {
+				link, _, _ = strings.Cut(strings.TrimSpace(link), "\n")
+				go func() {
+					_, err := try("carla/me.yaml", "", "join", link, "--administrator", "--in", "keychain", "--every", "50ms")
+					joined <- err
+				}()
+			}
+		}))
+		Expect(cmd.ExecuteContext(ctx)).To(Succeed())
+		Eventually(ctx, joined).WithTimeout(20 * time.Second).Should(Receive(BeNil()))
+		Expect(said).To(And(ContainSubstring("joined as acme/carla"), ContainSubstring("Any administrator can remove the others")))
+		Expect(filepath.Join(directory, "carla", "joining.json")).NotTo(BeAnExistingFile())
+		run("carla/me.yaml", "", "admins", "remove", "admin", "--share")
+		Expect(run("carla/me.yaml", "", "admins")).To(And(ContainSubstring("name: carla"), Not(ContainSubstring("name: admin"))))
 	})
 
 	It("enrols a device whose keys it made, shares a secret and asks for its use", func() {

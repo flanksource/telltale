@@ -91,7 +91,10 @@ type State struct {
 	Unseen  map[string]bool
 
 	network *Network
-	genesis map[string]Genesis
+	// boards are who administered each organization, in order.
+	boards map[string][]board
+	// unruly is why a change of administrators does not count.
+	unruly  map[string]error
 	roots   attest.Roots
 	pending []pending
 	// enrolled is every member as it ever was, by digest.
@@ -130,7 +133,7 @@ type pending struct {
 
 // NewState reads the copies of every ledger of a network.
 func NewState(network *Network, books map[string]Books) (*State, error) {
-	s, err := newMembership(network, books)
+	s, err := newMembership(network, books, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -139,8 +142,9 @@ func NewState(network *Network, books map[string]Books) (*State, error) {
 }
 
 // newMembership reads only who takes part, which each ledger says of its own
-// organization.
-func newMembership(network *Network, books map[string]Books) (*State, error) {
+// organization. Others are states that know the administrators of organizations whose
+// ledgers are not in the books.
+func newMembership(network *Network, books map[string]Books, others map[string]*State) (*State, error) {
 	roots, err := network.Roots()
 	if err != nil {
 		return nil, err
@@ -148,16 +152,23 @@ func newMembership(network *Network, books map[string]Books) (*State, error) {
 	s := &State{
 		Environment: network.Environment(), Fresh: map[string]time.Time{}, Members: map[string]*Enrolled{}, Policies: map[string]*Record[Policy]{}, InForce: map[string]*Record[Policy]{}, Waiting: map[string]*Waiting{}, books: books,
 		Envelopes: map[string]*Record[envelope.Envelope]{}, Requests: map[string]*Record[Request]{}, Offers: map[string]*Record[Offer]{}, Uses: map[string]*Record[Use]{},
-		Results: map[string]*Record[Result]{}, Trips: map[string]*Record[Trip]{}, Tripped: map[string]bool{}, Refused: map[string]string{}, Unseen: map[string]bool{}, network: network, genesis: map[string]Genesis{}, roots: roots,
+		Results: map[string]*Record[Result]{}, Trips: map[string]*Record[Trip]{}, Tripped: map[string]bool{}, Refused: map[string]string{}, Unseen: map[string]bool{}, network: network, boards: map[string][]board{}, unruly: map[string]error{}, roots: roots,
 		enrolled: map[string]*Enrolled{}, reigns: map[string][]*Record[Policy]{}, seen: map[string]bool{},
 	}
-	// Everybody's first entry comes first: administrators sign for each other.
-	for _, o := range network.Organizations {
-		genesis, err := o.genesis()
+	// Everybody's administrators come first: they sign for each other.
+	for i := range network.Organizations {
+		o := &network.Organizations[i]
+		_, name, err := ledger.ParseOrigin(o.Ledger.Origin)
 		if err != nil {
 			return nil, err
 		}
-		s.genesis[genesis.Organization] = *genesis
+		copied, has := books[name]
+		if err := s.lead(o, copied.Entries, has); err != nil {
+			return nil, err
+		}
+		if other := others[name]; !has && other != nil {
+			s.boards[name] = other.boards[name]
+		}
 	}
 	for _, organization := range slices.Sorted(maps.Keys(books)) {
 		s.Fresh[organization] = books[organization].Fresh
@@ -190,7 +201,7 @@ func (s *State) read(organization string, entries []ledger.Entry) {
 		if s.seen[signed.ID()] {
 			continue
 		}
-		statement, by, err := s.Authenticate(organization, &signed)
+		statement, by, err := s.authenticate(organization, &signed, moment{organization, where.Index, entry.Time()})
 		if err != nil {
 			// Not seen: the same statement may be there again with enough signatures.
 			s.ignore(where, "", err)
@@ -223,6 +234,10 @@ func (s *State) take(p pending) error {
 		}
 	case KindSuspend:
 		if err := s.suspend(p); err != nil {
+			return err
+		}
+	case KindAdministrators:
+		if err := s.administer(p); err != nil {
 			return err
 		}
 	default:
@@ -273,11 +288,15 @@ func (s *State) suspend(p pending) error {
 }
 
 // adminKinds are what only administrators state.
-var adminKinds = []Kind{KindMember, KindSuspend, KindPolicy, KindClear, KindConnect, KindInvite, KindWebhook, KindWatch, KindNetwork}
+var adminKinds = []Kind{KindAdministrators, KindMember, KindSuspend, KindPolicy, KindClear, KindConnect, KindInvite, KindWebhook, KindWatch, KindNetwork}
 
 // Authenticate checks who made a statement for an organization's ledger. The
 // first to sign it has to be of that organization, and every signature right.
 func (s *State) Authenticate(organization string, signed *Signed) (statement *Statement, by string, err error) {
+	return s.authenticate(organization, signed, now)
+}
+
+func (s *State) authenticate(organization string, signed *Signed, m moment) (statement *Statement, by string, err error) {
 	if statement, err = signed.Statement(); err != nil {
 		return nil, "", err
 	}
@@ -291,7 +310,7 @@ func (s *State) Authenticate(organization string, signed *Signed) (statement *St
 		if slices.ContainsFunc(signed.Signatures[:i], func(other Signature) bool { return other.By == signature.By }) {
 			return nil, "", fmt.Errorf("%s signed twice", signature.By)
 		}
-		key, admin := s.key(signature.By)
+		key, admin := s.key(signature.By, m)
 		if key == nil {
 			return nil, "", fmt.Errorf("nobody knows %s", signature.By)
 		}
@@ -309,10 +328,10 @@ func (s *State) Authenticate(organization string, signed *Signed) (statement *St
 	return statement, by, nil
 }
 
-func (s *State) key(name string) (key []byte, admin bool) {
+func (s *State) key(name string, m moment) (key []byte, admin bool) {
 	organization, short, _ := strings.Cut(name, "/")
-	for _, admin := range s.genesis[organization].Admins {
-		if admin.Name == short {
+	if b := s.board(organization, m); b != nil {
+		if admin := b.find(short); admin != nil {
 			return admin.Key, true
 		}
 	}
@@ -323,26 +342,23 @@ func (s *State) key(name string) (key []byte, admin bool) {
 }
 
 // Admin reports whether somebody administers their organization.
-func (s *State) Admin(name string) bool {
-	_, admin := s.key(name)
+func (s *State) Admin(name string) bool { return s.admin(name, now) }
+
+func (s *State) admin(name string, m moment) bool {
+	_, admin := s.key(name, m)
 	return admin
 }
 
-// agreed checks that enough administrators of each organization signed.
-func (s *State) agreed(signed *Signed, organizations []string) error {
+// agreed checks that enough of the administrators of a moment signed, for each
+// organization.
+func (s *State) agreed(signed *Signed, organizations []string, m moment) error {
 	for _, organization := range organizations {
-		genesis, known := s.genesis[organization]
-		if !known {
+		has, need := s.signed(organization, signed, m)
+		if need == 0 {
 			return fmt.Errorf("nobody knows organization %s", organization)
 		}
-		count := 0
-		for _, signature := range signed.Signatures {
-			if strings.HasPrefix(signature.By, organization+"/") && s.Admin(signature.By) {
-				count++
-			}
-		}
-		if count < genesis.Need {
-			return fmt.Errorf("%d of the %d administrators that %s needs signed it", count, genesis.Need, organization)
+		if has < need {
+			return fmt.Errorf("%d of the %d administrators that %s needs signed it", has, need, organization)
 		}
 	}
 	return nil
@@ -360,10 +376,10 @@ func (s *State) enrol(p pending) error {
 	if member.Organization != p.where.Organization {
 		return fmt.Errorf("%s cannot enrol a member of %s", p.where.Organization, member.Organization)
 	}
-	if err := s.agreed(p.signed, []string{member.Organization}); err != nil {
+	if err := s.agreed(p.signed, []string{member.Organization}, p.moment()); err != nil {
 		return err
 	}
-	if s.Admin(member.ID()) {
+	if s.administered(member.ID(), p.moment()) {
 		return fmt.Errorf("%s is an administrator's name", member.ID())
 	}
 	// Observers look at what happened since, so nobody may date it ahead.
@@ -442,7 +458,7 @@ func (s *State) addPolicy(p pending) error {
 	if err := s.CheckPolicy(&body); err != nil {
 		return err
 	}
-	if err := s.agreed(p.signed, s.Owners(&body.Policy)); err != nil {
+	if err := s.agreed(p.signed, s.Owners(&body.Policy), p.moment()); err != nil {
 		return fmt.Errorf("policy %s: %w", body.Policy.Name, err)
 	}
 	digest, err := body.Policy.Digest()
@@ -577,11 +593,11 @@ func (s *State) addEnvelope(p pending) error {
 	if pol == nil || !pol.Body.Policy.Has(body.Secret) {
 		return fmt.Errorf("the envelope of %s is of an unknown policy", body.Secret)
 	}
-	if !slices.Contains(pol.Body.Policy.Spec.Organizations, p.where.Organization) || !s.Admin(p.by) && !s.reshared(p.by, body) {
+	if !slices.Contains(pol.Body.Policy.Spec.Organizations, p.where.Organization) || !s.admin(p.by, p.moment()) && !s.reshared(p.by, body) {
 		return fmt.Errorf("%s cannot replace %s", p.by, body.Secret)
 	}
-	if s.Admin(p.by) {
-		if err := s.agreed(p.signed, []string{p.where.Organization}); err != nil {
+	if s.admin(p.by, p.moment()) {
+		if err := s.agreed(p.signed, []string{p.where.Organization}, p.moment()); err != nil {
 			return fmt.Errorf("the envelope of %s: %w", body.Secret, err)
 		}
 	}
@@ -774,7 +790,7 @@ func (s *State) addClear(p pending) error {
 			return err
 		}
 	}
-	if err := s.agreed(p.signed, s.affected(trip.Body.Vault, func(pol *Record[Policy]) bool { return !pol.recorded.After(p.recorded) })); err != nil {
+	if err := s.agreed(p.signed, s.affected(trip.Body.Vault, func(pol *Record[Policy]) bool { return !pol.recorded.After(p.recorded) }), p.moment()); err != nil {
 		return err
 	}
 	delete(s.Trips, body.Trip)

@@ -20,6 +20,10 @@ import (
 // looks again.
 const remembered = 5 * time.Second
 
+// unknown is the same for a name that is not in the copy. It could be a new
+// administrator, or anybody who wants to keep this ledger busy.
+const unknown = time.Second
+
 // Keeper decides who may add to an organization's ledger, and who may read it.
 // For readers of other organizations it follows their ledgers, since only those
 // say who is suspended.
@@ -32,6 +36,10 @@ type Keeper struct {
 	mu   sync.Mutex
 	own  *State
 	size int
+	// led is how many lists of administrators the states here were made with.
+	led int
+	// last is own, for the copies of the others.
+	last atomic.Pointer[State]
 }
 
 // KeeperOptions are what a keeper is made of.
@@ -56,6 +64,7 @@ type neighbour struct {
 	mu    sync.Mutex
 	state *State
 	size  int
+	led   int
 	tried time.Time
 	err   error
 	// last is the state, for who may not wait for another ledger.
@@ -105,15 +114,31 @@ func (k *Keeper) membership() (*State, error) {
 	return k.from(entries)
 }
 
+// heard are the last states of every ledger, and how many lists of administrators
+// they have.
+func (k *Keeper) heard() (states map[string]*State, led int) {
+	states = map[string]*State{k.name: k.last.Load()}
+	for name, other := range k.others {
+		states[name] = other.last.Load()
+	}
+	for name, state := range states {
+		if state != nil {
+			led += len(state.boards[name])
+		}
+	}
+	return states, led
+}
+
 func (k *Keeper) from(entries []ledger.Entry) (*State, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.own == nil || k.size != len(entries) {
-		state, err := newMembership(k.options.Network, map[string]Books{k.name: {Entries: entries, Fresh: k.options.Now()}})
+	if others, led := k.heard(); k.own == nil || k.size != len(entries) || k.led != led {
+		state, err := newMembership(k.options.Network, map[string]Books{k.name: {Entries: entries, Fresh: k.options.Now()}}, others)
 		if err != nil {
 			return nil, err
 		}
-		k.own, k.size = state, len(entries)
+		k.own, k.size, k.led = state, len(entries), led
+		k.last.Store(state)
 	}
 	return k.own.at(k.name, k.options.Now()), nil
 }
@@ -123,15 +148,15 @@ func (k *Keeper) from(entries []ledger.Entry) (*State, error) {
 func (k *Keeper) Follow(ctx context.Context) error {
 	var errs []error
 	for organization := range k.others {
-		_, err := k.of(ctx, organization, false)
+		_, err := k.of(ctx, organization, remembered)
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
 
-// of is who takes part by an organization's ledger. Again looks at another one
-// at once, for somebody who was enrolled just now.
-func (k *Keeper) of(ctx context.Context, organization string, again bool) (*State, error) {
+// of is who takes part by an organization's ledger, by a copy that is no older than
+// that.
+func (k *Keeper) of(ctx context.Context, organization string, old time.Duration) (*State, error) {
 	if organization == k.name {
 		return k.membership()
 	}
@@ -143,8 +168,8 @@ func (k *Keeper) of(ctx context.Context, organization string, again bool) (*Stat
 	other.mu.Lock()
 	defer other.mu.Unlock()
 	// Nobody waits for one that was away when this one looked for the first time.
-	if again || other.state == nil || now.Sub(other.tried) >= remembered {
-		other.err, other.tried = other.follow(ctx, k.options.Network), now
+	if other.state == nil || now.Sub(other.tried) >= old {
+		other.err, other.tried = other.follow(ctx, k), now
 	}
 	if other.state == nil {
 		return nil, fmt.Errorf("the ledger of %s cannot be read, so nobody knows who is suspended: %w", organization, other.err)
@@ -157,17 +182,17 @@ func (k *Keeper) of(ctx context.Context, organization string, again bool) (*Stat
 	return state, nil
 }
 
-func (o *neighbour) follow(ctx context.Context, network *Network) error {
+func (o *neighbour) follow(ctx context.Context, k *Keeper) error {
 	if err := o.replica.Sync(ctx); err != nil {
 		return err
 	}
 	entries, latest := o.replica.Entries()
-	if o.state == nil || o.size != len(entries) {
-		state, err := newMembership(network, map[string]Books{o.name: {Entries: entries, Fresh: latest.At}})
+	if others, led := k.heard(); o.state == nil || o.size != len(entries) || o.led != led {
+		state, err := newMembership(k.options.Network, map[string]Books{o.name: {Entries: entries, Fresh: latest.At}}, others)
 		if err != nil {
 			return err
 		}
-		o.state, o.size = state, len(entries)
+		o.state, o.size, o.led = state, len(entries), led
 		o.last.Store(state)
 	}
 	return nil
@@ -222,18 +247,23 @@ func (k *Keeper) Reader(r *http.Request) (string, error) {
 
 // key is what somebody signs with now.
 func (k *Keeper) key(ctx context.Context, organization string, who *reader) ([]byte, error) {
-	if key := k.options.Network.admin(who.By); key != nil {
-		return key, nil
-	}
-	state, err := k.of(ctx, organization, false)
+	state, err := k.of(ctx, organization, remembered)
 	if err != nil {
 		return nil, err
 	}
-	// Only who has a genuine enrolment is worth another look.
-	if who.Member != nil && !state.knows(who.Member) && state.genuine(organization, who.Member) {
-		if state, err = k.of(ctx, organization, true); err != nil {
+	if key, _ := state.key(who.By, moment{}); key == nil {
+		if state, err = k.of(ctx, organization, unknown); err != nil {
 			return nil, err
 		}
+	}
+	// Only who has a genuine enrolment is worth another look.
+	if who.Member != nil && !state.knows(who.Member) && state.genuine(organization, who.Member) {
+		if state, err = k.of(ctx, organization, 0); err != nil {
+			return nil, err
+		}
+	}
+	if key, admin := state.key(who.By, moment{}); admin {
+		return key, nil
 	}
 	member := state.Members[who.By]
 	switch {
@@ -249,12 +279,12 @@ func (s *State) knows(member *Signed) bool { return s.seen[member.ID()] }
 
 func (s *State) genuine(organization string, member *Signed) bool {
 	statement, _, err := s.Authenticate(organization, member)
-	return err == nil && statement.Kind == KindMember && s.agreed(member, []string{organization}) == nil
+	return err == nil && statement.Kind == KindMember && s.agreed(member, []string{organization}, moment{}) == nil
 }
 
 // Admit is what a ledger checks before it adds an entry: that somebody of its
 // organization who may say this has signed it.
-func (k *Keeper) Admit(_ context.Context, e ledger.Entry) error {
+func (k *Keeper) Admit(ctx context.Context, e ledger.Entry) error {
 	if e.Check() != nil || e.Hidden() {
 		return errors.New("that is not an entry with its content")
 	}
@@ -262,7 +292,7 @@ func (k *Keeper) Admit(_ context.Context, e ledger.Entry) error {
 	if err := decode(e.Content, &signed); err != nil {
 		return err
 	}
-	state, err := k.membership()
+	state, err := k.signers(ctx, &signed)
 	if err != nil {
 		return err
 	}
@@ -277,7 +307,7 @@ func (k *Keeper) Admit(_ context.Context, e ledger.Entry) error {
 		return err
 	}
 	// Whoever is left out would not know that they miss something.
-	if slices.Contains([]Kind{KindMember, KindSuspend}, statement.Kind) {
+	if slices.Contains([]Kind{KindAdministrators, KindMember, KindSuspend}, statement.Kind) {
 		for _, organization := range k.options.Network.Everybody() {
 			if !slices.Contains(statement.Audience, organization) {
 				return fmt.Errorf("a %s is for every organization to read, and this is not for %s", statement.Kind, organization)
@@ -288,6 +318,25 @@ func (k *Keeper) Admit(_ context.Context, e ledger.Entry) error {
 		return nil
 	}
 	return state.would(pending{signed: &signed, statement: statement, where: Where{Organization: k.name}, by: by})
+}
+
+// signers is who takes part, after another look at the ledger of a partner whose
+// administrator signed something and is not known.
+func (k *Keeper) signers(ctx context.Context, signed *Signed) (*State, error) {
+	state, err := k.membership()
+	if err != nil {
+		return nil, err
+	}
+	for _, signature := range signed.Signatures {
+		organization := Signer{Name: signature.By}.Organization()
+		if k.others[organization] == nil || state.Admin(signature.By) {
+			continue
+		}
+		if _, err := k.of(ctx, organization, unknown); err != nil {
+			return nil, err
+		}
+	}
+	return k.membership()
 }
 
 // would checks a statement about members as if it were recorded, and changes

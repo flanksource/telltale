@@ -258,7 +258,7 @@ listen: 127.0.0.1:8181
 
 ### genesis.yaml
 
-`telltale vault init` begins a ledger from this file. It can't be changed later.
+`telltale vault init` begins a ledger from this file. The file is of no use later: `telltale vault admins` [changes who administers](/vault#change-who-administers).
 
 | Field | Meaning |
 | --- | --- |
@@ -272,7 +272,7 @@ listen: 127.0.0.1:8181
 
 | Field | For | Meaning |
 | --- | --- | --- |
-| `organization`, `name` | All | Who it is. An administrator's name can't be used again |
+| `organization`, `name` | All | Who it is. It can't be the name of an administrator, also of one who left |
 | `role` | All | `device`, `vault`, `observer`, or `requester` |
 | `signKey` | All | Public key that it signs with |
 | `shareKey` | Devices and vaults | Public key that its shares are sealed to |
@@ -296,6 +296,8 @@ Every command takes `--identity`. The global output flags also apply: `show` and
 | `telltale vault policy apply <policy.yaml>` | Drafts a policy with its members as they are now |
 | `telltale vault put <secret>` | Reads a secret from stdin, splits it for the policy in force, and drafts that. The secret itself is not sent |
 | `telltale vault clear <trip>` | Drafts the end of a tripped canary. `--reason` says what you found |
+| `telltale vault admins add <name>` | Lets an administrator join by three words, and drafts that. `--person` says who it is. Without a hub, `--from` has what `admins prepare` printed |
+| `telltale vault admins remove <name>` | Drafts that somebody no longer administers. `--need` changes how many have to sign, for `add` too |
 | `telltale vault sign <draft.json>` | Shows what a draft says, and prints it with your signature added |
 | `telltale vault record <draft.json>` | Records a draft that enough administrators signed. Fails and says why if it doesn't count |
 
@@ -309,6 +311,8 @@ In a terminal, `keys`, `init`, `aws init` and `azure init` ask for what you leav
 | `telltale vault keys --in aws-kms`, or `gcp-kms` | Shows what a key for a service or job takes. `--apply` makes it, and prints its public half and the `key` setting. See [keys for services and jobs](/vault#keys-for-services-and-jobs) |
 | `telltale vault seal <file>` | Encrypts the seed of a ledger with the key in `--key-id`, and prints what its `seed` file has to have |
 | `telltale vault init <genesis.yaml>` | Begins an organization's ledger, and prints what every `network.yaml` needs of it |
+| `telltale vault admins prepare <network.yaml>` | Makes your keys to administer an organization that has no hub, and prints what its administrators add |
+| `telltale vault network show` | Prints your network with everybody who administers it now, for a partner or a new administrator |
 | `telltale vault policy validate <policy.yaml>` | Checks a policy, and prints the groups that have to agree. Needs no identity |
 | `telltale vault policy crd` | Prints the Kubernetes CustomResourceDefinition |
 | `telltale vault aws init <policy.yaml>...` | Shows what a vault needs in an AWS account. `--apply` makes it. See [prepare an AWS account](/vault#prepare-an-aws-account) |
@@ -358,6 +362,7 @@ In a terminal, `keys`, `init`, `aws init` and `azure init` ask for what you leav
 
 | Command | Result |
 | --- | --- |
+| `telltale vault admins` | Shows who administers your organization, and how many of them have to sign |
 | `telltale vault log` | Checks every ledger, and shows secrets, open requests, tripped canaries, and statements that were ignored |
 | `telltale vault suspend <organization/member>` | Takes a member of your organization out at once. Needs one administrator. `--reason` says why |
 

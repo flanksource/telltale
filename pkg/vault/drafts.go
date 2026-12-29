@@ -20,7 +20,7 @@ func (s *State) Signers(signed *Signed) ([]string, error) {
 		return nil, err
 	}
 	switch statement.Kind {
-	case KindMember, KindEnvelope, KindNetwork:
+	case KindAdministrators, KindMember, KindEnvelope, KindNetwork:
 		return []string{organization}, nil
 	case KindPolicy:
 		var body Policy
@@ -48,17 +48,17 @@ func (s *State) Enough(signed *Signed) error {
 	if err != nil {
 		return err
 	}
-	return s.agreed(signed, organizations)
+	return s.agreed(signed, organizations, now)
 }
 
 // Administrators are those of an organization, as organization/name, and how many
 // of them have to sign.
 func (s *State) Administrators(organization string) (names []string, need int) {
-	genesis := s.genesis[organization]
-	for _, admin := range genesis.Admins {
+	is := s.Administration(organization)
+	for _, admin := range is.Admins {
 		names = append(names, organization+"/"+admin.Name)
 	}
-	return names, genesis.Need
+	return names, is.Need
 }
 
 // Took reports whether a statement counts already.
@@ -78,10 +78,7 @@ func (s *State) Enrolment(digest string) *Signed {
 // Joined checks for a device that enough administrators of its organization
 // enrolled it as it is.
 func (s *State) Joined(member *Member, signed *Signed) error {
-	if !s.genuine(member.Organization, signed) {
-		return fmt.Errorf("not enough administrators of %s signed that", member.Organization)
-	}
-	statement, err := signed.Statement()
+	statement, err := s.Vouched(member.Organization, signed)
 	if err != nil {
 		return err
 	}
@@ -112,13 +109,13 @@ func (s *State) NextNetwork(organization string, signed *Signed, since time.Time
 	if err := statement.Read(KindNetwork, &next); err != nil {
 		return nil, since, err
 	}
-	if err := s.agreed(signed, []string{organization}); err != nil {
+	if err := s.agreed(signed, []string{organization}, now); err != nil {
 		return nil, since, err
 	}
 	if !statement.At.After(since) {
 		return nil, since, errors.New("the network is not newer than the one that is known")
 	}
-	return &next, statement.At, s.network.Becomes(&next)
+	return s.Complete(&next), statement.At, s.network.Becomes(&next)
 }
 
 // Becomes checks what a network may change to.
@@ -142,13 +139,25 @@ func (n *Network) Becomes(next *Network) error {
 }
 
 // Add gives this network with the organizations of another one, which are new or
-// as they are known.
+// as they are known. It takes who administers a known one from there, if that goes
+// further.
 func (n *Network) Add(others *Network) (*Network, error) {
 	next := *n
 	next.Organizations = slices.Clone(n.Organizations)
 	for _, o := range others.Organizations {
-		if !slices.ContainsFunc(n.Organizations, func(known Organization) bool { return known.Ledger == o.Ledger }) {
+		at := slices.IndexFunc(next.Organizations, func(known Organization) bool { return known.Ledger == o.Ledger })
+		if at < 0 {
 			next.Organizations = append(next.Organizations, o)
+			continue
+		}
+		known := &next.Organizations[at]
+		for i := range min(len(known.Administrators), len(o.Administrators)) {
+			if known.Administrators[i].Digest != o.Administrators[i].Digest {
+				return nil, fmt.Errorf("the two say otherwise who administers %s since change %d", o.Ledger.Origin, i+1)
+			}
+		}
+		if len(o.Administrators) > len(known.Administrators) {
+			known.Administrators = o.Administrators
 		}
 	}
 	return &next, n.Becomes(&next)

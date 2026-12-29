@@ -117,6 +117,56 @@ func Suspend(ctx context.Context, node *vault.Node, member, reason string) error
 	return nil
 }
 
+// Administration is a change of who administers an organization.
+type Administration struct {
+	// Add is somebody who agreed to it. Somebody of that name is replaced.
+	Add *vault.Administrator
+	// Remove is the name of one who no longer does.
+	Remove string
+	// Need is how many people have to sign from then on. Zero leaves it as it is.
+	Need   int
+	Reason string
+}
+
+// Administer drafts another list of administrators, for as many of those of now to
+// sign as the organization needs.
+func Administer(ctx context.Context, node *vault.Node, change Administration) (*Draft, error) {
+	state, err := node.Sync(ctx)
+	if err != nil {
+		return nil, err
+	}
+	organization := node.Signer.Organization()
+	if change.Remove != "" && organization+"/"+change.Remove == node.Signer.Name {
+		// Nobody lets them read any more whether that was recorded.
+		return nil, errors.New("another administrator has to remove you")
+	}
+	if change.Add != nil && organization+"/"+change.Add.Name == node.Signer.Name {
+		return nil, errors.New("a new key of yours needs another name: add it, and then remove this one with it")
+	}
+	next := state.Administration(organization)
+	next.Revision++
+	next.Reason = change.Reason
+	if change.Need != 0 {
+		next.Need = change.Need
+	}
+	without := func(name string) bool {
+		before := len(next.Admins)
+		next.Admins = slices.DeleteFunc(next.Admins, func(a vault.Administrator) bool { return a.Name == name })
+		return len(next.Admins) < before
+	}
+	if change.Remove != "" && !without(change.Remove) {
+		return nil, fmt.Errorf("%s is not an administrator of %s", change.Remove, organization)
+	}
+	if change.Add != nil {
+		without(change.Add.Name)
+		next.Admins = append(next.Admins, *change.Add)
+	}
+	if err := state.CheckAdministrators(organization, &next); err != nil {
+		return nil, err
+	}
+	return draft(node, vault.KindAdministrators, node.Network.Everybody(), next)
+}
+
 // Apply drafts a policy with its members as they are now. Administrators of each
 // of its organizations sign it, and of those that share its secrets until now.
 func Apply(ctx context.Context, node *vault.Node, p *policy.VaultPolicy) (*Draft, error) {

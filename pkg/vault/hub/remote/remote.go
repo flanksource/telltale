@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -104,8 +105,12 @@ func (h Hub) at(path string) string { return strings.TrimSuffix(h.URL, "/") + pa
 // Connect has the hub follow the ledgers of the network. The member that it gives
 // is for administrators to enrol, which is what lets it read.
 func (h Hub) Connect(ctx context.Context) (*vault.Member, error) {
+	state, err := h.Node.Sync(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var connected wire.Connected
-	if err := h.say(ctx, vault.KindConnect, wire.Connect{Network: *h.Node.Network}, &connected); err != nil {
+	if err := h.say(ctx, vault.KindConnect, wire.Connect{Network: *state.Complete(h.Node.Network)}, &connected); err != nil {
 		return nil, err
 	}
 	m := connected.Member
@@ -160,9 +165,14 @@ func (h Hub) Place() join.Place {
 	return join.Place{Hub: h.URL, Ledger: trust.Origin, Genesis: trust.Genesis}
 }
 
-// Invite waits for a device that knows the words, and gives the member that it
-// wants to be. Ready is called once a device can use the words.
-func (h Hub) Invite(ctx context.Context, words join.Words, invitation join.Invitation, ready func() error) (*vault.Member, error) {
+// Invite waits for somebody who knows the words, and gives who they want to be. Ready
+// is called once the words can be used.
+func (h Hub) Invite(ctx context.Context, words join.Words, invitation join.Invitation, ready func() error) (*join.Newcomer, error) {
+	state, err := h.Node.Sync(ctx)
+	if err != nil {
+		return nil, err
+	}
+	invitation.Network = *state.Complete(&invitation.Network)
 	until := h.Node.Now().Add(invitesLast)
 	var box wire.Box
 	if err := h.say(ctx, vault.KindInvite, wire.Invite{Word: words[0], Until: until}, &box); err != nil {
@@ -177,7 +187,7 @@ func (h Hub) Invite(ctx context.Context, words join.Words, invitation join.Invit
 }
 
 // Join is a device's side of Invite.
-func Join(ctx context.Context, client *http.Client, place join.Place, words join.Words, make func(context.Context, join.Invitation) (*vault.Member, error)) (*join.Invitation, error) {
+func Join(ctx context.Context, client *http.Client, place join.Place, words join.Words, make func(context.Context, join.Invitation) (*join.Newcomer, error)) (*join.Invitation, error) {
 	if err := place.Check(); err != nil {
 		return nil, err
 	}
@@ -187,10 +197,20 @@ func Join(ctx context.Context, client *http.Client, place join.Place, words join
 	return join.Join(ctx, &mailbox{client: client, url: base + wire.Boxes, first: base + wire.Join, ledger: place.Ledger, word: words[0]}, place, words, make)
 }
 
-// Enrolment asks how far the enrolment of a device is. When it is there, the device
-// has checked that enough administrators signed it as it is.
-func Enrolment(ctx context.Context, client *http.Client, place join.Place, network *vault.Network, member *vault.Member) (*wire.Enrolment, error) {
-	digest, err := member.Digest()
+// Enrolled is how far the enrolment of a newcomer is.
+type Enrolled struct {
+	Has, Need int
+	// Signed is there once it counts, and was checked. For an administrator it is the
+	// list with them in it.
+	Signed *vault.Signed
+	// Network is the one that was asked with, and who administers the organization since.
+	Network *vault.Network
+}
+
+// Enrolment asks how far the enrolment of a newcomer is. When it is there, they have
+// checked that enough administrators signed it as it is.
+func Enrolment(ctx context.Context, client *http.Client, place join.Place, network *vault.Network, newcomer *join.Newcomer) (*Enrolled, error) {
+	digest, err := newcomer.Digest()
 	if err != nil {
 		return nil, err
 	}
@@ -198,14 +218,31 @@ func Enrolment(ctx context.Context, client *http.Client, place join.Place, netwo
 	if err := do(ctx, client, http.MethodGet, strings.TrimSuffix(place.Hub, "/")+wire.Members+"/"+digest+"?"+url.Values{"ledger": {place.Ledger}}.Encode(), "", nil, &answer); err != nil {
 		return nil, err
 	}
+	enrolled := &Enrolled{Has: answer.Has, Need: answer.Need, Signed: answer.Signed, Network: network}
 	if answer.Signed == nil {
-		return &answer, nil
+		return enrolled, nil
 	}
-	state, err := vault.NewState(network, nil)
+	_, organization, err := ledger.ParseOrigin(place.Ledger)
 	if err != nil {
 		return nil, err
 	}
-	return &answer, state.Joined(member, answer.Signed)
+	if o := network.Find(organization); o != nil && len(answer.Administrators) > len(o.Administrators) {
+		later := *network
+		later.Organizations = slices.Clone(network.Organizations)
+		later.Find(organization).Administrators = answer.Administrators
+		enrolled.Network = &later
+	}
+	state, err := vault.NewState(enrolled.Network, nil)
+	if err != nil {
+		return nil, err
+	}
+	if newcomer.Administrator == nil {
+		return enrolled, state.Joined(newcomer.Member, answer.Signed)
+	}
+	if is := state.Administration(organization); is.Find(digest) == nil {
+		return nil, fmt.Errorf("the hub says that %s administers %s, and nothing shows that", newcomer.Administrator.Name, organization)
+	}
+	return enrolled, nil
 }
 
 // mailbox is an invite's at a hub.

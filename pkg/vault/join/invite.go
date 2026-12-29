@@ -63,6 +63,26 @@ type Invitation struct {
 	Name         string        `json:"name"`
 	Person       string        `json:"person"`
 	Network      vault.Network `json:"network"`
+	// Administrator is there for somebody who is to sign for the organization, and not
+	// for a device that holds shares.
+	Administrator bool `json:"administrator,omitempty"`
+}
+
+// Newcomer is who joins, for administrators to sign. It is one of the two.
+type Newcomer struct {
+	Member        *vault.Member        `json:"member,omitempty"`
+	Administrator *vault.Administrator `json:"administrator,omitempty"`
+}
+
+// Digest is what a hub knows a newcomer by.
+func (n *Newcomer) Digest() (string, error) {
+	if n.Administrator != nil {
+		return n.Administrator.Digest()
+	}
+	if n.Member == nil {
+		return "", errors.New("nobody joins")
+	}
+	return n.Member.Digest()
 }
 
 // check is for the device, that this is the vault it was looking for.
@@ -81,8 +101,18 @@ func (i *Invitation) check(p Place) error {
 	return nil
 }
 
-// fits checks that a device is who was invited, with evidence for its keys.
-func (i *Invitation) fits(m *vault.Member, at time.Time) error {
+// fits checks that a newcomer is who was invited, with evidence for its keys.
+func (i *Invitation) fits(n *Newcomer, at time.Time) error {
+	if (n.Member == nil) == (n.Administrator == nil) || i.Administrator != (n.Administrator != nil) {
+		return errors.New("the other side is not what was invited: one is a device, and the other an administrator")
+	}
+	if a := n.Administrator; a != nil {
+		if a.Name != i.Name || a.Person != i.Person {
+			return fmt.Errorf("the other side says that it is %s of %q, and %s of %q was invited", a.Name, a.Person, i.Name, i.Person)
+		}
+		return a.Check(i.Network.Find(i.Organization).Ledger.Origin)
+	}
+	m := n.Member
 	if m.Organization != i.Organization || m.Name != i.Name || m.Person != i.Person || m.Role != vault.RoleDevice {
 		return fmt.Errorf("the device says that it is %s %s of %q, and %s/%s of %q was invited", m.Role, m.ID(), m.Person, i.Organization, i.Name, i.Person)
 	}
@@ -160,10 +190,10 @@ func receive(ctx context.Context, box Mailbox, m Message, into any) error {
 	return decode(body, into)
 }
 
-// Invite waits for a device that knows the words, and gives it as a member for
+// Invite waits for somebody who knows the words, and gives who they are for
 // administrators to sign. Whoever heard the words could be first, so ask the
 // person whether their device joined before anybody signs.
-func Invite(ctx context.Context, box Mailbox, p Place, w Words, invitation Invitation, now func() time.Time) (*vault.Member, error) {
+func Invite(ctx context.Context, box Mailbox, p Place, w Words, invitation Invitation, now func() time.Time) (*Newcomer, error) {
 	if err := invitation.check(p); err != nil {
 		return nil, err
 	}
@@ -191,9 +221,9 @@ func Invite(ctx context.Context, box Mailbox, p Place, w Words, invitation Invit
 	if !hmac.Equal(last.Tag, tag(key, first.Session, first.Share)) {
 		return nil, ErrWords
 	}
-	var member vault.Member
-	if err := open(key, first.Session, fromDevice, last.Sealed, &member); err != nil {
+	var newcomer Newcomer
+	if err := open(key, first.Session, fromDevice, last.Sealed, &newcomer); err != nil {
 		return nil, err
 	}
-	return &member, invitation.fits(&member, now())
+	return &newcomer, invitation.fits(&newcomer, now())
 }

@@ -309,7 +309,7 @@ func (h *Hub) watch(ctx context.Context, t *tenant, s *said) error {
 		return err
 	}
 	if watch.Device != "" {
-		device := t.now().Members[watch.Device]
+		device := t.members().Members[watch.Device]
 		if device == nil || device.Role != vault.RoleDevice || device.Organization != t.organization || device.Suspended != "" {
 			return refuse(http.StatusBadRequest, "%s is not a device of %s", watch.Device, t.organization)
 		}
@@ -353,7 +353,30 @@ func (h *Hub) waiting(ctx context.Context, t *tenant) ([]draft, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(all, func(d draft) bool { return !t.concerns(&d) }), nil
+	all = slices.DeleteFunc(all, func(d draft) bool { return !t.concerns(&d) })
+	for i := range all {
+		all[i].signed.Signatures = t.living(&all[i])
+	}
+	return all, nil
+}
+
+// living are the signatures of those who are still administrators. Those of the
+// organization whose ledger it is for come first, as the ledger needs them.
+func (t *tenant) living(d *draft) []vault.Signature {
+	state := t.now()
+	return d.ordered(slices.DeleteFunc(slices.Clone(d.signed.Signatures), func(s vault.Signature) bool { return !state.Admin(s.By) }))
+}
+
+func (d *draft) ordered(signatures []vault.Signature) []vault.Signature {
+	_, organization, _ := ledger.ParseOrigin(d.ledger)
+	foreign := func(s vault.Signature) int {
+		if (vault.Signer{Name: s.By}).Organization() == organization {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(signatures, func(a, b vault.Signature) int { return foreign(a) - foreign(b) })
+	return signatures
 }
 
 // share keeps a draft, or adds signatures to it. Every signature is checked by what
@@ -387,11 +410,13 @@ func (h *Hub) share(ctx context.Context, t *tenant, s *said) (any, error) {
 			}
 		}
 	}
+	d.signed.Signatures = t.living(&d)
 	for _, signature := range shared.Signed.Signatures {
 		if !slices.ContainsFunc(d.signed.Signatures, func(known vault.Signature) bool { return known.By == signature.By }) {
 			d.signed.Signatures = append(d.signed.Signatures, signature)
 		}
 	}
+	d.signed.Signatures = d.ordered(d.signed.Signatures)
 	if err := t.admits(&d); err != nil {
 		return nil, refuse(http.StatusForbidden, "%w", err)
 	}
@@ -404,8 +429,8 @@ func (h *Hub) share(ctx context.Context, t *tenant, s *said) (any, error) {
 	return wire.Draft{Signed: d.signed}, h.store.keepDraft(ctx, d)
 }
 
-// enrolment tells whoever has the digest of a member how far it is. Only the device
-// and who invited it can know that digest, since it covers the keys.
+// enrolment tells whoever has the digest of a newcomer how far they are. Only they and
+// who invited them can know that digest, since it covers the keys.
 func (h *Hub) enrolment(r *http.Request, _ []byte) (any, error) {
 	t := h.find(r.URL.Query().Get("ledger"))
 	if t == nil {
@@ -413,8 +438,15 @@ func (h *Hub) enrolment(r *http.Request, _ []byte) (any, error) {
 	}
 	digest, state := r.PathValue("digest"), t.now()
 	_, need := state.Administrators(t.organization)
-	if signed := state.Enrolment(digest); signed != nil {
-		return wire.Enrolment{Signed: signed, Has: need, Need: need}, nil
+	done := wire.Enrolment{Signed: state.Enrolment(digest), Has: need, Need: need, Administrators: state.Complete(t.trusted()).Find(t.organization).Administrators}
+	if is := state.Administration(t.organization); is.Find(digest) != nil {
+		var err error
+		if done.Signed, err = state.Appointed(t.organization); err != nil {
+			return nil, err
+		}
+	}
+	if done.Signed != nil {
+		return done, nil
 	}
 	drafts, err := h.waiting(r.Context(), t)
 	if err != nil {
@@ -426,12 +458,21 @@ func (h *Hub) enrolment(r *http.Request, _ []byte) (any, error) {
 			return nil, err
 		}
 		var member vault.Member
-		if statement.Kind != vault.KindMember || statement.Read(vault.KindMember, &member) != nil {
+		var next vault.Administrators
+		switch {
+		case statement.Kind == vault.KindMember && statement.Read(vault.KindMember, &member) == nil:
+			if own, err := member.Digest(); err != nil || own != digest {
+				continue
+			}
+		case statement.Kind == vault.KindAdministrators && statement.Read(vault.KindAdministrators, &next) == nil:
+			if next.Find(digest) == nil {
+				continue
+			}
+		default:
 			continue
 		}
-		if own, err := member.Digest(); err == nil && own == digest {
-			return wire.Enrolment{Has: len(d.signed.Signatures), Need: need}, nil
-		}
+		has, _ := state.Signed(t.organization, &d.signed)
+		return wire.Enrolment{Has: has, Need: need}, nil
 	}
 	return wire.Enrolment{Need: need}, nil
 }

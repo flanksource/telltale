@@ -96,7 +96,7 @@ func (s *State) policyOf(p *pending) *Policy {
 	switch p.statement.Kind {
 	case KindPolicy:
 		var body Policy
-		if json.Unmarshal(p.statement.Body, &body) != nil || s.CheckPolicy(&body) != nil || s.agreed(p.signed, body.Policy.Spec.Organizations) != nil {
+		if json.Unmarshal(p.statement.Body, &body) != nil || s.CheckPolicy(&body) != nil || s.agreed(p.signed, body.Policy.Spec.Organizations, p.moment()) != nil {
 			return nil
 		}
 		return &body

@@ -177,6 +177,7 @@ var _ = Describe("the witnesses of a policy", func() {
 		admin := s.node("acme/admin-1", nil)
 		p := example()
 		p.Spec.Witnesses = witnesses
+		s.ahead += 10 * time.Second
 		draft := must(client.Apply(ctx, admin, &p))
 		for _, name := range []string{"acme/admin-2", "partner/admin-1", "partner/admin-2"} {
 			Expect(draft.Signed.Sign(s.signers[name])).To(Succeed())

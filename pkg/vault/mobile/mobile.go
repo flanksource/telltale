@@ -144,7 +144,7 @@ func (i Identity) load() (*vault.Network, *vault.Signed, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	statement, _, err := state.Authenticate(vault.Signer{Name: i.Name}.Organization(), &draft.Signed)
+	statement, err := state.Vouched(vault.Signer{Name: i.Name}.Organization(), &draft.Signed)
 	if err != nil {
 		return nil, nil, err
 	}

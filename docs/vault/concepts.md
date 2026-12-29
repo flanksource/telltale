@@ -34,7 +34,7 @@ It doesn't protect against everything:
 | Part | What it is |
 | --- | --- |
 | Organization | One of those that share secrets. It has administrators and a ledger of its own |
-| Administrator | A key that signs who is a member, what a policy says, and which secret is stored. An organization decides how many of them have to sign |
+| Administrator | A key that signs who is a member, what a policy says, and which secret is stored. An organization decides how many of them have to sign, and can [change who they are](/vault#change-who-administers) |
 | Member | A device, cloud vault, observer, or job that administrators enrolled, with a key to sign with. Its name is `organization/name` |
 | Holder | A device or cloud vault with a share |
 | Share | One part of a secret, sealed to its holder's key. On its own, it opens nothing |
@@ -109,7 +109,7 @@ A holder can refuse, and everyone who takes part sees the reason. That doesn't s
 | --- | --- | --- |
 | Holder | Approve or refuse for their own share | Use the secret, or approve a request from the same device |
 | Any enrolled member | Ask for what the rules permit, and read the entries that are for their organization | Enrol anyone |
-| One administrator | Suspend a member of their own organization at once, and ask for a `reshare` | Bring in a member, a policy, or a secret where the organization needs more signatures |
+| One administrator | Suspend a member of their own organization at once, and ask for a `reshare` | Bring in a member, a policy, or a secret, or change who administers, where the organization needs more signatures |
 | One organization | Enrol its own members, and store a new version of a shared secret | Change a policy that it shares, or clear a canary that affects others |
 | Whoever runs a ledger | Refuse to record something, or go offline | Forge a statement, or change an entry that others have already read |
 | Observer | Say that a vault passed or failed | Use a secret, or satisfy a policy that needs more observers |

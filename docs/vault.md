@@ -312,6 +312,33 @@ telltale vault network add partner-network.yaml
 
 Do this before you enrol anybody. A new organization can't read who was enrolled before it came, until they are enrolled again.
 
+Once your administrators have changed, `telltale vault network show` prints a `network.yaml` that has the changes too. Give partners that one, who add it with `telltale vault network add`. A partner who came after a change can't read that change in your ledger.
+
+### Change who administers
+
+```sh
+telltale vault admins
+telltale vault admins add carla --person carla
+telltale vault admins remove alice --reason "left the company"
+```
+
+`add` needs [a hub](#use-a-hub). It prints three words, which you say to Carla only. She runs `telltale vault join acme.com harbor violin copper --administrator`, which makes her key. You then confirm that it was her, and the change waits for as many of you to sign as your organization needs.
+
+Without a hub, Carla gets your `network.yaml`, runs `telltale vault admins prepare network.yaml --name acme/carla --person carla > carla.yaml`, and sends you the file. It has nothing secret. You run `telltale vault admins add carla --person carla --from carla.yaml`, and pass the draft on as for a member.
+
+- **It counts from then on.** What somebody signed before they left still counts if it was recorded by then, and not after. Drafts that wait need another signature in place of theirs.
+- **`--need` changes how many have to sign.** With one, any administrator can remove all the others, also from a stolen Mac.
+- **All keys of a person count as one.** Give your phone and your Mac the same `--person`.
+- **Nobody can remove themselves.** Another administrator does it, since whoever leaves can't read whether it was recorded.
+- **Their devices stay enrolled.** Suspend those too.
+- **In a partner's ledger, only its time says what came first.** Whoever runs that ledger could date a policy back, to before somebody left. [Witnesses](#have-vaults-witness-the-ledgers) limit that to five minutes.
+
+:::warning
+If the only administrator loses their key, nobody can change anything in that vault again. Add a second one early, such as your own second Mac.
+:::
+
+Upgrade every ledger, vault, observer, hub and app first, also those of your partners. An older one doesn't know that administrators can change, and goes on believing those who left.
+
 ## Use a hub
 
 Without a hub, people pass `network.yaml`, `member.json` and drafts around as files, and look for themselves whether something waits. A hub does that for them.
@@ -484,6 +511,7 @@ open ".bin/Telltale vault.app" --args --demo
 | Problem | Do |
 | --- | --- |
 | Lost phone or Mac | `telltale vault suspend acme/alice-iphone --reason lost`. One administrator is enough, for members of their own organization. From then on it can't read a ledger or approve anything, until it is enrolled again. Then change the policy, and ask for the `reshare` operation |
+| An administrator lost their key | Another one runs [`telltale vault admins`](#change-who-administers) `add` for the new key, and then `remove` for the old one. If there was only one, nobody can manage the vault any more |
 | Canary used | Find out why. Then `telltale vault clear <trip>`, signed by every affected organization |
 | Secret may have leaked | Replace it at its source, and `put` the new one. Resharing doesn't undo a leak |
 | A ledger of another organization is away | Its members can't read yours after five minutes, since nobody knows who is suspended. Yours still can |

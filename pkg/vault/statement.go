@@ -40,6 +40,8 @@ const (
 	KindObservation Kind = "observation"
 	KindTrip        Kind = "trip"
 	KindClear       Kind = "clear"
+	// KindAdministrators changes who administers an organization.
+	KindAdministrators Kind = "administrators"
 	// KindChallenge is an observer's to a vault, and in no ledger.
 	KindChallenge Kind = "challenge"
 

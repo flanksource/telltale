@@ -103,7 +103,7 @@ func (h *Hub) unsigned(ctx context.Context, t *tenant, state *vault.State) (even
 	if err != nil {
 		return nil, err
 	}
-	admins, need := state.Administrators(t.organization)
+	admins, _ := state.Administrators(t.organization)
 	for _, d := range drafts {
 		signers, err := state.Signers(&d.signed)
 		if err != nil || !slices.Contains(signers, t.organization) {
@@ -112,7 +112,7 @@ func (h *Hub) unsigned(ctx context.Context, t *tenant, state *vault.State) (even
 		missing := slices.DeleteFunc(slices.Clone(admins), func(admin string) bool {
 			return slices.ContainsFunc(d.signed.Signatures, func(s vault.Signature) bool { return s.By == admin })
 		})
-		if len(admins)-len(missing) < need {
+		if has, need := state.Signed(t.organization, &d.signed); has < need {
 			events = append(events, notify.Event{Kind: notify.Draft, ID: d.signed.ID(), To: missing})
 		}
 	}
