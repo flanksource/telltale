@@ -1,0 +1,4 @@
+self-hosted-runner:
+  labels:
+    # A Mac of ours: see clients/apple/README.md.
+    - mac-builder

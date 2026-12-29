@@ -2,9 +2,10 @@ name: Apple apps
 
 # Started only by hand, because macOS runners are expensive. "check only" builds and tests
 # the apps of any branch. The others also publish them from main, under the next version:
-#   apple-v1.2.3-rc.1  a pre-release, of whatever can be signed
-#   apple-v1.2.3       a full release, refused unless both apps can be signed
-# clients/apple/README.md lists the secrets.
+#   apple-v1.2.3-rc.1  a pre-release. Without secrets, it is signed for development
+#   apple-v1.2.3       a full release, refused unless both apps can be signed for everybody
+# Builds run on mac-builder, a Mac of ours that is kept between jobs. It has Xcode, XcodeGen
+# and a development certificate. clients/apple/README.md lists the secrets.
 on:
   workflow_dispatch:
     inputs:
@@ -77,7 +78,7 @@ jobs:
               problems=1
             else
               echo "$app=false" >> "$GITHUB_OUTPUT"
-              echo "::warning::The $app app is not signed: there are no secrets for it"
+              echo "::warning::The $app app is signed only for development: there are no secrets for it"
             fi
           }
           check mac "MACOS_CERTIFICATES MACOS_CERTIFICATES_PASSWORD"
@@ -100,7 +101,7 @@ jobs:
 
   mac:
     needs: version
-    runs-on: macos-26
+    runs-on: [self-hosted, macOS, mac-builder]
     timeout-minutes: 45
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -111,7 +112,9 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      # The tests of VaultKeys need a Secure Enclave, which GitHub's virtual Macs lack.
+          # Go's own caches stay on the Mac.
+          cache: false
+      # The tests of VaultKeys need a Secure Enclave and somebody to unlock it.
       - run: swift test --package-path clients/apple --scratch-path .tmp/swift --filter VaultUITests
       - name: Load the signing certificate
         if: inputs.kind != 'check only' && needs.version.outputs.mac == 'true'
@@ -122,8 +125,8 @@ jobs:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
-          clients/apple/release/keychain.sh "$RUNNER_TEMP"
-          printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          clients/apple/release/keychain.sh add "$RUNNER_TEMP"
+          (umask 077 && printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8")
           {
             echo "MACOS_APP_IDENTITY=Developer ID Application"
             echo "NOTARY_KEY_FILE=$RUNNER_TEMP/notary.p8"
@@ -135,6 +138,11 @@ jobs:
           else
             echo "::warning::There is no telltale_macos.pkg: MACOS_CERTIFICATES has no Developer ID Installer certificate"
           fi
+      - name: Use the development certificate of this Mac
+        if: inputs.kind != 'check only' && needs.version.outputs.mac != 'true'
+        run: |
+          clients/apple/release/keychain.sh unlock
+          echo "MACOS_APP_IDENTITY=Apple Development" >> "$GITHUB_ENV"
       - name: Build
         env:
           ARCHS: arm64 x86_64
@@ -144,15 +152,18 @@ jobs:
           clients/apple/release/mac-app.sh "$VERSION" "$BUILD_NUMBER" "$RUNNER_TEMP/mac"
           clients/apple/release/mac-zip.sh "$RUNNER_TEMP/mac/Telltale vault.app" dist/telltale-vault-macos.zip
       - name: Pack the helper and the installer
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$(gh release view --json tagName --jq .tagName)
-          gh release download "$tag" --pattern 'telltale_darwin_*.tar.gz' --pattern checksums.txt --dir "$RUNNER_TEMP/telltale"
+          releases="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases"
+          tag=$(basename "$(curl -fsS -o /dev/null -w '%{redirect_url}' "$releases/latest")")
+          mkdir "$RUNNER_TEMP/telltale"
+          for file in checksums.txt telltale_darwin_arm64.tar.gz telltale_darwin_amd64.tar.gz; do
+            curl -fsSL -o "$RUNNER_TEMP/telltale/$file" "$releases/download/$tag/$file"
+          done
           (cd "$RUNNER_TEMP/telltale" && grep -F telltale_darwin_ checksums.txt | shasum -a 256 -c -)
           clients/apple/release/mac-tools.sh "$RUNNER_TEMP/mac/Telltale vault.app" "$RUNNER_TEMP/telltale" "$tag" dist
-      - run: clients/apple/release/try-mac.sh dist/telltale-vault-macos.zip "$VERSION" "$RUNNER_TEMP/try"
+      - name: Take the certificates away again
+        if: always()
+        run: clients/apple/release/keychain.sh remove "$RUNNER_TEMP"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mac
@@ -160,10 +171,26 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Without signing: an app for a real iPhone only has to compile here.
+  # On a Mac of GitHub's: nobody is signed in to the desktop of mac-builder.
+  try-mac:
+    needs: [version, mac]
+    runs-on: macos-26
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mac
+          path: dist
+      - run: clients/apple/release/try-mac.sh dist/telltale-vault-macos.zip "$VERSION" "$RUNNER_TEMP/try"
+
   iphone:
     needs: version
-    runs-on: macos-26
+    runs-on: [self-hosted, macOS, mac-builder]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -172,16 +199,39 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - run: brew install --quiet xcodegen
+          # Go's own caches stay on the Mac.
+          cache: false
       - run: clients/apple/release/iphone.sh check "$RUNNER_TEMP/device"
       - name: Join a network and approve a request in a simulator
         run: clients/apple/iphone/test.sh "$RUNNER_TEMP/simulator"
+      - name: Sign it for the iPhones that are registered for development
+        if: inputs.kind != 'check only' && needs.version.outputs.iphone != 'true'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+        run: |
+          clients/apple/release/keychain.sh unlock
+          IOS_PROFILE_FILE="$HOME/apple-certs/com.flanksource.telltale.vault.mobileprovision" \
+            clients/apple/release/iphone.sh development "$RUNNER_TEMP/development"
+          mkdir dist
+          mv "$RUNNER_TEMP/development/exported/TelltaleVault.ipa" dist/telltale-vault-iphone-development.ipa
+          (cd dist && shasum -a 256 telltale-vault-iphone-development.ipa | tee telltale-vault-iphone-development.ipa.sha256)
+      - name: Take the certificates away again
+        if: always()
+        run: clients/apple/release/keychain.sh remove "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.kind != 'check only' && needs.version.outputs.iphone != 'true'
+        with:
+          name: iphone
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
 
   # Last before publishing: what TestFlight has cannot be taken back.
   testflight:
     if: inputs.kind != 'check only' && needs.version.outputs.iphone == 'true'
-    needs: [version, mac, iphone]
-    runs-on: macos-26
+    needs: [version, mac, try-mac, iphone]
+    runs-on: [self-hosted, macOS, mac-builder]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -190,7 +240,8 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - run: brew install --quiet xcodegen
+          # Go's own caches stay on the Mac.
+          cache: false
       - name: Load the signing certificate
         env:
           CERTIFICATES: ${{ secrets.IOS_CERTIFICATES }}
@@ -198,9 +249,9 @@ jobs:
           IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
         run: |
-          clients/apple/release/keychain.sh "$RUNNER_TEMP"
+          clients/apple/release/keychain.sh add "$RUNNER_TEMP"
           base64 -D <<< "$IOS_PROFILE" > "$RUNNER_TEMP/vault.mobileprovision"
-          printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          (umask 077 && printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8")
       - name: Sign, check and send
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -211,13 +262,16 @@ jobs:
         run: |
           IOS_PROFILE_FILE="$RUNNER_TEMP/vault.mobileprovision" NOTARY_KEY_FILE="$RUNNER_TEMP/notary.p8" \
             clients/apple/release/iphone.sh testflight "$RUNNER_TEMP/iphone"
+      - name: Take the certificates away again
+        if: always()
+        run: clients/apple/release/keychain.sh remove "$RUNNER_TEMP"
 
   publish:
     # testflight is skipped where the iPhone app cannot be signed.
     if: >-
-      !cancelled() && inputs.kind != 'check only' && needs.mac.result == 'success' && needs.iphone.result == 'success' &&
+      !cancelled() && inputs.kind != 'check only' && needs.try-mac.result == 'success' && needs.iphone.result == 'success' &&
       (needs.testflight.result == 'success' || needs.testflight.result == 'skipped')
-    needs: [version, mac, iphone, testflight]
+    needs: [version, mac, try-mac, iphone, testflight]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -225,8 +279,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: mac
           path: dist
+          merge-multiple: true
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -237,10 +291,10 @@ jobs:
           IPHONE: ${{ needs.testflight.result }}
         run: |
           mac="**Mac:** unpack \`telltale-vault-macos.zip\` and move the app to Applications. It brings its own \`telltale\`."
-          [ "$MAC" = true ] || mac="$mac It is **not signed** by Flanksource, so macOS blocks it at first."
+          [ "$MAC" = true ] || mac="$mac It is signed **only for development**, so macOS blocks it at first."
           [ ! -f dist/telltale_macos.pkg ] || mac="$mac \`telltale_macos.pkg\` installs only the commands \`telltale\` and \`telltale-enclave\`."
           iphone="**iPhone:** this version is in TestFlight, not in the files below."
-          [ "$IPHONE" = success ] || iphone="**iPhone:** not published, because it could not be signed. It was only tested in a simulator."
+          [ "$IPHONE" = success ] || iphone="**iPhone:** \`telltale-vault-iphone-development.ipa\` runs only on the iPhones that are registered in our developer account, with Developer Mode on. Only a test network accepts it."
           printf '%s\n\n%s\n' "$mac" "$iphone" | tee notes.md >> "$GITHUB_STEP_SUMMARY"
           # telltale's own release stays the latest. This makes the tag too.
           flags=(--latest=false)
