@@ -35,7 +35,7 @@ public enum Tab: Int, CaseIterable, Sendable {
 }
 
 public enum Route: Equatable, Sendable {
-    case request(String), evidence, signIn, signedIn, all, enrol
+    case request(String), evidence, signIn, signedIn, all, enrol, administrators
 }
 
 /// VaultModel is the app: where it is, and what it has read. It reads only when
@@ -44,6 +44,12 @@ public enum Route: Equatable, Sendable {
 public final class VaultModel: ObservableObject {
     public let client: any VaultClient
     let now: @Sendable () -> Date
+    /// Nothing for a client that has none.
+    public let administrators: AdministratorsModel?
+    /// Starts to join as an administrator, where the app can.
+    let becomeAdministrator: (() -> Void)?
+    /// Leaves a vault that can't be read any more, where the app can.
+    let startOver: (() -> Void)?
 
     @Published public private(set) var overview: Loaded<Overview> = .loading
     @Published public private(set) var contexts: [String: RequestContext] = [:]
@@ -60,8 +66,9 @@ public final class VaultModel: ObservableObject {
     @Published public private(set) var path: [Route] = []
     @Published public private(set) var review: ReviewModel?
 
-    public init(client: any VaultClient, now: @escaping @Sendable () -> Date = { Date() }) {
-        (self.client, self.now) = (client, now)
+    public init(client: any VaultClient, now: @escaping @Sendable () -> Date = { Date() }, becomeAdministrator: (() -> Void)? = nil, startOver: (() -> Void)? = nil) {
+        (self.client, self.now, self.becomeAdministrator, self.startOver) = (client, now, becomeAdministrator, startOver)
+        administrators = client.administration.map(AdministratorsModel.init)
     }
 
     public func reload() async {
@@ -81,6 +88,7 @@ public final class VaultModel: ObservableObject {
         devices = await .from(client.devices)
         enrolment = await .from(client.enrolment)
         signIn = await .from(client.signIn)
+        if overview.value != nil { await administrators?.reload() }
     }
 
     public func open(_ route: Route) {

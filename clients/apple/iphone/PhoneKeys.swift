@@ -15,7 +15,7 @@ struct KeysEnded: LocalizedError {
     }
 }
 
-/// PhoneKeys are three P-256 keys in this phone's Secure Enclave. What is stored
+/// PhoneKeys are P-256 keys in this phone's Secure Enclave. What is stored
 /// is encrypted by it, and of no use on another phone.
 struct PhoneKeys: Codable {
     /// sign states things for the phone, and lets read read for an hour.
@@ -24,17 +24,32 @@ struct PhoneKeys: Codable {
     let share: EnclaveKey
     /// read needs only an unlocked phone. Administrators don't enrol it.
     let read: EnclaveKey
+    /// admin signs for the organization. A phone that joined with an earlier version has none.
+    var admin: EnclaveKey?
+
+    #if targetEnvironment(simulator)
+    // A simulator can't make a key that needs a face. See Faces.
+    private static let person = Access.unlocked
+    #else
+    private static let person = Access.person
+    #endif
 
     static func make() throws -> PhoneKeys {
+        try faced { PhoneKeys(sign: try .signing(person), share: try .agreement(person), read: try .signing(.unlocked), admin: try .signing(person)) }
+    }
+
+    /// These, with one to administer.
+    func administering() throws -> PhoneKeys {
+        guard admin == nil else { return self }
+        var keys = self
+        keys.admin = try Self.faced { try .signing(Self.person) }
+        return keys
+    }
+
+    private static func faced<Made>(_ make: () throws -> Made) throws -> Made {
         do {
             try EnclaveKey.available(.person)
-            #if targetEnvironment(simulator)
-            // A simulator can't make a key that needs a face. See Faces.
-            let person = Access.unlocked
-            #else
-            let person = Access.person
-            #endif
-            return PhoneKeys(sign: try .signing(person), share: try .agreement(person), read: try .signing(.unlocked))
+            return try make()
         } catch let failure as KeyFailure where failure.code == .noFinger {
             throw Problem("Set up Face ID or Touch ID on this iPhone first. Reading and each approval need it.")
         }
@@ -52,14 +67,16 @@ struct PhoneKeys: Codable {
 final class Faces {
     private let keys: PhoneKeys
     private let reason: String
+    private let isOne: Bool
     private let acting = Touch(), reading = Touch(), unlocked = Touch()
     private(set) var ended = false
     #if targetEnvironment(simulator)
     private var asked: Set<String> = []
     #endif
 
-    /// Reason is shown with the request where the phone has Touch ID.
-    init(keys: PhoneKeys, reason: String) { (self.keys, self.reason) = (keys, reason) }
+    /// Reason is shown with the request where the phone has Touch ID. One is for a new
+    /// vault, where the same face also lets the phone read what it just made.
+    init(keys: PhoneKeys, reason: String, one: Bool = false) { (self.keys, self.reason, isOne) = (keys, reason, one) }
 
     /// Key is one of mobile.Key in Go.
     func use(_ key: Int32, _ input: Data) throws -> Data {
@@ -77,6 +94,12 @@ final class Faces {
                 let hour = "Read your vault for an hour"
                 try standIn(hour)
                 return try reading.sign(digest: input, with: keys.sign.stored, reason: hour)
+            case 4, 5:
+                guard let admin = keys.admin else { throw Problem("This iPhone has no key to administer a vault.") }
+                let isActing = key == 4 || isOne
+                let why = isActing ? reason : "Read your vault for an hour"
+                try standIn(why)
+                return try (isActing ? acting : reading).sign(digest: input, with: admin.stored, reason: why)
             default:
                 throw Problem("This app has no key \(key).")
             }

@@ -63,6 +63,10 @@ struct ScreenTests {
         try await draw(await demo { $0.open(.signIn) }, "10-signin", look)
         try await draw(await demo { $0.open(.signIn); await $0.confirmSignIn() }, "11-signedin", look)
         try await draw(await demo { $0.open(.all) }, "12-types", look)
+        try await draw(await demo { $0.open(.administrators) }, "13-administrators", look)
+        try await draw(await demo { $0.open(.administrators); await $0.administrators?.invite(name: "dan", person: "dan") }, "14-invite", look)
+        try await draw(await demo { $0.open(.administrators); await $0.administrators?.review(.init(remove: "bob", reason: "Left the team")) }, "15-change", look)
+        try await draw(await demo { $0.open(.administrators); await $0.administrators?.look() }, "16-waiting", look)
     }
 
     private func real(_ checked: CheckedRequest, _ go: (VaultModel) async -> Void) async -> VaultModel {

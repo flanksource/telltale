@@ -12,11 +12,23 @@ struct KeysOutdated: LocalizedError {
 /// read and that no backup has. The copies of the ledgers must not go back.
 struct PhoneMember: Codable {
     var organization: String
+    /// Empty for a phone that only administers.
     var name: String
     var person: String
     var keys: PhoneKeys
+    /// Who it administers as, as organization/name, and the vault's hub.
+    var administrator: String?
+    var hub: String?
+    /// There while the others have to sign that it administers.
+    var joining: Met?
+    /// True for a new vault until somebody compared it with the page.
+    var isNew: Bool?
+    var environment: String?
 
-    var id: String { "\(organization)/\(name)" }
+    /// Who a phone becomes that joins as an administrator.
+    struct Met: Codable, Equatable { var administrator, person, hub, environment: String }
+
+    var id: String { name.isEmpty ? administrator ?? "" : "\(organization)/\(name)" }
 
     static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("vault", isDirectory: true)
     private static let file = folder.appendingPathComponent("phone.json")
@@ -32,17 +44,36 @@ struct PhoneMember: Codable {
         do { return try JSONDecoder().decode(PhoneMember.self, from: data) } catch { throw KeysOutdated() }
     }
 
-    static var hasJoined: Bool {
-        FileManager.default.fileExists(atPath: network.path) && FileManager.default.fileExists(atPath: signed.path)
+    var hasJoined: Bool {
+        FileManager.default.fileExists(atPath: Self.network.path) && (name.isEmpty ? administrator != nil : FileManager.default.fileExists(atPath: Self.signed.path))
+    }
+
+    /// The core has an invite that this phone answered.
+    static var isJoining: Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent("ledgers/joining.json").path) }
+
+    /// Whether the core takes a person's name, whom others have to tell apart.
+    static func isPlain(_ name: String) -> Bool {
+        let letters = CharacterSet.letters.union(.decimalDigits).union(CharacterSet(charactersIn: "._-+@"))
+        return !name.isEmpty && name.utf8.count <= 100 && name.unicodeScalars.allSatisfy(letters.contains)
+    }
+
+    func save() throws {
+        try Self.prepareFolder()
+        try Self.write(JSONEncoder().encode(self), to: Self.file)
     }
 
     /// Makes the keys, has Apple vouch for them, and writes what administrators
-    /// need.
-    static func make(organization: String, name: String, person: String) async throws -> PhoneMember {
+    /// need. With a hub, it is for a new vault there, which this phone administers.
+    static func make(organization: String, name: String, person: String, hub: String? = nil, environment: String? = nil) async throws -> PhoneMember {
         for text in [organization, name, person] where text.isEmpty || text.contains(where: { $0 == "/" || $0.isWhitespace }) {
             throw Problem("“\(text)” can’t be a name. Leave out spaces and slashes.")
         }
-        let member = PhoneMember(organization: organization, name: name, person: person, keys: try .make())
+        // Once there are keys, the names stay as they are.
+        if hub != nil {
+            guard isPlain(person) else { throw Problem("“\(person)” can’t be your name here. Use only letters, digits and any of . _ - + @") }
+            guard name != person else { throw Problem("This iPhone needs another name than you, such as \(person)-iphone.") }
+        }
+        let member = PhoneMember(organization: organization, name: name, person: person, keys: try .make(), administrator: hub.map { _ in "\(organization)/\(person)" }, hub: hub, isNew: hub.map { _ in true }, environment: environment)
         var enrol: [String: Any] = [
             "organization": organization, "name": name, "role": "device", "person": person,
             "signKey": member.keys.sign.point.base64EncodedString(), "shareKey": member.keys.share.point.base64EncodedString(),
@@ -51,7 +82,7 @@ struct PhoneMember: Codable {
         enrol["device"] = try await device(vouchingFor: hash)
         try prepareFolder()
         try write(JSONSerialization.data(withJSONObject: enrol, options: [.prettyPrinted, .sortedKeys]), to: member.request)
-        try write(JSONEncoder().encode(member), to: file)
+        try member.save()
         #if DEBUG && targetEnvironment(simulator)
         // The tests can't share a file.
         if let folder = ProcessInfo.processInfo.environment["TELLTALE_TEST_FILES"] {
@@ -64,6 +95,13 @@ struct PhoneMember: Codable {
     private static func device(vouchingFor hash: Data) async throws -> [String: Any] {
         #if targetEnvironment(simulator)
         // A simulator has no App Attest. Only a test network takes this.
+        #if DEBUG
+        if let folder = testFiles, FileManager.default.fileExists(atPath: folder.appendingPathComponent("link.txt").path) {
+            try Data(hash.base64EncodedString().utf8).write(to: folder.appendingPathComponent("attest.txt"), options: .atomic)
+            while !FileManager.default.fileExists(atPath: folder.appendingPathComponent("device.json").path) { try await Task.sleep(for: .milliseconds(100)) }
+            return try simulated()["device"] as? [String: Any] ?? [:]
+        }
+        #endif
         return ["platform": "simulated", "appId": "", "attestation": ""]
         #else
         guard let app = Bundle.main.object(forInfoDictionaryKey: "TelltaleAppID") as? String else { throw Problem("The app doesn’t know its own ID.") }
@@ -90,18 +128,44 @@ struct PhoneMember: Codable {
         }
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    static var testFiles: URL? { ProcessInfo.processInfo.environment["TELLTALE_TEST_FILES"].map { URL(fileURLWithPath: $0) } }
+
+    /// What a test's Apple answered, and the root that a test vault has to believe.
+    static func simulated() throws -> [String: Any] {
+        guard let folder = testFiles else { return [:] }
+        return try JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("device.json"))) as? [String: Any] ?? [:]
+    }
+    #endif
+
+    /// Where the core keeps its files, for a phone without keys.
+    static var places: [String: Any] {
+        ["name": "", "network": network.path, "member": signed.path, "directory": folder.appendingPathComponent("ledgers").path]
+    }
+
     var identity: [String: Any] {
-        [
-            "name": id, "signKey": keys.sign.point.base64EncodedString(), "shareKey": keys.share.point.base64EncodedString(),
-            "readKey": keys.read.point.base64EncodedString(),
-            "network": Self.network.path, "member": Self.signed.path, "directory": Self.folder.appendingPathComponent("ledgers").path,
-        ]
+        var all = Self.places
+        all["name"] = name.isEmpty ? "" : id
+        all["signKey"] = keys.sign.point.base64EncodedString()
+        all["shareKey"] = keys.share.point.base64EncodedString()
+        all["readKey"] = keys.read.point.base64EncodedString()
+        all["administrator"] = administrator
+        all["adminKey"] = keys.admin?.point.base64EncodedString()
+        all["hub"] = hub
+        return all
     }
 
     /// Forgets the keys for good.
-    static func forget() throws { try FileManager.default.removeItem(at: folder) }
+    static func forget() throws {
+        if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
+    }
 
-    private static func prepareFolder() throws {
+    /// Forgets who this phone would be, and keeps a code that it claimed.
+    static func forgetKeys() throws {
+        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+    }
+
+    static func prepareFolder() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
         var values = URLResourceValues(), url = folder
         values.isExcludedFromBackup = true

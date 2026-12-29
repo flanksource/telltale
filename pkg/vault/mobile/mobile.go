@@ -93,6 +93,9 @@ type Request struct {
 	Link string `json:"link,omitempty"`
 	// Emulated has a test vault take a simulator for a phone.
 	Emulated *vault.Emulated `json:"emulated,omitempty"`
+	// Hub and Organization are for meet with Words, where nobody scans a link.
+	Hub          string `json:"hub,omitempty"`
+	Organization string `json:"organization,omitempty"`
 	// Words and Person are of who is invited.
 	Words  string `json:"words,omitempty"`
 	Person string `json:"person,omitempty"`
@@ -149,7 +152,7 @@ func do(ctx context.Context, text []byte, use Use) (any, error) {
 	case "administer":
 		return r.Identity.administer(ctx, r.Change, use)
 	case "meet":
-		return r.Identity.meet(ctx, r.Link, use)
+		return r.Identity.meet(ctx, r, use)
 	case "unjoin":
 		return nil, r.Identity.unjoin()
 	case "joined":
@@ -166,7 +169,7 @@ func do(ctx context.Context, text []byte, use Use) (any, error) {
 	case "join":
 		return r.Identity.join()
 	}
-	node, share, err := r.Identity.open(use)
+	node, share, err := r.Identity.whole(use)
 	if err != nil {
 		return nil, err
 	}
@@ -176,6 +179,9 @@ func do(ctx context.Context, text []byte, use Use) (any, error) {
 	case "show":
 		return client.Show(ctx, node, r.ID)
 	case "approve":
+		if share == nil {
+			return nil, errors.New("this phone only administers the vault, and holds no share")
+		}
 		return nil, client.Approve(ctx, node, web, share, r.ID)
 	case "refuse":
 		return nil, client.Refuse(ctx, node, r.ID, r.Reason)
@@ -183,6 +189,15 @@ func do(ctx context.Context, text []byte, use Use) (any, error) {
 		return nil, client.Suspend(ctx, node, r.ID, r.Reason)
 	}
 	return nil, fmt.Errorf("there is no operation %q", r.Op)
+}
+
+// whole is this phone as a device with a share, or as an administrator without one.
+func (i Identity) whole(use Use) (*vault.Node, *exchanger, error) {
+	if i.Name != "" {
+		return i.open(use)
+	}
+	node, err := i.reader(use)
+	return node, nil, err
 }
 
 // load reads the two files, and checks that administrators enrolled this phone

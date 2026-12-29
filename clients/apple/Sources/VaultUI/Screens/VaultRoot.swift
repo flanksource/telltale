@@ -36,6 +36,7 @@ public struct VaultRoot: View {
         case .signedIn: SignedInScreen()
         case .all: AllRequestsScreen()
         case .enrol: EnrolScreen()
+        case .administrators: if let admins = model.administrators { AdministratorsScreen(admins: admins) }
         }
     }
 }
