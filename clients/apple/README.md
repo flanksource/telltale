@@ -12,7 +12,7 @@
 On GitHub, open **Actions › Apple apps › Run workflow**, and choose what to publish. The two releases need the branch to be `main`:
 
 - **check only** builds and tests the apps of the chosen branch, without any secret. Run it before merging a change to the apps, because pull requests don't.
-- **pre-release** (`apple-v1.2.3-rc.1`) publishes whatever can be signed. Without the Mac secrets the Mac app is unsigned, and macOS blocks it at first. Without the iPhone secrets there is no iPhone app.
+- **pre-release** (`apple-v1.2.3-rc.1`) needs no secrets. An app without them is signed with the development certificate of `mac-builder`: macOS blocks the Mac app at first, and the iPhone app runs only on the iPhones that are registered in our developer account.
 - **full release** (`apple-v1.2.3`) stops unless both apps can be signed.
 
 The Mac app goes to a GitHub release, which never becomes the repository's latest one. Two more files go there:
@@ -20,7 +20,19 @@ The Mac app goes to a GitHub release, which never becomes the repository's lates
 - **`telltale-enclave_darwin.tar.gz`** is the helper for keys in the Secure Enclave. Each later release of `telltale` puts the newest one into its Mac archives, which Homebrew installs. So after a change to `Sources/telltale-enclave` or `Sources/VaultKeys`, publish a release here.
 - **`telltale_macos.pkg`** installs `telltale`, as its latest release has it, and the helper. There is none without a Developer ID Installer certificate, because macOS would block it.
 
-The iPhone app goes to TestFlight.
+The iPhone app goes to TestFlight. Without the iPhone secrets, a pre-release has it as `telltale-vault-iphone-development.ipa`. With such an iPhone on a cable and Developer Mode on, install it with `xcrun devicectl device install app --device <name> <file>`.
+
+:warning: That file has the device IDs of those iPhones, and the name on the certificate. Everybody can download it from a public release.
+
+## mac-builder
+
+The apps are built, signed and packed on `mac-builder`, a self-hosted runner. Only the start of the Mac app is tried on a Mac of GitHub's, since nobody is signed in to the desktop of `mac-builder`. It is kept between jobs, and has:
+
+- Xcode with an iPhone simulator, and XcodeGen
+- the development certificate in `~/Library/Keychains/ios-signing.keychain-db`, whose password is in `~/.config/apple-signing/keychain-password`
+- the profile `~/apple-certs/com.flanksource.telltale.vault.mobileprovision`
+
+**Whoever can start this workflow on a branch can run code on that Mac.** Keep its runner group closed to workflows of pull requests.
 
 **A production ledger refuses phones that have the app from TestFlight.** It accepts only the App Store's evidence. For production, submit the TestFlight build to the App Store in App Store Connect.
 
