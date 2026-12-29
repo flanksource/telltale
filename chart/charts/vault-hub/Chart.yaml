@@ -1,0 +1,5 @@
+apiVersion: v2
+name: vault-hub
+description: A hub of vault networks, which introduces devices, passes drafts on and tells people what waits
+type: application
+version: 0.1.0

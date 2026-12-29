@@ -12,6 +12,7 @@ The chart `telltale` always installs the server. The other parts are off until y
 | [Access broker](#access-broker) | `accessBroker.enabled` | The operator, its resource types, and a broker |
 | [Access gateway](#access-gateway) | `accessGateway.enabled` | Gateways for a broker of another namespace |
 | [Vault](#vault) | `vault.enabled` | The ledger of an organization, and a vault in a pod or an observer if you want them |
+| [Vault hub](#vault-hub) | `vaultHub.enabled` | A hub that organizations with a vault connect to |
 
 You need Kubernetes 1.27 or later, or 1.30 for an access gateway, nodes with `linux/amd64`, a storage class and Helm 3.14 or later. The chart comes with each release after v0.0.52, with the same number without the `v`. Until then, use the folder `chart` of the source in place of the address below.
 
@@ -242,6 +243,48 @@ vault:
 `vault.ledger.enabled: false` leaves the ledger out, such as to run an observer elsewhere.
 
 **Back up the ledger's volume.** Its entries are nowhere else.
+
+## Vault hub
+
+A [hub](/vault#use-a-hub) introduces devices to a vault, passes drafts on and tells people what waits. It can read the ledgers of the organizations that connect, and approve nothing. Whoever runs one needs no vault, so give it a namespace and a release of its own.
+
+It needs a key in a cloud's key service, which protects what it keeps, and the genesis of each organization that may connect. An administrator of the organization gets that from `telltale vault hub well-known`, also before there is a hub. Save this as `hub-values.yaml`:
+
+```yaml
+vaultHub:
+  enabled: true
+  organizations: [<genesis of acme>]
+  key:
+    gcpKMS: {keyID: projects/acme/locations/europe-west1/keyRings/hub/cryptoKeys/hub}
+  serviceAccount:
+    annotations: {iam.gke.io/gcp-service-account: hub@acme.iam.gserviceaccount.com}
+  ingress:
+    enabled: true
+    host: hub.example.com
+    tlsSecret: hub-tls
+```
+
+```sh
+helm install telltale oci://ghcr.io/flanksource/charts/telltale --version "$VERSION" \
+  --namespace telltale-hub --create-namespace -f hub-values.yaml
+```
+
+The administrators can then [connect their organization](/vault#connect-your-organization). To add another one, add its genesis and run `helm upgrade`. That restarts the hub, which ends invites that are open, and nothing else.
+
+**To push to the vault app,** the hub needs a key for Apple's push service. Make a Secret with it, and name it with the IDs of the key and of your team:
+
+```sh
+kubectl create secret generic apns -n telltale-hub --from-file=AuthKey.p8
+```
+
+```yaml
+vaultHub:
+  apns: {secret: apns, keyID: ABC123DEFG, teamID: TEAM123456}
+```
+
+Without one, the hub sends only to webhooks. The hub reaches only `https` addresses of the internet. If your ledgers are on a private network, and the hub is yours alone, set `vaultHub.privateAddresses`.
+
+**Keep the volume and the key.** The hub's own keys are on that volume, encrypted. Without either, every organization has to enrol the hub again.
 
 ## Upgrade and remove
 

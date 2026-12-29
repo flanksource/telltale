@@ -265,3 +265,58 @@ vault:
     nodeSelector: {}
     tolerations: []
     affinity: {}
+
+# A hub that organizations with a vault connect to. It introduces devices, passes drafts on
+# and tells people what waits. It can read the ledgers of whoever connects, and approve
+# nothing. Whoever runs one needs no vault, so it can have a release of its own.
+vaultHub:
+  enabled: false
+  # The tag is that of global.image.
+  image:
+    repository: ghcr.io/flanksource/telltale-vault-hub
+  # The genesis of each organization that may connect. telltale vault hub well-known prints it.
+  organizations: []
+  # The key that protects what the hub keeps, such as {gcpKMS: {keyID: projects/…}},
+  # {awsKMS: {keyID: "arn:aws:kms:…", region: eu-west-1}} or {azureKeyVault: {keyID: "https://…"}}.
+  key: {}
+  # Annotations of its service account, such as iam.gke.io/gcp-service-account or
+  # eks.amazonaws.com/role-arn, with which it may use the key above.
+  serviceAccount:
+    annotations: {}
+  # Apple's key for pushes to the vault app. Without one, the hub sends only to webhooks.
+  apns:
+    # A Secret with the key as AuthKey.p8.
+    secret: ""
+    keyID: ""
+    teamID: ""
+    # The app's bundle ID.
+    topic: com.flanksource.telltale.vault
+  # How often it reads the ledgers.
+  interval: 10s
+  # Let ledgers and webhooks be on private networks and without HTTPS. Every organization
+  # can then have the hub reach what it can, so only use it for a hub that is yours alone.
+  privateAddresses: false
+  persistence:
+    size: 5Gi
+    storageClass: ""
+    existingClaim: ""
+    # Its keys, and where devices are reached, are nowhere else.
+    keep: true
+  service:
+    type: ClusterIP
+    annotations: {}
+  # Devices and administrators reach the hub over HTTPS, so something has to have a
+  # certificate: this Ingress, or a gateway of your own in front of the Service.
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    tlsSecret: ""
+    annotations: {}
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 512Mi}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}

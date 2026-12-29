@@ -47,3 +47,10 @@ The ledger{{ with .Values.vault.ledger.organization }} of {{ . }}{{ end }} answe
 Its entries are only on its volume, so back that up.
 {{- end }}
 {{ end }}
+{{- if .Values.vaultHub.enabled }}
+The hub answers at {{ $name }}-vault-hub.{{ .Release.Namespace }}.svc:8080 without encryption.{{ if .Values.vaultHub.ingress.enabled }} Administrators of {{ len .Values.vaultHub.organizations }} organization(s) can connect:
+
+  telltale vault hub connect https://{{ .Values.vaultHub.ingress.host }}
+{{- else }} Put something with a certificate in front of it: devices and administrators reach it over HTTPS.
+{{- end }}
+{{ end }}

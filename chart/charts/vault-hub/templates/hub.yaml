@@ -1,0 +1,99 @@
+{{- $name := printf "%s-vault-hub" (include "telltale.fullname" .) }}
+{{- $component := list . "vault-hub" }}
+{{- $settings := include "telltale.vaultHub.settings" . }}
+{{ include "telltale.claim" (dict "context" . "component" "vault-hub" "name" $name "persistence" .Values.persistence) }}
+{{- with .Values.serviceAccount.annotations }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+spec:
+  # Two at once would each let a device try the same invite.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      {{- include "telltale.selector" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "telltale.labels" $component | nindent 8 }}
+      annotations:
+        checksum/settings: {{ $settings | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- if .Values.serviceAccount.annotations }}
+      serviceAccountName: {{ $name }}
+      {{- end }}
+      automountServiceAccountToken: false
+      {{- include "telltale.pullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "telltale.podSecurity" . | nindent 8 }}
+      {{- include "telltale.placement" .Values | nindent 6 }}
+      containers:
+        - name: vault-hub
+          image: {{ .Values.image.repository }}:{{ include "telltale.tag" . }}
+          imagePullPolicy: {{ .Values.global.image.pullPolicy }}
+          args: [serve, /etc/telltale/hub.yaml]
+          ports:
+            - {name: vault-hub, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /healthz, port: vault-hub}
+          livenessProbe:
+            httpGet: {path: /healthz, port: vault-hub}
+            periodSeconds: 30
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{- include "telltale.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - {name: state, mountPath: /var/lib/telltale}
+            - {name: settings, mountPath: /etc/telltale, readOnly: true}
+            {{- if .Values.apns.secret }}
+            - {name: apns, mountPath: /etc/telltale-apns, readOnly: true}
+            {{- end }}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: state
+          persistentVolumeClaim: {claimName: {{ .Values.persistence.existingClaim | default $name }}}
+        - name: settings
+          configMap: {name: {{ $name }}}
+        {{- with .Values.apns.secret }}
+        - name: apns
+          secret: {secretName: {{ . }}, defaultMode: 0440}
+        {{- end }}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "telltale.labels" $component | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "telltale.selector" $component | nindent 4 }}
+  ports:
+    - {name: vault-hub, port: 8080, targetPort: vault-hub}
+---
+{{ include "telltale.ingress" (dict "context" . "component" "vault-hub" "name" $name "ingress" .Values.ingress "port" "vault-hub" "values" "vaultHub.ingress") }}

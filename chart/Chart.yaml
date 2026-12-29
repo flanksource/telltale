@@ -1,6 +1,6 @@
 apiVersion: v2
 name: telltale
-description: The Telltale server, an access broker and the services of a Telltale vault. The server is always installed, and the others when you turn them on
+description: The Telltale server, an access broker, the services of a Telltale vault and a hub of vaults. The server is always installed, and the others when you turn them on
 type: application
 # A release sets both.
 version: 0.1.0
@@ -22,3 +22,7 @@ dependencies:
   - name: vault
     version: 0.1.0
     condition: vault.enabled
+  - name: vault-hub
+    alias: vaultHub
+    version: 0.1.0
+    condition: vaultHub.enabled

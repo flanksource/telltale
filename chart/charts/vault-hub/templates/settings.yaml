@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "telltale.fullname" . }}-vault-hub
+  labels:
+    {{- include "telltale.labels" (list . "vault-hub") | nindent 4 }}
+data:
+  hub.yaml: |
+    {{- include "telltale.vaultHub.settings" . | nindent 4 }}

@@ -327,7 +327,7 @@ Every organization, and every vault and observer, needs a release that knows the
 
 ### Run one
 
-`cmd/telltale-vault-hub` is a program of its own. There is no release of it yet: `task vault-hub:image` builds an image, which reads `/etc/telltale/hub.yaml`.
+`cmd/telltale-vault-hub` is a program of its own. Each release has it as the image `ghcr.io/flanksource/telltale-vault-hub`, which reads `/etc/telltale/hub.yaml`. On Kubernetes, [the Helm chart](/server/helm#vault-hub) runs it.
 
 ```yaml
 internet: {listen: ":8443", certificate: hub.crt, certificateKey: hub.key}
@@ -535,7 +535,7 @@ when { principal.subject == "alice@acme.com" };
 
 An administrator of your tailnet can give a machine any tag, so name logins in the rules for people. The hub reads its settings and rules when it starts, so restart it after a change.
 
-Run the hub with `telltale-vault-hub serve <settings.yaml>`. It is no part of a release yet: build it with `go build .` in `cmd/telltale-vault-hub`. Then use it from any machine on the tailnet:
+Run the hub with `telltale-vault-hub serve <settings.yaml>`. It is in the image `ghcr.io/flanksource/telltale-vault-hub`. On a Mac, build it with `go build .` in `cmd/telltale-vault-hub`. Then use it from any machine on the tailnet:
 
 ```sh
 telltale-vault-hub secrets --hub http://telltale-offline put telltale/apns < AuthKey_ABC123DEFG.p8
