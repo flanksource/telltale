@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -70,6 +72,8 @@ var _ = Describe("a hub of several organizations", func() {
 		stop      func()
 		hooked    chan string
 		hook      *httptest.Server
+		// before is called with each request of the hub, before it goes out.
+		before atomic.Pointer[func(*http.Request)]
 	)
 	start := func(ctx context.Context) {
 		GinkgoHelper()
@@ -77,7 +81,12 @@ var _ = Describe("a hub of several organizations", func() {
 		for _, o := range f.Organizations {
 			admitted = append(admitted, o.Ledger.Genesis)
 		}
-		h := must(hub.New(ctx, hub.Options{Directory: directory, Key: keeper.NewLocal([32]byte{1}), Organizations: admitted[:2], Client: &http.Client{Timeout: 10 * time.Second}, Address: func(string) error { return nil }, Push: apple, Interval: 50 * time.Millisecond}))
+		h := must(hub.New(ctx, hub.Options{Directory: directory, Key: keeper.NewLocal([32]byte{1}), Organizations: admitted[:2], Client: &http.Client{Timeout: 10 * time.Second, Transport: carry(func(r *http.Request) (*http.Response, error) {
+			if do := before.Load(); do != nil {
+				(*do)(r)
+			}
+			return http.DefaultTransport.RoundTrip(r)
+		})}, Address: func(string) error { return nil }, Push: apple, Interval: 50 * time.Millisecond}))
 		serving = h
 		running, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		done := make(chan struct{})
@@ -109,6 +118,41 @@ var _ = Describe("a hub of several organizations", func() {
 		GinkgoHelper()
 		Eventually(func() error { return at(node).Address(ctx, strings.Repeat(token, 64/len(token))) }, "10s", "50ms").Should(Succeed())
 	}
+
+	It("hears at once whoever it says is enrolled, also if that was recorded while it read", func(ctx SpecContext) {
+		connect(ctx, "acme")
+		Eventually(func() error { _, err := at(admin("acme/admin-1")).Fetch(ctx); return err }, "10s", "50ms").Should(Succeed())
+		partner := strings.TrimPrefix(f.Find("partner").URL, "http://")
+		// The hub reads acme's ledger alone and then all of them, in any order, so one try can
+		// miss the moment between.
+		for i := range 15 {
+			name := fmt.Sprintf("acme/phone-%d", i)
+			member, _ := f.NewDevice(name, "alice")
+			var signed *vault.Signed
+			recorded, once := make(chan struct{}), sync.Once{}
+			meanwhile := func(r *http.Request) {
+				if r.URL.Host != partner {
+					return
+				}
+				once.Do(func() {
+					defer GinkgoRecover()
+					defer close(recorded)
+					signed = f.Enrol(ctx, member)
+				})
+			}
+			before.Store(&meanwhile)
+			Eventually(recorded, "10s").Should(BeClosed())
+			before.Store(nil)
+			Eventually(func() (*vault.Signed, error) {
+				is, err := remote.Enrolment(ctx, http.DefaultClient, at(admin("acme/admin-1")).Place(), f.Network, &join.Newcomer{Member: &member})
+				if err != nil {
+					return nil, err
+				}
+				return is.Signed, nil
+			}, "10s", "1ms").ShouldNot(BeNil())
+			Expect(at(f.Node(name, signed)).Address(ctx, strings.Repeat("a", 64))).To(Succeed(), name)
+		}
+	})
 
 	It("lets in only those whom its operator chose, by one of their administrators", func(ctx SpecContext) {
 		_, err := at(admin("stranger/admin-1")).Connect(ctx)

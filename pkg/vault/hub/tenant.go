@@ -363,13 +363,9 @@ func (h *Hub) change(ctx context.Context, t *tenant, signed *vault.Signed) error
 	return h.store.dropDraft(ctx, t.who, signed.ID())
 }
 
-// membership reads who may use the hub, and writes down who administers the
-// organization, for who asks right after a restart.
-func (h *Hub) membership(ctx context.Context, t *tenant) error {
-	own, err := t.node.Membership(ctx)
-	if err != nil {
-		return err
-	}
+// admit lets those use the hub who are in the organization's ledger, and writes down who
+// administers it, for who asks right after a restart.
+func (h *Hub) admit(ctx context.Context, t *tenant, own *vault.State) error {
 	k := t.kept
 	if !k.followed {
 		if err := h.store.markFollowed(ctx, k.who); err != nil {
@@ -409,11 +405,23 @@ func (h *Hub) follow(ctx context.Context, t *tenant) error {
 	if err := t.node.FindEnrolment(ctx); err != nil {
 		return err
 	}
-	if err := h.membership(ctx, t); err != nil {
+	own, err := t.node.Membership(ctx)
+	if err != nil {
+		return err
+	}
+	if err := h.admit(ctx, t, own); err != nil {
 		return err
 	}
 	state, err := t.node.Sync(ctx)
 	if err != nil {
+		return err
+	}
+	// Somebody may have been recorded since. The hub must not say that they are in, and
+	// then not know them.
+	if own, err = state.Membership(t.organization, own); err != nil {
+		return err
+	}
+	if err := h.admit(ctx, t, own); err != nil {
 		return err
 	}
 	t.mu.Lock()

@@ -188,6 +188,16 @@ func (n *Node) Membership(ctx context.Context) (*State, error) {
 	return newMembership(n.Network, map[string]Books{organization: {Entries: entries, Fresh: latest.At}}, nil)
 }
 
+// Membership is who takes part by the ledger of one organization alone, as this state has
+// read it. Known is an earlier answer, which is given again if there is nothing new.
+func (s *State) Membership(organization string, known *State) (*State, error) {
+	book := s.books[organization]
+	if known != nil && len(known.books[organization].Entries) == len(book.Entries) {
+		return known, nil
+	}
+	return newMembership(s.network, map[string]Books{organization: {Entries: book.Entries, Fresh: book.Fresh}}, nil)
+}
+
 // Heads are the states of the ledgers that this node has seen.
 func (n *Node) Heads() (heads []ledger.Head, err error) {
 	for _, o := range n.Network.Organizations {

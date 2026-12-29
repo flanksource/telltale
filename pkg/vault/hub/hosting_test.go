@@ -74,7 +74,11 @@ var _ = Describe("a hub that hosts ledgers", func() {
 	}
 	later := func(d time.Duration) { clock.Lock(); defer clock.Unlock(); now = now.Add(d) }
 	BeforeEach(func(ctx SpecContext) {
-		directory, hosting, now, chosen = GinkgoT().TempDir(), hub.Hosting{}, time.Time{}, nil
+		directory, hosting, chosen = GinkgoT().TempDir(), hub.Hosting{}, nil
+		// A request of the spec before can still be reading it.
+		clock.Lock()
+		now = time.Time{}
+		clock.Unlock()
 		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 		DeferCleanup(server.Close)
 		start(ctx)
