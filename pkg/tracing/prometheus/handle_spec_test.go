@@ -135,6 +135,8 @@ var _ = Describe("prometheus capture", func() {
 	It("fails the capture once VictoriaMetrics is unreachable", func() {
 		session := start()
 		tracingtest.Running(session)
+		Eventually(func() string { return string(session.Snapshot().Summary) }).WithTimeout(5 * time.Second).
+			Should(ContainSubstring(`"targets":2`))
 		fake.server.Close()
 		info := tracingtest.Ended(session)
 		Expect(info.State).To(Equal(query.SessionFailed))
