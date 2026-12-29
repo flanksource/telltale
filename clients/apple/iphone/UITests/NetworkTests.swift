@@ -126,7 +126,13 @@ final class NetworkTests: XCTestCase {
         button.tap()
         let counts = app.staticTexts["The change counts now"].waitForExistence(timeout: 40)
         XCTAssert(counts, app.debugDescription)
-        app.buttons["Done"].tap()
+        // While the look for a face goes away, a tap can get lost.
+        let done = app.buttons["Done"]
+        for _ in 0..<5 where done.exists {
+            done.tap()
+            _ = done.waitForNonExistence(timeout: 3)
+        }
+        XCTAssertFalse(done.exists, app.debugDescription)
     }
 
     private func press(_ app: XCUIApplication, _ label: String, within seconds: Double = 20) {

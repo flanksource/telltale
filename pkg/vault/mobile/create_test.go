@@ -532,7 +532,7 @@ var _ = Describe("a phone that begins a vault", func() {
 			bob, by := blank(), mobile.Request{Op: "meet", Hub: server.URL, Organization: "acme", Words: words.Words}
 			Eventually(func() string { return bob.ask(by, nil).Error() }).WithTimeout(10 * time.Second).Should(ContainSubstring(join.ErrWords.Error()))
 			stop()
-			Expect(<-inviting).To(MatchError(ContainSubstring("nobody answered")), "as the app does when somebody stops the invite")
+			Expect(<-inviting).To(MatchError(Or(ContainSubstring("nobody answered"), ContainSubstring("context canceled"))), "it was stopped while it waited, or while it still sent")
 			Expect(filepath.Join(bob.identity.Directory, "joining.json")).NotTo(BeAnExistingFile())
 			by.Organization = "nobody"
 			interpose(nil)
