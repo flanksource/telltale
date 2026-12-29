@@ -1,6 +1,13 @@
 import DeviceCheck
 import Foundation
 
+/// KeysOutdated is of a phone that joined with an earlier version of the app.
+struct KeysOutdated: LocalizedError {
+    var errorDescription: String? {
+        "This version needs \(PhoneKeys.biometrics) to read and to refuse too, which the keys of the version before can’t do. This iPhone has to join again."
+    }
+}
+
 /// PhoneMember is who this phone is, in files that only an unlocked phone can
 /// read and that no backup has. The copies of the ledgers must not go back.
 struct PhoneMember: Codable {
@@ -20,7 +27,9 @@ struct PhoneMember: Codable {
 
     static func load() throws -> PhoneMember? {
         guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-        return try JSONDecoder().decode(PhoneMember.self, from: Data(contentsOf: file))
+        let data = try Data(contentsOf: file)
+        // Earlier versions had two keys, one of which needed no face.
+        do { return try JSONDecoder().decode(PhoneMember.self, from: data) } catch { throw KeysOutdated() }
     }
 
     static var hasJoined: Bool {
@@ -36,7 +45,7 @@ struct PhoneMember: Codable {
         let member = PhoneMember(organization: organization, name: name, person: person, keys: try .make())
         var enrol: [String: Any] = [
             "organization": organization, "name": name, "role": "device", "person": person,
-            "signKey": member.keys.signPoint.base64EncodedString(), "shareKey": member.keys.sharePoint.base64EncodedString(),
+            "signKey": member.keys.sign.point.base64EncodedString(), "shareKey": member.keys.share.point.base64EncodedString(),
         ]
         let hash = try JSONDecoder().decode(Data.self, from: await Core.call(["op": "attest", "enrol": enrol]))
         enrol["device"] = try await device(vouchingFor: hash)
@@ -83,7 +92,8 @@ struct PhoneMember: Codable {
 
     var identity: [String: Any] {
         [
-            "name": id, "signKey": keys.signPoint.base64EncodedString(), "shareKey": keys.sharePoint.base64EncodedString(),
+            "name": id, "signKey": keys.sign.point.base64EncodedString(), "shareKey": keys.share.point.base64EncodedString(),
+            "readKey": keys.read.point.base64EncodedString(),
             "network": Self.network.path, "member": Self.signed.path, "directory": Self.folder.appendingPathComponent("ledgers").path,
         ]
     }

@@ -29,5 +29,7 @@ status=0
 TEST_RUNNER_TELLTALE_TEST_FILES="$folder" xcodebuild test -quiet -project TelltaleVault.xcodeproj -scheme TelltaleVault \
   -destination "id=$phone" -derivedDataPath "$folder/derived" CODE_SIGN_IDENTITY=- || status=$?
 cat "$folder/serve.log"
+# Once to read for an hour, also after the app started again, and once to approve.
+diff <(printf '%s\n' "Read your vault for an hour" "Approve github-token with github-app-key") "$folder/faces.txt" || { echo "the phone asked for other faces than it should" >&2; exit 1; }
 grep -q "^opened with the share of alice-iphone$" "$folder/serve.log" || { echo "no share of this phone opened the secret" >&2; exit 1; }
 exit "$status"

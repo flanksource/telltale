@@ -106,7 +106,8 @@ To refuse, choose **Refuse** and give a reason. Everyone who takes part sees it.
 ### When your device asks for you
 
 - **Mac**: with keys in the Secure Enclave, one touch opens reading for an hour, and each approval, refusal or suspension needs one more. The request says which it is. See [when your Mac asks for Touch ID](/vault#when-your-mac-asks-for-touch-id).
-- **iPhone**: only the use of your share needs Face ID or Touch ID. **Anyone who holds your iPhone unlocked can read requests and refuse them**, but can't approve one. If you change your face or fingerprints on the iPhone, you have to enrol it again.
+- **iPhone**: the same, with Face ID or Touch ID. Somebody who holds your iPhone unlocked can read requests until that hour ends, and can't approve or refuse one. If you set up another face or fingerprint, the keys end for good. The app then says so, and the iPhone has to [join again](#join-with-an-iphone).
+- **An iPhone that joined with an earlier version of the app** has to join again too, because its old keys didn't need Face ID to refuse.
 
 ## Report a lost device
 

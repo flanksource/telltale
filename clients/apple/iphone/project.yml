@@ -26,7 +26,7 @@ targets:
         includes: ["*.swift", Assets.xcassets, PrivacyInfo.xcprivacy]
     dependencies:
       - package: TelltaleVault
-        product: VaultUI
+        products: [VaultUI, VaultKeys]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.flanksource.telltale.vault
@@ -54,7 +54,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         TelltaleAppID: $(DEVELOPMENT_TEAM).$(PRODUCT_BUNDLE_IDENTIFIER)
-        NSFaceIDUsageDescription: Each approval opens your share of a secret, which only you can do.
+        NSFaceIDUsageDescription: Only you can read your vault, and approve or refuse a request.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
 
