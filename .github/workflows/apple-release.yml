@@ -2,8 +2,8 @@ name: Apple apps
 
 # Started only by hand. "check only" builds and tests
 # the apps of any branch. The others also publish them from main, under the next version:
-#   apple-v1.2.3-rc.1  a pre-release. Without secrets, it is signed for development
-#   apple-v1.2.3       a full release, refused unless both apps can be signed for everybody
+#   apple-v1.2.3-rc.1  a pre-release, with the best that mac-builder can sign
+#   apple-v1.2.3       a full release, refused unless Apple notarizes the Mac app
 # Builds run on mac-builder, a Mac of ours that is kept between jobs. It has Xcode, XcodeGen
 # and a development certificate. clients/apple/README.md lists the secrets.
 on:
@@ -55,7 +55,6 @@ jobs:
         id: signing
         if: inputs.kind != 'check only'
         env:
-          KIND: ${{ inputs.kind }}
           MACOS_CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES != '' }}
           MACOS_CERTIFICATES_PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD != '' }}
           IOS_CERTIFICATES: ${{ secrets.IOS_CERTIFICATES != '' }}
@@ -73,7 +72,7 @@ jobs:
             for name in $own NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER_ID; do [ "${!name}" = true ] || missing="$missing $name"; done
             if [ -z "$missing" ]; then
               echo "$app=true" >> "$GITHUB_OUTPUT"
-            elif [ "$found" = 1 ] || [ "$KIND" = "full release" ]; then
+            elif [ "$found" = 1 ]; then
               echo "::error::The $app app cannot be signed without the secrets$missing"
               problems=1
             else
@@ -102,7 +101,8 @@ jobs:
   mac:
     needs: version
     runs-on: [self-hosted, macOS, mac-builder]
-    timeout-minutes: 45
+    # Apple's notary service can take long.
+    timeout-minutes: 150
     outputs:
       notarized: ${{ steps.own.outputs.notarized }}
     env:
@@ -143,9 +143,16 @@ jobs:
       - name: Use the certificates of this Mac
         id: own
         if: inputs.kind != 'check only' && needs.version.outputs.mac != 'true'
+        env:
+          KIND: ${{ inputs.kind }}
         run: |
           clients/apple/release/keychain.sh unlock | tee "$RUNNER_TEMP/signing.env" >> "$GITHUB_ENV"
-          if grep -q "^NOTARY_KEY_FILE=" "$RUNNER_TEMP/signing.env"; then echo "notarized=true" >> "$GITHUB_OUTPUT"; fi
+          if grep -q "^NOTARY_KEY_FILE=" "$RUNNER_TEMP/signing.env"; then
+            echo "notarized=true" >> "$GITHUB_OUTPUT"
+          elif [ "$KIND" = "full release" ]; then
+            echo "::error::A full release needs both Developer ID certificates and the notary key on mac-builder: see clients/apple/README.md"
+            exit 1
+          fi
       - name: Build
         env:
           ARCHS: arm64 x86_64
