@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/flanksource/telltale/pkg/vault/ledger"
 )
@@ -24,6 +26,33 @@ type Administrators struct {
 	Admins   []Administrator `json:"admins"`
 	Need     int             `json:"need"`
 	Reason   string          `json:"reason,omitempty"`
+}
+
+// String has their names in one line.
+func (a Administrators) String() string {
+	var names []string
+	for _, admin := range a.Admins {
+		names = append(names, admin.Name)
+	}
+	return fmt.Sprintf("%s, and %d of them have to sign", strings.Join(names, ", "), a.Need)
+}
+
+// Cautions are for who is about to sign such a list, or has it.
+func (a Administrators) Cautions() []string {
+	if len(a.Admins) == 1 {
+		return []string{"If " + a.Admins[0].Name + " loses their key, nobody can manage this vault again."}
+	}
+	people := map[string]bool{}
+	for _, admin := range a.Admins {
+		people[admin.Person] = true
+	}
+	if a.Need == len(people) && a.Need > 1 {
+		return []string{"Everybody has to sign, so if one person loses their keys, nobody can manage this vault again."}
+	}
+	if a.Need == 1 {
+		return []string{"Any administrator can remove the others, also from a stolen device."}
+	}
+	return nil
 }
 
 // Administrator is a key that signs for an organization. All keys of a person count
@@ -51,10 +80,44 @@ func (a *Administrator) Accept(origin string, key crypto.Signer) error {
 	return err
 }
 
+// plain is a name that cannot look like two, or like nothing.
+func plain(name string) bool {
+	return name != "" && len(name) <= 100 && !strings.ContainsFunc(name, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) && !strings.ContainsRune("._-+@", r)
+	})
+}
+
+// Changes says in sentences what a list changes, for who is about to sign it. A key is
+// what matters, so another one is never left out.
+func (a Administrators) Changes(before Administrators) (all []string) {
+	for _, admin := range a.Admins {
+		known := before.find(admin.Name)
+		if known == nil {
+			all = append(all, fmt.Sprintf("Adds %s, who is %s.", admin.Name, admin.Person))
+			continue
+		}
+		if !bytes.Equal(known.Key, admin.Key) {
+			all = append(all, fmt.Sprintf("Replaces the key of %s. Ask them whether the new one is theirs.", admin.Name))
+		}
+		if known.Person != admin.Person {
+			all = append(all, fmt.Sprintf("Says that %s is %s, and not %s.", admin.Name, admin.Person, known.Person))
+		}
+	}
+	for _, admin := range before.Admins {
+		if a.find(admin.Name) == nil {
+			all = append(all, fmt.Sprintf("Removes %s, who is %s.", admin.Name, admin.Person))
+		}
+	}
+	if a.Need != before.Need {
+		all = append(all, fmt.Sprintf("Has %d people sign from then on, and not %d.", a.Need, before.Need))
+	}
+	return all
+}
+
 // Check finds what is wrong with an administrator who is new to a ledger.
 func (a *Administrator) Check(origin string) error {
-	if a.Name == "" || strings.ContainsAny(a.Name, "/ \n") || a.Person == "" || strings.ContainsAny(a.Person, "/ \n") || !onP256(a.Key) {
-		return fmt.Errorf("administrator %q needs a name, a person and a P-256 key", a.Name)
+	if !plain(a.Name) || !plain(a.Person) || !onP256(a.Key) {
+		return fmt.Errorf("administrator %q of %q needs a P-256 key, and a name and a person of letters, digits and any of . _ - + @", a.Name, a.Person)
 	}
 	text, err := a.text(origin)
 	if err != nil {

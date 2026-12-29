@@ -26,6 +26,9 @@ const (
 	Hosted = "/ledgers/"
 )
 
+// HubName is that of every hub in its organization.
+const HubName = "hub"
+
 // Claim is a phone's, with the code that somebody scanned. Claimant is a secret that the
 // phone made, so that it can go on after a lost connection, and nobody else can.
 type Claim struct {
