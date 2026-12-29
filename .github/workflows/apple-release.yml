@@ -1,6 +1,6 @@
 name: Apple apps
 
-# Started only by hand, because macOS runners are expensive. "check only" builds and tests
+# Started only by hand. "check only" builds and tests
 # the apps of any branch. The others also publish them from main, under the next version:
 #   apple-v1.2.3-rc.1  a pre-release. Without secrets, it is signed for development
 #   apple-v1.2.3       a full release, refused unless both apps can be signed for everybody
@@ -167,29 +167,14 @@ jobs:
       - name: Take the certificates away again
         if: always()
         run: clients/apple/release/keychain.sh remove "$RUNNER_TEMP"
+      # Nobody is signed in to the desktop of this Mac, so the app itself can't be opened.
+      - run: clients/apple/release/try-mac.sh dist/telltale-vault-macos.zip "$VERSION" "$RUNNER_TEMP/try" --without-desktop
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mac
           path: dist/*
           if-no-files-found: error
           retention-days: 7
-
-  # On a Mac of GitHub's: nobody is signed in to the desktop of mac-builder.
-  try-mac:
-    needs: [version, mac]
-    runs-on: macos-26
-    timeout-minutes: 10
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: mac
-          path: dist
-      - run: clients/apple/release/try-mac.sh dist/telltale-vault-macos.zip "$VERSION" "$RUNNER_TEMP/try"
 
   iphone:
     needs: version
@@ -233,7 +218,7 @@ jobs:
   # Last before publishing: what TestFlight has cannot be taken back.
   testflight:
     if: inputs.kind != 'check only' && needs.version.outputs.iphone == 'true'
-    needs: [version, mac, try-mac, iphone]
+    needs: [version, mac, iphone]
     runs-on: [self-hosted, macOS, mac-builder]
     timeout-minutes: 45
     steps:
@@ -272,9 +257,9 @@ jobs:
   publish:
     # testflight is skipped where the iPhone app cannot be signed.
     if: >-
-      !cancelled() && inputs.kind != 'check only' && needs.try-mac.result == 'success' && needs.iphone.result == 'success' &&
+      !cancelled() && inputs.kind != 'check only' && needs.mac.result == 'success' && needs.iphone.result == 'success' &&
       (needs.testflight.result == 'success' || needs.testflight.result == 'skipped')
-    needs: [version, mac, try-mac, iphone, testflight]
+    needs: [version, mac, iphone, testflight]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Unpacks a download, and starts what is in it: the app with sample data, and the
 # telltale that it brings.
-#   try-mac.sh <zip> <version> <empty folder>
+#   try-mac.sh <zip> <version> <empty folder> [--without-desktop]
+# Where nobody is signed in to the desktop, it checks the app and doesn't open it.
 set -euo pipefail
 
 zip=$1 version=$2 folder=$3
@@ -13,6 +14,9 @@ codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/telltale" --version | tee "$folder/version.txt"
 grep -qF "$version" "$folder/version.txt"
 "$app/Contents/MacOS/telltale" vault --help >/dev/null
+echo '{"op":"check","access":"service"}' | "$app/Contents/MacOS/telltale-enclave" serve | tee "$folder/enclave.txt"
+grep -qE '^\{(\}|.*"code":"no-enclave")' "$folder/enclave.txt"
+if [[ "${4:-}" == --without-desktop ]]; then exit; fi
 
 program="$app/Contents/MacOS/telltale-vault-app"
 trap 'pkill -f "$program" || true' EXIT

@@ -1,7 +1,6 @@
 name: CLI downloads
 
-# Builds the CLI for every platform, and starts each on its own system. The Mac one is started
-# only when the calling workflow is run by hand, because macOS runners are expensive.
+# Builds the CLI for every platform, and starts those for Linux.
 on:
   workflow_call:
     inputs:
@@ -90,10 +89,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: >-
-          ${{ fromJSON(github.event_name == 'workflow_dispatch'
-          && '[{"os":"ubuntu-latest","archive":"telltale_linux_amd64.tar.gz"},{"os":"ubuntu-24.04-arm","archive":"telltale_linux_arm64.tar.gz"},{"os":"macos-latest","archive":"telltale_darwin_arm64.tar.gz"}]'
-          || '[{"os":"ubuntu-latest","archive":"telltale_linux_amd64.tar.gz"},{"os":"ubuntu-24.04-arm","archive":"telltale_linux_arm64.tar.gz"}]') }}
+        # No Mac: GitHub's are not used, and mac-builder is only for the Apple apps.
+        include:
+          - {os: ubuntu-latest, archive: telltale_linux_amd64.tar.gz}
+          - {os: ubuntu-24.04-arm, archive: telltale_linux_arm64.tar.gz}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     env:
@@ -111,7 +110,6 @@ jobs:
         run: |
           ./telltale --version | tee version.txt
           grep -F "$VERSION" version.txt
-          if [ -x telltale-enclave ]; then ./telltale-enclave --version; fi
           ./telltale explain http > /dev/null
           ./telltale serve --port 18080 --data-dir "$RUNNER_TEMP/telltale" > serve.log 2>&1 &
           curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://localhost:18080/health
