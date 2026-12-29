@@ -6,6 +6,7 @@ package holder
 import (
 	"context"
 	"crypto/ecdh"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/attest"
 	"github.com/flanksource/telltale/pkg/vault/envelope"
 	"github.com/flanksource/telltale/pkg/vault/ledger"
+	"github.com/flanksource/telltale/pkg/vault/operation/github"
 	"github.com/flanksource/telltale/pkg/vault/policy"
 )
 
@@ -117,6 +119,9 @@ func Open(ctx context.Context, state *vault.State, evidence Evidence, network *v
 		return c, fmt.Errorf("the policy has no operation %s", r.Operation)
 	}
 	if c.Operation.Kind != policy.Reshare && c.Envelope.Body.Policy != r.Policy {
+		if c.Policy.Policy.Spec.Threshold || c.Envelope.Body.Signs() {
+			return c, fmt.Errorf("%s is still split for an older policy: put it in again, since shares that sign can't be split anew", r.Secret)
+		}
 		return c, fmt.Errorf("%s is still split for an older policy: reshare it first", r.Secret)
 	}
 	if err := c.authorize(); err != nil {
@@ -343,13 +348,36 @@ func (c *Case) observation(ctx context.Context, o *vault.Record[vault.Observatio
 	return c.Evidence.Agrees(o.Body.Heads)
 }
 
-// Release checks everything, and then opens this holder's share for one offer.
+// Release checks everything, and then opens this holder's share for one offer. With
+// threshold the share stays here, and what it signed goes to the executor.
 func (c *Case) Release(ctx context.Context, self string, key ecdh.KeyExchanger, offerID string) (*envelope.Released, error) {
 	if err := c.May(ctx, self, offerID); err != nil {
 		return nil, err
 	}
 	_, name, _ := strings.Cut(self, "/")
-	return c.Envelope.Body.Release(name, key, c.State.Offers[offerID].Body.Key, []byte(offerID))
+	executor := c.State.Offers[offerID].Body.Key
+	if !c.Quorum.Policy.Spec.Threshold {
+		return c.Envelope.Body.Release(name, key, executor, []byte(offerID))
+	}
+	notes, err := c.notes()
+	if err != nil {
+		return nil, err
+	}
+	digests := make([][sha256.Size]byte, len(notes))
+	for i, note := range notes {
+		digests[i] = note.Digest()
+	}
+	return c.Envelope.Body.Sign(name, key, executor, []byte(offerID), digests)
+}
+
+// notes are what a holder signs with threshold. It makes them itself, by the policy, so
+// nobody can have it sign anything else. Others may agree much later, and GitHub takes a
+// note for minutes only, so there is one for each time until the request is over.
+func (c *Case) notes() ([]github.Note, error) {
+	if c.Operation.Kind != policy.Issue || c.Operation.GitHub == nil {
+		return nil, fmt.Errorf("operation %s is none that holders can sign for", c.Operation.Name)
+	}
+	return github.Notes(*c.Operation.GitHub, c.Now, c.Request.Body.Expires)
 }
 
 // May is everything that a holder checks before it uses its key.

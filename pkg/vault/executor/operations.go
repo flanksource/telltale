@@ -2,6 +2,8 @@ package executor
 
 import (
 	"context"
+	"crypto/rsa"
+	"errors"
 	"fmt"
 
 	"github.com/flanksource/telltale/pkg/vault"
@@ -19,6 +21,9 @@ type group = policy.Group
 // perform rebuilds the secret, does the one operation, and clears it. What it
 // gives back or reports never has the secret in it.
 func (v *Vault) perform(ctx context.Context, c *holder.Case, o *offer, shares []envelope.Released) (any, error) {
+	if c.Quorum.Policy.Spec.Threshold {
+		return v.sign(ctx, c, o, shares)
+	}
 	secret, err := c.Envelope.Body.Open(o.key, []byte(o.id), shares)
 	if err != nil {
 		return nil, err
@@ -40,6 +45,60 @@ func (v *Vault) perform(ctx context.Context, c *holder.Case, o *offer, shares []
 		return nil, fmt.Errorf("this vault cannot do %s", c.Operation.Kind)
 	}
 	return operation.Do(ctx, does, operation.Use{Secret: secret, Input: c.Request.Body.Input, HTTP: v.Outside, Now: v.Node.Now})
+}
+
+// ready reports whether an operation can be done now. With threshold, that takes a note
+// which all of them signed and GitHub takes at this time. What can't be read is ready
+// too, so that its result says what is wrong.
+func (v *Vault) ready(c *holder.Case, o *offer, shares []envelope.Released) bool {
+	if !c.Quorum.Policy.Spec.Threshold {
+		return true
+	}
+	signing, err := c.Envelope.Body.Signing(o.key, []byte(o.id), shares)
+	if err != nil {
+		return true
+	}
+	note, err := v.note(c, signing)
+	return note != nil || err != nil
+}
+
+// note is the latest one that all of the holders signed.
+func (v *Vault) note(c *holder.Case, signing *envelope.Signing) (*github.Note, error) {
+	usable, err := github.Usable(*c.Operation.GitHub, v.Node.Now())
+	if err != nil {
+		return nil, err
+	}
+	for i := range usable {
+		if signing.Has(usable[i].Digest()) {
+			return &usable[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// sign combines what holders signed, and does the one operation with that. This vault
+// never has the key.
+func (v *Vault) sign(ctx context.Context, c *holder.Case, o *offer, shares []envelope.Released) (any, error) {
+	if c.Operation.Kind != policy.Issue {
+		return nil, fmt.Errorf("holders can't sign for %s", c.Operation.Kind)
+	}
+	signing, err := c.Envelope.Body.Signing(o.key, []byte(o.id), shares)
+	if err != nil {
+		return nil, err
+	}
+	note, err := v.note(c, signing)
+	if err != nil {
+		return nil, err
+	}
+	if note == nil {
+		return nil, errors.New("the holders signed nothing that GitHub takes at this time")
+	}
+	signature, err := signing.Signature(note.Digest())
+	if err != nil {
+		return nil, err
+	}
+	does := &github.Operation{GitHub: *c.Operation.GitHub}
+	return does.Signed(ctx, operation.Use{Input: c.Request.Body.Input, HTTP: v.Outside, Now: v.Node.Now}, *note, signature)
 }
 
 // Reshared is the result of reshare.
@@ -93,5 +152,17 @@ func Seal(state *vault.State, name string, version int, secret []byte) (*envelop
 		}
 		groups = append(groups, sealed)
 	}
-	return envelope.Seal(envelope.Header{Secret: name, Version: version, Policy: digest}, groups, secret)
+	header := envelope.Header{Secret: name, Version: version, Policy: digest}
+	if !inForce.Body.Policy.Spec.Threshold {
+		return envelope.Seal(header, groups, secret)
+	}
+	key, err := operation.Use{Secret: secret}.PrivateKey()
+	if err != nil {
+		return nil, err
+	}
+	private, isRSA := key.(*rsa.PrivateKey)
+	if !isRSA {
+		return nil, errors.New("threshold needs an RSA key, as those of GitHub Apps are")
+	}
+	return envelope.SealKey(header, groups, private)
 }

@@ -33,6 +33,7 @@ telltale vault policy validate partner-deploy.yaml
 | `spec.groups` | Every group is required |
 | `groups[].need` | How many of its members have to agree |
 | `groups[].members` | Names of enrolled devices or vaults, without the organization. A member can be in one group only, and no two organizations can use the same name |
+| `spec.threshold` | Set to `true` to have holders sign with their shares, so that [nobody rebuilds the key](/vault#sign-without-rebuilding-the-key). Only for the RSA key of a GitHub App, with operations of the kind `issue` |
 | `spec.acceptSingleProvider` | Set to `true` if all cloud vaults are with one provider. Only AWS and Kubernetes work today, and all clusters count as one provider, so a policy with cloud holders needs it |
 
 ### Say which vault acts
@@ -167,7 +168,7 @@ operations:
 | `spec.keys[].secret` | A name from `spec.secrets`. Every secret needs its key |
 | `spec.keys[].kms` | A version of a Google Cloud Key Management Service (KMS) key, as `gcpkms://projects/…/cryptoKeyVersions/1` |
 
-Such a policy is for the access broker and not for a vault. It has no `groups`, `trust`, `witnesses`, `vaults`, `executors`, or `acceptSingleProvider`, and exactly one operation, of the kind `issue`. That one can't have `settle` or `github.api`. `validate` still prints that the policy needs no witnesses, which doesn't matter here. See [keep a key in a cloud key service](/vault#keep-a-key-in-a-cloud-key-service).
+Such a policy is for the access broker and not for a vault. It has no `groups`, `trust`, `witnesses`, `vaults`, `executors`, `acceptSingleProvider`, or `threshold`, and exactly one operation, of the kind `issue`. That one can't have `settle` or `github.api`. `validate` still prints that the policy needs no witnesses, which doesn't matter here. See [keep a key in a cloud key service](/vault#keep-a-key-in-a-cloud-key-service).
 
 ## Settings files
 

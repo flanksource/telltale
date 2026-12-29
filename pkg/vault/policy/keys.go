@@ -18,8 +18,8 @@ var googleKey = regexp.MustCompile(`^gcpkms://projects/[a-z0-9][a-z0-9.:-]*/loca
 func (p *VaultPolicy) validateKeys() error {
 	var errs []error
 	s := p.Spec
-	if len(s.Groups) > 0 || len(s.Trust) > 0 || s.Witnesses != nil || s.Vaults != "" || len(s.Executors.Members) > 0 || s.Executors.Trust != "" || s.AcceptSingleProvider {
-		errs = append(errs, errors.New("spec.keys is in place of groups, trust, witnesses, vaults, executors and acceptSingleProvider: leave them out"))
+	if len(s.Groups) > 0 || len(s.Trust) > 0 || s.Witnesses != nil || s.Vaults != "" || len(s.Executors.Members) > 0 || s.Executors.Trust != "" || s.AcceptSingleProvider || s.Threshold {
+		errs = append(errs, errors.New("spec.keys is in place of groups, trust, witnesses, vaults, executors, acceptSingleProvider and threshold: leave them out"))
 	}
 	named := []string{}
 	for _, key := range s.Keys {

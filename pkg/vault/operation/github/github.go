@@ -38,6 +38,11 @@ func (o *Operation) Do(ctx context.Context, use operation.Use) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return o.exchange(ctx, use, repository, assertion)
+}
+
+// exchange gets a token for what proves that somebody is the app.
+func (o *Operation) exchange(ctx context.Context, use operation.Use, repository, assertion string) (any, error) {
 	body, err := json.Marshal(map[string]any{"repositories": []string{repository}, "permissions": o.Permissions})
 	if err != nil {
 		return nil, err

@@ -629,6 +629,14 @@ func (s *State) reshared(vault string, body envelope.Envelope) bool {
 }
 
 func matchGroups(e *envelope.Envelope, p *policy.VaultPolicy) error {
+	if e.Signs() != p.Spec.Threshold {
+		return errors.New("only a policy with threshold has shares that sign, and it has no others")
+	}
+	if e.Signs() {
+		if _, err := e.Public(); err != nil {
+			return err
+		}
+	}
 	if len(e.Groups) != len(p.Spec.Groups) {
 		return errors.New("the envelope has other groups than its policy")
 	}

@@ -112,6 +112,10 @@ Each heading is a field of `spec`, except for `status`, which the access broker 
 | `keys[].kms` | string | **Required.** Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1 |
 | `keys[].secret` | string | **Required.** Name of the secret as in spec.secrets |
 
+### threshold
+
+`boolean`. Holders sign with their shares and nobody rebuilds the secret; for the RSA key of a GitHub App and operations of the kind issue.
+
 ### trust
 
 `[]object`. What cloud vaults must have been seen to be. Needed without keys.

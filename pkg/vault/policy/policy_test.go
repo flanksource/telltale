@@ -1,6 +1,7 @@
 package policy_test
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -60,6 +61,22 @@ var _ = Describe("a VaultPolicy", func() {
 		Expect(err).NotTo(HaveOccurred())
 		document = string(data)
 		Expect(check()).To(Succeed())
+	})
+
+	It("takes threshold for tokens alone, and keeps the digests of policies without it", func() {
+		plain, err := policy.Decode([]byte(document))
+		Expect(err).NotTo(HaveOccurred())
+		text, err := json.Marshal(plain.Spec)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(text)).NotTo(ContainSubstring("threshold"))
+
+		data, err := os.ReadFile("../../../examples/vault/partner-github-threshold.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		document = string(data)
+		Expect(check()).To(Succeed())
+		Expect(check("  operations:\n", "  operations:\n    - {name: split, kind: reshare}\n")).To(MatchError(ContainSubstring("nobody has the secret to split it again")))
+		document = string(data)
+		Expect(check("  operations:\n", "  operations:\n    - {name: pay, kind: call, http: {url: 'https://a.example', header: X}, policy: 'permit (principal, action, resource);'}\n")).To(MatchError(ContainSubstring("threshold is only for the kind issue, and not for call")))
 	})
 
 	DescribeTable("refuses", func(message string, changes ...string) {

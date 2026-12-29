@@ -69,6 +69,25 @@ Witnesses don't prevent everything yet:
 
 Vaults need to be reachable at their `url` from every organization's ledger. Keep a vault's `directory`: `witnessed.jsonl` in it is what stops it from signing a second version.
 
+### Sign without rebuilding the key
+
+Without this, a vault rebuilds the whole secret in its memory for each use. With `spec.threshold: true`, each holder signs with its own share, and the vault combines what they signed. **Nobody has the key again after you put it in.** [This example](https://github.com/flanksource/telltale/blob/main/examples/vault/partner-github-threshold.yaml) is a GitHub App of two organizations.
+
+> **This is new cryptographic code that nobody outside has reviewed.** Don't use it for real keys.
+
+You put the key in, ask and approve as with any other policy. What is different:
+
+- **It is only for the RSA key of a GitHub App**, and for operations of the kind `issue`. A policy with any other kind is refused.
+- **Each holder makes what it signs itself**, from the App in the policy. It is a note that says "I am this App" and that GitHub takes for 10 minutes. Holders may agree at different times, so each signs one for every five minutes until the request expires.
+- **The vault that does the operation still has to be trusted.** Such a note names no repository. Whoever reads that vault's memory can use the notes until the request expires, for anything that the App may do. They can't make another one, and don't have the key.
+- **Whoever puts the key in has all of it**, and so does the file that GitHub gave you. Delete that afterwards.
+- **There is no `reshare`**, since nobody has the key to split it again. To change the holders, apply a new revision, make a new key for the App at GitHub, `put` it in, and delete the old one at GitHub. Until then the App has no tokens from the vault.
+- **If a holder signs wrongly, the request fails.** The result names those who signed, and can't say which of them it was. Ask again with others.
+- **A group can have 20 members** at most.
+- **Every vault, device and ledger needs a release that knows `threshold`** before you apply such a policy. Older ones don't accept it.
+
+The [access broker](/access-proxy/broker-kubernetes#use-a-github-app) can't use such a key yet.
+
 ### Keep a key in a cloud key service
 
 A key that one organization uses alone needs no shares. With `spec.keys`, a policy says which Google Cloud KMS key a secret is, and the [access broker on Kubernetes](/access-proxy/broker-kubernetes#use-a-github-app) uses it. No vault does. [This example](https://github.com/flanksource/telltale/blob/main/examples/vault/github-app-in-kms.yaml) is the key of a GitHub App.
@@ -578,6 +597,7 @@ A new list of administrators applies from the next start. Copies from before the
 
 | Not proven | Why |
 | --- | --- |
+| Threshold signing | It is our own implementation of a published scheme. Its tests compare it to ordinary signatures, with an imitation of GitHub. Nobody outside has reviewed it, or tried it with a real App |
 | Nitro attestation and KMS enforcement | The tests imitate both, from AWS's documentation |
 | A vault in a pod | It ran against an imitation of the Kubernetes API, and not in a real cluster |
 | How late CloudTrail is | The imitation has the delay that a test chooses |
