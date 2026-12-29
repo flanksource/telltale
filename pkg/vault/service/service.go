@@ -4,7 +4,6 @@ package service
 
 import (
 	"context"
-	"crypto"
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/tls"
@@ -116,16 +115,19 @@ func (i Identity) Open(ctx context.Context, reason string) (*vault.Node, ecdh.Ke
 	if err != nil {
 		return nil, nil, err
 	}
-	node, err := i.open(keys.Sign)
+	if i.Key.Enclave != nil {
+		keys.ReadHourly.Kept = &readingKey{path: i.readingPath()}
+	}
+	node, err := i.open(keys)
 	return node, keys.Share, err
 }
 
-func (i Identity) open(key crypto.Signer) (*vault.Node, error) {
+func (i Identity) open(keys *Keys) (*vault.Node, error) {
 	network, err := vault.LoadNetwork(i.Network)
 	if err != nil {
 		return nil, err
 	}
-	options := vault.NodeOptions{Network: network, Signer: vault.Signer{Name: i.Name, Key: key}, Directory: i.Directory, ReadHourly: i.Key.cloudKey() != ""}
+	options := vault.NodeOptions{Network: network, Signer: vault.Signer{Name: i.Name, Key: keys.Sign}, Directory: i.Directory, ReadHourly: keys.ReadHourly}
 	if network.Environment() == ledger.Production && i.Key.Insecure != nil {
 		return nil, errors.New("a production network takes no key that is a plain file (key.insecure): a person keeps theirs with telltale vault keys, and a service or job in awsKMS or gcpKMS")
 	}

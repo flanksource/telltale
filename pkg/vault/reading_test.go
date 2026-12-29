@@ -38,6 +38,19 @@ func (c *counted) Sign(random io.Reader, digest []byte, options crypto.SignerOpt
 	return c.Signer.Sign(random, digest, options)
 }
 
+// drawer keeps a reading key as a person's computer does.
+type drawer struct {
+	key     crypto.Signer
+	reading *vault.Reading
+}
+
+func (d *drawer) New() (_ crypto.Signer, err error) {
+	d.key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	return d.key, err
+}
+func (d *drawer) Load() (crypto.Signer, *vault.Reading, error) { return d.key, d.reading, nil }
+func (d *drawer) Save(reading *vault.Reading) error            { d.reading = reading; return nil }
+
 var _ = Describe("a key that reads for an hour", func() {
 	const id = "partner/carol-iphone"
 	ctx := context.Background()
@@ -52,13 +65,37 @@ var _ = Describe("a key that reads for an hour", func() {
 		s = serve(ctx, "acme", "partner")
 		member = s.join(ctx, s.member(id, "carol"))
 		signs = &counted{Signer: s.signers[id].Key}
-		node = must(vault.NewNode(vault.NodeOptions{Network: s.network, Signer: vault.Signer{Name: id, Key: signs}, Member: member, Directory: GinkgoT().TempDir(), Now: s.clock, ReadHourly: true}))
+		node = must(vault.NewNode(vault.NodeOptions{Network: s.network, Signer: vault.Signer{Name: id, Key: signs}, Member: member, Directory: GinkgoT().TempDir(), Now: s.clock, ReadHourly: &vault.ReadHourly{}}))
 	})
 
 	reads := func(organization string) error {
 		_, err := node.Reads(organization).Entries(ctx, 0)
 		return err
 	}
+	It("is kept for the next program, until its hour ends or it is of another key", func() {
+		kept, asks := &drawer{}, &counted{Signer: signs.Signer}
+		run := func(name string, key crypto.Signer) error {
+			node, err := vault.NewNode(vault.NodeOptions{Network: s.network, Signer: vault.Signer{Name: name, Key: signs}, Member: member, Directory: GinkgoT().TempDir(), Now: s.clock, ReadHourly: &vault.ReadHourly{Key: key, Kept: kept}})
+			if err != nil {
+				return err
+			}
+			_, err = node.Sync(ctx)
+			return err
+		}
+		for range 3 {
+			Expect(run(id, asks)).To(Succeed())
+		}
+		Expect(asks.times).To(Equal(1))
+		s.ahead += vault.ReadingHour
+		Expect(run(id, asks)).To(Succeed())
+		Expect(asks.times).To(Equal(2))
+		// Only the ledger knows that this is not the member's key.
+		other := &counted{Signer: s.signers["partner/admin-1"].Key}
+		Expect(run(id, other)).NotTo(Succeed())
+		Expect(other.times).To(Equal(1))
+		Expect(signs.times).To(BeZero())
+	})
+
 	// claims reads acme's ledger as id, with a reading key that somebody made.
 	claims := func(reading *vault.Reading, key crypto.Signer) error {
 		GinkgoHelper()

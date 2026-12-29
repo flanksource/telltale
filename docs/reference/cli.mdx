@@ -3506,7 +3506,7 @@ telltale vault app prepare Example.app --certificates developer-id.pem --request
 
 ### telltale vault approve
 
-Check a request on this device, and give your share for it.
+Checks a request on this device, records your approval and gives your share. With keys in the Secure Enclave, one touch is for all of that, and says what you approve. Reading the ledgers takes one more touch if none did in the last hour.
 
 ```text
 telltale vault approve <request> [flags]
@@ -3844,7 +3844,7 @@ telltale vault keys [directory] [flags]
 # Asks where to keep them
 telltale vault keys
 
-# In this Mac's Secure Enclave, with a finger for each use
+# In this Mac's Secure Enclave, with Touch ID
 telltale vault keys --in enclave
 
 # In the keychain of a computer without one
@@ -3875,7 +3875,22 @@ telltale vault keys --in aws-kms --key-id alias/deploy
 | `--key-ring` | string | With gcp-kms: key ring, as projects/\<project\>/locations/\<location\>/keyRings/\<name\>, made if it is not there |
 | `--name` | string | In a cloud: whose key it is, as organization/name |
 | `--region` | string | With aws-kms: AWS region, or else that of your AWS settings |
-| `--touch-id` | bool | Ask for a finger each time that a key in the Secure Enclave is used. Default `true`. |
+| `--touch-id` | bool | Have keys in the Secure Enclave need a finger: once to read for an hour, and once for each approval. Default `true`. |
+
+### telltale vault lock
+
+Ends the hour in which your vault is read without another touch, so that the next command asks for your finger. A command that runs now goes on until it ends. Only keys in the Secure Enclave have such an hour.
+
+```text
+telltale vault lock [flags]
+```
+
+**Examples:**
+
+```sh
+# Before you leave your Mac: the next command asks for your finger again
+telltale vault lock
+```
 
 ### telltale vault log
 

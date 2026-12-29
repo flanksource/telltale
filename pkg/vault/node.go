@@ -37,7 +37,7 @@ type NodeOptions struct {
 	Member    *Signed
 	Directory string
 	// ReadHourly has the signer sign once an hour to read, and not each time.
-	ReadHourly bool
+	ReadHourly *ReadHourly
 	Client     *http.Client
 	Now        func() time.Time
 }
@@ -52,8 +52,8 @@ func NewNode(options NodeOptions) (*Node, error) {
 		options.Client = &http.Client{Timeout: 30 * time.Second}
 	}
 	n := &Node{Network: options.Network, Signer: options.Signer, Now: options.Now, client: options.Client, member: options.Member, replicas: map[string]*ledger.Replica{}, witnessed: map[string]time.Time{}}
-	if options.ReadHourly {
-		n.hourly = &hourly{}
+	if options.ReadHourly != nil {
+		n.hourly = &hourly{ReadHourly: *options.ReadHourly}
 	}
 	for i := range n.Network.Organizations {
 		o := &n.Network.Organizations[i]

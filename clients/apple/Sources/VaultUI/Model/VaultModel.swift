@@ -39,7 +39,7 @@ public enum Route: Equatable, Sendable {
 }
 
 /// VaultModel is the app: where it is, and what it has read. It reads only when
-/// somebody asks, since a key in the Secure Enclave needs a finger each time.
+/// somebody asks, since a key in the Secure Enclave can need a finger.
 @MainActor
 public final class VaultModel: ObservableObject {
     public let client: any VaultClient

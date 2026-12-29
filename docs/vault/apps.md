@@ -47,7 +47,7 @@ The task builds the app with its own copies of `telltale` and `telltale-enclave`
 
 ### Make keys on a Mac
 
-In **Devices**, choose **Add a device**, and then **Make keys**. The app makes two keys in the Secure Enclave and prints their public halves. Each use of either one needs Touch ID. If the fingerprints on the Mac change, the keys stop working.
+In **Devices**, choose **Add a device**, and then **Make keys**. The app makes two keys in the Secure Enclave and prints their public halves. They need Touch ID: once to read for an hour, and once for each approval. If the fingerprints on the Mac change, the keys stop working.
 
 That is as far as enrolment goes on a Mac. A device needs App Attest evidence, Apple's proof that its keys are in the genuine app, and neither the app nor `telltale` can get it on a Mac yet.
 
@@ -105,7 +105,7 @@ To refuse, choose **Refuse** and give a reason. Everyone who takes part sees it.
 
 ### When your device asks for you
 
-- **Mac**: with keys in the Secure Enclave, each read of a ledger and each signature needs Touch ID, so expect several prompts.
+- **Mac**: with keys in the Secure Enclave, one touch opens reading for an hour, and each approval, refusal or suspension needs one more. The request says which it is. See [when your Mac asks for Touch ID](/vault#when-your-mac-asks-for-touch-id).
 - **iPhone**: only the use of your share needs Face ID or Touch ID. **Anyone who holds your iPhone unlocked can read requests and refuse them**, but can't approve one. If you change your face or fingerprints on the iPhone, you have to enrol it again.
 
 ## Report a lost device
