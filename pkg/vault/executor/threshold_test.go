@@ -78,10 +78,10 @@ func (a *app) later(by time.Duration) {
 }
 
 var _ = Describe("a vault whose holders sign", func() {
-	groups := []policy.Group{{Name: "people", Need: 2, Members: []string{"alice-1", "bob", "carol"}}, {Name: "clouds", Need: 1, Members: []string{"cloud"}}}
+	groups := []policy.Group{{Name: "team", Need: 3, Members: []string{"alice-1", "bob", "carol", "cloud"}}}
 	const token = `{"token":"ghs_test","expires_at":"2030-01-01T00:00:00Z"}`
 
-	It("gets a GitHub token once a quorum of every group signed, for that repository alone", func() {
+	It("gets a GitHub token once enough people and vaults signed, for that repository alone", func() {
 		a := newApp(groups...)
 		asked := a.want("gavel-demo")
 		a.approve(asked, "alice-1")
@@ -121,7 +121,7 @@ var _ = Describe("a vault whose holders sign", func() {
 	})
 
 	It("has a note that GitHub takes minutes after the holders signed", func() {
-		a := newApp(policy.Group{Name: "people", Need: 2, Members: []string{"alice-1", "bob"}})
+		a := newApp(policy.Group{Name: "team", Need: 2, Members: []string{"alice-1", "bob"}})
 		asked := a.want("gavel-demo")
 		// Package github tests the rest of the hour. A ledger is only current for minutes.
 		a.approve(asked, "alice-1", "bob")

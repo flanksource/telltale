@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
-	"math/big"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -30,24 +29,24 @@ var _ = Describe("a split RSA key", func() {
 	var key *rsa.PrivateKey
 	BeforeEach(func() { key = must(rsa.GenerateKey(rand.Reader, 2048)) })
 
-	sign := func(shares [][][]byte, group, index int) threshold.Partial {
+	sign := func(shares [][]byte, index int) threshold.Partial {
 		GinkgoHelper()
-		return threshold.Partial{Group: group, Index: index, Value: must(threshold.Sign(&key.PublicKey, shares[group][index-1], digest))}
+		return threshold.Partial{Index: index, Value: must(threshold.Sign(&key.PublicKey, shares[index-1], digest))}
 	}
 
 	It("makes the very signature that the whole key makes, with any quorum", func() {
 		want := must(rsa.SignPKCS1v15(nil, key, crypto.SHA256, digest[:]))
-		for _, g := range []threshold.Group{{Need: 1, Members: 1}, {Need: 1, Members: 3}, {Need: 2, Members: 3}, {Need: 3, Members: 3}, {Need: 3, Members: 5}} {
-			shares := must(threshold.Split(key, []threshold.Group{g}))
-			for chosen := range 1 << g.Members {
+		for _, q := range []threshold.Quorum{{Need: 2, Members: 2}, {Need: 2, Members: 3}, {Need: 3, Members: 5}} {
+			shares := must(threshold.Split(key, q))
+			for chosen := range 1 << q.Members {
 				var partials []threshold.Partial
-				for i := range g.Members {
+				for i := range q.Members {
 					if chosen>>i&1 == 1 {
-						partials = append(partials, sign(shares, 0, i+1))
+						partials = append(partials, sign(shares, i+1))
 					}
 				}
-				signature, err := threshold.Combine(&key.PublicKey, []threshold.Group{g}, partials, digest)
-				if len(partials) < g.Need {
+				signature, err := threshold.Combine(&key.PublicKey, q, partials, digest)
+				if len(partials) < q.Need {
 					Expect(err).To(MatchError(ContainSubstring("partial signatures it needs")))
 					continue
 				}
@@ -57,68 +56,63 @@ var _ = Describe("a split RSA key", func() {
 		}
 	})
 
-	It("needs a quorum of every group, whatever their sizes", func() {
-		groups := []threshold.Group{{Need: 1, Members: 2}, {Need: 2, Members: 4}, {Need: 1, Members: 1}}
-		shares := must(threshold.Split(key, groups))
-		partials := []threshold.Partial{sign(shares, 2, 1), sign(shares, 1, 4), sign(shares, 0, 2), sign(shares, 1, 2)}
-		Expect(threshold.Combine(&key.PublicKey, groups, partials, digest)).To(Equal(must(rsa.SignPKCS1v15(nil, key, crypto.SHA256, digest[:]))))
-		for i := range partials {
-			_, err := threshold.Combine(&key.PublicKey, groups, append(append([]threshold.Partial{}, partials[:i]...), partials[i+1:]...), digest)
-			Expect(err).To(MatchError(ContainSubstring("partial signatures it needs")))
+	// Too few can't get a signature by saying that fewer are needed, either.
+	It("makes no signature of too few, whatever they say is needed", func() {
+		shares := must(threshold.Split(key, threshold.Quorum{Need: 3, Members: 3}))
+		partials := []threshold.Partial{sign(shares, 1), sign(shares, 2)}
+		_, err := threshold.Combine(&key.PublicKey, threshold.Quorum{Need: 2, Members: 3}, partials, digest)
+		Expect(err).To(HaveOccurred())
+		for _, p := range partials {
+			p.Value[3] = 2 // The low byte of how many are needed.
 		}
+		_, err = threshold.Combine(&key.PublicKey, threshold.Quorum{Need: 2, Members: 3}, partials, digest)
+		Expect(err).To(MatchError(ContainSubstring("no valid signature")))
 	})
 
 	It("works with the most members", func() {
-		groups := []threshold.Group{{Need: threshold.MostMembers, Members: threshold.MostMembers}}
-		shares := must(threshold.Split(key, groups))
+		q := threshold.Quorum{Need: threshold.MostMembers, Members: threshold.MostMembers}
+		shares := must(threshold.Split(key, q))
 		var partials []threshold.Partial
 		for i := range threshold.MostMembers {
-			partials = append(partials, sign(shares, 0, i+1))
+			partials = append(partials, sign(shares, i+1))
 		}
-		must(threshold.Combine(&key.PublicKey, groups, partials, digest))
-		_, err := threshold.Split(key, []threshold.Group{{Need: 1, Members: threshold.MostMembers + 1}})
-		Expect(err).To(HaveOccurred())
+		must(threshold.Combine(&key.PublicKey, q, partials, digest))
 	})
 
 	It("finds a partial signature that is wrong, of something else, or there twice", func() {
-		groups := []threshold.Group{{Need: 2, Members: 3}}
-		shares := must(threshold.Split(key, groups))
-		first, second := sign(shares, 0, 1), sign(shares, 0, 2)
-		combine := func(p threshold.Partial) error {
-			_, err := threshold.Combine(&key.PublicKey, groups, []threshold.Partial{first, p}, digest)
+		q := threshold.Quorum{Need: 2, Members: 3}
+		shares := must(threshold.Split(key, q))
+		first, second := sign(shares, 1), sign(shares, 2)
+		combine := func(index int, value []byte) error {
+			_, err := threshold.Combine(&key.PublicKey, q, []threshold.Partial{first, {Index: index, Value: value}}, digest)
 			return err
 		}
-		Expect(combine(second)).To(Succeed())
-		Expect(combine(first)).To(MatchError(ContainSubstring("signed twice")))
-		moved := second
-		moved.Index = 3
-		Expect(combine(moved)).To(MatchError(ContainSubstring("at least one of them is wrong")))
-		other := must(threshold.Sign(&key.PublicKey, shares[0][1], sha256.Sum256([]byte("I am another"))))
-		Expect(combine(threshold.Partial{Index: 2, Value: other})).To(MatchError(ContainSubstring("at least one of them is wrong")))
-		for _, value := range [][]byte{nil, {0}, key.N.Bytes(), key.Primes[0].Bytes()} {
-			Expect(combine(threshold.Partial{Index: 2, Value: value})).NotTo(Succeed())
+		Expect(combine(2, second.Value)).To(Succeed())
+		Expect(combine(1, first.Value)).To(MatchError(ContainSubstring("signed twice")))
+		Expect(combine(3, second.Value)).To(MatchError(ContainSubstring("says that it is of member 2")))
+		Expect(combine(4, second.Value)).To(MatchError(ContainSubstring("there is no member")))
+		other := must(threshold.Sign(&key.PublicKey, shares[1], sha256.Sum256([]byte("I am another"))))
+		Expect(combine(2, other)).To(MatchError(ContainSubstring("at least one of them is wrong")))
+		Expect(combine(2, make([]byte, 1000))).To(MatchError(ContainSubstring("too long")))
+		zero, prime := append([]byte{}, second.Value[:8]...), append([]byte{}, second.Value[:8]...)
+		zero[6], zero[7] = 0, 1
+		prime[6], prime[7] = 0, 128
+		for _, value := range [][]byte{nil, {0}, second.Value[:20], append(zero, 0), append(prime, key.Primes[0].Bytes()...)} {
+			Expect(combine(2, value)).NotTo(Succeed())
 		}
-		Expect(combine(threshold.Partial{Index: 4, Value: second.Value})).To(MatchError(ContainSubstring("there is no member")))
 	})
 
-	It("gives shares that tell nothing by their length or by small factors", func() {
-		groups := []threshold.Group{{Need: 2, Members: 3}, {Need: 1, Members: 2}}
-		shares := must(threshold.Split(key, groups))
-		for _, group := range shares {
-			for _, share := range group {
-				Expect(share).To(HaveLen(len(shares[0][0])))
-			}
-		}
-		// Without the factorial in the constant term, the share at 3 would have the
-		// remainder of the key by 3.
-		for range 20 {
-			third := new(big.Int).SetBytes(must(threshold.Split(key, groups))[0][2])
-			Expect(third.Mod(third, big.NewInt(3)).Sign()).To(BeZero())
+	It("refuses a quorum of one, whose share would be the key", func() {
+		_, err := threshold.Split(key, threshold.Quorum{Need: 1, Members: 3})
+		Expect(err).To(MatchError(ContainSubstring("each holder has the whole key")))
+		for _, q := range []threshold.Quorum{{Need: 3, Members: 2}, {Need: 2, Members: threshold.MostMembers + 1}} {
+			_, err := threshold.Split(key, q)
+			Expect(err).To(HaveOccurred())
 		}
 	})
 
 	It("refuses keys that it cannot use", func() {
-		_, err := threshold.Split(must(rsa.GenerateKey(rand.Reader, 1024)), []threshold.Group{{Need: 1, Members: 1}})
+		_, err := threshold.Split(must(rsa.GenerateKey(rand.Reader, 1024)), threshold.Quorum{Need: 2, Members: 2})
 		Expect(err).To(MatchError(ContainSubstring("1024 bits")))
 		odd := *key
 		odd.E = 3

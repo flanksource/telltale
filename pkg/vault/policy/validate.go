@@ -130,9 +130,12 @@ func (p *VaultPolicy) validateThreshold() error {
 			errs = append(errs, fmt.Errorf("operation %s: threshold is only for the kind %s, and not for %s", o.Name, Issue, o.Kind))
 		}
 	}
+	if len(p.Spec.Groups) != 1 {
+		errs = append(errs, fmt.Errorf("with threshold there is one group, and not %d: the key is split so that any of its members can sign, as many as it needs", len(p.Spec.Groups)))
+	}
 	for _, g := range p.Spec.Groups {
-		if len(g.Members) > threshold.MostMembers {
-			errs = append(errs, fmt.Errorf("group %s has %d members, and with threshold it can have %d", g.Name, len(g.Members), threshold.MostMembers))
+		if err := (threshold.Quorum{Need: g.Need, Members: len(g.Members)}).Check(); err != nil {
+			errs = append(errs, fmt.Errorf("group %s with threshold: %w", g.Name, err))
 		}
 	}
 	return errors.Join(errs...)

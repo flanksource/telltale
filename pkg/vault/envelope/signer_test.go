@@ -26,7 +26,7 @@ var _ = Describe("an envelope of shares that sign", func() {
 		var err error
 		key, err = rsa.GenerateKey(rand.Reader, 2048)
 		Expect(err).NotTo(HaveOccurred())
-		sealed, err = envelope.SealKey(envelope.Header{Secret: "app", Version: 1, Policy: "digest"}, []envelope.Group{group("acme", 1, alice), group("partner", 1, bob)}, key)
+		sealed, err = envelope.SealKey(envelope.Header{Secret: "app", Version: 1, Policy: "digest"}, []envelope.Group{group("team", 2, alice, bob)}, key)
 		Expect(err).NotTo(HaveOccurred())
 	})
 	give := func(p party) envelope.Released {
@@ -62,5 +62,12 @@ var _ = Describe("an envelope of shares that sign", func() {
 		Expect(err).NotTo(HaveOccurred())
 		_, err = sealed.Sign("alice", alice.key, executor.key.PublicKey().Bytes(), request, [][sha256.Size]byte{digest})
 		Expect(err).To(MatchError(ContainSubstring("the share of alice cannot be opened")))
+	})
+
+	It("takes one group, of whom two or more sign", func() {
+		_, err := envelope.SealKey(sealed.Header, []envelope.Group{group("acme", 2, alice, bob), group("other", 1, executor)}, key)
+		Expect(err).To(MatchError(ContainSubstring("takes one group")))
+		_, err = envelope.SealKey(sealed.Header, []envelope.Group{group("team", 1, alice, bob)}, key)
+		Expect(err).To(MatchError(ContainSubstring("each holder has the whole key")))
 	})
 })

@@ -1,18 +1,15 @@
 apiVersion: telltale.flanksource.com/v1alpha1
 kind: VaultPolicy
-metadata: {name: partner-github-threshold}
+metadata: {name: github-app-threshold}
 spec:
   description: Tokens of a GitHub App whose key nobody ever puts together again
   revision: 1
-  organizations: [acme, partner]
+  organizations: [acme]
   secrets: [github-app-key]
   groups:
-    - {name: acme-people, need: 1, members: [alice-iphone, alice-mac, bob-iphone]}
-    - {name: partner-people, need: 1, members: [carol-iphone, dan-mac]}
-    - {name: clouds, need: 2, members: [acme-aws-1, acme-aws-2, partner-aws]}
-  # Holders sign with their shares. No vault has the key, not even while it is used.
+    - {name: team, need: 2, members: [alice-iphone, bob-iphone, grace-mac]}
+  # Any two of them sign with their shares. No vault has the key, not even while it is used.
   threshold: true
-  acceptSingleProvider: true
   trust:
     - name: hardened-cloud
       checks: [identity, measurements, key-policy, worm, log-integrity, canaries]
@@ -22,11 +19,11 @@ spec:
             "4": "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4"
             "12": "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
       minRetention: 8760h
-      observers: {need: 2, independent: 1}
+      observers: {need: 2, independent: 0}
       maxAge: 10m
   vaults: hardened-cloud
-  executors: {trust: hardened-cloud, members: [acme-aws-1, partner-aws]}
-  witnesses: {need: 1, members: [acme-aws-1, partner-aws]}
+  executors: {trust: hardened-cloud, members: [acme-aws-1, acme-aws-2]}
+  witnesses: {need: 2, members: [acme-aws-1, acme-aws-2]}
   operations:
     - name: github-token
       kind: issue

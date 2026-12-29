@@ -33,7 +33,7 @@ telltale vault policy validate partner-deploy.yaml
 | `spec.groups` | Every group is required |
 | `groups[].need` | How many of its members have to agree |
 | `groups[].members` | Names of enrolled devices or vaults, without the organization. A member can be in one group only, and no two organizations can use the same name |
-| `spec.threshold` | Set to `true` to have holders sign with their shares, so that [nobody rebuilds the key](/vault#sign-without-rebuilding-the-key). Only for the RSA key of a GitHub App, with operations of the kind `issue` |
+| `spec.threshold` | Set to `true` to have holders sign with their shares, so that [nobody rebuilds the key](/vault#sign-without-rebuilding-the-key). Only for the RSA key of a GitHub App, with operations of the kind `issue` and one group, whose `need` is 2 or more |
 | `spec.acceptSingleProvider` | Set to `true` if all cloud vaults are with one provider. Only AWS and Kubernetes work today, and all clusters count as one provider, so a policy with cloud holders needs it |
 
 ### Say which vault acts

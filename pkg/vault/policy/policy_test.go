@@ -25,6 +25,7 @@ var parties = map[string]policy.Party{
 	"acme-aws-1": {Organization: "acme", Provider: "aws"}, "acme-aws-2": {Organization: "acme", Provider: "aws"}, "partner-aws": {Organization: "partner", Provider: "aws"},
 	"partner-gcp": {Organization: "partner", Provider: "gcp"},
 	"bob-mac":     {Organization: "acme", Person: "bob"}, "bob-tablet": {Organization: "acme", Person: "bob"}, "bob-watch": {Organization: "acme", Person: "bob"}, "erin-iphone": {Organization: "partner", Person: "erin"},
+	"grace-mac": {Organization: "acme", Person: "grace"},
 }
 
 func find(name string) (policy.Party, bool) {
@@ -70,13 +71,17 @@ var _ = Describe("a VaultPolicy", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(string(text)).NotTo(ContainSubstring("threshold"))
 
-		data, err := os.ReadFile("../../../examples/vault/partner-github-threshold.yaml")
+		data, err := os.ReadFile("../../../examples/vault/github-app-threshold.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		document = string(data)
 		Expect(check()).To(Succeed())
 		Expect(check("  operations:\n", "  operations:\n    - {name: split, kind: reshare}\n")).To(MatchError(ContainSubstring("nobody has the secret to split it again")))
 		document = string(data)
 		Expect(check("  operations:\n", "  operations:\n    - {name: pay, kind: call, http: {url: 'https://a.example', header: X}, policy: 'permit (principal, action, resource);'}\n")).To(MatchError(ContainSubstring("threshold is only for the kind issue, and not for call")))
+		document = string(data)
+		Expect(check("  threshold: true\n", "    - {name: others, need: 2, members: [dan-mac, erin-mac]}\n  threshold: true\n")).To(MatchError(ContainSubstring("with threshold there is one group, and not 2")))
+		document = string(data)
+		Expect(check("need: 2, members: [alice", "need: 1, members: [alice")).To(MatchError(ContainSubstring("each holder has the whole key")))
 	})
 
 	DescribeTable("refuses", func(message string, changes ...string) {

@@ -71,19 +71,19 @@ Vaults need to be reachable at their `url` from every organization's ledger. Kee
 
 ### Sign without rebuilding the key
 
-Without this, a vault rebuilds the whole secret in its memory for each use. With `spec.threshold: true`, each holder signs with its own share, and the vault combines what they signed. **Nobody has the key again after you put it in.** [This example](https://github.com/flanksource/telltale/blob/main/examples/vault/partner-github-threshold.yaml) is a GitHub App of two organizations.
+Without this, a vault rebuilds the whole secret in its memory for each use. With `spec.threshold: true`, each holder signs with its own share, and the vault combines what they signed. **Nobody has the key again after you put it in.** [This example](https://github.com/flanksource/telltale/blob/main/examples/vault/github-app-threshold.yaml) is a GitHub App that any two of three people can use.
 
-> **This is new cryptographic code that nobody outside has reviewed.** Don't use it for real keys.
+> **Nobody outside has reviewed this.** Don't use it for real keys. The signing is that of Cloudflare's library [CIRCL](https://github.com/cloudflare/circl/tree/main/tss/rsa), which says itself that it isn't constant-time and that parts of it are experimental.
 
 You put the key in, ask and approve as with any other policy. What is different:
 
+- **There is one group**, of 2 to 20 devices and vaults, and any `need` of them can sign. `need` is 2 or more, since otherwise each holder would have the whole key. To need somebody from each of several organizations, set `need` higher than the number of holders that any of them has.
 - **It is only for the RSA key of a GitHub App**, and for operations of the kind `issue`. A policy with any other kind is refused.
 - **Each holder makes what it signs itself**, from the App in the policy. It is a note that says "I am this App" and that GitHub takes for 10 minutes. Holders may agree at different times, so each signs one for every five minutes until the request expires.
 - **The vault that does the operation still has to be trusted.** Such a note names no repository. Whoever reads that vault's memory can use the notes until the request expires, for anything that the App may do. They can't make another one, and don't have the key.
 - **Whoever puts the key in has all of it**, and so does the file that GitHub gave you. Delete that afterwards.
 - **There is no `reshare`**, since nobody has the key to split it again. To change the holders, apply a new revision, make a new key for the App at GitHub, `put` it in, and delete the old one at GitHub. Until then the App has no tokens from the vault.
 - **If a holder signs wrongly, the request fails.** The result names those who signed, and can't say which of them it was. Ask again with others.
-- **A group can have 20 members** at most.
 - **Every vault, device and ledger needs a release that knows `threshold`** before you apply such a policy. Older ones don't accept it.
 
 The [access broker](/access-proxy/broker-kubernetes#use-a-github-app) can't use such a key yet.
@@ -597,7 +597,7 @@ A new list of administrators applies from the next start. Copies from before the
 
 | Not proven | Why |
 | --- | --- |
-| Threshold signing | It is our own implementation of a published scheme. Its tests compare it to ordinary signatures, with an imitation of GitHub. Nobody outside has reviewed it, or tried it with a real App |
+| Threshold signing | The mathematics is that of Cloudflare's CIRCL, and how we use it is our own. The scheme was proven for keys of safe primes, which CIRCL doesn't need and GitHub's keys may not have. The tests compare it to ordinary signatures, with an imitation of GitHub. Nobody outside has reviewed it, or tried it with a real App |
 | Nitro attestation and KMS enforcement | The tests imitate both, from AWS's documentation |
 | A vault in a pod | It ran against an imitation of the Kubernetes API, and not in a real cluster |
 | How late CloudTrail is | The imitation has the delay that a test chooses |
