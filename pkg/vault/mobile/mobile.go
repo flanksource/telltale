@@ -23,7 +23,7 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/client"
 )
 
-// Key is one use of the three keys that the app keeps.
+// Key is one use of the keys that the app keeps.
 type Key int
 
 const (
@@ -37,6 +37,21 @@ const (
 	// HourKey is the key of SignKey, to let ReadKey read for an hour. It needs a face of
 	// its own, since what is approved after it is not known yet.
 	HourKey
+	// AdminKey signs for the organization, and needs a face.
+	AdminKey
+	// AdminHourKey is the key of AdminKey, to let ReadKey read for an hour. To create a
+	// vault, both can be with the same face.
+	AdminHourKey
+)
+
+// web is how the phone reaches a hub or a ledger.
+var web = &http.Client{Timeout: 30 * time.Second}
+
+// Each request leaves time for somebody to look at their phone, and one that waits for
+// another person lasts as long as an invite.
+const (
+	longest       = 2 * time.Minute
+	longestInvite = 11 * time.Minute
 )
 
 // Use has the app agree on a secret with an uncompressed P-256 point with ShareKey, or
@@ -45,12 +60,17 @@ type Use func(key Key, in []byte) ([]byte, error)
 
 // Identity is who the phone is. Its keys are the public halves.
 type Identity struct {
-	// Name is organization/name.
+	// Name is organization/name. It is empty for a phone that only administers.
 	Name     string `json:"name"`
 	SignKey  []byte `json:"signKey"`
 	ShareKey []byte `json:"shareKey"`
 	// ReadKey is not enrolled: SignKey vouches for it each hour.
 	ReadKey []byte `json:"readKey"`
+	// Administrator is organization/name of who AdminKey signs as, or empty.
+	Administrator string `json:"administrator,omitempty"`
+	AdminKey      []byte `json:"adminKey,omitempty"`
+	// Hub is the address of the vault's hub, if it has one.
+	Hub string `json:"hub,omitempty"`
 	// Network is a file as `--identity` settings have it, and Member one that
 	// `telltale vault sign` printed.
 	Network string `json:"network"`
@@ -63,11 +83,21 @@ type Identity struct {
 type Request struct {
 	Op       string   `json:"op"`
 	Identity Identity `json:"identity"`
-	// ID is of a request, or organization/name of a member to suspend.
+	// ID is of a request or a draft, organization/name of a member to suspend, or the
+	// name of somebody to invite.
 	ID     string `json:"id,omitempty"`
 	Reason string `json:"reason,omitempty"`
-	// Enrol is the phone, for attest.
+	// Enrol is the phone, for attest and create.
 	Enrol *vault.Member `json:"enrol,omitempty"`
+	// Link is what somebody scanned, for claim and meet.
+	Link string `json:"link,omitempty"`
+	// Emulated has a test vault take a simulator for a phone.
+	Emulated *vault.Emulated `json:"emulated,omitempty"`
+	// Words and Person are of who is invited.
+	Words  string `json:"words,omitempty"`
+	Person string `json:"person,omitempty"`
+	// Change is of who administers. Invite looks only at how many have to sign.
+	Change *client.Administration `json:"change,omitempty"`
 }
 
 // Joined is what the phone joined.
@@ -97,7 +127,37 @@ func do(ctx context.Context, text []byte, use Use) (any, error) {
 	if err := decoder.Decode(&r); err != nil {
 		return nil, fmt.Errorf("what the app asked: %w", err)
 	}
+	last := longest
+	if r.Op == "invite" || r.Op == "meet" {
+		last = longestInvite
+	}
+	ctx, stop := context.WithTimeout(ctx, last)
+	defer stop()
 	switch r.Op {
+	case "claim":
+		return r.Identity.claim(ctx, r.Link)
+	case "create":
+		return r.Identity.create(ctx, r.Enrol, r.Emulated, use)
+	case "administrators":
+		return r.Identity.administrators(ctx, use)
+	case "words":
+		return r.Identity.words()
+	case "invite":
+		return r.Identity.invite(ctx, r, use)
+	case "review":
+		return r.Identity.review(ctx, r.Change, use)
+	case "administer":
+		return r.Identity.administer(ctx, r.Change, use)
+	case "meet":
+		return r.Identity.meet(ctx, r.Link, use)
+	case "unjoin":
+		return nil, r.Identity.unjoin()
+	case "joined":
+		return r.Identity.joined(ctx)
+	case "drafts":
+		return r.Identity.drafts(ctx, use)
+	case "sign":
+		return r.Identity.sign(ctx, r.ID, use)
 	case "attest":
 		if r.Enrol == nil {
 			return nil, errors.New("attest needs who to enrol")
@@ -116,7 +176,7 @@ func do(ctx context.Context, text []byte, use Use) (any, error) {
 	case "show":
 		return client.Show(ctx, node, r.ID)
 	case "approve":
-		return nil, client.Approve(ctx, node, &http.Client{Timeout: 30 * time.Second}, share, r.ID)
+		return nil, client.Approve(ctx, node, web, share, r.ID)
 	case "refuse":
 		return nil, client.Refuse(ctx, node, r.ID, r.Reason)
 	case "suspend":
@@ -182,17 +242,22 @@ func (i Identity) open(use Use) (*vault.Node, *exchanger, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	read, err := newSigner(i.ReadKey, ReadKey, use)
-	if err != nil {
-		return nil, nil, fmt.Errorf("the key that reads: %w", err)
-	}
 	share, err := ecdh.P256().NewPublicKey(i.ShareKey)
 	if err != nil {
 		return nil, nil, err
 	}
-	node, err := vault.NewNode(vault.NodeOptions{Network: network, Signer: vault.Signer{Name: i.Name, Key: sign}, Member: member, Directory: i.Directory,
-		ReadHourly: &vault.ReadHourly{Key: hour, Kept: &reading{filepath.Join(i.Directory, "reading.json"), read}}})
+	node, err := i.node(network, vault.Signer{Name: i.Name, Key: sign}, member, hour, "reading.json", use)
 	return node, &exchanger{share, use}, err
+}
+
+// node reads with the phone's own reading key, for an hour after hour let it.
+func (i Identity) node(network *vault.Network, signer vault.Signer, member *vault.Signed, hour crypto.Signer, file string, use Use) (*vault.Node, error) {
+	read, err := newSigner(i.ReadKey, ReadKey, use)
+	if err != nil {
+		return nil, fmt.Errorf("the key that reads: %w", err)
+	}
+	return vault.NewNode(vault.NodeOptions{Network: network, Signer: signer, Member: member, Directory: i.Directory, Client: web,
+		ReadHourly: &vault.ReadHourly{Key: hour, Kept: &reading{filepath.Join(i.Directory, file), read}}})
 }
 
 // reading keeps what lets the phone's own reading key read, for the next call.
@@ -224,15 +289,7 @@ func (r *reading) Load() (crypto.Signer, *vault.Reading, error) {
 }
 
 func (r *reading) Save(kept *vault.Reading) error {
-	data, err := json.Marshal(kept)
-	if err != nil {
-		return err
-	}
-	next := r.path + ".new"
-	if err := os.WriteFile(next, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(next, r.path)
+	return keep(r.path, kept)
 }
 
 type signer struct {

@@ -7,7 +7,7 @@ package main
 #include <stdlib.h>
 
 // telltale_use has the app use a key of mobile.Key: 0 to sign, 1 to open its share, 2 to
-// read, or 3 to let that key read for an hour. It writes to out and gives how many bytes. When it can't, it writes why, and
+// read, 3 to let that key read for an hour, 4 to administer, or 5 to let the key that reads do so for an administrator. It writes to out and gives how many bytes. When it can't, it writes why, and
 // gives how many bytes that has, less than 0.
 typedef int32_t (*telltale_use)(uintptr_t context, int32_t key, const uint8_t *in, int32_t size, uint8_t *out, int32_t capacity);
 
@@ -21,21 +21,32 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
+	"sync"
 	"unsafe"
 
 	"github.com/flanksource/telltale/pkg/vault/mobile"
 )
 
-// longest leaves time for somebody to look at their phone.
-const longest = 2 * time.Minute
+// running are the requests that did not end, by the app's own number.
+var running sync.Map
+
+// TelltaleCancel stops the request that has this number, which then ends with an error.
+//
+//export TelltaleCancel
+func TelltaleCancel(app C.uintptr_t) {
+	if stop, found := running.Load(app); found {
+		stop.(context.CancelFunc)()
+	}
+}
 
 // TelltaleCall is mobile.Do. The caller gives its answer to TelltaleFree.
 //
 //export TelltaleCall
 func TelltaleCall(request *C.char, use C.telltale_use, app C.uintptr_t) *C.char {
-	ctx, cancel := context.WithTimeout(context.Background(), longest)
-	defer cancel()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	running.Store(app, stop)
+	defer running.Delete(app)
 	return C.CString(string(mobile.Do(ctx, []byte(C.GoString(request)), func(key mobile.Key, in []byte) ([]byte, error) {
 		if len(in) == 0 {
 			return nil, errors.New("there is nothing to use a key on")

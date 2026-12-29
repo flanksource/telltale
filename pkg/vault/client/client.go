@@ -93,6 +93,10 @@ func (d *Draft) Record(ctx context.Context, node *vault.Node) error {
 	if reason := state.Refused[d.Signed.ID()]; reason != "" {
 		return fmt.Errorf("it was recorded, and does not count: %s", reason)
 	}
+	// What has a wrong signature is ignored without its ID.
+	if !state.Took(d.Signed.ID()) && !state.Unseen[d.Signed.ID()] {
+		return errors.New("it was recorded, and does not count")
+	}
 	return nil
 }
 
@@ -140,12 +144,21 @@ func Administer(ctx context.Context, node *vault.Node, change Administration) (*
 	if err != nil {
 		return nil, err
 	}
-	organization := node.Signer.Organization()
-	if change.Remove != "" && organization+"/"+change.Remove == node.Signer.Name {
+	next, err := change.Next(state, node.Signer)
+	if err != nil {
+		return nil, err
+	}
+	return draft(node, vault.KindAdministrators, node.Network.Everybody(), next)
+}
+
+// Next is the list that the change makes, for an administrator to look at first.
+func (change Administration) Next(state *vault.State, signer vault.Signer) (*vault.Administrators, error) {
+	organization := signer.Organization()
+	if change.Remove != "" && organization+"/"+change.Remove == signer.Name {
 		// Nobody lets them read any more whether that was recorded.
 		return nil, errors.New("another administrator has to remove you")
 	}
-	if change.Add != nil && organization+"/"+change.Add.Name == node.Signer.Name {
+	if change.Add != nil && organization+"/"+change.Add.Name == signer.Name {
 		return nil, errors.New("a new key of yours needs another name: add it, and then remove this one with it")
 	}
 	next := state.Administration(organization)
@@ -166,10 +179,7 @@ func Administer(ctx context.Context, node *vault.Node, change Administration) (*
 		without(change.Add.Name)
 		next.Admins = append(next.Admins, *change.Add)
 	}
-	if err := state.CheckAdministrators(organization, &next); err != nil {
-		return nil, err
-	}
-	return draft(node, vault.KindAdministrators, node.Network.Everybody(), next)
+	return &next, state.CheckAdministrators(organization, &next)
 }
 
 // Apply drafts a policy with its members as they are now. Administrators of each

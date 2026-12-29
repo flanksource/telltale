@@ -25,9 +25,6 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/ledger"
 )
 
-// Name is that of every hub in its organization.
-const Name = "hub"
-
 // tenant is an organization that uses the hub.
 type tenant struct {
 	who
@@ -118,7 +115,7 @@ func (h *Hub) open(ctx context.Context, k kept) (*tenant, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &tenant{who: k.who, organization: organization, kept: k, tries: map[string]try{}, member: vault.Member{Organization: organization, Name: Name, Role: vault.RoleHub, SignKey: point}}
+	t := &tenant{who: k.who, organization: organization, kept: k, tries: map[string]try{}, member: vault.Member{Organization: organization, Name: wire.HubName, Role: vault.RoleHub, SignKey: point}}
 	folder := sha256.Sum256([]byte(k.ledger + "\n" + k.genesis))
 	t.directory = filepath.Join(h.options.Directory, "copies", hex.EncodeToString(folder[:16]))
 	if err := os.MkdirAll(t.directory, 0o700); err != nil {

@@ -12,9 +12,9 @@ import (
 
 // Outcome is what came of a draft.
 type Outcome struct {
-	ID string
+	ID string `json:"id"`
 	// Waits is why it does not count yet, or empty.
-	Waits string
+	Waits string `json:"waits,omitempty"`
 }
 
 // Finish shares a draft, and records it here once it has every signature. The hub
@@ -31,6 +31,9 @@ func (h Hub) Finish(ctx context.Context, signed *vault.Signed) (*Outcome, error)
 	state, err := h.Node.Sync(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("the draft is shared, and the ledgers cannot be read: %w", err)
+	}
+	if err := state.Genuine(signed); err != nil {
+		return nil, fmt.Errorf("the hub has a draft that does not hold, so nothing was recorded: %w", err)
 	}
 	o := &Outcome{ID: signed.ID()}
 	if err := state.Enough(signed); err != nil {

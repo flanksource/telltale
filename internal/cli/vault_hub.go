@@ -16,7 +16,6 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/client"
 	"github.com/flanksource/telltale/pkg/vault/hub/remote"
 	"github.com/flanksource/telltale/pkg/vault/join"
-	"github.com/flanksource/telltale/pkg/vault/ledger"
 	"github.com/flanksource/telltale/pkg/vault/service"
 )
 
@@ -202,16 +201,6 @@ func (v *vaultCommands) save(person *service.Person) error {
 	return service.Replace(v.settings, data)
 }
 
-// waitingDraft is one line of `drafts`.
-type waitingDraft struct {
-	ID     string   `json:"id"`
-	Kind   string   `json:"kind"`
-	Of     string   `json:"of"`
-	About  string   `json:"about,omitempty"`
-	Signed []string `json:"signed"`
-	Waits  string   `json:"waits,omitempty"`
-}
-
 func (v *vaultCommands) drafts() *cobra.Command {
 	return &cobra.Command{Use: "drafts", Short: "List the drafts at your hub that your organization has to sign", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -227,64 +216,17 @@ func (v *vaultCommands) drafts() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			list := []waitingDraft{}
+			list := []remote.Waiting{}
 			for i := range fetched.Drafts {
-				one, err := waitingOf(state, &fetched.Drafts[i])
+				one, err := remote.NewWaiting(state, &fetched.Drafts[i])
 				if err != nil {
 					return err
 				}
+				one.ID = one.ID[:12]
 				list = append(list, *one)
 			}
 			return printState(cmd, list)
 		}}
-}
-
-func waitingOf(state *vault.State, signed *vault.Signed) (*waitingDraft, error) {
-	statement, err := signed.Statement()
-	if err != nil {
-		return nil, err
-	}
-	_, organization, err := ledger.ParseOrigin(statement.Ledger)
-	if err != nil {
-		return nil, err
-	}
-	one := &waitingDraft{ID: signed.ID()[:12], Kind: string(statement.Kind), Of: organization, About: about(statement)}
-	for _, signature := range signed.Signatures {
-		one.Signed = append(one.Signed, signature.By)
-	}
-	if err := state.Enough(signed); err != nil {
-		one.Waits = err.Error()
-	}
-	return one, nil
-}
-
-func about(statement *vault.Statement) string {
-	var body struct {
-		Organization, Name, Person, Secret, Trip string
-		Policy                                   json.RawMessage
-	}
-	if json.Unmarshal(statement.Body, &body) != nil {
-		return ""
-	}
-	switch statement.Kind {
-	case vault.KindMember:
-		return strings.TrimSpace(body.Organization + "/" + body.Name + " " + body.Person)
-	case vault.KindAdministrators:
-		var next vault.Administrators
-		if statement.Read(vault.KindAdministrators, &next) == nil {
-			return namesOf(next)
-		}
-	case vault.KindEnvelope:
-		return body.Secret
-	case vault.KindClear:
-		return body.Trip
-	case vault.KindPolicy:
-		var p vault.Policy
-		if statement.Read(vault.KindPolicy, &p) == nil {
-			return fmt.Sprintf("%s, revision %d", p.Policy.Name, p.Policy.Spec.Revision)
-		}
-	}
-	return ""
 }
 
 // inviteOne waits for somebody to join by three words, and has the person who invited
