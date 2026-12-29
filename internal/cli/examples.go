@@ -876,7 +876,7 @@ var examples = map[string]string{
   # Asks where to keep them
   telltale vault keys
 
-  # In this Mac's Secure Enclave, with a finger for each use
+  # In this Mac's Secure Enclave, with Touch ID
   telltale vault keys --in enclave
 
   # In the keychain of a computer without one
@@ -894,6 +894,10 @@ var examples = map[string]string{
 
   # Use a key that is there
   telltale vault keys --in aws-kms --key-id alias/deploy
+`,
+	"vault lock": `
+  # Before you leave your Mac: the next command asks for your finger again
+  telltale vault lock
 `,
 	"vault log": `
   telltale vault log

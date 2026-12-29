@@ -318,7 +318,7 @@ In a terminal, `keys`, `init`, `aws init` and `azure init` ask for what you leav
 | Command | Flag | Meaning |
 | --- | --- | --- |
 | `keys`, `init`, `join` | `--in` | Where your keys are kept: `enclave` for this Mac's Secure Enclave, or `keychain`. A script needs it for `keys` and `join`. For a service or job, `keys` also has `aws-kms` and `gcp-kms` |
-| `keys` | `--touch-id` | Ask for a finger at each use of a key in the Secure Enclave. On by default |
+| `keys` | `--touch-id` | Have keys in the Secure Enclave need Touch ID: once to read for an hour, and once for each approval. On by default |
 | | `--from <directory>` | Move the `sign.pem` and `share.pem` of an earlier version into the keychain. The files stay, so delete them after that |
 | `keys --in aws-kms`, `gcp-kms` | `--name`, `--allow` | Whose key it is, as `organization/name`, and who may use it. The same name finds the same key |
 | | `--for` | `signing`, the default, or `storage` |
@@ -344,6 +344,7 @@ In a terminal, `keys`, `init`, `aws init` and `azure init` ask for what you leav
 | `telltale vault result <request>` | Prints the result of a request that you made on this computer. You can read it once |
 | `telltale vault show <request>` | Shows a request, who agreed or refused, and as `problem` why you can't approve it now. `cautions` says which vaults are pods, whose cluster's administrators could get at the secret |
 | `telltale vault approve <request>` | Checks a request, and gives your share for it |
+| `telltale vault lock` | Ends the hour in which your vault is read without another touch |
 | `telltale vault refuse <request>` | Records that you don't agree. `--reason` is for everybody who takes part |
 
 | Flag of `request` | Meaning |

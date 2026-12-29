@@ -235,7 +235,7 @@ directory: /Users/alice/.config/telltale/ledgers
 
 | Setting | Where the keys are |
 | --- | --- |
-| `key: {enclave: {file: …}}` | This Mac's Secure Enclave. Nobody can copy them, and each use needs Touch ID |
+| `key: {enclave: {file: …}}` | This Mac's Secure Enclave. Nobody can copy them, and they need [Touch ID](#when-your-mac-asks-for-touch-id) |
 | `key: {keychain: {item: …}}` | The keychain of your Mac or Linux desktop. Any program that runs as you can read them |
 | `key: {awsKMS: {keyID: …, region: …}}` | AWS KMS, for a [service or job](#keys-for-services-and-jobs). The key never leaves it |
 | `key: {gcpKMS: {keyID: …}}` | Google Cloud KMS, for the same |
@@ -244,6 +244,24 @@ directory: /Users/alice/.config/telltale/ledgers
 :::warning
 Adding or removing a fingerprint on a Mac ends its keys in the Secure Enclave for good. Have a second administrator before you rely on them.
 :::
+
+### When your Mac asks for Touch ID
+
+With keys in the Secure Enclave, the request says what your touch is for:
+
+| You do | Touches |
+| --- | --- |
+| Read, such as `log` and `show` | One, and then none for an hour |
+| Approve or refuse a request, or suspend a member | One each. It covers both your share and your signature |
+| Sign a draft that is a file | One |
+| Sign a draft at your hub | Two: one to get the draft, and one after you have seen it |
+| List the drafts at your hub | One each time |
+
+The first command also needs the touch for reading. For that hour, another key in your Secure Enclave reads the ledgers for you. It works only while your Mac is unlocked, and can't approve, sign or open anything. **`telltale vault lock` ends the hour early.** A command that is still running, such as one that waits for a result, goes on until it ends.
+
+Upgrade every ledger first, also those of your partners. An older one refuses to be read this way.
+
+### Set up the network
 
 1. **Make keys** with `telltale vault keys`, which asks where to keep them, or with `--in enclave` or `--in keychain` in a script. The Secure Enclave needs the helper `telltale-enclave`, which [Homebrew and the macOS package](/install#install-with-homebrew) install next to `telltale`. `go install` doesn't. A person's keys are never put in plain files. If an earlier version made yours as files, `telltale vault keys --in keychain --from <directory>` moves them.
 2. **Begin the ledger** with `telltale vault init genesis.yaml`. It prints what the other organizations add to their `network.yaml`. A ledger is `test` or `production` for good. In `network.yaml`, list the IDs of your devices' app under `apps`: a device with its keys in any other app isn't enrolled. Every organization needs the same list.
@@ -473,7 +491,7 @@ open ".bin/Telltale vault.app" --args --identity ~/acme/vault-identity.yaml
 open ".bin/Telltale vault.app" --args --demo
 ```
 
-- **It reads only when you ask**, with **Read again** or ⌘R. With keys in the Secure Enclave, each read of a ledger needs Touch ID.
+- **It reads only when you ask**, with **Read again** or ⌘R. With keys in the Secure Enclave, the first read asks for Touch ID, and then none does [for an hour](#when-your-mac-asks-for-touch-id).
 - **Approve works only after a check without a problem**, and until the request closes. If telltale stops with an error, check again first.
 - **Text size** changes with ⌘+ and ⌘-.
 - **Some screens say "not available yet"**, since telltale has no source for them: your own sign-ins, earlier requests, your devices, who holds the shares, each separate check, notifications and the comparison of words when you enrol. Only the demo fills them in.

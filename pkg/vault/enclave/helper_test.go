@@ -2,6 +2,7 @@ package enclave_test
 
 import (
 	"crypto"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -28,7 +29,7 @@ var _ = Describe("telltale-enclave", func() {
 	says := func(name, answer string, status string) string {
 		GinkgoHelper()
 		path := filepath.Join(folder, name)
-		Expect(os.WriteFile(path, []byte("#!/bin/sh\n/bin/cat > \""+folder+"/asked\"\nprintf '%s' '"+answer+"'\nexit "+status+"\n"), 0o700)).To(Succeed())
+		Expect(os.WriteFile(path, []byte("#!/bin/sh\nIFS= read -r line\nprintf '%s' \"$line\" > \""+folder+"/asked\"\nprintf '%s' '"+answer+"'\nexit "+status+"\n"), 0o700)).To(Succeed())
 		return path
 	}
 
@@ -64,6 +65,37 @@ var _ = Describe("telltale-enclave", func() {
 		GinkgoT().Setenv("TELLTALE_ENCLAVE", filepath.Join(folder, "gone"))
 		_, err := enclave.Find()
 		Expect(err).To(MatchError(And(ContainSubstring("TELLTALE_ENCLAVE"), ContainSubstring("gone"))))
+	})
+
+	It("stays for everything that one touch is for, and starts again for the next", func() {
+		log := filepath.Join(folder, "log")
+		path := filepath.Join(folder, "stays")
+		Expect(os.WriteFile(path, []byte("#!/bin/sh\necho \"start $1\" >> \""+log+"\"\nwhile IFS= read -r line; do\n  case \"$line\" in\n  *refused*) echo refused >> \""+log+"\"; echo '{\"code\":\"cancelled\"}';;\n  *) echo used >> \""+log+"\"; echo '{\"signature\":\"c2lnbmVk\",\"secret\":\"c2VjcmV0\"}';;\n  esac\ndone\n"), 0o700)).To(Succeed())
+		GinkgoT().Setenv("TELLTALE_ENCLAVE", path)
+		private, err := ecdh.P256().GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		touch := &enclave.Touch{}
+		key := enclave.Key{Blob: []byte("blob"), Public: private.PublicKey().Bytes(), Reason: "approve", Touch: touch}
+		signer, err := enclave.NewSigner(key)
+		Expect(err).NotTo(HaveOccurred())
+		share, err := enclave.NewExchanger(key)
+		Expect(err).NotTo(HaveOccurred())
+		signs := func() error {
+			_, err := signer.Sign(rand.Reader, make([]byte, 32), crypto.SHA256)
+			return err
+		}
+
+		Expect(share.ECDH(private.PublicKey())).To(Equal([]byte("secret")))
+		signer.Reason = "refused"
+		Expect(signs()).To(MatchError(&enclave.Error{Code: enclave.Cancelled}))
+		signer.Reason = "approve"
+		Expect(signs()).To(Succeed())
+		Expect(touch.Close()).To(Succeed())
+		Expect(signs()).To(Succeed())
+		Expect(touch.Close()).To(Succeed())
+		said, err := os.ReadFile(log)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(said)).To(Equal("start serve\nused\nrefused\nused\nstart serve\nused\n"))
 	})
 
 	It("is found again after it moved, since no key has its path", func() {

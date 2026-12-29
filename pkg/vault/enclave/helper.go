@@ -1,8 +1,6 @@
 package enclave
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -142,28 +140,12 @@ type response struct {
 	Message   string `json:"message"`
 }
 
+// ask is for one use, which asks for a finger of its own.
 func ask(r request) (*response, error) {
-	path, err := Find()
-	if err != nil {
-		return nil, err
+	var t Touch
+	answer, err := t.ask(r)
+	if ended := t.Close(); err == nil {
+		err = ended
 	}
-	input, err := json.Marshal(r)
-	if err != nil {
-		return nil, err
-	}
-	var stdout, stderr bytes.Buffer
-	command := exec.Command(path)
-	command.Stdin, command.Stdout, command.Stderr = bytes.NewReader(input), &stdout, &stderr
-	ended := command.Run()
-	var answer response
-	if err := json.Unmarshal(stdout.Bytes(), &answer); err != nil {
-		return nil, fmt.Errorf("%s: %w: %s", path, errors.Join(ended, err), bytes.TrimSpace(stderr.Bytes()))
-	}
-	if answer.Code != "" {
-		return nil, &Error{answer.Code, answer.Message}
-	}
-	if ended != nil {
-		return nil, fmt.Errorf("%s: %w: %s", path, ended, bytes.TrimSpace(stderr.Bytes()))
-	}
-	return &answer, nil
+	return answer, err
 }

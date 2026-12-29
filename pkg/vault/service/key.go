@@ -50,6 +50,8 @@ type InsecureKey struct {
 type Keys struct {
 	Sign  crypto.Signer
 	Share ecdh.KeyExchanger
+	// ReadHourly is there if Sign is not for each read of a ledger.
+	ReadHourly *vault.ReadHourly
 }
 
 // Point is the public half that signatures are checked with.
@@ -151,10 +153,10 @@ func (k *Key) Open(ctx context.Context, reason string) (*Keys, error) {
 		return keys, err
 	case k.AWSKMS != nil:
 		signer, err := k.AWSKMS.Signer(ctx)
-		return &Keys{Sign: signer}, err
+		return &Keys{Sign: signer, ReadHourly: &vault.ReadHourly{}}, err
 	case k.GCPKMS != nil:
 		signer, err := k.GCPKMS.Signer(ctx)
-		return &Keys{Sign: signer}, err
+		return &Keys{Sign: signer, ReadHourly: &vault.ReadHourly{}}, err
 	}
 	sign, err := ReadKey(k.Insecure.File)
 	if err != nil || k.Insecure.Share == "" {
@@ -177,7 +179,9 @@ func openEnclave(path, reason string) (*Keys, error) {
 	if err := json.Unmarshal(data, &pair); err != nil {
 		return nil, fmt.Errorf("%s has no keys of a Secure Enclave: %w", path, err)
 	}
-	pair.Sign.Reason, pair.Share.Reason = reason, reason
+	// Whoever opens the keys does one thing with them, which can need both.
+	touch := &enclave.Touch{}
+	pair.Sign.Reason, pair.Share.Reason, pair.Sign.Touch, pair.Share.Touch = reason, reason, touch, touch
 	signer, err := enclave.NewSigner(pair.Sign)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -186,7 +190,9 @@ func openEnclave(path, reason string) (*Keys, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return &Keys{Sign: signer, Share: share}, nil
+	reads := pair.Sign
+	reads.Reason, reads.Touch = "read your vault for an hour", &enclave.Touch{}
+	return &Keys{Sign: signer, Share: share, ReadHourly: &vault.ReadHourly{Key: &enclave.Signer{Key: reads}}}, nil
 }
 
 // moved is a setting that key has now.
