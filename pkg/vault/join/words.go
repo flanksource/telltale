@@ -2,7 +2,9 @@ package join
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/big"
@@ -90,6 +92,16 @@ func ParseLink(link string) (p Place, w Words, err error) {
 	}
 	w, err = ParseWords(query.Get("words"))
 	return p, w, err
+}
+
+// Mark is what two screens show of a vault's first entry, for somebody to see that they
+// mean the same one.
+func Mark(genesis string) string {
+	sum := sha256.Sum256([]byte("telltale vault mark v1\n" + genesis))
+	word := func(from int) string {
+		return list[int(binary.BigEndian.Uint32(sum[from:]))%len(list)]
+	}
+	return fmt.Sprintf("%s %s %02d", word(0), word(4), binary.BigEndian.Uint32(sum[8:])%100)
 }
 
 // IsWord reports whether an invite can have a word.

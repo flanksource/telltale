@@ -19,7 +19,35 @@ const (
 	// Members tells a device or an administrator whether they are enrolled, at
 	// /<digest>?ledger=.
 	Members = "/v1/members"
+	// Claims takes a Claim of a phone, and Ledgers the Begin that follows it.
+	Claims  = "/v1/claims"
+	Ledgers = "/v1/ledgers"
+	// Hosted has the ledgers that the hub runs, at /<environment>/<organization>.
+	Hosted = "/ledgers/"
 )
+
+// Claim is a phone's, with the code that somebody scanned. Claimant is a secret that the
+// phone made, so that it can go on after a lost connection, and nobody else can.
+type Claim struct {
+	Ticket   string `json:"ticket"`
+	Claimant string `json:"claimant"`
+}
+
+// Claimed is what the hub adds to a vault that begins: a ledger with a key of its own.
+type Claimed struct {
+	Organization string             `json:"organization"`
+	Environment  ledger.Environment `json:"environment"`
+	// Ledger is its origin.
+	Ledger string `json:"ledger"`
+	Key    string `json:"key"`
+	URL    string `json:"url"`
+}
+
+// Begin starts that ledger with the first entry that the phone made.
+type Begin struct {
+	Claim
+	Network vault.Network `json:"network"`
+}
 
 // Connect has the hub follow the ledgers of a network, for one organization.
 type Connect struct {

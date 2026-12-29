@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/flanksource/commons-db/secret/keeper"
@@ -29,6 +30,12 @@ const (
 	draftsLast = 14 * 24 * time.Hour
 	// maxDrafts is how many of one organization can wait.
 	maxDrafts = 200
+	// maxDraftBytes is how large those can be together.
+	maxDraftBytes = 8 << 20
+	// maxAlerts is how many of one organization can wait.
+	maxAlerts = 200
+	// maxAlert is how large one can be.
+	maxAlert = 16 << 10
 )
 
 // Options are what a hub is made of.
@@ -40,6 +47,8 @@ type Options struct {
 	// Organizations are the digests of the first entries of the ledgers that may
 	// use this hub. Whoever could connect any would have it reach any server.
 	Organizations []string
+	// Hosting has the hub run ledgers too. Those may use it as well.
+	Hosting *Hosting
 	// Client reaches ledgers and webhooks. Without one it reaches only the internet.
 	Client *http.Client
 	// Address checks where a webhook is.
@@ -58,9 +67,16 @@ type Hub struct {
 	options Options
 	store   *store
 	boxes   *boxes
+	// failed are organizations whose copies could not be opened, and why.
+	failed map[who]error
 
 	mu      sync.Mutex
 	tenants map[who]*tenant
+	// hostings are the ledgers that run here, by origin.
+	hostings map[string]*host
+	// hosting is held while a ledger or a tenant begins or ends. Whoever has it can wait
+	// for the ledgers, which need mu.
+	hosting sync.Mutex
 	// sharing is held while a draft gets signatures, so that none is lost.
 	sharing sync.Mutex
 }
@@ -85,21 +101,47 @@ func New(ctx context.Context, options Options) (*Hub, error) {
 	if options.Key == nil {
 		return nil, errors.New("a hub needs a key for what it keeps")
 	}
+	h := &Hub{options: options, boxes: newBoxes(options.Now), tenants: map[who]*tenant{}, hostings: map[string]*host{}, failed: map[who]error{}}
+	if options.Hosting != nil {
+		own := *options.Hosting
+		if err := own.complete(); err != nil {
+			return nil, err
+		}
+		reach := *options.Client
+		if reach.Transport == nil {
+			reach.Transport = http.DefaultTransport
+		}
+		reach.Transport = &near{hub: h, base: own.URL + wire.Hosted, next: reach.Transport}
+		h.options.Hosting, h.options.Client = &own, &reach
+	}
 	database, err := openStore(ctx, filepath.Join(options.Directory, "hub.db"))
 	if err != nil {
 		return nil, err
 	}
-	h := &Hub{options: options, store: database, boxes: newBoxes(options.Now), tenants: map[who]*tenant{}}
+	h.store = database
 	all, err := database.tenants(ctx)
 	if err != nil {
 		return nil, errors.Join(err, h.Close())
 	}
 	for _, k := range all {
 		t, err := h.open(ctx, k)
-		if err != nil {
+		if errors.Is(err, errKey) {
 			return nil, errors.Join(fmt.Errorf("%s: %w", k.ledger, err), h.Close())
 		}
+		if err != nil {
+			// One organization's trouble is not that of the others.
+			h.failed[k.who] = err
+			options.Log.Error("open", "ledger", k.ledger, "error", err)
+			continue
+		}
 		h.tenants[k.who] = t
+	}
+	hosted, err := database.hosts(ctx)
+	if err != nil {
+		return nil, errors.Join(err, h.Close())
+	}
+	if err := h.reopen(ctx, hosted); err != nil {
+		return nil, errors.Join(err, h.Close())
 	}
 	return h, nil
 }
@@ -107,26 +149,62 @@ func New(ctx context.Context, options Options) (*Hub, error) {
 // Close closes the database.
 func (h *Hub) Close() error { return h.store.db.Close() }
 
-// Run reads the ledgers and tells people until the context ends.
+// Run reads the ledgers and tells people until the context ends. Each organization goes
+// on its own, so that one whose partner is slow holds up nobody else.
 func (h *Hub) Run(ctx context.Context) {
-	for {
-		var reading sync.WaitGroup
-		for _, t := range h.all() {
-			reading.Go(func() {
-				step, stop := context.WithTimeout(ctx, time.Minute)
-				defer stop()
-				if err := h.follow(step, t); err != nil && ctx.Err() == nil {
-					h.options.Log.Warn("follow", "ledger", t.ledger, "error", err)
-				}
-			})
+	var reading sync.WaitGroup
+	defer reading.Wait()
+	begin := func(busy *atomic.Bool, origin string, do func(context.Context) error) {
+		if !busy.CompareAndSwap(false, true) {
+			return
 		}
-		reading.Wait()
+		reading.Go(func() {
+			defer busy.Store(false)
+			step, stop := context.WithTimeout(ctx, time.Minute)
+			defer stop()
+			if err := do(step); err != nil && ctx.Err() == nil {
+				h.options.Log.Warn("follow", "ledger", origin, "error", err)
+			}
+		})
+	}
+	for {
+		for _, t := range h.all() {
+			begin(&t.busy, t.ledger, func(ctx context.Context) error { return h.follow(ctx, t) })
+		}
+		for _, one := range h.hosted() {
+			begin(&one.busy, one.ledger, one.follow)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(h.options.Interval):
 		}
 	}
+}
+
+// reopen runs the ledgers that began before, several at once since each needs the key.
+func (h *Hub) reopen(ctx context.Context, all []keptHost) error {
+	turns, opening := make(chan struct{}, 16), sync.WaitGroup{}
+	for _, k := range all {
+		network := k.network
+		if t := h.tenants[k.who]; t != nil {
+			network = t.kept.network
+		}
+		turns <- struct{}{}
+		opening.Go(func() {
+			defer func() { <-turns }()
+			one, err := h.openHost(ctx, k, network)
+			if err != nil {
+				h.options.Log.Error("open", "ledger", k.ledger, "error", err)
+				one = &host{who: k.who, hub: h, account: k.account, at: k.at, confirmed: k.confirmed, failed: err}
+			}
+			h.mu.Lock()
+			h.hostings[k.ledger] = one
+			h.mu.Unlock()
+		})
+	}
+	opening.Wait()
+	return ctx.Err()
 }
 
 func (h *Hub) all() (all []*tenant) {
@@ -171,6 +249,9 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("POST "+wire.Join, h.answer(h.join))
 	mux.HandleFunc("GET "+wire.Boxes+"/{id}/{number}", h.answer(h.receive))
 	mux.HandleFunc("PUT "+wire.Boxes+"/{id}/{number}", h.answer(h.send))
+	mux.HandleFunc("POST "+wire.Claims, h.answer(h.claim))
+	mux.HandleFunc("POST "+wire.Ledgers, h.answer(h.begin))
+	mux.HandleFunc(wire.Hosted, h.ledgers)
 	mux.HandleFunc("GET "+wire.Members+"/{digest}", h.answer(h.enrolment))
 	return mux
 }
@@ -327,6 +408,13 @@ func (h *Hub) alert(ctx context.Context, t *tenant, s *said) error {
 	case alert.Grant == "" || len(alert.People) == 0:
 		return refuse(http.StatusBadRequest, "an alert needs a grant and people")
 	}
+	waiting, err := h.store.alerts(ctx, t.who, h.options.Now().Add(-alertsLast))
+	if err != nil {
+		return err
+	}
+	if len(waiting) >= maxAlerts || len(s.Body) > maxAlert {
+		return refuse(http.StatusTooManyRequests, "%d alerts wait already, and one has %d bytes at most", len(waiting), maxAlert)
+	}
 	return h.store.keepAlert(ctx, t.who, s.by+" "+alert.Grant, s.Body, s.At)
 }
 
@@ -349,7 +437,11 @@ func (h *Hub) fetch(ctx context.Context, t *tenant, s *said) (any, error) {
 
 // waiting are the drafts that concern an organization.
 func (h *Hub) waiting(ctx context.Context, t *tenant) ([]draft, error) {
-	all, err := h.store.drafts(ctx)
+	var of []who
+	for _, o := range t.trusted().Organizations {
+		of = append(of, who{o.Ledger.Origin, o.Ledger.Genesis})
+	}
+	all, err := h.store.drafts(ctx, of...)
 	if err != nil {
 		return nil, err
 	}
@@ -397,17 +489,16 @@ func (h *Hub) share(ctx context.Context, t *tenant, s *said) (any, error) {
 	d := draft{who: t.known(statement.Ledger), signed: vault.Signed{Payload: shared.Signed.Payload}, at: started}
 	h.sharing.Lock()
 	defer h.sharing.Unlock()
-	all, err := h.store.drafts(ctx)
+	all, err := h.store.drafts(ctx, d.who)
 	if err != nil {
 		return nil, err
 	}
-	count := 0
+	count, size := 0, len(d.signed.Payload)
 	for _, other := range all {
-		if other.who == d.who {
-			count++
-			if other.signed.ID() == d.signed.ID() {
-				d.signed.Signatures, d.at = other.signed.Signatures, other.at
-			}
+		count++
+		size += len(other.signed.Payload)
+		if other.signed.ID() == d.signed.ID() {
+			d.signed.Signatures, d.at = other.signed.Signatures, other.at
 		}
 	}
 	d.signed.Signatures = t.living(&d)
@@ -420,7 +511,7 @@ func (h *Hub) share(ctx context.Context, t *tenant, s *said) (any, error) {
 	if err := t.admits(&d); err != nil {
 		return nil, refuse(http.StatusForbidden, "%w", err)
 	}
-	if d.at.Equal(started) && count >= maxDrafts {
+	if d.at.Equal(started) && (count >= maxDrafts || size > maxDraftBytes) {
 		return nil, refuse(http.StatusTooManyRequests, "%d drafts of %s wait already", count, d.ledger)
 	}
 	if statement.Kind == vault.KindNetwork && t.now().Enough(&d.signed) == nil {

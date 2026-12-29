@@ -94,7 +94,7 @@ func Serve(ctx context.Context, handler http.Handler, doors ...Door) error {
 	defer stop(nil)
 	var running sync.WaitGroup
 	for _, door := range doors {
-		server := &http.Server{Handler: admit(door, handler), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: time.Minute, IdleTimeout: 2 * time.Minute}
+		server := &http.Server{Handler: admit(door, handler), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: time.Minute, WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute}
 		running.Go(func() {
 			if err := server.Serve(door); !errors.Is(err, http.ErrServerClosed) {
 				stop(err)

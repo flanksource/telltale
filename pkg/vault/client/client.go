@@ -27,17 +27,22 @@ import (
 type Begin struct {
 	Environment ledger.Environment
 	Genesis     vault.Genesis
-	Seed        []byte
-	URL         string
-	Now         time.Time
+	// Seed is of the ledger's key. Whoever has another run the ledger gets only its Key.
+	Seed []byte
+	Key  string
+	URL  string
+	Now  time.Time
 }
 
 // Make gives what a network has to know of it.
 func (b Begin) Make() (*vault.Organization, error) {
 	origin := ledger.Origin(b.Environment, b.Genesis.Organization)
-	key, err := ledger.Key(origin, b.Seed)
-	if err != nil {
-		return nil, err
+	key := b.Key
+	if key == "" {
+		var err error
+		if key, err = ledger.Key(origin, b.Seed); err != nil {
+			return nil, err
+		}
 	}
 	signed, err := vault.NewSigned(vault.KindGenesis, origin, b.Now, nil, b.Genesis)
 	if err != nil {

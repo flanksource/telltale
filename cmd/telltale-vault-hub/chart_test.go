@@ -9,11 +9,22 @@ import (
 	. "github.com/onsi/gomega"
 	"sigs.k8s.io/yaml"
 
+	"github.com/flanksource/telltale/pkg/vault/hub"
 	"github.com/flanksource/telltale/pkg/vault/hub/internet"
 	"github.com/flanksource/telltale/pkg/vault/hub/notify"
+	"github.com/flanksource/telltale/pkg/vault/hub/secrets"
 	"github.com/flanksource/telltale/pkg/vault/keys/places"
 	"github.com/flanksource/telltale/pkg/vault/service"
 )
+
+var _ = Describe("a hub that hosts ledgers", func() {
+	It("reaches no private network, and keeps no secrets", func() {
+		hosting := &hub.Hosting{URL: "https://hub.example.com"}
+		Expect((&settings{Hosting: hosting}).validate()).To(Succeed())
+		Expect((&settings{Hosting: hosting, PrivateAddresses: true}).validate()).To(MatchError(ContainSubstring("cannot have privateAddresses")))
+		Expect((&settings{Hosting: hosting, Secrets: &secrets.Settings{}}).validate()).To(MatchError(ContainSubstring("hosts no ledgers")))
+	})
+})
 
 var _ = Describe("the hub of the Helm chart", func() {
 	It("reads the settings that the chart makes", func(ctx SpecContext) {

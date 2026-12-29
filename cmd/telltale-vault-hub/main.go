@@ -43,7 +43,9 @@ type settings struct {
 	// Organizations may connect. Each is the digest of its ledger's first entry, as
 	// `telltale vault hub well-known` prints it.
 	Organizations []string `json:"organizations,omitempty"`
-	APNs          *apns    `json:"apns,omitempty"`
+	// Hosting has the hub run ledgers for people who sign up.
+	Hosting *hub.Hosting `json:"hosting,omitempty"`
+	APNs    *apns        `json:"apns,omitempty"`
 	// Interval is how often the hub reads the ledgers.
 	Interval string `json:"interval,omitempty"`
 	// PrivateAddresses lets ledgers and webhooks be on private networks and without
@@ -61,11 +63,17 @@ type apns struct {
 }
 
 func (s *settings) validate() error {
+	if s.Hosting != nil && s.PrivateAddresses {
+		return errors.New("a hub that hosts ledgers cannot have privateAddresses: whoever signs up could have it reach your network")
+	}
 	if s.Secrets == nil {
 		if s.Broker != nil {
 			return errors.New("broker is for a hub with secrets")
 		}
 		return nil
+	}
+	if s.Hosting != nil {
+		return errors.New("a hub with secrets hosts no ledgers: give each a hub of its own")
 	}
 	if s.Internet != nil {
 		return errors.New("a hub with secrets does not answer on the internet: give each a hub of its own")
@@ -106,7 +114,7 @@ func (s *settings) open(ctx context.Context, log *slog.Logger) (*hub.Hub, error)
 	if err != nil {
 		return nil, fmt.Errorf("key: %w", err)
 	}
-	options := hub.Options{Directory: s.Directory, Organizations: s.Organizations, Log: log}
+	options := hub.Options{Directory: s.Directory, Organizations: s.Organizations, Hosting: s.Hosting, Log: log}
 	if options.Key, err = keys.Open(ctx, place, "telltale hub"); err != nil {
 		return nil, err
 	}
@@ -179,7 +187,7 @@ func (s *settings) serve(ctx context.Context, log *slog.Logger) (err error) {
 		}
 		mux.Handle(secrets.Path, kept)
 	}
-	if len(s.Organizations) > 0 {
+	if len(s.Organizations) > 0 || s.Hosting != nil {
 		h, err := s.open(ctx, log)
 		if err != nil {
 			return err

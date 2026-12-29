@@ -69,6 +69,45 @@ var _ = Describe("a ledger", func() {
 		return texts
 	}
 
+	It("does not grow while people only read it, and still says that it is of now", func() {
+		add(log, "one", "acme")
+		entries, content := log.Size()
+		size := func() int64 {
+			GinkgoHelper()
+			info, err := os.Stat(filepath.Join(options.Directory, "checkpoints.jsonl"))
+			Expect(err).NotTo(HaveOccurred())
+			return info.Size()
+		}
+		before := size()
+		r := replica(GinkgoT().TempDir())
+		for range 50 {
+			now = now.Add(time.Minute)
+			Expect(r.Sync(ctx)).To(Succeed())
+			_, latest := r.Entries()
+			Expect(latest.At).To(BeTemporally("~", now, time.Second))
+		}
+		Expect(size()).To(Equal(before))
+		now = now.Add(time.Hour)
+		Expect(r.Sync(ctx)).To(Succeed())
+		Expect(size()).To(BeNumerically(">", before), "once an hour")
+
+		now = now.Add(time.Minute)
+		Expect(r.Sync(ctx)).To(Succeed())
+		now = now.Add(-3 * time.Second)
+		again, err := ledger.OpenLog(options)
+		Expect(err).NotTo(HaveOccurred())
+		server.Close()
+		server = serve(again)
+		r = replica(GinkgoT().TempDir())
+		Expect(r.Sync(ctx)).To(Succeed())
+		_, latest := r.Entries()
+		Expect(latest.At).To(BeTemporally(">", now), "it knows after a restart with an earlier clock what it said last")
+		add(again, "two", "acme")
+		Expect(r.Sync(ctx)).To(Succeed())
+		more, larger := again.Size()
+		Expect([]int64{int64(more), larger}).To(Equal([]int64{int64(entries) + 1, content + 3}))
+	})
+
 	BeforeEach(func() {
 		now, seed, reader, witnesses, asked, quorum = time.Unix(1_800_000_000, 0), ledger.NewSeed(), "acme", map[string]*httptest.Server{}, map[string]ledger.Asked{}, ledger.Quorum{Need: 2}
 		options = ledger.Options{Environment: ledger.Test, Organization: "acme", Directory: GinkgoT().TempDir(), Seed: seed, Now: clock, Witnesses: func([]ledger.Entry) map[string]ledger.Asked { return asked }}
