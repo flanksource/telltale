@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -201,6 +202,11 @@ type Log struct {
 	// one that did not answer is left alone.
 	asked   []string
 	resting map[string]time.Time
+	// size is of the content of every entry.
+	size int64
+	// passing is whether the last of signed only says again what the one before it did.
+	// It is in a file of its own.
+	passing bool
 }
 
 type signedCheckpoint struct {
@@ -243,6 +249,7 @@ func OpenLog(options Options) (*Log, error) {
 	if err := readLines(l.path("entries"), func(e Entry) error {
 		err := errors.Join(e.Check(), e.follows(l.last()), l.tree.add(e))
 		l.entries = append(l.entries, e)
+		l.size += int64(len(e.Content))
 		return err
 	}); err != nil {
 		return nil, err
@@ -250,6 +257,16 @@ func OpenLog(options Options) (*Log, error) {
 	if err := readLines(l.path("checkpoints"), func(c signedCheckpoint) error {
 		c.by = signers(c.Note)
 		l.signed = append(l.signed, c)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := readLines(l.path("passing"), func(c signedCheckpoint) error {
+		// One that is of another size was there before the last that was written.
+		if n := len(l.signed); n > 0 && l.signed[n-1].Size == c.Size && c.At > l.signed[n-1].At {
+			c.by = signers(c.Note)
+			l.signed, l.passing = append(l.signed, c), true
+		}
 		return nil
 	}); err != nil {
 		return nil, err
@@ -325,6 +342,7 @@ func (l *Log) Append(ctx context.Context, e Entry) (index int64, err error) {
 		return 0, err
 	}
 	l.entries = append(l.entries, e)
+	l.size += int64(len(e.Content))
 	return l.tree.size - 1, l.publish(ctx)
 }
 
@@ -347,11 +365,48 @@ func (l *Log) publish(ctx context.Context) error {
 		return err
 	}
 	c := signedCheckpoint{Size: l.tree.size, At: now.Unix(), Note: string(collected), by: signers(string(collected))}
+	return l.keep(c)
+}
+
+// hourly is how often the word that nothing changed is written down.
+const hourly = time.Hour
+
+// keep adds a checkpoint. One that says what the last did takes the place of the one
+// before that did too: a ledger that nobody adds to would grow each time that
+// somebody reads it.
+func (l *Log) keep(c signedCheckpoint) error {
+	n := len(l.signed)
+	if n > 0 && l.signed[n-1].Size == c.Size && slices.Equal(l.signed[n-1].by, c.by) {
+		written := l.signed[n-1]
+		if l.passing {
+			written = l.signed[n-2]
+		}
+		if c.At-written.At < int64(hourly/time.Second) {
+			// An entry that is added after a restart may not be dated before this.
+			if err := replaceLine(l.path("passing"), c); err != nil {
+				return err
+			}
+			if l.passing {
+				l.signed[n-1] = c
+			} else {
+				l.signed = append(l.signed, c)
+			}
+			l.passing = true
+			return nil
+		}
+	}
 	if err := appendLine(l.path("checkpoints"), c); err != nil {
 		return err
 	}
-	l.signed = append(l.signed, c)
+	l.signed, l.passing = append(l.signed, c), false
 	return nil
+}
+
+// Size is how many entries there are, and how large their content is together.
+func (l *Log) Size() (entries int, content int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.entries), l.size
 }
 
 // ask has every witness cosign at once. One that does not is left alone for a
@@ -502,14 +557,30 @@ func appendLine(path string, value any) error {
 	return appendBytes(path, append(line, '\n'))
 }
 
+func replaceLine(path string, value any) error {
+	line, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path+".new", append(line, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
+}
+
 func appendBytes(path string, data []byte) (err error) {
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	if _, err := file.Write(data); err != nil {
+	before, err := file.Seek(0, io.SeekEnd)
+	if err != nil {
 		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		// A part of a line, as on a full disk, would keep the file from being read.
+		return errors.Join(err, file.Truncate(before))
 	}
 	return file.Sync()
 }

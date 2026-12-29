@@ -102,6 +102,19 @@ func (s *Statement) recordedIn(e ledger.Entry) error {
 	return nil
 }
 
+// KindOf is what the statement in an entry says.
+func KindOf(e ledger.Entry) (Kind, error) {
+	var signed Signed
+	if err := decode(e.Content, &signed); err != nil {
+		return "", err
+	}
+	statement, err := signed.Statement()
+	if err != nil {
+		return "", err
+	}
+	return statement.Kind, nil
+}
+
 // Signed is a statement and who signed it. Signatures cover Payload as it is, so
 // that nobody has to write it the same way again.
 type Signed struct {

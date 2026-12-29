@@ -178,13 +178,16 @@ func SubmitTo(client *http.Client, address string) Submit {
 // Handler serves a log. Admit decides on each new entry, and Reader says which
 // organization a request to read is from.
 type Handler struct {
+	// Path is what comes before the ledger's own paths, where there are several.
+	Path   string
 	Log    *Log
 	Admit  func(ctx context.Context, e Entry) error
 	Reader func(r *http.Request) (string, error)
 }
 
 func (h Handler) ServeHTTP(out http.ResponseWriter, r *http.Request) {
-	switch r.Method + " " + r.URL.Path {
+	path, _ := strings.CutPrefix(r.URL.Path, h.Path)
+	switch r.Method + " " + path {
 	case "POST /v1/ledger/entries":
 		h.append(out, r)
 	case "GET /v1/ledger/entries":

@@ -105,14 +105,17 @@ func (k *Keeper) introduce(text func(at int64) []byte) (*reader, error) {
 	return who, err
 }
 
-// membership is who takes part by this keeper's own ledger.
-func (k *Keeper) membership() (*State, error) {
+// Membership is who takes part by this keeper's own ledger.
+func (k *Keeper) Membership() (*State, error) {
 	entries, err := k.options.Log.All(k.name)
 	if err != nil {
 		return nil, err
 	}
 	return k.from(entries)
 }
+
+// Network is the one that it was made with.
+func (k *Keeper) Network() *Network { return k.options.Network }
 
 // heard are the last states of every ledger, and how many lists of administrators
 // they have.
@@ -158,7 +161,7 @@ func (k *Keeper) Follow(ctx context.Context) error {
 // that.
 func (k *Keeper) of(ctx context.Context, organization string, old time.Duration) (*State, error) {
 	if organization == k.name {
-		return k.membership()
+		return k.Membership()
 	}
 	other := k.others[organization]
 	if other == nil {
@@ -323,7 +326,7 @@ func (k *Keeper) Admit(ctx context.Context, e ledger.Entry) error {
 // signers is who takes part, after another look at the ledger of a partner whose
 // administrator signed something and is not known.
 func (k *Keeper) signers(ctx context.Context, signed *Signed) (*State, error) {
-	state, err := k.membership()
+	state, err := k.Membership()
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +339,7 @@ func (k *Keeper) signers(ctx context.Context, signed *Signed) (*State, error) {
 			return nil, err
 		}
 	}
-	return k.membership()
+	return k.Membership()
 }
 
 // would checks a statement about members as if it were recorded, and changes

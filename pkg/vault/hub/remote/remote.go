@@ -197,6 +197,33 @@ func Join(ctx context.Context, client *http.Client, place join.Place, words join
 	return join.Join(ctx, &mailbox{client: client, url: base + wire.Boxes, first: base + wire.Join, ledger: place.Ledger, word: words[0]}, place, words, make)
 }
 
+// Claim shows a hub the code that somebody scanned, and gives the ledger that it adds.
+// Nothing of that is believed before the ledger has begun and was read.
+func Claim(ctx context.Context, client *http.Client, hub string, claim wire.Claim) (*wire.Claimed, error) {
+	var claimed wire.Claimed
+	if err := ask(ctx, client, hub, wire.Claims, claim, &claimed); err != nil {
+		return nil, err
+	}
+	if claimed.Ledger != ledger.Origin(claimed.Environment, claimed.Organization) || !strings.HasPrefix(claimed.URL, strings.TrimSuffix(hub, "/")+wire.Hosted) {
+		return nil, errors.New("the hub gives a ledger that is not its own")
+	}
+	return &claimed, check(hub, claimed.Environment)
+}
+
+// Begin has the hub start the ledger with a first entry. It can be asked again after a
+// lost connection.
+func Begin(ctx context.Context, client *http.Client, hub string, begin wire.Begin) error {
+	return ask(ctx, client, hub, wire.Ledgers, begin, nil)
+}
+
+func ask(ctx context.Context, client *http.Client, hub, path string, body, into any) error {
+	text, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	return do(ctx, client, http.MethodPost, strings.TrimSuffix(hub, "/")+path, "", text, into)
+}
+
 // Enrolled is how far the enrolment of a newcomer is.
 type Enrolled struct {
 	Has, Need int

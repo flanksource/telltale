@@ -26,6 +26,8 @@ type Node struct {
 
 	mu        sync.Mutex
 	witnessed map[string]time.Time
+	// made is the last state, for as long as no ledger has more.
+	made *State
 }
 
 // NodeOptions are what a node is made of.
@@ -139,7 +141,39 @@ func (n *Node) Sync(ctx context.Context) (*State, error) {
 			return n.Witnessed(ctx, Where{Organization: name, Index: index}, quorum)
 		}}
 	}
-	return NewState(n.Network, books)
+	n.mu.Lock()
+	made := n.made
+	n.mu.Unlock()
+	if made.still(books) {
+		same := *made
+		same.books, same.Fresh = books, map[string]time.Time{}
+		for name, book := range books {
+			same.Fresh[name] = book.Fresh
+		}
+		return &same, nil
+	}
+	state, err := NewState(n.Network, books)
+	if err != nil {
+		return nil, err
+	}
+	n.mu.Lock()
+	n.made = state
+	n.mu.Unlock()
+	return state, nil
+}
+
+// still reports whether books say what they did when a state was made of them. What was
+// ignored then could count by now, such as once its witnesses saw it.
+func (s *State) still(books map[string]Books) bool {
+	if s == nil || len(s.Ignored) > 0 || len(s.Waiting) > 0 || len(s.books) != len(books) {
+		return false
+	}
+	for name, book := range books {
+		if len(s.books[name].Entries) != len(book.Entries) {
+			return false
+		}
+	}
+	return true
 }
 
 // Membership is who takes part by the ledger of this node's organization alone, which

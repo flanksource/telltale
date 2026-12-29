@@ -1,11 +1,14 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -16,6 +19,8 @@ import (
 const schema = `
 CREATE TABLE IF NOT EXISTS tenants (ledger TEXT, genesis TEXT, network BLOB NOT NULL, key BLOB NOT NULL, announced BLOB, at INTEGER NOT NULL, PRIMARY KEY (ledger, genesis));
 CREATE TABLE IF NOT EXISTS followed (ledger TEXT, genesis TEXT, PRIMARY KEY (ledger, genesis));
+CREATE TABLE IF NOT EXISTS tickets (id TEXT PRIMARY KEY, account TEXT NOT NULL, ledger TEXT NOT NULL, claimant TEXT NOT NULL, seed BLOB, key TEXT NOT NULL, made INTEGER NOT NULL, until INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS hosted (ledger TEXT PRIMARY KEY, genesis TEXT NOT NULL, account TEXT NOT NULL, network BLOB NOT NULL, seed BLOB NOT NULL, confirmed INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS heard (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS drafts (ledger TEXT, genesis TEXT, id TEXT, signed BLOB NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ledger, genesis, id));
 CREATE TABLE IF NOT EXISTS places (ledger TEXT, genesis TEXT, kind TEXT, name TEXT, value TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ledger, genesis, kind, name));
@@ -132,8 +137,23 @@ type draft struct {
 	at     time.Time
 }
 
-func (s *store) drafts(ctx context.Context) (all []draft, err error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT ledger, genesis, signed, at FROM drafts ORDER BY at, id`)
+// drafts are those for the ledgers of some organizations, in order.
+func (s *store) drafts(ctx context.Context, of ...who) (all []draft, err error) {
+	for _, one := range of {
+		some, err := s.draftsOf(ctx, one)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, some...)
+	}
+	slices.SortStableFunc(all, func(a, b draft) int {
+		return cmp.Or(a.at.Compare(b.at), strings.Compare(a.signed.ID(), b.signed.ID()))
+	})
+	return all, nil
+}
+
+func (s *store) draftsOf(ctx context.Context, of who) (all []draft, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT ledger, genesis, signed, at FROM drafts WHERE ledger = ? AND genesis = ?`, of.ledger, of.genesis)
 	if err != nil {
 		return nil, err
 	}
@@ -233,4 +253,106 @@ func (s *store) alerts(ctx context.Context, of who, since time.Time) (_ map[stri
 		found[id] = body
 	}
 	return found, rows.Err()
+}
+
+func (s *store) keepTicket(ctx context.Context, t ticket) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO tickets VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET claimant = excluded.claimant, seed = excluded.seed, key = excluded.key, until = excluded.until`,
+		t.id, t.account, t.ledger, t.claimant, t.seed, t.key, t.made.UnixMilli(), t.until.UnixMilli())
+	return err
+}
+
+func (s *store) forgetTickets(ctx context.Context, before time.Time) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM tickets WHERE made < ?`, before.UnixMilli())
+	return err
+}
+
+// ticket is the one with an ID, or nil.
+func (s *store) ticket(ctx context.Context, id string) (*ticket, error) {
+	found, err := s.tickets(ctx, id)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	return &found[0], nil
+}
+
+// tickets are all of them, or only those with an ID.
+func (s *store) tickets(ctx context.Context, ids ...string) (all []ticket, err error) {
+	query, args := `SELECT id, account, ledger, claimant, seed, key, made, until FROM tickets ORDER BY made`, []any{}
+	if len(ids) > 0 {
+		query, args = `SELECT id, account, ledger, claimant, seed, key, made, until FROM tickets WHERE id = ?`, []any{ids[0]}
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var t ticket
+		var made, until int64
+		if err := rows.Scan(&t.id, &t.account, &t.ledger, &t.claimant, &t.seed, &t.key, &made, &until); err != nil {
+			return nil, err
+		}
+		t.made, t.until = time.UnixMilli(made), time.UnixMilli(until)
+		all = append(all, t)
+	}
+	return all, rows.Err()
+}
+
+func (s *store) keepHost(ctx context.Context, k keptHost) error {
+	network, err := json.Marshal(k.network)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO hosted VALUES (?, ?, ?, ?, ?, ?, ?)`, k.ledger, k.genesis, k.account, network, k.seed, k.confirmed, k.at.UnixMilli())
+	return err
+}
+
+func (s *store) confirmHost(ctx context.Context, of who) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE hosted SET confirmed = 1 WHERE ledger = ? AND genesis = ?`, of.ledger, of.genesis)
+	return err
+}
+
+func (s *store) hosts(ctx context.Context) (all []keptHost, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT ledger, genesis, account, network, seed, confirmed, at FROM hosted`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var k keptHost
+		var network []byte
+		var at int64
+		if err := rows.Scan(&k.ledger, &k.genesis, &k.account, &network, &k.seed, &k.confirmed, &at); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(network, &k.network); err != nil {
+			return nil, err
+		}
+		k.at = time.UnixMilli(at)
+		all = append(all, k)
+	}
+	return all, rows.Err()
+}
+
+// dropHost forgets a hosted ledger, and all that the hub has of its organization.
+func (s *store) dropHost(ctx context.Context, of who) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, tx.Rollback())
+		}
+	}()
+	// The code that began it would begin it again.
+	if _, err := tx.ExecContext(ctx, `UPDATE tickets SET until = 0 WHERE ledger = ?`, of.ledger); err != nil {
+		return err
+	}
+	for _, table := range []string{"hosted", "tenants", "followed", "drafts", "places", "sent", "alerts"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE ledger = ? AND genesis = ?`, of.ledger, of.genesis); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
