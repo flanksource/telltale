@@ -13,14 +13,14 @@ On GitHub, open **Actions › Apple apps › Run workflow**, and choose what to 
 
 - **check only** builds and tests the apps of the chosen branch, without any secret. Run it before merging a change to the apps, because pull requests don't.
 - **pre-release** (`apple-v1.2.3-rc.1`) needs no secrets. An app without them is signed with the development certificate of `mac-builder`: macOS blocks the Mac app at first, and the iPhone app runs only on the iPhones that are registered in our developer account.
-- **full release** (`apple-v1.2.3`) stops unless both apps can be signed.
+- **full release** (`apple-v1.2.3`) stops unless `mac-builder` can have Apple notarize the Mac app. Without the iPhone secrets, it has the same iPhone app as a pre-release.
 
 The Mac app goes to a GitHub release, which never becomes the repository's latest one. Two more files go there:
 
 - **`telltale-enclave_darwin.tar.gz`** is the helper for keys in the Secure Enclave. Each later release of `telltale` puts the newest one into its Mac archives, which Homebrew installs. So after a change to `Sources/telltale-enclave` or `Sources/VaultKeys`, publish a release here.
 - **`telltale_macos.pkg`** installs `telltale`, as its latest release has it, and the helper. There is none without a Developer ID Installer certificate, because macOS would block it.
 
-The iPhone app goes to TestFlight. Without the iPhone secrets, a pre-release has it as `telltale-vault-iphone-development.ipa`. With such an iPhone on a cable and Developer Mode on, install it with `xcrun devicectl device install app --device <name> <file>`.
+The iPhone app goes to TestFlight. Without the iPhone secrets, the release has it as `telltale-vault-iphone-development.ipa`. With such an iPhone on a cable and Developer Mode on, install it with `xcrun devicectl device install app --device <name> <file>`.
 
 :warning: That file has the device IDs of those iPhones, and the name on the certificate. Everybody can download it from a public release.
 
@@ -45,7 +45,7 @@ For the Mac app that macOS doesn't block, and `telltale_macos.pkg`, it also need
 
 ## Secrets
 
-Set these as repository secrets for Actions:
+None is needed. With these as repository secrets for Actions, the workflow uses them in place of what `mac-builder` has, and the iPhone app goes to TestFlight:
 
 | Secret | For | Value |
 | --- | --- | --- |

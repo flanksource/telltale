@@ -37,9 +37,11 @@ cp "$helper" "$root/"
 sign=(codesign --force --options runtime --identifier com.flanksource.telltale --sign "${MACOS_APP_IDENTITY:--}")
 if [[ -n "${MACOS_APP_IDENTITY:-}" ]]; then sign+=(--timestamp); fi
 "${sign[@]}" "$root/telltale"
-"$root/telltale" --version | grep -F "$version"
+found=$("$root/telltale" --version)
+if [[ "$found" != *"$version"* ]]; then echo "the archives have $found, not $version" >&2; exit 1; fi
 
-package=(pkgbuild --root "$work/root" --identifier com.flanksource.telltale --version "${version#v}" --install-location /)
+package=(pkgbuild --root "$work/root" --identifier com.flanksource.telltale --version "${version#v}" --install-location /
+  --min-os-version 13.0 --compression latest)
 if [[ -n "${MACOS_INSTALLER_IDENTITY:-}" ]]; then package+=(--sign "$MACOS_INSTALLER_IDENTITY" --timestamp); fi
 "${package[@]}" "$output/telltale_macos.pkg"
 if [[ -n "${NOTARY_KEY_FILE:-}" ]]; then
