@@ -199,6 +199,14 @@ jobs:
       - run: clients/apple/release/iphone.sh check "$RUNNER_TEMP/device"
       - name: Join a network and approve a request in a simulator
         run: clients/apple/iphone/test.sh "$RUNNER_TEMP/simulator"
+      # The sample networks have no secrets of anybody.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: iphone-pictures
+          path: ${{ runner.temp }}/simulator/*/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Sign it for the iPhones that are registered for development
         if: inputs.kind != 'check only' && needs.version.outputs.iphone != 'true'
         env:
@@ -274,6 +282,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          # Not the pictures of a check that failed before.
+          pattern: '{mac,iphone}'
           path: dist
           merge-multiple: true
       - name: Publish

@@ -33,9 +33,14 @@ xcode=(xcodebuild -quiet -project TelltaleVault.xcodeproj -scheme TelltaleVault
 work() {
   local status=0
   xcrun simctl uninstall "$phone" "$app"
-  TEST_RUNNER_TELLTALE_TEST_FILES="$2" "${xcode[@]}" test-without-building "-only-testing:UITests/NetworkTests/$1" || status=$?
+  TEST_RUNNER_TELLTALE_TEST_FILES="$2" "${xcode[@]}" test-without-building "-only-testing:UITests/NetworkTests/$1" -resultBundlePath "$2/result.xcresult" || status=$?
   cat "$2/log.txt"
-  if [[ $status != 0 ]]; then return "$status"; fi
+  if [[ $status != 0 ]]; then
+    xcrun simctl io "$phone" screenshot "$2/at the end.png" >/dev/null 2>&1 || true
+    # What was on the screen is in here. Xcode itself only names the test.
+    xcrun xcresulttool get test-results summary --path "$2/result.xcresult" | jq -r '.testFailures[]? | .testName + ": " + .failureText' || true
+    return "$status"
+  fi
   diff <(printf '%s\n' "${@:3}") "$2/faces.txt" || { echo "the phone asked for other faces than it should" >&2; return 1; }
 }
 
