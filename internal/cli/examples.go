@@ -869,8 +869,32 @@ var examples = map[string]string{
   # With the three words of an administrator
   telltale vault join acme.com harbor violin copper
 
+  # As an administrator, whom telltale vault admins add invited
+  telltale vault join acme.com harbor violin copper --administrator
+
   # Wait again after you stopped it
   telltale vault join
+`,
+	"vault admins": `
+  telltale vault admins
+  telltale vault admins add carla --person carla
+`,
+	"vault admins add": `
+  # Say the three words to Carla only
+  telltale vault admins add carla --person carla
+
+  # Without a hub, with what she sent you
+  telltale vault admins add carla --person carla --from carla.yaml > draft.json
+`,
+	"vault admins remove": `
+  # Leave it at your hub for the others to sign
+  telltale vault admins remove alice --reason "left the company" --share
+
+  # Have one person sign from then on
+  telltale vault admins remove alice --need 1 > draft.json
+`,
+	"vault admins prepare": `
+  telltale vault admins prepare network.yaml --name acme/carla --person carla > carla.yaml
 `,
 	"vault keys": `
   # Asks where to keep them
@@ -906,6 +930,9 @@ var examples = map[string]string{
 	"vault network": `
   telltale vault network add partner-network.yaml
   telltale vault network update
+`,
+	"vault network show": `
+  telltale vault network show > network.yaml
 `,
 	"vault network add": `
   # Another organization, by the file that it gave you

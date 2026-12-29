@@ -38,6 +38,8 @@ type tenant struct {
 	kept  kept
 	node  *vault.Node
 	state *vault.State
+	// own is who takes part by the organization's own ledger, also while others are away.
+	own *vault.State
 	// tries counts what could not be sent, for how long to wait.
 	tries map[string]try
 }
@@ -51,6 +53,13 @@ func (t *tenant) now() *vault.State {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.state
+}
+
+// members is who takes part by the organization's own ledger.
+func (t *tenant) members() *vault.State {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.own
 }
 
 func (t *tenant) trusted() *vault.Network {
@@ -100,6 +109,7 @@ func (h *Hub) open(ctx context.Context, k kept) (*tenant, error) {
 	// Until the ledgers can be read, only the administrators of the first entries are
 	// known.
 	t.state, err = vault.NewState(k.network, nil)
+	t.own = t.state
 	return t, err
 }
 
@@ -132,7 +142,7 @@ func (h *Hub) connect(ctx context.Context, signed *vault.Signed, statement *vaul
 	defer h.mu.Unlock()
 	of := who{o.Ledger.Origin, o.Ledger.Genesis}
 	if t := h.tenants[of]; t != nil {
-		return wire.Connected{Member: t.member}, nil
+		return wire.Connected{Member: t.member}, h.reconnect(ctx, t, &body.Network, statement.At)
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -159,26 +169,52 @@ func (h *Hub) connect(ctx context.Context, signed *vault.Signed, statement *vaul
 	return wire.Connected{Member: t.member}, nil
 }
 
+// reconnect takes a network that knows of more changes of administrators, as long as
+// the hub could not read any of them: whoever connected first may be one who left.
+func (h *Hub) reconnect(ctx context.Context, t *tenant, network *vault.Network, at time.Time) error {
+	t.following.Lock()
+	defer t.following.Unlock()
+	k := t.kept
+	if k.followed || len(network.Find(t.organization).Administrators) <= len(k.network.Find(t.organization).Administrators) {
+		return nil
+	}
+	k.network, k.announced, k.since = network, nil, at
+	opened, err := h.open(ctx, k)
+	if err != nil {
+		return err
+	}
+	if err := h.store.keepTenant(ctx, k); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.kept, t.node, t.state, t.own = k, opened.node, opened.state, opened.own
+	return nil
+}
+
 // authenticate finds who signed what the hub is told, and that they may still say
 // anything.
 func (t *tenant) authenticate(signed *vault.Signed, now time.Time) (*said, error) {
-	state := t.now()
+	t.mu.Lock()
+	state, followed := t.own, t.kept.followed
+	t.mu.Unlock()
 	statement, by, err := state.Authenticate(t.organization, signed)
 	if err != nil {
 		return nil, err
 	}
 	s := &said{Statement: statement, by: by, admin: state.Admin(by), member: state.Members[by]}
-	if s.admin {
+	if s.admin && !followed {
 		return s, nil
 	}
 	switch {
+	case s.admin:
 	case s.member == nil:
 		return nil, fmt.Errorf("nobody knows %s", by)
 	case s.member.Suspended != "":
 		return nil, fmt.Errorf("%s is suspended: %s", by, s.member.Suspended)
 	}
 	if err := state.Current(t.organization, now); err != nil {
-		return nil, fmt.Errorf("whether %s is suspended is unknown: %w", by, err)
+		return nil, fmt.Errorf("whether %s may still speak for %s is unknown: %w", by, t.organization, err)
 	}
 	return s, nil
 }
@@ -208,11 +244,47 @@ func (h *Hub) change(ctx context.Context, t *tenant, signed *vault.Signed) error
 	return h.store.dropDraft(ctx, t.who, signed.ID())
 }
 
+// membership reads who may use the hub, and writes down who administers the
+// organization, for who asks right after a restart.
+func (h *Hub) membership(ctx context.Context, t *tenant) error {
+	own, err := t.node.Membership(ctx)
+	if err != nil {
+		return err
+	}
+	k := t.kept
+	if !k.followed {
+		if err := h.store.markFollowed(ctx, k.who); err != nil {
+			return err
+		}
+		k.followed = true
+	}
+	whole := own.Complete(k.network)
+	digests := func(n *vault.Network) (all []string) {
+		for _, entry := range n.Find(t.organization).Administrators {
+			all = append(all, entry.Digest)
+		}
+		return all
+	}
+	if !slices.Equal(digests(whole), digests(k.network)) {
+		k.network = whole
+		if err := h.store.keepTenant(ctx, k); err != nil {
+			return err
+		}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.own, t.kept = own, k
+	return nil
+}
+
 // follow reads the ledgers, forgets the drafts that are over, and tells people.
 func (h *Hub) follow(ctx context.Context, t *tenant) error {
 	t.following.Lock()
 	defer t.following.Unlock()
 	if err := t.node.FindEnrolment(ctx); err != nil {
+		return err
+	}
+	if err := h.membership(ctx, t); err != nil {
 		return err
 	}
 	state, err := t.node.Sync(ctx)
@@ -228,7 +300,7 @@ func (h *Hub) follow(ctx context.Context, t *tenant) error {
 	}
 	var failed error
 	for _, d := range drafts {
-		if d.who == t.who && (state.Took(d.signed.ID()) || h.options.Now().Sub(d.at) > draftsLast) {
+		if d.who == t.who && (state.Took(d.signed.ID()) || state.Overtaken(&d.signed) || h.options.Now().Sub(d.at) > draftsLast) {
 			failed = errors.Join(failed, h.store.dropDraft(ctx, d.who, d.signed.ID()))
 		}
 	}

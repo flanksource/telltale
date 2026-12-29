@@ -131,7 +131,12 @@ func (v *vaultCommands) hub() *cobra.Command {
 				// Another administrator may have begun it.
 				fetched, err := h.Fetch(cmd.Context())
 				if err != nil {
-					return err
+					// A hub that was suspended can't read who may use it until it is enrolled again.
+					if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "%v\nThe hub can't pass this draft on, so record it yourself with telltale vault record\n", err); err != nil {
+						return err
+					}
+					d, err := client.Enrol(node, *member)
+					return printDraft(cmd, d, err)
 				}
 				if d := draftOf(fetched.Drafts, digest); d != nil {
 					_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s waits for your signature: telltale vault sign %s\n", member.ID(), d.ID()[:12])
@@ -264,6 +269,11 @@ func about(statement *vault.Statement) string {
 	switch statement.Kind {
 	case vault.KindMember:
 		return strings.TrimSpace(body.Organization + "/" + body.Name + " " + body.Person)
+	case vault.KindAdministrators:
+		var next vault.Administrators
+		if statement.Read(vault.KindAdministrators, &next) == nil {
+			return namesOf(next)
+		}
 	case vault.KindEnvelope:
 		return body.Secret
 	case vault.KindClear:
@@ -277,6 +287,30 @@ func about(statement *vault.Statement) string {
 	return ""
 }
 
+// inviteOne waits for somebody to join by three words, and has the person who invited
+// them say that it was them.
+func inviteOne(cmd *cobra.Command, h remote.Hub, invitation join.Invitation) (*join.Newcomer, error) {
+	words, err := join.NewWords()
+	if err != nil {
+		return nil, err
+	}
+	newcomer, err := h.Invite(cmd.Context(), words, invitation, func() error {
+		_, err := fmt.Fprintf(cmd.ErrOrStderr(), "Words: %s\nLink:  %s\n\nWaiting for %s, for ten minutes.\n", words, join.Link(h.Place(), words), invitation.Name)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	joined, err := theirsJoined(cmd, invitation.Organization+"/"+invitation.Name, invitation.Person)
+	if err != nil {
+		return nil, fmt.Errorf("nobody answered, so nothing was signed: %w", err)
+	}
+	if !joined {
+		return nil, fmt.Errorf("nothing was signed: somebody else may have used the words, so invite %s again", invitation.Person)
+	}
+	return newcomer, nil
+}
+
 func (v *vaultCommands) invite() *cobra.Command {
 	var person string
 	cmd := &cobra.Command{Use: "invite <device>", Short: "Let a device join by three words, and draft its membership", Args: cobra.ExactArgs(1),
@@ -286,29 +320,11 @@ func (v *vaultCommands) invite() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			words, err := join.NewWords()
+			newcomer, err := inviteOne(cmd, h, join.Invitation{Organization: node.Signer.Organization(), Name: args[0], Person: person, Network: *node.Network})
 			if err != nil {
 				return err
 			}
-			say := func(format string, args ...any) error {
-				_, err := fmt.Fprintf(cmd.ErrOrStderr(), format, args...)
-				return err
-			}
-			invitation := join.Invitation{Organization: node.Signer.Organization(), Name: args[0], Person: person, Network: *node.Network}
-			member, err := h.Invite(cmd.Context(), words, invitation, func() error {
-				return say("Words: %s\nLink:  %s\n\nWaiting for %s, for ten minutes.\n", words, join.Link(h.Place(), words), args[0])
-			})
-			if err != nil {
-				return err
-			}
-			joined, err := theirsJoined(cmd, member.ID(), person)
-			if err != nil {
-				return fmt.Errorf("nobody answered, so nothing was signed: %w", err)
-			}
-			if !joined {
-				return fmt.Errorf("nothing was signed: somebody else may have used the words, so invite %s again", person)
-			}
-			d, err := client.Enrol(node, *member)
+			d, err := client.Enrol(node, *newcomer.Member)
 			if err != nil {
 				return err
 			}

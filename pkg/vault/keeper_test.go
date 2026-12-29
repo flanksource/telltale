@@ -132,7 +132,11 @@ var _ = Describe("who may read a ledger", func() {
 	})
 
 	It("is somebody at once when a ledger that was never read answers", func() {
-		carol := s.node("partner/carol-iphone", s.join(ctx, s.member("partner/carol-iphone", "carol")))
+		admin := s.node("partner/admin-1", nil)
+		d := must(client.Enrol(admin, s.member("partner/carol-iphone", "carol")))
+		Expect(d.Signed.Sign(s.signers["partner/admin-2"])).To(Succeed())
+		Expect(admin.Record(ctx, &d.Signed)).To(Succeed(), "which asks nothing of acme's ledger")
+		carol := s.node("partner/carol-iphone", &d.Signed)
 		s.away.Store("partner")
 		Expect(s.keepers["acme"].Follow(ctx)).NotTo(Succeed())
 		Expect(reads(carol, "acme")).To(MatchError(ContainSubstring("the ledger of partner cannot be read")))

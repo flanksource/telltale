@@ -28,7 +28,12 @@ type Federation struct {
 	*vault.Network
 	Apple *authority.Authority
 	keys  map[string]*ecdsa.PrivateKey
+
+	servers map[string]*httptest.Server
 }
+
+// Close takes an organization's ledger away.
+func (f *Federation) Close(organization string) { f.servers[organization].Close() }
 
 func must[T any](value T, err error) T {
 	ginkgo.GinkgoHelper()
@@ -43,6 +48,7 @@ func Start(ctx context.Context, organizations ...string) *Federation {
 	root := string(f.Apple.PEM())
 	f.Network = &vault.Network{Apps: []string{network.AppID}, Emulated: &vault.Emulated{Nitro: root, Apple: root, Web: root}}
 	servers, seeds := map[string]*httptest.Server{}, map[string][]byte{}
+	f.servers = servers
 	for _, name := range organizations {
 		servers[name], seeds[name] = httptest.NewUnstartedServer(nil), ledger.NewSeed()
 		genesis := vault.Genesis{Organization: name, Need: 2}

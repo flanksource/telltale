@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,9 +24,12 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/hub"
 	"github.com/flanksource/telltale/pkg/vault/hub/notify"
 	"github.com/flanksource/telltale/pkg/vault/hub/remote"
+	"github.com/flanksource/telltale/pkg/vault/hub/wire"
 	"github.com/flanksource/telltale/pkg/vault/join"
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/federation"
 )
+
+func must2[T, U any](value T, _ U) T { return value }
 
 // pushed is what an imitation of Apple's service got.
 type pushed struct {
@@ -122,7 +127,7 @@ var _ = Describe("a hub of several organizations", func() {
 		member, _ := f.NewDevice("acme/alice-iphone", "alice")
 		place := at(admin("acme/admin-1")).Place()
 		ask := func() (int, error) {
-			got, err := remote.Enrolment(ctx, http.DefaultClient, place, f.Network, &member)
+			got, err := remote.Enrolment(ctx, http.DefaultClient, place, f.Network, &join.Newcomer{Member: &member})
 			if err != nil || got.Signed == nil {
 				return got.Has, err
 			}
@@ -159,6 +164,153 @@ var _ = Describe("a hub of several organizations", func() {
 		Expect(err).To(MatchError(ContainSubstring("partner has nothing to say about that")))
 		device, _ := f.Device(ctx, "acme/alice-iphone", "alice")
 		Eventually(func() error { _, err := at(device).Share(ctx, &d.Signed); return err }, "10s", "50ms").Should(MatchError(ContainSubstring("acme/alice-iphone is not an administrator")))
+	})
+
+	Describe("whose administrators change", func() {
+		newcomer := func(name string) vault.Administrator {
+			GinkgoHelper()
+			a := vault.Administrator{Name: name, Person: name, Key: must(vault.Point(f.Key("acme/" + name).Public()))}
+			Expect(a.Accept(f.Find("acme").Ledger.Origin, f.Key("acme/"+name))).To(Succeed())
+			return a
+		}
+		drafts := func(ctx context.Context, name string) []vault.Signed {
+			GinkgoHelper()
+			return must(at(admin(name)).Fetch(ctx)).Drafts
+		}
+
+		It("lets the new one in, tells them so, and has nothing more to do with who left", func(ctx SpecContext) {
+			connect(ctx, "acme")
+			member, _ := f.NewDevice("acme/alice-iphone", "alice")
+			left, stays := admin("acme/admin-1"), admin("acme/admin-2")
+			must(at(left).Share(ctx, &must(client.Enrol(left, member)).Signed))
+
+			carla := newcomer("carla")
+			d := must(client.Administer(ctx, stays, client.Administration{Add: &carla, Remove: "admin-1"}))
+			rival := must(client.Administer(ctx, stays, client.Administration{Remove: "admin-1", Need: 1}))
+			must(at(stays).Share(ctx, &rival.Signed))
+			must(at(stays).Finish(ctx, &d.Signed))
+			ask := func() (*remote.Enrolled, error) {
+				return remote.Enrolment(ctx, http.DefaultClient, at(stays).Place(), f.Network, &join.Newcomer{Administrator: &carla})
+			}
+			Expect(must(ask())).To(HaveField("Has", 1))
+			Expect(d.Signed.Sign(left.Signer)).To(Succeed())
+			Expect(must(at(left).Share(ctx, &d.Signed)).Signatures).To(HaveLen(2))
+			Expect(d.Record(ctx, stays)).To(Succeed())
+
+			Eventually(func() (*vault.Signed, error) { got, err := ask(); return got.Signed, err }, "10s", "50ms").ShouldNot(BeNil())
+			known := must(ask()).Network
+			Expect(must(vault.NewState(known, nil)).Admin("acme/carla")).To(BeTrue())
+			Eventually(func() error { _, err := at(admin("acme/carla")).Connect(ctx); return err }, "10s", "200ms").Should(Succeed(), "the partners' ledgers look for her within a second")
+
+			_, err := at(left).Share(ctx, &must(client.Enrol(left, member)).Signed)
+			Expect(err).To(MatchError(ContainSubstring("nobody knows acme/admin-1")))
+			waiting := drafts(ctx, "acme/carla")
+			Expect(waiting).To(HaveLen(1), "the change that was overtaken never counts")
+			Expect(waiting[0].Signatures).To(BeEmpty(), "who left signed it")
+			for _, name := range []string{"acme/carla", "acme/admin-2"} {
+				again := waiting[0]
+				Expect(again.Sign(admin(name).Signer)).To(Succeed())
+				must(at(admin(name)).Finish(ctx, &again))
+			}
+			Expect(must(stays.Sync(ctx)).Members).To(HaveKey("acme/alice-iphone"))
+
+			stop()
+			f.Close("acme")
+			start(ctx)
+			_, err = at(left).Fetch(ctx)
+			Expect(err).To(MatchError(ContainSubstring("nobody knows acme/admin-1")), "also right after a restart, before a ledger answers")
+		})
+	})
+
+	Describe("that cannot read every ledger", func() {
+		var carla vault.Administrator
+		BeforeEach(func() {
+			carla = vault.Administrator{Name: "carla", Person: "carla", Key: must(vault.Point(f.Key("acme/carla").Public()))}
+			Expect(carla.Accept(f.Find("acme").Ledger.Origin, f.Key("acme/carla"))).To(Succeed())
+		})
+		replace := func(ctx context.Context) {
+			GinkgoHelper()
+			stays := admin("acme/admin-2")
+			d := must(client.Administer(ctx, stays, client.Administration{Add: &carla, Remove: "admin-1"}))
+			Expect(d.Signed.Sign(admin("acme/admin-1").Signer)).To(Succeed())
+			Expect(stays.Record(ctx, &d.Signed)).To(Succeed())
+		}
+		fetch := func(ctx context.Context, name string) func() error {
+			return func() error { _, err := at(admin(name)).Fetch(ctx); return err }
+		}
+
+		It("knows who left while a partner's ledger is away", func(ctx SpecContext) {
+			connect(ctx, "acme")
+			replacing := must(client.Administer(ctx, admin("acme/admin-2"), client.Administration{Add: &carla, Remove: "admin-1"}))
+			Expect(replacing.Signed.Sign(admin("acme/admin-1").Signer)).To(Succeed())
+			f.Close("partner")
+			Expect(admin("acme/admin-2").Record(ctx, &replacing.Signed)).To(Succeed())
+			Eventually(fetch(ctx, "acme/admin-1"), "10s", "50ms").Should(MatchError(ContainSubstring("nobody knows acme/admin-1")))
+			Expect(fetch(ctx, "acme/carla")()).To(Succeed())
+		})
+
+		It("lets nobody in who left while it was down, until its organization's ledger answers", func(ctx SpecContext) {
+			connect(ctx, "acme")
+			Eventually(fetch(ctx, "acme/admin-1"), "10s", "50ms").Should(Succeed())
+			member, _ := f.NewDevice("acme/alice-iphone", "alice")
+			Eventually(func() int {
+				got, err := remote.Enrolment(ctx, http.DefaultClient, at(admin("acme/admin-2")).Place(), f.Network, &join.Newcomer{Member: &member})
+				Expect(err).NotTo(HaveOccurred())
+				return got.Need
+			}, "10s", "50ms").Should(Equal(2))
+			time.Sleep(200 * time.Millisecond)
+			stop()
+			replace(ctx)
+			f.Close("acme")
+			start(ctx)
+			Expect(fetch(ctx, "acme/admin-1")()).To(MatchError(ContainSubstring("may still speak for acme is unknown")))
+		})
+
+		It("takes the network of who administers now, though one who left connected first", func(ctx SpecContext) {
+			replace(ctx)
+			known := must(admin("acme/admin-2").Sync(ctx)).Complete(f.Network)
+			left := *f.Network
+			left.Organizations = slices.Clone(f.Organizations)
+			left.Find("partner").URL = "http://127.0.0.1:1"
+			statement := must(vault.NewSigned(vault.KindConnect, f.Find("acme").Ledger.Origin, time.Now(), nil, wire.Connect{Network: left}))
+			Expect(statement.Sign(vault.Signer{Name: "acme/admin-1", Key: f.Key("acme/admin-1")})).To(Succeed())
+			answer := must(http.Post(server.URL+wire.Statements, "application/json", bytes.NewReader(must(json.Marshal(statement)))))
+			Expect(answer.Body.Close()).To(Succeed())
+			Expect(answer.StatusCode).To(Equal(http.StatusOK))
+			Expect(fetch(ctx, "acme/carla")()).To(MatchError(ContainSubstring("nobody knows acme/carla")))
+
+			Expect(known.Find("acme").Administrators).To(HaveLen(1))
+			must(at(admin("acme/admin-2")).Connect(ctx))
+			Expect(fetch(ctx, "acme/carla")()).To(Succeed())
+			Expect(fetch(ctx, "acme/admin-1")()).To(MatchError(ContainSubstring("nobody knows acme/admin-1")))
+		})
+	})
+
+	It("keeps a draft going where the first who signed it left, and a partner signed too", func(ctx SpecContext) {
+		connect(ctx, "acme")
+		connect(ctx, "partner")
+		left, stays, partner := admin("acme/admin-1"), admin("acme/admin-2"), admin("partner/admin-1")
+		signed := must(vault.NewSigned(vault.KindMember, left.Origin(), time.Now(), f.Everybody(), must2(f.NewDevice("acme/alice-iphone", "alice"))))
+		for _, node := range []*vault.Node{left, partner} {
+			Expect(signed.Sign(node.Signer)).To(Succeed())
+		}
+		must(at(left).Share(ctx, signed))
+		carla := vault.Administrator{Name: "carla", Person: "carla", Key: must(vault.Point(f.Key("acme/carla").Public()))}
+		Expect(carla.Accept(left.Origin(), f.Key("acme/carla"))).To(Succeed())
+		d := must(client.Administer(ctx, stays, client.Administration{Add: &carla, Remove: "admin-1"}))
+		Expect(d.Signed.Sign(left.Signer)).To(Succeed())
+		Expect(d.Record(ctx, stays)).To(Succeed())
+		var waiting []vault.Signed
+		Eventually(func() ([]vault.Signature, error) {
+			got, err := at(admin("acme/carla")).Fetch(ctx)
+			if err != nil || len(got.Drafts) == 0 {
+				return nil, err
+			}
+			waiting = got.Drafts
+			return waiting[0].Signatures, nil
+		}, "10s", "50ms").Should(HaveExactElements(HaveField("By", "partner/admin-1")))
+		Expect(waiting[0].Sign(admin("acme/carla").Signer)).To(Succeed())
+		Expect(must(at(admin("acme/carla")).Share(ctx, &waiting[0])).Signatures).To(HaveExactElements(HaveField("By", "acme/carla"), HaveField("By", "partner/admin-1")))
 	})
 
 	It("shows an organization nothing of another one", func(ctx SpecContext) {
@@ -306,14 +458,18 @@ var _ = Describe("a hub of several organizations", func() {
 	Describe("joining by three words", func() {
 		words := join.Words{"harbor", "violin", "copper"}
 		invite := func(ctx context.Context, w join.Words, ready func()) (*vault.Member, error) {
-			return at(admin("acme/admin-1")).Invite(ctx, w, join.Invitation{Organization: "acme", Name: "alice-iphone", Person: "alice", Network: *f.Network}, func() error { ready(); return nil })
+			got, err := at(admin("acme/admin-1")).Invite(ctx, w, join.Invitation{Organization: "acme", Name: "alice-iphone", Person: "alice", Network: *f.Network}, func() error { ready(); return nil })
+			if err != nil {
+				return nil, err
+			}
+			return got.Member, nil
 		}
 		device := func(ctx context.Context, w join.Words) (*vault.Member, error) {
 			var made *vault.Member
-			_, err := remote.Join(ctx, http.DefaultClient, at(admin("acme/admin-1")).Place(), w, func(context.Context, join.Invitation) (*vault.Member, error) {
+			_, err := remote.Join(ctx, http.DefaultClient, at(admin("acme/admin-1")).Place(), w, func(context.Context, join.Invitation) (*join.Newcomer, error) {
 				m, _ := f.NewDevice("acme/alice-iphone", "alice")
 				made = &m
-				return made, nil
+				return &join.Newcomer{Member: made}, nil
 			})
 			return made, err
 		}

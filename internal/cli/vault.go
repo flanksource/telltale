@@ -38,7 +38,7 @@ func newVaultCommand() *cobra.Command {
 		v.settings = filepath.Join(home, ".config", "telltale", "vault-identity.yaml")
 	}
 	root.PersistentFlags().StringVar(&v.settings, "identity", v.settings, "File with who you are, your keys and your network")
-	root.AddCommand(v.keys(), newVaultSealCommand(), v.init(), v.member(), v.policy(), v.sign(), v.record(), v.put(), v.request(), v.result(), v.show(), v.approve(), v.refuse(), v.suspend(), v.clear(), v.log(), v.lock(), newVaultAWSCommand(), newVaultAzureCommand(), v.hub(), v.drafts(), v.invite(), v.join(), v.network(), newVaultAppCommand())
+	root.AddCommand(v.keys(), newVaultSealCommand(), v.init(), v.member(), v.policy(), v.sign(), v.record(), v.put(), v.request(), v.result(), v.show(), v.approve(), v.refuse(), v.suspend(), v.clear(), v.log(), v.lock(), newVaultAWSCommand(), newVaultAzureCommand(), v.hub(), v.drafts(), v.invite(), v.join(), v.admins(), v.network(), newVaultAppCommand())
 	return root
 }
 

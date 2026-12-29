@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/flanksource/telltale/pkg/vault"
+	"github.com/flanksource/telltale/pkg/vault/ledger"
 )
 
 // Paths of a hub.
@@ -15,7 +16,8 @@ const (
 	Join       = "/v1/join"
 	// Boxes has the messages of an invite at /<id>/<number>.
 	Boxes = "/v1/boxes"
-	// Members tells a device whether it is enrolled, at /<digest>?ledger=.
+	// Members tells a device or an administrator whether they are enrolled, at
+	// /<digest>?ledger=.
 	Members = "/v1/members"
 )
 
@@ -48,11 +50,14 @@ type Box struct {
 	Secret string `json:"secret"`
 }
 
-// Enrolment is how far a device's enrolment is. Signed is there once it counts.
+// Enrolment is how far a newcomer's enrolment is. Signed is there once it counts.
 type Enrolment struct {
-	Signed *vault.Signed `json:"signed,omitempty"`
-	Has    int           `json:"has"`
-	Need   int           `json:"need"`
+	// Administrators are the entries that changed them since the first, so that a
+	// newcomer who has read no ledger can check who signed.
+	Administrators []ledger.Entry `json:"administrators,omitempty"`
+	Signed         *vault.Signed  `json:"signed,omitempty"`
+	Has            int            `json:"has"`
+	Need           int            `json:"need"`
 }
 
 // Draft is a statement for others to sign.

@@ -15,6 +15,7 @@ import (
 
 const schema = `
 CREATE TABLE IF NOT EXISTS tenants (ledger TEXT, genesis TEXT, network BLOB NOT NULL, key BLOB NOT NULL, announced BLOB, at INTEGER NOT NULL, PRIMARY KEY (ledger, genesis));
+CREATE TABLE IF NOT EXISTS followed (ledger TEXT, genesis TEXT, PRIMARY KEY (ledger, genesis));
 CREATE TABLE IF NOT EXISTS heard (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS drafts (ledger TEXT, genesis TEXT, id TEXT, signed BLOB NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ledger, genesis, id));
 CREATE TABLE IF NOT EXISTS places (ledger TEXT, genesis TEXT, kind TEXT, name TEXT, value TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ledger, genesis, kind, name));
@@ -56,10 +57,13 @@ type kept struct {
 	key       []byte
 	announced *vault.Signed
 	since     time.Time
+	// followed is whether the hub ever read the organization's ledger. From then on
+	// only that says who may use it.
+	followed bool
 }
 
 func (s *store) tenants(ctx context.Context) (all []kept, err error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT ledger, genesis, network, key, announced, at FROM tenants`)
+	rows, err := s.db.QueryContext(ctx, `SELECT ledger, genesis, network, key, announced, at, EXISTS (SELECT 1 FROM followed f WHERE f.ledger = tenants.ledger AND f.genesis = tenants.genesis) FROM tenants`)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +72,7 @@ func (s *store) tenants(ctx context.Context) (all []kept, err error) {
 		var k kept
 		var network, announced []byte
 		var at int64
-		if err := rows.Scan(&k.ledger, &k.genesis, &network, &k.key, &announced, &at); err != nil {
+		if err := rows.Scan(&k.ledger, &k.genesis, &network, &k.key, &announced, &at, &k.followed); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(network, &k.network); err != nil {
@@ -97,6 +101,11 @@ func (s *store) keepTenant(ctx context.Context, k kept) error {
 		}
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO tenants VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET network = excluded.network, announced = excluded.announced, at = excluded.at`, k.ledger, k.genesis, network, k.key, announced, k.since.UnixMilli())
+	return err
+}
+
+func (s *store) markFollowed(ctx context.Context, of who) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO followed VALUES (?, ?) ON CONFLICT DO NOTHING`, of.ledger, of.genesis)
 	return err
 }
 

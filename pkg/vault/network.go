@@ -32,6 +32,9 @@ type Organization struct {
 	URL    string       `json:"url"`
 	// First is the first entry of its ledger, whose digest Ledger has.
 	First ledger.Entry `json:"first"`
+	// Administrators are the entries that changed them since, in order. Its ledger
+	// has them too, but not everybody has read that, or gets to read all of it.
+	Administrators []ledger.Entry `json:"administrators,omitempty"`
 }
 
 // Emulated are roots in PEM. Web is of the server that has the keys of the
@@ -91,7 +94,7 @@ func (n *Network) Validate() error {
 			return err
 		}
 	}
-	_, err := n.Roots()
+	_, err := newMembership(n, nil, nil)
 	return err
 }
 
@@ -102,25 +105,6 @@ func (n *Network) private(address string) error {
 		return nil
 	}
 	return fmt.Errorf("%s is not an https address, which a production network needs", address)
-}
-
-// admin is the key of somebody who administers an organization.
-func (n *Network) admin(name string) []byte {
-	organization, short, _ := strings.Cut(name, "/")
-	o := n.Find(organization)
-	if o == nil {
-		return nil
-	}
-	genesis, err := o.genesis()
-	if err != nil {
-		return nil
-	}
-	for _, admin := range genesis.Admins {
-		if admin.Name == short {
-			return admin.Key
-		}
-	}
-	return nil
 }
 
 // ledger is the organization whose ledger has an origin.

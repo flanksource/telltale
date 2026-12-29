@@ -135,6 +135,9 @@ func (c *Case) authorize() error {
 	if member != nil && member.Suspended != "" {
 		return fmt.Errorf("%s is suspended: %s", r.By, member.Suspended)
 	}
+	if member == nil && !c.State.Admin(r.By) {
+		return fmt.Errorf("%s is neither a member nor an administrator any more", r.By)
+	}
 	if c.Operation.Kind == policy.Reshare {
 		if !c.State.Admin(r.By) {
 			return fmt.Errorf("only an administrator can ask to reshare, and %s is none", r.By)
