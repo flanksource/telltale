@@ -190,6 +190,31 @@ func (h Hub) Invite(ctx context.Context, words join.Words, invitation join.Invit
 	return join.Invite(ctx, &mailbox{client: h.HTTP, url: h.at(wire.Boxes), box: box}, h.Place(), words, invitation, h.Node.Now)
 }
 
+// Places asks a hub where the vaults of a name are: one, or another for tests. The hub
+// could name others, and then the words of an invite do not fit.
+func Places(ctx context.Context, client *http.Client, hub, organization string) ([]join.Place, error) {
+	if organization == "" {
+		return nil, errors.New("whose vault is it?")
+	}
+	var places []join.Place
+	if err := do(ctx, client, http.MethodGet, strings.TrimSuffix(hub, "/")+wire.Places+"/"+url.PathEscape(organization), "", nil, &places); err != nil {
+		return nil, err
+	}
+	if len(places) == 0 || len(places) > 2 {
+		return nil, fmt.Errorf("the hub gave %d vaults of %s", len(places), organization)
+	}
+	for i := range places {
+		places[i].Hub = hub
+		if _, name, err := ledger.ParseOrigin(places[i].Ledger); err != nil || name != organization {
+			return nil, fmt.Errorf("the hub gave the vault of %s, and not that of %s", name, organization)
+		}
+		if err := places[i].Check(); err != nil {
+			return nil, err
+		}
+	}
+	return places, nil
+}
+
 // Join is a device's side of Invite.
 func Join(ctx context.Context, client *http.Client, place join.Place, words join.Words, make func(context.Context, join.Invitation) (*join.Newcomer, error)) (*join.Invitation, error) {
 	if err := place.Check(); err != nil {

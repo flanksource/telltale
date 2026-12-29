@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -254,13 +255,37 @@ func (i Identity) administer(ctx context.Context, change *client.Administration,
 	return &Changed{*outcome, cautions}, err
 }
 
+// invited reads a link, or finds the vaults that somebody named with the words.
+func invited(ctx context.Context, r Request) (places []join.Place, words join.Words, err error) {
+	if r.Link != "" {
+		place, words, err := join.ParseLink(r.Link)
+		return []join.Place{place}, words, err
+	}
+	if words, err = join.ParseWords(r.Words); err != nil {
+		return nil, words, err
+	}
+	places, err = remote.Places(ctx, web, r.Hub, r.Organization)
+	return places, words, err
+}
+
 // meet is the other side of invite, for a phone with a key to administer. A phone that
 // has the vault already, as a device, can do it too.
-func (i Identity) meet(ctx context.Context, link string, use Use) (*Met, error) {
-	place, words, err := join.ParseLink(link)
+func (i Identity) meet(ctx context.Context, r Request, use Use) (met *Met, err error) {
+	places, words, err := invited(ctx, r)
 	if err != nil {
 		return nil, err
 	}
+	for _, place := range places {
+		met, err = i.meetAt(ctx, place, words, use)
+		// The invite can be to the other vault of this name.
+		if said := new(remote.Error); !errors.As(err, &said) || said.Status != http.StatusNotFound {
+			return met, err
+		}
+	}
+	return nil, err
+}
+
+func (i Identity) meetAt(ctx context.Context, place join.Place, words join.Words, use Use) (*Met, error) {
 	if waits, err := exists(i.joining()); err != nil || waits {
 		return nil, errors.Join(err, errors.New("this phone waits to administer a vault already: stop that first"))
 	}
@@ -303,14 +328,19 @@ func (i Identity) network(place join.Place) (*vault.Network, error) {
 	if err != nil {
 		return nil, err
 	}
-	if o := network.Find(i.organization()); o == nil || o.Ledger.Origin != place.Ledger || o.Ledger.Genesis != place.Genesis {
+	_, organization, err := ledger.ParseOrigin(place.Ledger)
+	if err != nil {
+		return nil, err
+	}
+	own := i.organization()
+	if o := network.Find(organization); own != "" && own != organization || o == nil || o.Ledger.Origin != place.Ledger || o.Ledger.Genesis != place.Genesis {
 		return nil, errors.New("that invite is to another vault than this phone has")
 	}
 	return network, nil
 }
 
-// unjoin stops waiting to administer a vault. If the others sign after that, they have
-// an administrator without a key.
+// unjoin ends a wait to administer a vault. If the others sign only after that, and the
+// app forgets the key, they have an administrator without one.
 func (i Identity) unjoin() error {
 	if err := os.Remove(i.joining()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -318,7 +348,8 @@ func (i Identity) unjoin() error {
 	return nil
 }
 
-// joined asks whether the others signed, and takes the vault if they did.
+// joined asks whether the others signed, and takes the vault if they did. It can be
+// asked again until unjoin, which the app does once it has saved who it is.
 func (i Identity) joined(ctx context.Context) (*Joining, error) {
 	j, err := kept[joining](i.joining())
 	if err != nil {
@@ -344,7 +375,11 @@ func (i Identity) joined(ctx context.Context) (*Joining, error) {
 	network := is.Network
 	if before != nil {
 		// Whoever invited cannot change which other ledgers this phone believes.
-		own := vault.Network{Organizations: []vault.Organization{*network.Find(i.organization())}}
+		_, organization, err := ledger.ParseOrigin(j.Place.Ledger)
+		if err != nil {
+			return nil, err
+		}
+		own := vault.Network{Organizations: []vault.Organization{*network.Find(organization)}}
 		if network, err = before.Add(&own); err != nil {
 			return nil, err
 		}
@@ -352,7 +387,7 @@ func (i Identity) joined(ctx context.Context) (*Joining, error) {
 	if err := keep(i.Network, network); err != nil {
 		return nil, err
 	}
-	return &Joining{Met: j.met(), Has: is.Has, Need: is.Need, Joined: true}, os.Remove(i.joining())
+	return &Joining{Met: j.met(), Has: is.Has, Need: is.Need, Joined: true}, nil
 }
 
 func (i Identity) drafts(ctx context.Context, use Use) ([]Draft, error) {

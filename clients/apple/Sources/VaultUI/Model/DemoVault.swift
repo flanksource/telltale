@@ -7,6 +7,8 @@ public actor DemoVault: VaultClient {
     public nonisolated let source = "sample data"
     public nonisolated let biometrics: String? = Wording.device == "Mac" ? "Touch ID" : "Face ID"
 
+    public nonisolated var administration: (any AdministrationClient)? { DemoAdministration() }
+
     public static let token = "demo-token", release = "demo-release", canary = "demo-canary"
 
     private let start: Date
@@ -142,4 +144,25 @@ public actor DemoVault: VaultClient {
     }
 
     public func end(_ grant: SignInGrant) {}
+}
+
+/// DemoAdministration is made up too. Nobody ever answers its invite.
+struct DemoAdministration: AdministrationClient {
+    func administrators() -> Administration {
+        Administration(organization: "acme", admins: [.init("alice", person: "alice", me: true), .init("bob", person: "bob"), .init("carla", person: "carla")], need: 1,
+                       cautions: ["Any administrator can remove the others, also from a stolen device."])
+    }
+    func words() -> InviteWords { InviteWords(words: "harbor violin copper", link: "telltale-vault:join?hub=https%3A%2F%2Fhub.example.com&words=harbor+violin+copper") }
+    func invite(_ words: String, name: String, person: String) async throws -> NewAdministrator {
+        try await Task.sleep(for: .seconds(600))
+        throw Unavailable("Nobody joins the demo.")
+    }
+    func review(_ change: AdministratorChange) -> ChangeReview {
+        ChangeReview(changes: change.remove.map { ["Removes \($0), who is \($0)."] } ?? ["Has \(change.need ?? 1) people sign from then on, and not 1."], cautions: [])
+    }
+    func administer(_ change: AdministratorChange) -> ChangeResult { ChangeResult(id: "demo") }
+    func waiting() -> [WaitingChange] {
+        [WaitingChange(id: "demo", kind: "administrators", reason: "Dan joins the team", changes: ["Adds dan, who is dan."], signed: ["acme/bob"], waits: "1 of the 2 administrators that acme needs signed it", canSign: true)]
+    }
+    func sign(_ id: String) -> ChangeResult { ChangeResult(id: id) }
 }

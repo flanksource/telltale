@@ -6,9 +6,27 @@ enum Core {
     private static let queue = DispatchQueue(label: "com.flanksource.telltale.vault.core", qos: .userInitiated)
 
     /// What Go gets to use while a call runs.
-    private final class Uses {
+    private final class Uses: @unchecked Sendable {
         let faces: Faces?
+        private let lock = NSLock()
+        private var isStopped = false, isOver = false
         init(_ faces: Faces?) { self.faces = faces }
+
+        var number: UInt { UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque()) }
+
+        /// Ends a call, also one that is only about to start.
+        func stop() {
+            lock.withLock { isStopped = true }
+            DispatchQueue.global().async { [self] in
+                while !lock.withLock({ isOver }), TelltaleCancel(number) == 0 { usleep(50_000) }
+            }
+        }
+
+        func run(_ work: () throws -> Data) throws -> Data {
+            defer { lock.withLock { isOver = true } }
+            guard !lock.withLock({ isStopped }) else { throw CancellationError() }
+            return try work()
+        }
 
         func use(_ key: Int32, _ input: Data) throws -> Data {
             guard let faces else { throw Problem("This iPhone has no keys yet.") }
@@ -16,12 +34,15 @@ enum Core {
         }
     }
 
-    /// Gives the JSON of the value.
-    static func call(_ request: [String: Any], keys: PhoneKeys? = nil, reason: String = "") async throws -> Data {
+    /// Gives the JSON of the value. It stops when its task is cancelled.
+    static func call(_ request: [String: Any], keys: PhoneKeys? = nil, reason: String = "", oneFace: Bool = false) async throws -> Data {
         let text = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
-        return try await withCheckedThrowingContinuation { done in
-            queue.async { done.resume(with: Result { try answer(text, Uses(keys.map { Faces(keys: $0, reason: reason) })) }) }
-        }
+        let uses = Uses(keys.map { Faces(keys: $0, reason: reason, one: oneFace) })
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { done in
+                queue.async { done.resume(with: Result { try uses.run { try answer(text, uses) } }) }
+            }
+        } onCancel: { uses.stop() }
     }
 
     private static func answer(_ request: String, _ uses: Uses) throws -> Data {
@@ -41,7 +62,7 @@ enum Core {
                     why.copyBytes(to: out, count: why.count)
                     return -Int32(why.count)
                 }
-            }, UInt(bitPattern: Unmanaged.passUnretained(uses).toOpaque()))
+            }, uses.number)
         }
         guard let answer else { throw Problem("Telltale gave no answer.") }
         defer { TelltaleFree(answer) }

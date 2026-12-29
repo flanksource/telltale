@@ -20,6 +20,7 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/hub/notify"
 	"github.com/flanksource/telltale/pkg/vault/hub/outgoing"
 	"github.com/flanksource/telltale/pkg/vault/hub/wire"
+	"github.com/flanksource/telltale/pkg/vault/join"
 	"github.com/flanksource/telltale/pkg/vault/ledger"
 )
 
@@ -225,6 +226,22 @@ func (h *Hub) find(origin string) *tenant {
 	return nil
 }
 
+// places are where the vaults of a name are. Whoever asks knows only that, and one for
+// tests can be somebody else's.
+func (h *Hub) places(r *http.Request, _ []byte) (any, error) {
+	name := r.PathValue("organization")
+	var found []join.Place
+	for _, environment := range []ledger.Environment{ledger.Production, ledger.Test} {
+		if t := h.find(ledger.Origin(environment, name)); t != nil {
+			found = append(found, join.Place{Ledger: t.ledger, Genesis: t.genesis})
+		}
+	}
+	if len(found) == 0 {
+		return nil, refuse(http.StatusNotFound, "no organization %s is connected to this hub", name)
+	}
+	return found, nil
+}
+
 // refusal is an error that whoever asked gets to read.
 type refusal struct {
 	status int
@@ -252,6 +269,7 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("POST "+wire.Claims, h.answer(h.claim))
 	mux.HandleFunc("POST "+wire.Ledgers, h.answer(h.begin))
 	mux.HandleFunc(wire.Hosted, h.ledgers)
+	mux.HandleFunc("GET "+wire.Places+"/{organization}", h.answer(h.places))
 	mux.HandleFunc("GET "+wire.Members+"/{digest}", h.answer(h.enrolment))
 	return mux
 }

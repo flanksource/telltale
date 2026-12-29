@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -35,10 +36,15 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/vaulttest/sample"
 )
 
+// interposer is somebody between a phone and its hub.
+type interposer func(w http.ResponseWriter, r *http.Request, next http.Handler)
+
 // founder is a phone with a key to administer too.
 type founder struct {
 	*phone
 	admin *ecdsa.PrivateKey
+	// ctx ends what the app stops.
+	ctx context.Context
 }
 
 func newFounder() *founder {
@@ -62,12 +68,16 @@ func (f *founder) use(key mobile.Key, in []byte) ([]byte, error) {
 // ask fills in the identity, and reads the value into something.
 func (f *founder) ask(r mobile.Request, into any) error {
 	GinkgoHelper()
+	ctx := f.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	r.Identity = f.identity
 	var answer struct {
 		Value json.RawMessage `json:"value"`
 		Error string          `json:"error"`
 	}
-	Expect(json.Unmarshal(mobile.Do(context.Background(), must(json.Marshal(r)), f.use), &answer)).To(Succeed())
+	Expect(json.Unmarshal(mobile.Do(ctx, must(json.Marshal(r)), f.use), &answer)).To(Succeed())
 	if answer.Error != "" {
 		return errors.New(answer.Error)
 	}
@@ -83,13 +93,21 @@ var _ = Describe("a phone that begins a vault", func() {
 		server *httptest.Server
 		apple  *authority.Authority
 		// between changes what goes to the hub, and what comes back.
-		between func(w http.ResponseWriter, r *http.Request, next http.Handler)
+		between atomic.Pointer[interposer]
 	)
+	interpose := func(how interposer) {
+		if how == nil {
+			between.Store(nil)
+			return
+		}
+		between.Store(&how)
+	}
 	BeforeEach(func(ctx SpecContext) {
-		apple, between = must(authority.New("apple")), nil
+		apple = must(authority.New("apple"))
+		interpose(nil)
 		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if between != nil {
-				between(w, r, h)
+			if how := between.Load(); how != nil {
+				(*how)(w, r, h)
 				return
 			}
 			h.ServeHTTP(w, r)
@@ -147,7 +165,7 @@ var _ = Describe("a phone that begins a vault", func() {
 		f := newFounder()
 		code := link(ctx)
 		lost := ""
-		between = func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		interpose(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
 			key := r.Method + " " + r.URL.Path
 			times := 1
 			if strings.HasSuffix(key, "/entries") {
@@ -160,7 +178,7 @@ var _ = Describe("a phone that begins a vault", func() {
 				return
 			}
 			next.ServeHTTP(w, r)
-		}
+		})
 		var claimed mobile.Claimed
 		Eventually(func() error { return f.ask(mobile.Request{Op: "claim", Link: code}, &claimed) }).Should(Succeed())
 		var made, again mobile.Created
@@ -187,7 +205,7 @@ var _ = Describe("a phone that begins a vault", func() {
 
 	It("goes on though the hub forgot the code, and takes another where there is no vault", func(ctx SpecContext) {
 		begins := func(status int, runs bool) {
-			between = func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+			interpose(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
 				if r.URL.Path != wire.Ledgers {
 					next.ServeHTTP(w, r)
 					return
@@ -197,7 +215,7 @@ var _ = Describe("a phone that begins a vault", func() {
 				}
 				w.WriteHeader(status)
 				_, _ = w.Write([]byte(`{"error":"this code is over"}`))
-			}
+			})
 		}
 		f := newFounder()
 		Expect(f.ask(mobile.Request{Op: "claim", Link: link(ctx)}, nil)).To(Succeed())
@@ -231,7 +249,7 @@ var _ = Describe("a phone that begins a vault", func() {
 			return must(json.Marshal(value))
 		}
 		answers := func(path string, how func(map[string]any)) {
-			between = func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+			interpose(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
 				defer GinkgoRecover()
 				if r.URL.Path != path {
 					next.ServeHTTP(w, r)
@@ -241,7 +259,7 @@ var _ = Describe("a phone that begins a vault", func() {
 				next.ServeHTTP(answer, r)
 				w.WriteHeader(answer.Code)
 				_, _ = w.Write(change(answer.Body.Bytes(), how))
-			}
+			})
 		}
 		refused := func(ctx context.Context, want string) {
 			GinkgoHelper()
@@ -252,7 +270,7 @@ var _ = Describe("a phone that begins a vault", func() {
 		}
 
 		It("finds that the vault began with another entry", func(ctx SpecContext) {
-			between = func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+			interpose(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
 				defer GinkgoRecover()
 				if r.URL.Path == wire.Ledgers {
 					var b wire.Begin
@@ -265,14 +283,14 @@ var _ = Describe("a phone that begins a vault", func() {
 					r.Body = io.NopCloser(bytes.NewReader(must(json.Marshal(b))))
 				}
 				next.ServeHTTP(w, r)
-			}
+			})
 			refused(ctx, "does not begin with the entry that is trusted")
 		})
 
 		It("finds that the ledger signs with another key", func(ctx SpecContext) {
 			var real string
 			other := must(ledger.Key(ledger.Origin(ledger.Test, "acme"), ledger.NewSeed()))
-			between = func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+			interpose(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
 				defer GinkgoRecover()
 				switch r.URL.Path {
 				case wire.Claims:
@@ -286,7 +304,7 @@ var _ = Describe("a phone that begins a vault", func() {
 					})))
 				}
 				next.ServeHTTP(w, r)
-			}
+			})
 			refused(ctx, "checkpoint")
 		})
 
@@ -322,7 +340,11 @@ var _ = Describe("a phone that begins a vault", func() {
 				inviting = f.ask(mobile.Request{Op: "invite", Words: words.Words, ID: name, Person: person, Change: &client.Administration{Need: need}}, &newcomer)
 			})
 			var met mobile.Met
-			Eventually(func() error { return other.ask(mobile.Request{Op: "meet", Link: words.Link}, &met) }).WithTimeout(10 * time.Second).Should(Succeed())
+			by := mobile.Request{Op: "meet", Link: words.Link}
+			if person == "bob" {
+				by = mobile.Request{Op: "meet", Hub: server.URL, Organization: "acme", Words: words.Words}
+			}
+			Eventually(func() error { return other.ask(by, &met) }).WithTimeout(10 * time.Second).Should(Succeed())
 			waiting.Wait()
 			Expect(inviting).NotTo(HaveOccurred())
 			Expect(met).To(Equal(mobile.Met{Administrator: "acme/" + name, Person: person, Hub: server.URL, Environment: "test"}))
@@ -368,6 +390,14 @@ var _ = Describe("a phone that begins a vault", func() {
 				return joined.Joined
 			}).WithTimeout(10 * time.Second).Should(BeTrue())
 			Expect(names(bob)).To(Equal([]string{"alice", "bob"}))
+			again := *bob.phone
+			again.identity.Administrator = ""
+			Expect((&founder{phone: &again, admin: bob.admin}).ask(mobile.Request{Op: "joined"}, &joined)).To(Succeed(), "for an app that stopped before it saved who it is")
+			Expect(joined.Met.Administrator).To(Equal("acme/bob"))
+			Expect(bob.ask(mobile.Request{Op: "unjoin"}, nil)).To(Succeed())
+			Expect(bob.do("log", "", "")).To(HaveKey("ledgers"), "without being a device")
+			_, err := bob.do("approve", "x", "")
+			Expect(err).To(MatchError(ContainSubstring("holds no share")))
 			Expect(alice.ask(mobile.Request{Op: "invite", Words: "abacus abdomen abide", ID: "bob", Person: "robert"}, nil)).To(MatchError(ContainSubstring("bob administers already")))
 
 			Expect(bob.ask(mobile.Request{Op: "administer", Change: &client.Administration{Remove: "alice", Reason: "a lost phone"}}, &outcome)).To(Succeed())
@@ -415,7 +445,7 @@ var _ = Describe("a phone that begins a vault", func() {
 				Admins: []vault.Administrator{{Name: "alice", Person: "alice", Key: alice.identity.AdminKey}, theirs}}))
 			swap.Signatures = []vault.Signature{madeUp}
 			answersOf := func(how func(map[string]any)) {
-				between = func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+				interpose(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
 					defer GinkgoRecover()
 					if r.URL.Path != wire.Statements {
 						next.ServeHTTP(w, r)
@@ -431,7 +461,7 @@ var _ = Describe("a phone that begins a vault", func() {
 					}
 					w.WriteHeader(answer.Code)
 					_, _ = w.Write(answer.Body.Bytes())
-				}
+				})
 			}
 			answersOf(func(value map[string]any) { value["drafts"] = []any{swap} })
 			var drafts []mobile.Draft
@@ -445,7 +475,7 @@ var _ = Describe("a phone that begins a vault", func() {
 				}
 			})
 			Expect(alice.ask(mobile.Request{Op: "administer", Change: &client.Administration{Remove: "bob", Need: 1}}, nil)).To(MatchError(ContainSubstring("the signature of acme/bob is wrong")))
-			between = nil
+			interpose(nil)
 			Expect(names(alice)).To(Equal([]string{"alice", "bob"}))
 		})
 
@@ -479,6 +509,34 @@ var _ = Describe("a phone that begins a vault", func() {
 			Expect(after.Everybody()).To(Equal([]string{"acme"}))
 			Expect(after.Organizations[0].Administrators).To(HaveLen(1))
 			Expect(names(&second)).To(Equal([]string{"alice", "alice-2"}))
+		})
+
+		It("finds out when the hub names another vault for the words", func(ctx SpecContext) {
+			alice, made := begun(ctx)
+			var words mobile.Words
+			Expect(alice.ask(mobile.Request{Op: "words"}, &words)).To(Succeed())
+			inviting, limited := make(chan error, 1), *alice
+			var stop func()
+			limited.ctx, stop = context.WithCancel(ctx)
+			go func() {
+				defer GinkgoRecover()
+				inviting <- limited.ask(mobile.Request{Op: "invite", Words: words.Words, ID: "bob", Person: "bob"}, nil)
+			}()
+			interpose(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+				if strings.HasPrefix(r.URL.Path, wire.Places) {
+					_, _ = w.Write(must(json.Marshal([]join.Place{{Ledger: ledger.Origin(ledger.Test, "acme"), Genesis: strings.Repeat("0", len(made.Genesis))}})))
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
+			bob, by := blank(), mobile.Request{Op: "meet", Hub: server.URL, Organization: "acme", Words: words.Words}
+			Eventually(func() string { return bob.ask(by, nil).Error() }).WithTimeout(10 * time.Second).Should(ContainSubstring(join.ErrWords.Error()))
+			stop()
+			Expect(<-inviting).To(MatchError(ContainSubstring("nobody answered")), "as the app does when somebody stops the invite")
+			Expect(filepath.Join(bob.identity.Directory, "joining.json")).NotTo(BeAnExistingFile())
+			by.Organization = "nobody"
+			interpose(nil)
+			Expect(bob.ask(by, nil)).To(MatchError(ContainSubstring("no organization nobody")))
 		})
 
 		It("takes no invite for a device, or to a second vault", func(ctx SpecContext) {

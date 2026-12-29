@@ -99,6 +99,24 @@ struct Mark: View {
     }
 }
 
+/// AdministratorsRow leads to them, and says when there is only one.
+struct AdministratorsRow: View {
+    @ObservedObject var admins: AdministratorsModel
+    @EnvironmentObject private var model: VaultModel
+
+    var body: some View {
+        let known = admins.administration.value
+        VStack(alignment: .leading, spacing: 10) {
+            if let known, known.admins.count == 1 { Notice(kind: .blocked, title: "Only one administrator", text: known.cautions?.first ?? "") }
+            Button { model.open(.administrators) } label: {
+                Row(symbol: "person.badge.key", title: "Administrators", detail: known.map { $0.admins.map(\.name.plain).joined(separator: ", ") } ?? "Who can change this vault") { Image(systemName: "chevron.right").accessibilityHidden(true) }
+            }
+            .buttonStyle(RowButton())
+        }
+        .padding(.vertical, 12)
+    }
+}
+
 /// SharesScreen is what this device holds a part of.
 struct SharesScreen: View {
     @EnvironmentObject private var model: VaultModel
@@ -183,6 +201,7 @@ struct DevicesScreen: View {
                     }
                     .padding(.horizontal, 20).padding(.bottom, 22)
                 }
+                if let admins = model.administrators { AdministratorsRow(admins: admins).padding(.horizontal, 20) }
                 lost.padding(.horizontal, 20)
             }
             .padding(.bottom, 20)

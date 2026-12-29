@@ -31,12 +31,16 @@ import (
 var running sync.Map
 
 // TelltaleCancel stops the request that has this number, which then ends with an error.
+// It gives 0 if there is none, such as one that did not start yet.
 //
 //export TelltaleCancel
-func TelltaleCancel(app C.uintptr_t) {
-	if stop, found := running.Load(app); found {
-		stop.(context.CancelFunc)()
+func TelltaleCancel(app C.uintptr_t) C.int32_t {
+	stop, found := running.Load(app)
+	if !found {
+		return 0
 	}
+	stop.(context.CancelFunc)()
+	return 1
 }
 
 // TelltaleCall is mobile.Do. The caller gives its answer to TelltaleFree.

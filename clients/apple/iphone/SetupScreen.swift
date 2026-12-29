@@ -5,8 +5,11 @@ import UniformTypeIdentifiers
 struct SetupScreen: View {
     @Binding var member: PhoneMember?
     var joined: () -> Void
+    var create: () -> Void
+    var administer: () -> Void
     var lookAround: () -> Void
 
+    @State private var isJoining = false
     @State private var organization = ""
     @State private var name = ""
     @State private var person = ""
@@ -23,7 +26,7 @@ struct SetupScreen: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let member { enrolling(member) } else { naming }
+                if let member { enrolling(member) } else if isJoining { naming } else { choosing }
                 if let problem {
                     Section { Text(problem).foregroundStyle(.red).textSelection(.enabled) }
                 }
@@ -31,7 +34,7 @@ struct SetupScreen: View {
                     Button("Look around with sample data", action: lookAround)
                 }
             }
-            .navigationTitle("Join a vault")
+            .navigationTitle(member == nil && !isJoining ? "Telltale vault" : "Join a vault")
             .disabled(isBusy)
             .overlay { if isBusy { ProgressView().controlSize(.large) } }
         }
@@ -43,7 +46,20 @@ struct SetupScreen: View {
         }
     }
 
+    @ViewBuilder private var choosing: some View {
+        Section {
+            Button("Create a vault", action: create)
+        } footer: { Text("Sign up at telltale-hub.flanksource.com first. The page shows a code for this iPhone.") }
+        Section {
+            Button("Join with this iPhone") { isJoining = true }
+        } footer: { Text("To approve requests, in a vault that your organization has already.") }
+        Section {
+            Button("Administer a vault", action: administer)
+        } footer: { Text("With three words that one of its administrators tells you.") }
+    }
+
     @ViewBuilder private var naming: some View {
+        Section { Button("Back") { isJoining = false } }
         Section {
             field("Organization, such as acme", $organization)
             field("This iPhone, such as alice-iphone", $name)

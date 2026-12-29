@@ -73,6 +73,6 @@ The iPhone app needs Xcode with its iOS platform, and XcodeGen.
 task vault-app                                     # the Mac app, in .bin
 task vault-app:test
 clients/apple/release/iphone.sh check .tmp/iphone  # compiles for an iPhone, unsigned
-clients/apple/iphone/test.sh .tmp/simulator        # joins a network in a simulator
+clients/apple/iphone/test.sh .tmp/simulator        # joins and creates a vault in a simulator
 swift clients/apple/release/icon.swift clients/apple/iphone/Assets.xcassets/AppIcon.appiconset/icon.png
 ```

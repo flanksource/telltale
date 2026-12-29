@@ -45,6 +45,7 @@ struct RequestsScreen: View {
             case .failed(let problem), .unavailable(let problem):
                 Text("telltale couldn’t read the ledgers").sized(21, .bold).whole()
                 Text(problem).sized(15).foregroundStyle(.tone(palette.heroDanger)).whole().textSelection(.enabled)
+                if let startOver = model.startOver { Button("Leave this vault", action: startOver).buttonStyle(TextLink(color: palette.heroQuiet)) }
             case .ready:
                 if let first { summary(first) } else { Text("No request is open.").sized(18).whole() }
             }

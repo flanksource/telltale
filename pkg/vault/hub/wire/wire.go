@@ -22,6 +22,9 @@ const (
 	// Claims takes a Claim of a phone, and Ledgers the Begin that follows it.
 	Claims  = "/v1/claims"
 	Ledgers = "/v1/ledgers"
+	// Places has where the vaults of an organization's name are, for somebody who was
+	// only told that. The words of an invite show whether the hub said the truth.
+	Places = "/v1/places"
 	// Hosted has the ledgers that the hub runs, at /<environment>/<organization>.
 	Hosted = "/ledgers/"
 )

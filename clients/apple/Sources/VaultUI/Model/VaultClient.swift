@@ -33,6 +33,8 @@ public protocol VaultClient: Sendable {
     var source: String { get }
     /// How the device asks who is there, if that is known.
     var biometrics: String? { get }
+    /// Who administers the vault, where a client can say that.
+    var administration: (any AdministrationClient)? { get }
 
     func overview() async throws -> Overview
     func show(_ id: String) async throws -> CheckedRequest
@@ -55,6 +57,7 @@ public protocol VaultClient: Sendable {
 
 /// A client that has no source for something says so. It never makes it up.
 extension VaultClient {
+    public var administration: (any AdministrationClient)? { nil }
     public func context(of request: VaultRequest) async throws -> RequestContext {
         throw Unavailable("telltale doesn’t say how many holders each group needs, or what the policy allows.")
     }
