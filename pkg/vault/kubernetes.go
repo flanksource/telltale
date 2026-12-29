@@ -112,19 +112,7 @@ func Cautions(signed *Signed) ([]string, error) {
 		if err := statement.Read(KindAdministrators, &body); err != nil {
 			return nil, err
 		}
-		if len(body.Admins) == 1 {
-			return []string{"If " + body.Admins[0].Name + " loses their key, nobody can manage this vault again."}, nil
-		}
-		people := map[string]bool{}
-		for _, admin := range body.Admins {
-			people[admin.Person] = true
-		}
-		if body.Need == len(people) && body.Need > 1 {
-			return []string{"Everybody has to sign, so if one person loses their keys, nobody can manage this vault again."}, nil
-		}
-		if body.Need == 1 {
-			return []string{"Any administrator can remove the others, also from a stolen device."}, nil
-		}
+		return body.Cautions(), nil
 	case KindPolicy:
 		var body Policy
 		if err := statement.Read(KindPolicy, &body); err != nil {

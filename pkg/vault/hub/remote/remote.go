@@ -114,8 +114,12 @@ func (h Hub) Connect(ctx context.Context) (*vault.Member, error) {
 		return nil, err
 	}
 	m := connected.Member
-	if m.Role != vault.RoleHub || m.Organization != h.Node.Signer.Organization() {
-		return nil, fmt.Errorf("the hub wants to be %s %s, and not a hub of %s", m.Role, m.ID(), h.Node.Signer.Organization())
+	if m.Role != vault.RoleHub || m.Name != wire.HubName || m.Organization != h.Node.Signer.Organization() {
+		return nil, fmt.Errorf("the hub wants to be %s %s, and not the hub of %s", m.Role, m.ID(), h.Node.Signer.Organization())
+	}
+	// Enrolling it would put it in place of whoever has the name.
+	if known := state.Members[m.ID()]; known != nil && known.Role != vault.RoleHub || state.Admin(m.ID()) {
+		return nil, fmt.Errorf("the hub wants the name of %s, who is no hub", m.ID())
 	}
 	return &m, nil
 }

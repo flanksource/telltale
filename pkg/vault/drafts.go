@@ -42,8 +42,25 @@ func (s *State) Signers(signed *Signed) ([]string, error) {
 	return nil, fmt.Errorf("a %s is not something that administrators sign together", statement.Kind)
 }
 
-// Enough checks that a draft has every signature that it needs.
+// Genuine checks every signature of a draft, which can come from a hub.
+func (s *State) Genuine(signed *Signed) error {
+	statement, err := signed.Statement()
+	if err != nil {
+		return err
+	}
+	_, organization, err := ledger.ParseOrigin(statement.Ledger)
+	if err != nil {
+		return err
+	}
+	_, _, err = s.Authenticate(organization, signed)
+	return err
+}
+
+// Enough checks that a draft has every signature that it needs, and no wrong one.
 func (s *State) Enough(signed *Signed) error {
+	if err := s.Genuine(signed); err != nil {
+		return err
+	}
 	organizations, err := s.Signers(signed)
 	if err != nil {
 		return err

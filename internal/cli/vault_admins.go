@@ -16,15 +16,6 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/service"
 )
 
-// namesOf is who a list of administrators has, in one line.
-func namesOf(a vault.Administrators) string {
-	var names []string
-	for _, admin := range a.Admins {
-		names = append(names, admin.Name)
-	}
-	return fmt.Sprintf("%s, and %d of them have to sign", strings.Join(names, ", "), a.Need)
-}
-
 // newAdministrator makes keys, and has them agree to administer an organization.
 func (v *vaultCommands) newAdministrator(ctx context.Context, in service.Place, i join.Invitation) (*vault.Administrator, *service.Person, error) {
 	made, err := service.NewKeys{In: in, Directory: v.beside("keys"), TouchID: true}.Make()
