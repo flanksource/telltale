@@ -6,8 +6,8 @@ package main
 #include <stdint.h>
 #include <stdlib.h>
 
-// telltale_use has the app use key 0 to sign, or key 1 to open its share. It
-// writes to out and gives how many bytes. When it can't, it writes why, and
+// telltale_use has the app use a key of mobile.Key: 0 to sign, 1 to open its share, 2 to
+// read, or 3 to let that key read for an hour. It writes to out and gives how many bytes. When it can't, it writes why, and
 // gives how many bytes that has, less than 0.
 typedef int32_t (*telltale_use)(uintptr_t context, int32_t key, const uint8_t *in, int32_t size, uint8_t *out, int32_t capacity);
 

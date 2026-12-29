@@ -1,84 +1,125 @@
 import CryptoKit
 import Foundation
 import LocalAuthentication
+import VaultKeys
 
 struct Problem: LocalizedError {
     var errorDescription: String?
     init(_ text: String) { errorDescription = text }
 }
 
-/// PhoneKeys are two P-256 keys in this phone's Secure Enclave. What is stored
+/// KeysEnded is when this phone's keys are of no use any more, for good.
+struct KeysEnded: LocalizedError {
+    var errorDescription: String? {
+        "The faces or fingers of this iPhone are others than when its keys were made, or the keys are damaged. That ends them for good, so this iPhone has to join again."
+    }
+}
+
+/// PhoneKeys are three P-256 keys in this phone's Secure Enclave. What is stored
 /// is encrypted by it, and of no use on another phone.
 struct PhoneKeys: Codable {
-    /// signs what the phone states and reads. It needs an unlocked phone, and no
-    /// face: one approval uses it many times.
-    let sign: Data
-    /// share opens the phone's share. Every use needs the face or finger that was
-    /// enrolled when the key was made.
-    let share: Data
-    let signPoint: Data
-    let sharePoint: Data
+    /// sign states things for the phone, and lets read read for an hour.
+    let sign: EnclaveKey
+    /// share opens the phone's share.
+    let share: EnclaveKey
+    /// read needs only an unlocked phone. Administrators don't enrol it.
+    let read: EnclaveKey
 
     static func make() throws -> PhoneKeys {
-        guard SecureEnclave.isAvailable else { throw Problem("This iPhone has no Secure Enclave.") }
-        guard LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else {
-            throw Problem("Set up Face ID or Touch ID on this iPhone first. Each approval needs it.")
+        do {
+            try EnclaveKey.available(.person)
+            #if targetEnvironment(simulator)
+            // A simulator can't make a key that needs a face. See Faces.
+            let person = Access.unlocked
+            #else
+            let person = Access.person
+            #endif
+            return PhoneKeys(sign: try .signing(person), share: try .agreement(person), read: try .signing(.unlocked))
+        } catch let failure as KeyFailure where failure.code == .noFinger {
+            throw Problem("Set up Face ID or Touch ID on this iPhone first. Reading and each approval need it.")
         }
-        let sign = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access([.privateKeyUsage]))
-        #if targetEnvironment(simulator)
-        // A simulator can't make a key that needs a face. See secret(with:reason:).
-        let rules: SecAccessControlCreateFlags = [.privateKeyUsage]
-        #else
-        let rules: SecAccessControlCreateFlags = [.privateKeyUsage, .biometryCurrentSet]
-        #endif
-        let share = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access(rules))
-        return PhoneKeys(sign: sign.dataRepresentation, share: share.dataRepresentation,
-                         signPoint: sign.publicKey.x963Representation, sharePoint: share.publicKey.x963Representation)
-    }
-
-    private static func access(_ flags: SecAccessControlCreateFlags) throws -> SecAccessControl {
-        var error: Unmanaged<CFError>?
-        guard let control = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, flags, &error) else {
-            throw error?.takeRetainedValue() ?? Problem("The Secure Enclave refused the key’s rules.")
-        }
-        return control
-    }
-
-    /// Given is a digest that Go computed.
-    private struct Given: Digest {
-        static let byteCount = 32
-        let bytes: [UInt8]
-        func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R { try bytes.withUnsafeBytes(body) }
-        func makeIterator() -> Array<UInt8>.Iterator { bytes.makeIterator() }
-        var description: String { "a SHA-256 digest" }
-    }
-
-    func signature(of digest: Data) throws -> Data {
-        guard digest.count == Given.byteCount else { throw Problem("The digest has \(digest.count) bytes.") }
-        return try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sign).signature(for: Given(bytes: [UInt8](digest))).derRepresentation
-    }
-
-    /// Asks for a face, and shows reason with it where the phone has Touch ID.
-    func secret(with peer: Data, reason: String) throws -> Data {
-        let context = LAContext()
-        context.localizedReason = reason
-        #if targetEnvironment(simulator)
-        let shown = DispatchSemaphore(value: 0)
-        var refusal: Error?
-        context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { matches, error in
-            if !matches { refusal = error ?? Problem("That face is not yours.") }
-            shown.signal()
-        }
-        shown.wait()
-        if let refusal { throw refusal }
-        #endif
-        let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: share, authenticationContext: context)
-        return try key.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: peer)).withUnsafeBytes { Data($0) }
     }
 
     static var biometrics: String {
         let context = LAContext()
         _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
         return context.biometryType == .touchID ? "Touch ID" : "Face ID"
+    }
+}
+
+/// Faces uses the keys for one thing that somebody does. It asks for a face once for
+/// that, and once more if the hour of reading is over.
+final class Faces {
+    private let keys: PhoneKeys
+    private let reason: String
+    private let acting = Touch(), reading = Touch(), unlocked = Touch()
+    private(set) var ended = false
+    #if targetEnvironment(simulator)
+    private var asked: Set<String> = []
+    #endif
+
+    /// Reason is shown with the request where the phone has Touch ID.
+    init(keys: PhoneKeys, reason: String) { (self.keys, self.reason) = (keys, reason) }
+
+    /// Key is one of mobile.Key in Go.
+    func use(_ key: Int32, _ input: Data) throws -> Data {
+        do {
+            switch key {
+            case 0:
+                try standIn(reason)
+                return try acting.sign(digest: input, with: keys.sign.stored, reason: reason)
+            case 1:
+                try standIn(reason)
+                return try acting.agree(with: input, using: keys.share.stored, reason: reason)
+            case 2:
+                return try unlocked.sign(digest: input, with: keys.read.stored, reason: "")
+            case 3:
+                let hour = "Read your vault for an hour"
+                try standIn(hour)
+                return try reading.sign(digest: input, with: keys.sign.stored, reason: hour)
+            default:
+                throw Problem("This app has no key \(key).")
+            }
+        } catch {
+            throw said(KeyFailure(error, fingers: keys.sign.fingers), error)
+        }
+    }
+
+    private func said(_ failure: KeyFailure, _ error: Error) -> Error {
+        if error is Problem { return error }
+        let face = PhoneKeys.biometrics
+        switch failure.code {
+        case .cancelled: return Problem("\(face) was cancelled, so nothing was done.")
+        case .notRecognized: return Problem("\(face) didn’t recognize you, so nothing was done. Try again.")
+        case .noFinger: return Problem("\(face) can’t be used now. Lock and unlock this iPhone, and try again.")
+        case .locked: return Problem("Unlock this iPhone first.")
+        case .fingersChanged, .unusable:
+            ended = true
+            return KeysEnded()
+        default: return Problem(failure.description)
+        }
+    }
+
+    /// Asks in a simulator, whose keys don't.
+    private func standIn(_ reason: String) throws {
+        #if targetEnvironment(simulator)
+        guard asked.insert(reason).inserted else { return }
+        let shown = DispatchSemaphore(value: 0)
+        var refusal: Error?
+        LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { matches, error in
+            if !matches { refusal = error ?? Problem("That face is not yours.") }
+            shown.signal()
+        }
+        shown.wait()
+        if let refusal { throw refusal }
+        #if DEBUG
+        // The test counts them.
+        if let folder = ProcessInfo.processInfo.environment["TELLTALE_TEST_FILES"] {
+            let file = URL(fileURLWithPath: folder).appendingPathComponent("faces.txt")
+            let before = (try? Data(contentsOf: file)) ?? Data()
+            try (before + Data((reason + "\n").utf8)).write(to: file)
+        }
+        #endif
+        #endif
     }
 }

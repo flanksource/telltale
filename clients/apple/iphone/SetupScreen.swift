@@ -57,7 +57,7 @@ struct SetupScreen: View {
             }
             .disabled([organization, name, person].contains(""))
         } footer: {
-            Text("The keys can’t leave this iPhone. \(PhoneKeys.biometrics) is needed for every approval. Anyone holding this iPhone unlocked can read requests and refuse them.")
+            Text("The keys can’t leave this iPhone. \(PhoneKeys.biometrics) is needed once to read for an hour, and once each time that you approve or refuse. Setting up another face or finger ends the keys, and this iPhone then has to join again.")
         }
     }
 

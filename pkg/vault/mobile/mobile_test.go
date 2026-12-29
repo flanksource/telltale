@@ -41,26 +41,30 @@ type phone struct {
 	member   vault.Member
 	sign     *ecdsa.PrivateKey
 	share    *ecdh.PrivateKey
+	read     *ecdsa.PrivateKey
 	uses     map[mobile.Key]int
 	refuses  error
 }
 
 func newPhone(directory string) *phone {
 	GinkgoHelper()
-	p := &phone{sign: must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader)), share: must(ecdh.P256().GenerateKey(rand.Reader)), uses: map[mobile.Key]int{}}
+	p := &phone{sign: must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader)), share: must(ecdh.P256().GenerateKey(rand.Reader)), read: must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader)), uses: map[mobile.Key]int{}}
 	organization, name, _ := strings.Cut(sample.Phone, "/")
 	p.member = vault.Member{Organization: organization, Name: name, Role: vault.RoleDevice, Person: "alice", SignKey: must(vault.Point(p.sign.Public())), ShareKey: p.share.PublicKey().Bytes()}
-	p.identity = mobile.Identity{Name: sample.Phone, SignKey: p.member.SignKey, ShareKey: p.member.ShareKey, Network: filepath.Join(directory, "network.yaml"), Member: filepath.Join(directory, "signed.json"), Directory: filepath.Join(directory, "phone")}
+	p.identity = mobile.Identity{Name: sample.Phone, SignKey: p.member.SignKey, ShareKey: p.member.ShareKey, ReadKey: must(vault.Point(p.read.Public())), Network: filepath.Join(directory, "network.yaml"), Member: filepath.Join(directory, "signed.json"), Directory: filepath.Join(directory, "phone")}
 	return p
 }
 
 func (p *phone) use(key mobile.Key, in []byte) ([]byte, error) {
 	p.uses[key]++
-	if key == mobile.SignKey {
-		return p.sign.Sign(rand.Reader, in, crypto.SHA256)
+	if key == mobile.ReadKey {
+		return p.read.Sign(rand.Reader, in, crypto.SHA256)
 	}
 	if p.refuses != nil {
 		return nil, p.refuses
+	}
+	if key != mobile.ShareKey {
+		return p.sign.Sign(rand.Reader, in, crypto.SHA256)
 	}
 	peer, err := ecdh.P256().NewPublicKey(in)
 	if err != nil {
@@ -160,11 +164,11 @@ var _ = Describe("a phone", func() {
 			shown, err := p.do("show", id, "")
 			Expect(err).NotTo(HaveOccurred())
 			Expect(shown).To(And(HaveKeyWithValue("id", id), Not(HaveKey("problem"))))
-			Expect(p.uses[mobile.ShareKey]).To(BeZero())
+			Expect(p.uses).To(And(HaveKeyWithValue(mobile.HourKey, 1), Not(HaveKey(mobile.ShareKey)), Not(HaveKey(mobile.SignKey))))
 
 			_, err = p.do("approve", id, "")
 			Expect(err).NotTo(HaveOccurred())
-			Expect(p.uses[mobile.ShareKey]).To(Equal(1))
+			Expect(p.uses).To(And(HaveKeyWithValue(mobile.HourKey, 1), HaveKeyWithValue(mobile.ShareKey, 1), HaveKeyWithValue(mobile.SignKey, 1)))
 			Expect(network.Opened()).To(Equal([]string{"alice-iphone"}))
 			Expect(network.State(ctx).Releases).To(HaveLen(1))
 		})
@@ -172,6 +176,7 @@ var _ = Describe("a phone", func() {
 		It("records nothing when somebody does not show their face", func() {
 			id := network.Request(ctx, "deploy", true)
 			network.Observe(ctx)
+			must(p.do("show", id, ""))
 			p.refuses = errors.New("Face ID was cancelled")
 			_, err := p.do("approve", id, "")
 			Expect(err).To(MatchError(ContainSubstring("Face ID was cancelled")))
@@ -193,6 +198,22 @@ var _ = Describe("a phone", func() {
 			Entry("since Cedar refuses it", "payroll", true, "no rule of operation github-token permits it"),
 			Entry("since the vault runs another release", "deploy", false, "acme/acme-aws-1 does not run a release that the policy accepts"),
 		)
+
+		It("reads nothing without a face, and asks again for a damaged or foreign hour", func() {
+			p.refuses = errors.New("Face ID was cancelled")
+			_, err := p.do("log", "", "")
+			Expect(err).To(MatchError(ContainSubstring("Face ID was cancelled")))
+			p.refuses = nil
+			must(p.do("log", "", ""))
+			Expect(p.uses[mobile.HourKey]).To(Equal(2))
+			write(filepath.Join(p.identity.Directory, "reading.json"), []byte("{"))
+			must(p.do("log", "", ""))
+			Expect(p.uses[mobile.HourKey]).To(Equal(3))
+			p.read = must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+			p.identity.ReadKey = must(vault.Point(p.read.Public()))
+			must(p.do("log", "", ""))
+			Expect(p.uses[mobile.HourKey]).To(Equal(4))
+		})
 
 		It("refuses a request without the key for shares", func() {
 			id := network.Request(ctx, "deploy", true)

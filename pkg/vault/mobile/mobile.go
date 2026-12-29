@@ -16,25 +16,31 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/client"
 )
 
-// Key is one of the two that the app keeps.
+// Key is one use of the three keys that the app keeps.
 type Key int
 
 const (
-	// SignKey signs what the phone states, and each read of a ledger. It must not
-	// ask for a face: one approval uses it many times.
+	// SignKey signs what the phone states. It needs a face, which can be the same one
+	// that opened the share.
 	SignKey Key = iota
 	// ShareKey opens the phone's share, once for each approval.
 	ShareKey
+	// ReadKey signs each read of a ledger. It must not ask for a face.
+	ReadKey
+	// HourKey is the key of SignKey, to let ReadKey read for an hour. It needs a face of
+	// its own, since what is approved after it is not known yet.
+	HourKey
 )
 
-// Use has the app sign a SHA-256 digest with SignKey, or agree on a secret with
-// an uncompressed P-256 point with ShareKey.
+// Use has the app agree on a secret with an uncompressed P-256 point with ShareKey, or
+// sign a SHA-256 digest with any other.
 type Use func(key Key, in []byte) ([]byte, error)
 
 // Identity is who the phone is. Its keys are the public halves.
@@ -43,6 +49,8 @@ type Identity struct {
 	Name     string `json:"name"`
 	SignKey  []byte `json:"signKey"`
 	ShareKey []byte `json:"shareKey"`
+	// ReadKey is not enrolled: SignKey vouches for it each hour.
+	ReadKey []byte `json:"readKey"`
 	// Network is a file as `--identity` settings have it, and Member one that
 	// `telltale vault sign` printed.
 	Network string `json:"network"`
@@ -166,21 +174,76 @@ func (i Identity) open(use Use) (*vault.Node, *exchanger, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	public, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), i.SignKey)
+	sign, err := newSigner(i.SignKey, SignKey, use)
 	if err != nil {
 		return nil, nil, err
+	}
+	hour, err := newSigner(i.SignKey, HourKey, use)
+	if err != nil {
+		return nil, nil, err
+	}
+	read, err := newSigner(i.ReadKey, ReadKey, use)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the key that reads: %w", err)
 	}
 	share, err := ecdh.P256().NewPublicKey(i.ShareKey)
 	if err != nil {
 		return nil, nil, err
 	}
-	node, err := vault.NewNode(vault.NodeOptions{Network: network, Signer: vault.Signer{Name: i.Name, Key: &signer{public, use}}, Member: member, Directory: i.Directory})
+	node, err := vault.NewNode(vault.NodeOptions{Network: network, Signer: vault.Signer{Name: i.Name, Key: sign}, Member: member, Directory: i.Directory,
+		ReadHourly: &vault.ReadHourly{Key: hour, Kept: &reading{filepath.Join(i.Directory, "reading.json"), read}}})
 	return node, &exchanger{share, use}, err
+}
+
+// reading keeps what lets the phone's own reading key read, for the next call.
+type reading struct {
+	path string
+	key  crypto.Signer
+}
+
+func (r *reading) New() (crypto.Signer, error) { return r.key, nil }
+
+// Load takes a damaged one for none: the app then asks for a face again.
+func (r *reading) Load() (crypto.Signer, *vault.Reading, error) {
+	data, err := os.ReadFile(r.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	point, err := vault.Point(r.key.Public())
+	if err != nil {
+		return nil, nil, err
+	}
+	var kept vault.Reading
+	if json.Unmarshal(data, &kept) != nil || !bytes.Equal(kept.Key, point) {
+		return nil, nil, nil
+	}
+	return r.key, &kept, nil
+}
+
+func (r *reading) Save(kept *vault.Reading) error {
+	data, err := json.Marshal(kept)
+	if err != nil {
+		return err
+	}
+	next := r.path + ".new"
+	if err := os.WriteFile(next, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(next, r.path)
 }
 
 type signer struct {
 	public *ecdsa.PublicKey
+	key    Key
 	use    Use
+}
+
+func newSigner(point []byte, key Key, use Use) (*signer, error) {
+	public, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), point)
+	return &signer{public, key, use}, err
 }
 
 func (s *signer) Public() crypto.PublicKey { return s.public }
@@ -189,7 +252,7 @@ func (s *signer) Sign(_ io.Reader, digest []byte, options crypto.SignerOpts) ([]
 	if options.HashFunc() != crypto.SHA256 {
 		return nil, errors.New("the Secure Enclave signs SHA-256 digests")
 	}
-	return s.use(SignKey, digest)
+	return s.use(s.key, digest)
 }
 
 type exchanger struct {
