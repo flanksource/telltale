@@ -184,9 +184,54 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ needs.tag.outputs.tag }}
 
-  # The chart is for the image of the same release, so it comes after it.
+  # The hub is a module of its own, in no workspace.
+  hub-image:
+    needs: tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GOWORK: "off"
+      IMAGE: ghcr.io/${{ github.repository_owner }}/telltale-vault-hub
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/tags/${{ needs.tag.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: cmd/telltale-vault-hub/go.sum
+      - name: Build the hub from the tagged source
+        working-directory: cmd/telltale-vault-hub
+        env:
+          CGO_ENABLED: "0"
+          GOARCH: amd64
+        run: go build -trimpath -ldflags '-s -w' -o ../../.bin/telltale-vault-hub-linux .
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish the image of the hub
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: Dockerfile.hub
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ needs.tag.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.tag.outputs.tag }}
+
+  # The chart is for the images of the same release, so it comes after them.
   chart:
-    needs: [tag, image]
+    needs: [tag, image, hub-image]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
