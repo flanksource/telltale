@@ -3,12 +3,16 @@
 #   keychain.sh add <folder>      puts certificates into a keychain of their own, in front of
 #                                 the others. CERTIFICATES is a .p12 in Base64, and
 #                                 CERTIFICATES_PASSWORD its password
-#   keychain.sh unlock            opens the keychain of mac-builder's development certificate
+#   keychain.sh unlock            opens mac-builder's own keychain, and prints as settings for
+#                                 mac-app.sh, mac-zip.sh and mac-tools.sh what to sign with:
+#                                 Developer ID if it is there with a notary key, or else
+#                                 the development certificate
 #   keychain.sh remove <folder>   undoes both
 set -euo pipefail
 : "${CI:?It changes the keychains, so it only runs in CI}"
 
-development="$HOME/Library/Keychains/ios-signing.keychain-db"
+settings=${SETTINGS:-$HOME/.config/apple-signing}
+own=${KEYCHAIN:-$HOME/Library/Keychains/ios-signing.keychain-db}
 case "${1:-}" in
   add)
     keychain="$2/signing.keychain-db" file="$2/certificates.p12"
@@ -26,12 +30,24 @@ case "${1:-}" in
     security find-identity -v "$keychain"
     ;;
   unlock)
-    security unlock-keychain -p "$(cat "$HOME/.config/apple-signing/keychain-password")" "$development"
-    security find-identity -v -p codesigning "$development"
+    security unlock-keychain -p "$(cat "$settings/keychain-password")" "$own"
+    found=$(security find-identity -v "$own")
+    echo "$found" >&2
+    if [[ "$found" == *"Developer ID Application"* && "$found" == *"Developer ID Installer"* && -s "$settings/notary.p8" ]]; then
+      id=$(cat "$settings/notary-key-id") issuer=$(cat "$settings/notary-issuer-id")
+      echo "MACOS_APP_IDENTITY=Developer ID Application"
+      echo "MACOS_INSTALLER_IDENTITY=Developer ID Installer"
+      echo "NOTARY_KEY_FILE=$settings/notary.p8"
+      echo "NOTARY_KEY_ID=$id"
+      echo "NOTARY_ISSUER_ID=$issuer"
+    else
+      echo "::warning::There is no telltale_macos.pkg, and macOS blocks the app: this Mac needs both Developer ID certificates and a notary key" >&2
+      echo "MACOS_APP_IDENTITY=Apple Development"
+    fi
     ;;
   remove)
     if [[ -e "$2/signing.keychain-db" ]]; then security delete-keychain "$2/signing.keychain-db"; fi
-    if [[ -e "$development" ]]; then security lock-keychain "$development"; fi
+    if [[ -e "$own" ]]; then security lock-keychain "$own"; fi
     rm -f "$2/notary.p8" "$2/vault.mobileprovision"
     ;;
   *)

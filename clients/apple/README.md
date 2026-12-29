@@ -32,6 +32,13 @@ The apps are built, signed and packed on `mac-builder`, a self-hosted runner. On
 - the development certificate in `~/Library/Keychains/ios-signing.keychain-db`, whose password is in `~/.config/apple-signing/keychain-password`
 - the profile `~/apple-certs/com.flanksource.telltale.vault.mobileprovision`
 
+For the Mac app that macOS doesn't block, and `telltale_macos.pkg`, it also needs two Developer ID certificates and a key for Apple's notary service. Then a pre-release needs no secrets for them:
+
+1. On `mac-builder`, run `clients/apple/release/developer-id.sh request`. It makes both keys there, and two requests in `~/.config/apple-signing`.
+2. As the **Account Holder**, open [Certificates](https://developer.apple.com/account/resources/certificates/add), and create a **Developer ID Application** and a **Developer ID Installer** certificate, each from its own request. Choose the G2 intermediate.
+3. On `mac-builder`, run `clients/apple/release/developer-id.sh install <application.cer> <installer.cer>`.
+4. In App Store Connect, under **Users and Access › Integrations**, create a team key with the **Developer** role. Put it on `mac-builder` as `~/.config/apple-signing/notary.p8`, with its IDs in `notary-key-id` and `notary-issuer-id` beside it. Only the owner may read these files.
+
 **Whoever can start this workflow on a branch can run code on that Mac.** Keep its runner group closed to workflows of pull requests.
 
 **A production ledger refuses phones that have the app from TestFlight.** It accepts only the App Store's evidence. For production, submit the TestFlight build to the App Store in App Store Connect.

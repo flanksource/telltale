@@ -78,7 +78,7 @@ jobs:
               problems=1
             else
               echo "$app=false" >> "$GITHUB_OUTPUT"
-              echo "::warning::The $app app is signed only for development: there are no secrets for it"
+              echo "::warning::The $app app is signed with what mac-builder has: there are no secrets for it"
             fi
           }
           check mac "MACOS_CERTIFICATES MACOS_CERTIFICATES_PASSWORD"
@@ -103,6 +103,8 @@ jobs:
     needs: version
     runs-on: [self-hosted, macOS, mac-builder]
     timeout-minutes: 45
+    outputs:
+      notarized: ${{ steps.own.outputs.notarized }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -138,11 +140,12 @@ jobs:
           else
             echo "::warning::There is no telltale_macos.pkg: MACOS_CERTIFICATES has no Developer ID Installer certificate"
           fi
-      - name: Use the development certificate of this Mac
+      - name: Use the certificates of this Mac
+        id: own
         if: inputs.kind != 'check only' && needs.version.outputs.mac != 'true'
         run: |
-          clients/apple/release/keychain.sh unlock
-          echo "MACOS_APP_IDENTITY=Apple Development" >> "$GITHUB_ENV"
+          clients/apple/release/keychain.sh unlock | tee "$RUNNER_TEMP/signing.env" >> "$GITHUB_ENV"
+          if grep -q "^NOTARY_KEY_FILE=" "$RUNNER_TEMP/signing.env"; then echo "notarized=true" >> "$GITHUB_OUTPUT"; fi
       - name: Build
         env:
           ARCHS: arm64 x86_64
@@ -210,7 +213,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
         run: |
-          clients/apple/release/keychain.sh unlock
+          clients/apple/release/keychain.sh unlock > /dev/null
           IOS_PROFILE_FILE="$HOME/apple-certs/com.flanksource.telltale.vault.mobileprovision" \
             clients/apple/release/iphone.sh development "$RUNNER_TEMP/development"
           mkdir dist
@@ -287,7 +290,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.version.outputs.tag }}
           KIND: ${{ inputs.kind }}
-          MAC: ${{ needs.version.outputs.mac }}
+          MAC: ${{ needs.version.outputs.mac == 'true' || needs.mac.outputs.notarized == 'true' }}
           IPHONE: ${{ needs.testflight.result }}
         run: |
           mac="**Mac:** unpack \`telltale-vault-macos.zip\` and move the app to Applications. It brings its own \`telltale\`."
