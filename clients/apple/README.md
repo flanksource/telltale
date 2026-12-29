@@ -26,7 +26,7 @@ The iPhone app goes to TestFlight. Without the iPhone secrets, a pre-release has
 
 ## mac-builder
 
-The apps are built, signed and packed on `mac-builder`, a self-hosted runner. Only the start of the Mac app is tried on a Mac of GitHub's, since nobody is signed in to the desktop of `mac-builder`. It is kept between jobs, and has:
+The apps are built, signed and packed on `mac-builder`, a self-hosted runner. No workflow uses a Mac of GitHub's. Nobody is signed in to the desktop of `mac-builder`, so the workflow starts the programs inside the Mac app, but can't open the app itself. **Open it once by hand before a full release.** That Mac is kept between jobs, and has:
 
 - Xcode with an iPhone simulator, and XcodeGen
 - the development certificate in `~/Library/Keychains/ios-signing.keychain-db`, whose password is in `~/.config/apple-signing/keychain-password`
