@@ -65,6 +65,7 @@ jobs:
           retention-days: 7
           path: |
             webapp/dist
+            webapp/hubpage/dist
             pkg/agentinstall/java/assets
       - name: Prepare detached release revision
         env:

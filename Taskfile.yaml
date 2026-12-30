@@ -20,6 +20,7 @@ tasks:
     cmds:
       - pnpm typecheck
       - pnpm --filter @flanksource/telltale-webapp build{{if .LOCAL_UI}} --mode local-ui{{end}}
+      - pnpm --filter @flanksource/telltale-webapp build:hub{{if .LOCAL_UI}} --mode local-ui{{end}}
 
   generate:
     desc: Write the CRDs reflected from their Go types to crds/, the GitHub and Cloudflare operation tables to pkg/proxy, the Cloudflare gateway's Cedar schema, the JVM operation catalog to internal/jvm, and the reference pages of docs/ from all of these
@@ -51,7 +52,7 @@ tasks:
       - go build -trimpath -ldflags '-s -w' -o .bin/connection-telltale-vault ./cmd/connection-telltale-vault
 
   vault-hub:image:
-    desc: Build an image of the vault hub, for the machine that Docker runs on
+    desc: Build an image of the vault hub with the page that web:build made, for the machine that Docker runs on
     dir: cmd/telltale-vault-hub
     vars:
       ARCH: {sh: "docker version --format '{{`{{.Server.Arch}}`}}'"}

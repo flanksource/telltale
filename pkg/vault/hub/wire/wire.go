@@ -25,6 +25,12 @@ const (
 	// Places has where the vaults of an organization's name are, for somebody who was
 	// only told that. The words of an invite show whether the hub said the truth.
 	Places = "/v1/places"
+	// Account has what somebody who signed up on the hub's page can do: /vaults lists
+	// theirs, /codes takes a Name, and /confirm and /discard take a Mine. Account itself
+	// is the Page, for anybody.
+	Account = "/v1/account"
+	// Start is where a code is, after a #, for whoever opens it without the app.
+	Start = "/start"
 	// Hosted has the ledgers that the hub runs, at /<environment>/<organization>.
 	Hosted = "/ledgers/"
 )
@@ -130,6 +136,40 @@ type Watch struct {
 type Alert struct {
 	Grant  string   `json:"grant"`
 	People []string `json:"people"`
+}
+
+// Page is what the hub's page needs before anybody signed in.
+type Page struct {
+	PublishableKey string `json:"publishableKey"`
+	Production     bool   `json:"production"`
+}
+
+// Vault is one of an account's. Genesis and Mark are there once it began.
+type Vault struct {
+	Organization string             `json:"organization"`
+	Environment  ledger.Environment `json:"environment"`
+	State        string             `json:"state"`
+	Genesis      string             `json:"genesis,omitempty"`
+	Mark         string             `json:"mark,omitempty"`
+	At           time.Time          `json:"at"`
+}
+
+// Name is what an account wants to call a vault.
+type Name struct {
+	Organization string             `json:"organization"`
+	Environment  ledger.Environment `json:"environment"`
+}
+
+// Code is a link for one phone. Seconds is how long it works, since the clock of whoever
+// shows it can be wrong.
+type Code struct {
+	Link    string `json:"link"`
+	Seconds int    `json:"seconds"`
+}
+
+// Mine names one of an account's vaults by its first entry.
+type Mine struct {
+	Genesis string `json:"genesis"`
 }
 
 // Failure is every answer that is not a success.

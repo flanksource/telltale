@@ -242,17 +242,17 @@ func (h *Hub) places(r *http.Request, _ []byte) (any, error) {
 	return found, nil
 }
 
-// refusal is an error that whoever asked gets to read.
-type refusal struct {
-	status int
-	reason error
+// Refusal is an error that whoever asked gets to read.
+type Refusal struct {
+	Status int
+	Reason error
 }
 
-func (r *refusal) Error() string { return r.reason.Error() }
-func (r *refusal) Unwrap() error { return r.reason }
+func (r *Refusal) Error() string { return r.Reason.Error() }
+func (r *Refusal) Unwrap() error { return r.Reason }
 
 func refuse(status int, format string, args ...any) error {
-	return &refusal{status, fmt.Errorf(format, args...)}
+	return &Refusal{status, fmt.Errorf(format, args...)}
 }
 
 // ServeHTTP answers everybody. Who they are is in what they signed, or in the
@@ -262,19 +262,21 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.routes().Ser
 func (h *Hub) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	mux.HandleFunc("POST "+wire.Statements, h.answer(h.statement))
-	mux.HandleFunc("POST "+wire.Join, h.answer(h.join))
-	mux.HandleFunc("GET "+wire.Boxes+"/{id}/{number}", h.answer(h.receive))
-	mux.HandleFunc("PUT "+wire.Boxes+"/{id}/{number}", h.answer(h.send))
-	mux.HandleFunc("POST "+wire.Claims, h.answer(h.claim))
-	mux.HandleFunc("POST "+wire.Ledgers, h.answer(h.begin))
+	mux.HandleFunc("POST "+wire.Statements, h.Answer(h.statement))
+	mux.HandleFunc("POST "+wire.Join, h.Answer(h.join))
+	mux.HandleFunc("GET "+wire.Boxes+"/{id}/{number}", h.Answer(h.receive))
+	mux.HandleFunc("PUT "+wire.Boxes+"/{id}/{number}", h.Answer(h.send))
+	mux.HandleFunc("POST "+wire.Claims, h.Answer(h.claim))
+	mux.HandleFunc("POST "+wire.Ledgers, h.Answer(h.begin))
 	mux.HandleFunc(wire.Hosted, h.ledgers)
-	mux.HandleFunc("GET "+wire.Places+"/{organization}", h.answer(h.places))
-	mux.HandleFunc("GET "+wire.Members+"/{digest}", h.answer(h.enrolment))
+	mux.HandleFunc("GET "+wire.Places+"/{organization}", h.Answer(h.places))
+	mux.HandleFunc("GET "+wire.Members+"/{digest}", h.Answer(h.enrolment))
 	return mux
 }
 
-func (h *Hub) answer(do func(*http.Request, []byte) (any, error)) http.HandlerFunc {
+// Answer has a function answer requests in JSON. Whoever asks reads why only from a
+// Refusal.
+func (h *Hub) Answer(do func(*http.Request, []byte) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 		var answer any
@@ -285,11 +287,11 @@ func (h *Hub) answer(do func(*http.Request, []byte) (any, error)) http.HandlerFu
 		w.Header().Set("Cache-Control", "no-store")
 		if err != nil {
 			status := http.StatusInternalServerError
-			var refused *refusal
+			var refused *Refusal
 			var large *http.MaxBytesError
 			switch {
 			case errors.As(err, &refused):
-				status = refused.status
+				status = refused.Status
 			case errors.As(err, &large):
 				status = http.StatusRequestEntityTooLarge
 			default:

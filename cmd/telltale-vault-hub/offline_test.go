@@ -83,7 +83,7 @@ var _ = Describe("an offline hub", func() {
 		start := func() (*client.Hub, func()) {
 			ctx, stop := context.WithCancel(spec)
 			ended := make(chan error, 1)
-			go func() { ended <- s.serve(ctx, log) }()
+			go func() { ended <- s.serve(ctx, program{log: log}) }()
 			var address string
 			select {
 			case address = <-addresses:
@@ -127,7 +127,7 @@ var _ = Describe("an offline hub", func() {
 			Key:   json.RawMessage(`{"insecure":{"file":"` + write("key", base64.URLEncoding.EncodeToString(key)) + `"}}`),
 			Rules: write("rules", `@id("all") permit (principal, action == Action::"get", resource);`),
 		}}
-		Expect(s.serve(spec, slog.New(slog.DiscardHandler))).To(MatchError(ContainSubstring(`@id "all" permits it to callers on the tailnet and to those of the broker alike`)))
+		Expect(s.serve(spec, program{log: slog.New(slog.DiscardHandler)})).To(MatchError(ContainSubstring(`@id "all" permits it to callers on the tailnet and to those of the broker alike`)))
 	})
 
 	DescribeTable("refuses settings that cannot work", func(s settings, why string) {

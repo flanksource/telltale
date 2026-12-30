@@ -9,6 +9,9 @@ coverage/
 !webapp/dist/
 webapp/dist/*
 !webapp/dist/.gitkeep
+!webapp/hubpage/dist/
+webapp/hubpage/dist/*
+!webapp/hubpage/dist/.gitkeep
 
 go.work
 go.work.sum

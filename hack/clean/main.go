@@ -17,16 +17,18 @@ func clean() error {
 	if err := os.RemoveAll(".bin"); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir("webapp/dist")
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.Name() == ".gitkeep" {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join("webapp/dist", entry.Name())); err != nil {
+	for _, directory := range []string{"webapp/dist", "webapp/hubpage/dist"} {
+		entries, err := os.ReadDir(directory)
+		if err != nil {
 			return err
+		}
+		for _, entry := range entries {
+			if entry.Name() == ".gitkeep" {
+				continue
+			}
+			if err := os.RemoveAll(filepath.Join(directory, entry.Name())); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

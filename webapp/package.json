@@ -6,16 +6,20 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:hub": "vite build --config vite.hub.config.ts",
     "preview": "vite preview"
   },
   "dependencies": {
     "@ai-sdk/react": "^3.0.318",
+    "@clerk/clerk-js": "^6.50.6",
+    "@clerk/ui": "^1.48.0",
     "@flanksource/clicky-ui": "0.3.129",
     "@monaco-editor/react": "^4.7.0",
     "@tanstack/react-query": "^5.101.4",
     "ai": "^6.0.315",
     "ajv": "8.18.0",
     "monaco-editor": "^0.48.0",
+    "qrcode.react": "^4.2.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   }
