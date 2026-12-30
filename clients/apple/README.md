@@ -61,11 +61,7 @@ None is needed. With these as repository secrets for Actions, the workflow uses 
 
 The release of `telltale` itself updates the formula with the organization secret `FLANKBOT`, which has to be able to write to `flanksource/homebrew-tap`.
 
-Before the first iPhone release, in Apple's developer account:
-
-1. Register `com.flanksource.telltale.vault` with the **App Attest** capability, before making the profile.
-2. Create the app in App Store Connect.
-3. Answer the question about encryption after the first upload. TestFlight waits for it.
+[TESTFLIGHT.md](TESTFLIGHT.md) has the steps for the first iPhone release, and the texts for App Store Connect. The app has to exist there before you set the iPhone secrets. Otherwise a release stops before it builds the iPhone app.
 
 ## Build it here
 

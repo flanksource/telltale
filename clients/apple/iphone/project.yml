@@ -56,6 +56,7 @@ targets:
         TelltaleAppID: $(DEVELOPMENT_TEAM).$(PRODUCT_BUNDLE_IDENTIFIER)
         NSFaceIDUsageDescription: Only you can read your vault, and approve or refuse a request.
         NSCameraUsageDescription: To scan the code of a new vault, or of an invite.
+        LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
 
