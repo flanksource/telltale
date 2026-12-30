@@ -3,7 +3,7 @@ module github.com/flanksource/telltale/sdk/commonsdb
 go 1.27.5
 
 require (
-	github.com/flanksource/commons v1.67.0
+	github.com/flanksource/commons v1.68.0
 	github.com/flanksource/commons-db v0.1.129
 	github.com/flanksource/telltale/sdk v0.0.11
 	github.com/onsi/ginkgo/v2 v2.33.1
