@@ -211,4 +211,44 @@ var _ = Describe("HTTP transport", func() {
 		Expect(entry.Request.URL).To(HaveSuffix(path))
 		Expect(entry.Response.Status).To(Equal(http.StatusOK))
 	})
+
+	It("captures each request of an uninstrumented commons client once, whatever is beneath it", func() {
+		original := http.DefaultTransport
+		DeferCleanup(func() { http.DefaultTransport = original })
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+		defer server.Close()
+		before := commonshttp.NewClient()
+		observeClients()
+		InstrumentDefaultTransport()
+		agent := Loopback()
+		defer func() { Expect(agent.Close()).To(Succeed()) }()
+		stream, conn := openAgent(agent)
+		defer func() { Expect(stream.Close()).To(Succeed()) }()
+		Expect(conn.Send("arm", protocol.Arm{Session: "clients", Probe: "http", Params: json.RawMessage(`{}`)})).To(Succeed())
+		_, _, err := conn.Read()
+		Expect(err).NotTo(HaveOccurred())
+
+		_, err = before.R(context.Background()).Get(server.URL + "/before")
+		Expect(err).NotTo(HaveOccurred())
+		_, err = commonshttp.NewClient().R(context.Background()).Get(server.URL + "/default")
+		Expect(err).NotTo(HaveOccurred())
+		go func() { _ = conn.Send("disarm", protocol.Disarm{Session: "clients"}) }()
+
+		var paths []string
+		for {
+			frame, _, err := conn.Read()
+			Expect(err).NotTo(HaveOccurred())
+			if frame.Type != "records" {
+				break
+			}
+			var batch protocol.Records
+			Expect(json.Unmarshal(frame.Body, &batch)).To(Succeed())
+			for _, item := range batch.Items {
+				var entry har.Entry
+				Expect(json.Unmarshal(item, &entry)).To(Succeed())
+				paths = append(paths, strings.TrimPrefix(entry.Request.URL, server.URL))
+			}
+		}
+		Expect(paths).To(Equal([]string{"/before", "/default"}))
+	})
 })
