@@ -32,6 +32,7 @@ struct SetupScreen: View {
                 }
                 Section {
                     Button("Look around with sample data", action: lookAround)
+                    if let policy = URL(string: "https://flanksource.com/privacy") { Link("Privacy policy", destination: policy) }
                 }
             }
             .navigationTitle(member == nil && !isJoining ? "Telltale vault" : "Join a vault")
