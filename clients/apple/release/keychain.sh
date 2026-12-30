@@ -22,7 +22,7 @@ case "${1:-}" in
     security create-keychain -p "$password" "$keychain"
     security set-keychain-settings -lut 7200 "$keychain"
     security unlock-keychain -p "$password" "$keychain"
-    security import "$file" -k "$keychain" -P "${CERTIFICATES_PASSWORD:?}" -T /usr/bin/codesign -T /usr/bin/pkgbuild
+    security import "$file" -k "$keychain" -P "${CERTIFICATES_PASSWORD:?}" -T /usr/bin/codesign -T /usr/bin/pkgbuild -T /usr/bin/productbuild
     security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
     others=()
     while IFS= read -r other; do others+=("$other"); done < <(security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/')
@@ -36,6 +36,14 @@ case "${1:-}" in
     if [[ "$found" == *"Developer ID Application"* && "$found" == *"Developer ID Installer"* && -s "$settings/notary.p8" ]]; then
       if grep -q "Developer ID.*CSSMERR_" <<< "$found"; then
         echo "::error::This Mac doesn't trust its Developer ID certificates, so codesign would fail. If Apple's intermediate certificate is missing, run clients/apple/release/developer-id.sh chain on it" >&2
+        exit 1
+      fi
+      work=$(mktemp -d)
+      trap 'rm -rf "$work"' EXIT
+      mkdir "$work/root"
+      pkgbuild --quiet --root "$work/root" --identifier com.flanksource.telltale.try --version 1 "$work/try.pkg" >&2
+      if ! productbuild --quiet --package "$work/try.pkg" --sign "Developer ID Installer" --timestamp=none "$work/signed.pkg" >&2; then
+        echo "::error::productbuild can't sign with the Developer ID Installer certificate of this Mac, so there would be no telltale_macos.pkg. If its key doesn't allow that, run clients/apple/release/developer-id.sh install on it again" >&2
         exit 1
       fi
       id=$(cat "$settings/notary-key-id") issuer=$(cat "$settings/notary-issuer-id")
