@@ -3,7 +3,7 @@
 | Folder | What it is |
 | --- | --- |
 | `Sources/VaultUI`, `Sources/VaultKeys` | Screens and Secure Enclave keys |
-| `Sources/telltale-vault-app` | The Mac app. It runs the `telltale` and `telltale-enclave` inside its bundle, so neither has to be installed |
+| `Sources/telltale-vault-app` | The Mac app and its menu bar item. It runs the `telltale` and `telltale-enclave` inside its bundle, so neither has to be installed |
 | `iphone/` | The iPhone app, which has the vault's Go code compiled in |
 | `release/` | Scripts that build, sign and publish both |
 
@@ -18,7 +18,9 @@ On GitHub, open **Actions › Apple apps › Run workflow**, and choose what to 
 The Mac app goes to a GitHub release, which never becomes the repository's latest one. Two more files go there:
 
 - **`telltale-enclave_darwin.tar.gz`** is the helper for keys in the Secure Enclave. Each later release of `telltale` puts the newest one into its Mac archives, which Homebrew installs. So after a change to `Sources/telltale-enclave` or `Sources/VaultKeys`, publish a release here.
-- **`telltale_macos.pkg`** installs `telltale`, as its latest release has it, and the helper. There is none without a Developer ID Installer certificate, because macOS would block it.
+- **`telltale_macos.pkg`** installs the app, and links `telltale` and `telltale-enclave` in `/usr/local/bin` to those inside it. It asks whether to open the app at login. There is none without a Developer ID Installer certificate, because macOS would block it.
+
+**The commands of the package are the app's own.** `telltale --version` says the version of the app, such as `0.2.0`, and not that of a `telltale` release. They have what `main` had when the app was built, and only a newer package updates them.
 
 The iPhone app goes to TestFlight. Without the iPhone secrets, the release has it as `telltale-vault-iphone-development.ipa`. With such an iPhone on a cable and Developer Mode on, install it with `xcrun devicectl device install app --device <name> <file>`.
 

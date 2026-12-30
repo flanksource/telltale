@@ -67,7 +67,12 @@ type ReadHourly struct {
 	// Kept has the reading key, for the next program to use. Without it, the key is only
 	// in memory.
 	Kept ReadingKeys
+	// Quiet has reading fail with ErrReadingOver where Key would be needed.
+	Quiet bool
 }
+
+// ErrReadingOver is for who reads without asking anybody for a finger.
+var ErrReadingOver = errors.New("reading your vault needs your finger again: any other telltale vault command asks for it")
 
 // ReadingKeys makes and keeps the key of one reading hour.
 type ReadingKeys interface {
@@ -119,6 +124,9 @@ func (h *hourly) current(signer Signer, origin string, now time.Time) (crypto.Si
 	}
 	if left > Clocks {
 		return h.key, h.reading, nil
+	}
+	if h.Quiet {
+		return nil, nil, ErrReadingOver
 	}
 	key, reading, err := h.begin(signer, origin, now)
 	if err != nil {

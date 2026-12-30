@@ -6,7 +6,7 @@ description: Build the Telltale vault apps for Mac and iPhone, join a network, a
 
 The vault apps show what is waiting for you, check it on your device, and let you approve or refuse it. This page says what each app does today and how to build it.
 
-Releases of the Mac app are on the [releases page](https://github.com/flanksource/telltale/releases), with tags that start with `apple-v`. The iPhone app goes to TestFlight, Apple's service for test versions. If there is none for your device yet, build the app from the [Telltale source](https://github.com/flanksource/telltale), as below. A pre-release for the Mac can be unsigned, and macOS blocks an unsigned app at first.
+Releases of the Mac app are on the [releases page](https://github.com/flanksource/telltale/releases), with tags that start with `apple-v`. `telltale_macos.pkg` [installs it with its commands](/install#install-the-macos-package), and `telltale-vault-macos.zip` has the app alone. The iPhone app goes to TestFlight, Apple's service for test versions. If there is none for your device yet, build the app from the [Telltale source](https://github.com/flanksource/telltale), as below. A pre-release for the Mac can be unsigned, and macOS blocks an unsigned app at first.
 
 | | Mac | iPhone |
 | --- | --- | --- |
@@ -51,6 +51,29 @@ In **Devices**, choose **Add a device**, and then **Make keys**. The app makes t
 
 That is as far as enrolment goes on a Mac. A device needs App Attest evidence, Apple's proof that its keys are in the genuine app, and neither the app nor `telltale` can get it on a Mac yet.
 
+## See what waits in the menu bar
+
+The Mac app stays in the menu bar when you close its window. The number beside its symbol is how many requests wait for you: your group still needs a share, and you haven't answered. The menu has what is asked, by whom and why. **Choose a request to review it.** You can't approve in the menu or in a notification.
+
+| The menu says | Meaning |
+| --- | --- |
+| No request waits for you | It read every ledger, and found none |
+| Unlock to see what waits | Reading needs Touch ID again. **Unlock with Touch ID** starts the next hour |
+| No vault is set up on this Mac | There is no identity file yet |
+| telltale couldn't read your vault | The reason is below it. It tries again after 2 minutes, and later after up to 15 |
+
+- **It looks every 2 minutes, and never asks for Touch ID by itself.** With keys in the Secure Enclave, it can look for about 55 minutes after you last used your finger to read. Then it stops until you unlock it. **You get no notification of a request that comes in between.**
+- **Notifications** say who asks for what, and not the reason, since a locked screen can show them. Each request has one, which goes away once the request no longer waits for you. The app asks whether it may show them when you first read a vault.
+- **Open when you log in** is off until you choose it, here or in the installer. It is the app's entry in **System Settings › General › Login Items**. The app then starts without a window.
+
+### Set up access or a vault from the menu
+
+**Set up an access broker** and **Set up a vault's ledger** open those pages of the [web workspace](/web-ui) in your browser. The app starts `telltale serve --setup` for them, which only this Mac can reach. It gives you the code that the page asks for, and ends the server when you quit.
+
+:::warning
+While that server runs, every program and every person on this Mac can use Telltale's API as you, without a password. Websites can't. Choose **Stop serving these pages** when you are done.
+:::
+
 ## Build the iPhone app
 
 You need a Mac with Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen), and Go. From the source folder, build the Go part and the Xcode project:
@@ -83,7 +106,7 @@ The keys can't leave the iPhone, and no backup has them. Choose **Start again** 
 
 ## Approve or refuse a request
 
-1. Open **Requests**. Choose **Read again** for the latest state. The apps read only when they start and when you ask.
+1. Open **Requests**. Choose **Read again** for the latest state. The window reads only when it opens and when you ask.
 2. Choose **Review request**. The device reads the ledgers again and checks the policy, the vault, and the observers' evidence.
 3. Read what is asked, by whom, why, and which vault will do it.
 4. Choose **Approve**, or on an iPhone **Approve with Face ID**. The device checks everything once more, records your approval, and sends your share to the vault.
@@ -117,7 +140,7 @@ In **Devices**, choose **Report a lost device**, and enter its name as `organiza
 
 Some screens say "not available yet", since telltale has no source for them:
 
-- Notifications. Open the app to see whether something waits.
+- Notifications on an iPhone. Open the app to see whether something waits.
 - Earlier requests, your list of devices, and your own sign-ins.
 - Who holds the other shares, how many each group needs, and each separate check of a vault.
 - Comparing words with an administrator when you enrol.

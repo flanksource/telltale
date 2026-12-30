@@ -1,0 +1,29 @@
+#!/bin/bash
+# Links the commands to those in the app. It replaces only its own links, and the files
+# that telltale_macos.pkg installed before it had the app.
+#   postinstall <package> <destination> <volume>
+set -euo pipefail
+
+bin="${3%/}/usr/local/bin" programs="/Applications/Telltale vault.app/Contents/MacOS"
+old=com.flanksource.telltale
+
+# from_us <command> <its identifier> <volume>: the old package installed this file, and nobody put another there.
+from_us() {
+  [[ -f "$bin/$1" && ! -L "$bin/$1" ]] || return 1
+  pkgutil --volume "$3" --files "$old" 2>/dev/null | grep -qxF "usr/local/bin/$1" || return 1
+  codesign --display --verbose "$bin/$1" 2>&1 | grep -qxF "Identifier=$2"
+}
+
+link() {
+  if [[ "$(readlink "$bin/$1" || true)" == "$programs/$1" ]]; then return; fi
+  if [[ -e "$bin/$1" || -L "$bin/$1" ]] && ! from_us "$@"; then
+    echo "telltale: $bin/$1 is not from this package, so it stays as it is. The app has its own in $programs"
+    return
+  fi
+  ln -sfn "$programs/$1" "$bin/$1"
+}
+
+mkdir -p "$bin"
+link telltale com.flanksource.telltale "$3"
+link telltale-enclave com.flanksource.telltale.vault.telltale-enclave "$3"
+pkgutil --volume "$3" --forget "$old" >/dev/null 2>&1 || true

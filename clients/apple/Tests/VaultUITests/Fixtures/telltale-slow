@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for telltale with a ledger that never answers.
+exec sleep 300

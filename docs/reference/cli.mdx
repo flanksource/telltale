@@ -3108,6 +3108,7 @@ telltale serve --rules rules.yaml --enforce-rules
 | `--setup-release` | string | Name that the chart's objects begin with, for --setup. Default `telltale`. |
 | `--socket` | string | Serve only the recording API on a private Unix socket |
 | `--ui-port` | int | Vite port in development (0 selects a free port) |
+| `--until-stdin-ends` | bool | Stop once stdin ends. A program that starts this server and holds its stdin takes it along, however that program ends |
 | `--web-dir` | string | Frontend source directory for --dev. Default `webapp`. |
 
 ### telltale serve setup
@@ -3989,7 +3990,7 @@ telltale vault lock
 
 ### telltale vault log
 
-Check every ledger, and show open requests, tripped canaries and what was ignored.
+Checks every ledger, and shows open requests, tripped canaries and what was ignored. Under waiting are the open requests that lack your answer.
 
 ```text
 telltale vault log [flags]
@@ -4001,6 +4002,10 @@ telltale vault log [flags]
 telltale vault log
 telltale vault log --format json
 ```
+
+| Flag | Type | Description |
+| --- | --- | --- |
+| `--no-touch` | bool | Never ask for a finger, for a program that runs while you do something else. Once the hour of reading is over, it exits with code 77 |
 
 ### telltale vault network
 

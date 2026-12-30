@@ -174,11 +174,13 @@ public struct Overview: Decodable, Equatable, Sendable {
     public var secrets: [String: Int]
     /// Nobody checked these yet: `show` does.
     public var open: [VaultRequest]
+    /// The IDs of those that lack the answer of who reads this.
+    public var waiting: [String]
     public var trips: [String: Trip]
     public var ignored: [String]
 
-    public init(ledgers: [LedgerHead], secrets: [String: Int] = [:], open: [VaultRequest] = [], trips: [String: Trip] = [:], ignored: [String] = []) {
-        (self.ledgers, self.secrets, self.open, self.trips, self.ignored) = (ledgers, secrets, open, trips, ignored)
+    public init(ledgers: [LedgerHead], secrets: [String: Int] = [:], open: [VaultRequest] = [], waiting: [String] = [], trips: [String: Trip] = [:], ignored: [String] = []) {
+        (self.ledgers, self.secrets, self.open, self.waiting, self.trips, self.ignored) = (ledgers, secrets, open, waiting, trips, ignored)
     }
 
     /// What happened, the latest first. Every observer reports the same event, so
@@ -188,13 +190,14 @@ public struct Overview: Decodable, Equatable, Sendable {
         return known.values.sorted { ($0.when, $0.event) > ($1.when, $1.event) }
     }
 
-    private enum Keys: String, CodingKey { case ledgers, secrets, open, trips, ignored }
+    private enum Keys: String, CodingKey { case ledgers, secrets, open, waiting, trips, ignored }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         ledgers = try c.decode([LedgerHead].self, forKey: .ledgers)
         secrets = try c.decodeIfPresent([String: Int].self, forKey: .secrets) ?? [:]
         open = try c.decodeIfPresent([VaultRequest].self, forKey: .open) ?? []
+        waiting = try c.decode([String].self, forKey: .waiting)
         trips = try c.decodeIfPresent([String: Trip].self, forKey: .trips) ?? [:]
         ignored = try c.decodeIfPresent([String].self, forKey: .ignored) ?? []
     }

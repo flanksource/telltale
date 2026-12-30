@@ -159,15 +159,7 @@ jobs:
           clients/apple/release/mac-app.sh "$VERSION" "$BUILD_NUMBER" "$RUNNER_TEMP/mac"
           clients/apple/release/mac-zip.sh "$RUNNER_TEMP/mac/Telltale vault.app" dist/telltale-vault-macos.zip
       - name: Pack the helper and the installer
-        run: |
-          releases="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases"
-          tag=$(basename "$(curl -fsS -o /dev/null -w '%{redirect_url}' "$releases/latest")")
-          mkdir "$RUNNER_TEMP/telltale"
-          for file in checksums.txt telltale_darwin_arm64.tar.gz telltale_darwin_amd64.tar.gz; do
-            curl -fsSL -o "$RUNNER_TEMP/telltale/$file" "$releases/download/$tag/$file"
-          done
-          (cd "$RUNNER_TEMP/telltale" && grep -F telltale_darwin_ checksums.txt | shasum -a 256 -c -)
-          clients/apple/release/mac-tools.sh "$RUNNER_TEMP/mac/Telltale vault.app" "$RUNNER_TEMP/telltale" "$tag" dist
+        run: clients/apple/release/mac-tools.sh "$RUNNER_TEMP/mac/Telltale vault.app" "$VERSION" dist
       - name: Take the certificates away again
         if: always()
         run: clients/apple/release/keychain.sh remove "$RUNNER_TEMP"
@@ -292,7 +284,7 @@ jobs:
           IPHONE: ${{ needs.testflight.result }}
         run: |
           mac="**Mac:** unpack \`telltale-vault-macos.zip\` and move the app to Applications. It brings its own \`telltale\`."
-          [ ! -f dist/telltale_macos.pkg ] || mac="$mac \`telltale_macos.pkg\` installs only the commands \`telltale\` and \`telltale-enclave\`."
+          [ ! -f dist/telltale_macos.pkg ] || mac="**Mac:** open \`telltale_macos.pkg\`. It installs the app, and the commands \`telltale\` and \`telltale-enclave\` as links to those in the app. For the app alone, unpack \`telltale-vault-macos.zip\` and move it to Applications."
           [ "$KIND" = "full release" ] || mac="$mac Apple may not have checked this pre-release yet. If macOS blocks it, allow it under **System Settings › Privacy & Security**."
           iphone="**iPhone:** this version is in TestFlight, not in the files below."
           [ "$IPHONE" = success ] || iphone="**iPhone:** \`telltale-vault-iphone-development.ipa\` runs only on the iPhones that are registered in our developer account, with Developer Mode on. Only a test network accepts it."

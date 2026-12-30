@@ -69,6 +69,42 @@ struct ScreenTests {
         try await draw(await demo { $0.open(.administrators); await $0.administrators?.look() }, "16-waiting", look)
     }
 
+    @Test("the menu, in every state", arguments: looks.dropLast())
+    func menu(_ look: Look) async throws {
+        let vault = DemoVault()
+        func watch(_ glances: Glance...) -> Watch {
+            var watch = Watch()
+            glances.forEach { _ = watch.take($0, at: Date()) }
+            return watch
+        }
+        let on = MenuSettings(opensAtLogin: true), off = MenuSettings(opensAtLogin: false)
+        try draw(watch(await vault.glance()), on, "40-menu-waiting", look, isDemo: true)
+        try draw(watch(.read(Overview(ledgers: []))), off, "41-menu-nothing", look)
+        try draw(watch(.locked), off, "42-menu-locked", look)
+        try draw(watch(.noVault), off, "43-menu-no-vault", look)
+        try draw(watch(.failed("Error: https://ledger.example/v1/ledger: dial tcp: lookup ledger.example: no such host")), off, "44-menu-failed", look)
+        var all = MenuSettings(opensAtLogin: false, loginProblem: "macOS does not allow it yet. Turn it on in System Settings › General › Login Items.")
+        (all.hasNoNotifications, all.arePagesOpen, all.hasCode) = (true, true, true)
+        try draw(watch(await vault.glance()), all, "45-menu-pages", look)
+    }
+
+    private func draw(_ watch: Watch, _ settings: MenuSettings, _ name: String, _ look: Look, isDemo: Bool = false) throws {
+        let view = NSHostingView(rootView: MenuPanel(watch: watch, isLooking: false, isDemo: isDemo, settings: settings, actions: MenuActions { _ in }))
+        view.appearance = NSAppearance(named: look.isDark ? .darkAqua : .aqua)
+        view.frame.size = view.fittingSize
+        #expect(view.frame.width == 340 && view.frame.height < 700, "\(name) is \(view.frame.size)")
+        try keep(view, "\(name)-\(look.name)")
+    }
+
+    private func keep(_ view: NSView, _ name: String) throws {
+        view.layoutSubtreeIfNeeded()
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: image)
+        guard let folder = ProcessInfo.processInfo.environment["VAULT_SHOTS"] else { return }
+        let png = try #require(image.representation(using: .png, properties: [:]))
+        try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+    }
+
     private func real(_ checked: CheckedRequest, _ go: (VaultModel) async -> Void) async -> VaultModel {
         var checked = checked
         checked.request.expires = Date().addingTimeInterval(3000)

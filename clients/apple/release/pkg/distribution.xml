@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Telltale vault</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <options customize="always" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions><os-version min="13.0"/></allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="app"/>
+        <line choice="login"/>
+    </choices-outline>
+    <choice id="app" title="Telltale vault" description="The app, and the commands telltale and telltale-enclave." start_selected="true" start_enabled="false">
+        <pkg-ref id="com.flanksource.telltale.vault.app"/>
+    </choice>
+    <choice id="login" title="Open Telltale vault when you log in" description="It then watches from the menu bar for requests that wait for you. You can turn this off in its menu." start_selected="false">
+        <pkg-ref id="com.flanksource.telltale.vault.login"/>
+    </choice>
+    <pkg-ref id="com.flanksource.telltale.vault.app" version="@VERSION@" onConclusion="none">app.pkg</pkg-ref>
+    <pkg-ref id="com.flanksource.telltale.vault.app">
+        <must-close><app id="com.flanksource.telltale.vault"/></must-close>
+    </pkg-ref>
+    <pkg-ref id="com.flanksource.telltale.vault.login" version="@VERSION@" onConclusion="none">login.pkg</pkg-ref>
+</installer-gui-script>

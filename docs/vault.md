@@ -499,10 +499,11 @@ open ".bin/Telltale vault.app" --args --identity ~/acme/vault-identity.yaml
 open ".bin/Telltale vault.app" --args --demo
 ```
 
-- **It reads only when you ask**, with **Read again** or ⌘R. With keys in the Secure Enclave, the first read asks for Touch ID, and then none does [for an hour](#when-your-mac-asks-for-touch-id).
+- **It stays in the [menu bar](/vault/apps#see-what-waits-in-the-menu-bar)**, which shows what waits for you and notifies you.
+- **Its window reads only when it opens and when you ask**, with **Read again** or ⌘R. With keys in the Secure Enclave, the first read asks for Touch ID, and then none does [for an hour](#when-your-mac-asks-for-touch-id).
 - **Approve works only after a check without a problem**, and until the request closes. If telltale stops with an error, check again first.
 - **Text size** changes with ⌘+ and ⌘-.
-- **Some screens say "not available yet"**, since telltale has no source for them: your own sign-ins, earlier requests, your devices, who holds the shares, each separate check, notifications and the comparison of words when you enrol. Only the demo fills them in.
+- **Some screens say "not available yet"**, since telltale has no source for them: your own sign-ins, earlier requests, your devices, who holds the shares, each separate check and the comparison of words when you enrol. Only the demo fills them in.
 
 `task vault-app:test` tests it without Xcode. With `TELLTALE_VAULT_APP=1`, the tests of `cmd/telltale-vault` also run it against [a whole network](#run-the-whole-network).
 

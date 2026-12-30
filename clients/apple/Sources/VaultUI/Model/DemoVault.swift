@@ -2,7 +2,7 @@ import Foundation
 
 /// DemoVault is made up, for previews, tests and --demo. The app says so on
 /// every screen while it is on.
-public actor DemoVault: VaultClient {
+public actor DemoVault: QuietVault {
     public nonisolated let isDemo = true
     public nonisolated let source = "sample data"
     public nonisolated let biometrics: String? = Wording.device == "Mac" ? "Touch ID" : "Face ID"
@@ -45,8 +45,10 @@ public actor DemoVault: VaultClient {
         let open = [Self.token, Self.release].compactMap { requests[$0]?.request }.filter { !$0.done && $0.refused.isEmpty }
         let trip = Trip(vault: "acme/acme-aws-2", canary: "backup-root-key", event: "GetSecretValue", who: "role/build-agent", when: start.addingTimeInterval(-9960))
         return Overview(ledgers: [LedgerHead(origin: "telltale-vault/test/acme", size: 4218, root: "demo"), LedgerHead(origin: "telltale-vault/test/partner", size: 1961, root: "demo")],
-                        secrets: ["github-app-key": 3, "package-signing-key": 1, "payments-api-key": 7], open: open, trips: ["demo-trip": trip])
+                        secrets: ["github-app-key": 3, "package-signing-key": 1, "payments-api-key": 7], open: open, waiting: open.map(\.id), trips: ["demo-trip": trip])
     }
+
+    public func glance() -> Glance { .read(overview()) }
 
     public func show(_ id: String) throws -> CheckedRequest {
         guard let checked = requests[id] else { throw Unavailable("The demo has no request \(id).") }

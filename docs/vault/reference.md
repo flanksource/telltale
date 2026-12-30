@@ -363,7 +363,7 @@ In a terminal, `keys`, `init`, `aws init` and `azure init` ask for what you leav
 | Command | Result |
 | --- | --- |
 | `telltale vault admins` | Shows who administers your organization, and how many of them have to sign |
-| `telltale vault log` | Checks every ledger, and shows secrets, open requests, tripped canaries, and statements that were ignored |
+| `telltale vault log` | Checks every ledger, and shows secrets, open requests, tripped canaries, and statements that were ignored. `waiting` has the open requests that lack your answer. With `--no-touch`, it never asks for Touch ID, and exits with code 77 once the hour of reading is over |
 | `telltale vault suspend <organization/member>` | Takes a member of your organization out at once. Needs one administrator. `--reason` says why |
 
 ## Commands for services

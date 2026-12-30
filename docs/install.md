@@ -33,13 +33,56 @@ On a Mac this also installs `telltale-enclave`, which keeps [vault keys in the S
 
 ## Install the macOS package
 
-`telltale_macos.pkg` puts `telltale` and `telltale-enclave` into `/usr/local/bin`, for Apple silicon and Intel. Get it from the newest [release](https://github.com/flanksource/telltale/releases) with a tag that starts with `apple-v`, and open it. Apple has checked it, and it is signed by Flanksource. To install it without a window:
+`telltale_macos.pkg` installs [Telltale vault](/vault/apps) into Applications, for Apple silicon and Intel. The commands `telltale` and `telltale-enclave` in `/usr/local/bin` are links to those inside the app. So `telltale --version` is the version of the app, which has numbers of its own, and a newer package updates both.
+
+Get it from the newest [release](https://github.com/flanksource/telltale/releases) with a tag that starts with `apple-v`, and open it. It is signed by Flanksource. A release without this file has no signed installer. Use Homebrew instead.
+
+**If you have a `telltale` in `/usr/local/bin` from elsewhere, such as Homebrew, the installer leaves it there.** It replaces only what an earlier package of ours installed. `which -a telltale` shows which one your terminal uses: the first.
+
+The installer asks whether to open the app when you log in. You can change that later in the app's menu.
+
+### Install it without a window
 
 ```sh
 sudo installer -pkg telltale_macos.pkg -target /
 ```
 
-A release without this file has no signed installer. Use Homebrew instead.
+This does not open the app at login. To choose that, save this as `choices.xml`, and add `-applyChoiceChangesXML choices.xml`. Somebody has to be logged in at the Mac, since macOS keeps the setting for each person.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+  <dict>
+    <key>choiceIdentifier</key>
+    <string>login</string>
+    <key>choiceAttribute</key>
+    <string>selected</string>
+    <key>attributeSetting</key>
+    <integer>1</integer>
+  </dict>
+</array>
+</plist>
+```
+
+### Remove it
+
+1. In the app's menu, turn off **Open when you log in**, and quit the app.
+2. Remove the app, and the links if they are to it:
+
+   ```sh
+   for name in telltale telltale-enclave; do
+     case "$(readlink "/usr/local/bin/$name")" in
+       "/Applications/Telltale vault.app/"*) sudo rm "/usr/local/bin/$name" ;;
+     esac
+   done
+   sudo rm -rf "/Applications/Telltale vault.app"
+   sudo pkgutil --forget com.flanksource.telltale.vault.app
+   sudo pkgutil --forget com.flanksource.telltale.vault.login
+   ```
+
+The last command fails if you didn't choose to open the app at login. Your keys and settings in `~/.config/telltale` stay.
 
 ## Install a release
 

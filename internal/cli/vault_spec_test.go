@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/flanksource/telltale/pkg/vault"
 	"github.com/flanksource/telltale/pkg/vault/client"
+	"github.com/flanksource/telltale/pkg/vault/enclave"
 	"github.com/flanksource/telltale/pkg/vault/hub"
 	"github.com/flanksource/telltale/pkg/vault/keychain"
 	"github.com/flanksource/telltale/pkg/vault/service"
@@ -36,6 +38,13 @@ import (
 type writes func(string)
 
 func (w writes) Write(text []byte) (int, error) { w(string(text)); return len(text), nil }
+
+func mustJSON(value any) []byte {
+	GinkgoHelper()
+	data, err := json.Marshal(value)
+	Expect(err).NotTo(HaveOccurred())
+	return data
+}
 
 var _ = Describe("telltale vault", func() {
 	ctx := context.Background()
@@ -82,6 +91,30 @@ var _ = Describe("telltale vault", func() {
 		der, err := x509.MarshalPKCS8PrivateKey(o.Key)
 		Expect(err).NotTo(HaveOccurred())
 		write("admin.yaml", service.Person{Identity: service.Identity{Name: "acme/admin", Key: service.Key{Insecure: &service.InsecureKey{File: write("admin.pem", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))}}, Network: write("network.yaml", o.Network), Directory: filepath.Join(directory, "admin")}})
+	})
+
+	It("never asks for a finger with --no-touch", func() {
+		uses := filepath.Join(directory, "uses")
+		point, err := vault.Point(o.Key.Public())
+		Expect(err).NotTo(HaveOccurred())
+		share, err := ecdh.P256().GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		GinkgoT().Setenv("TELLTALE_ENCLAVE", write("helper", []byte("#!/bin/sh\nwhile IFS= read -r line; do echo \"$line\" >> '"+uses+"'; echo '{\"code\":\"cancelled\"}'; done\n")))
+		Expect(os.Chmod(filepath.Join(directory, "helper"), 0o700)).To(Succeed())
+		key := write("enclave.json", mustJSON(enclave.Pair{Sign: enclave.Key{Blob: []byte("sign"), Public: point}, Share: enclave.Key{Blob: []byte("share"), Public: share.PublicKey().Bytes()}}))
+		write("mac.yaml", service.Person{Identity: service.Identity{Name: "acme/admin", Key: service.Key{Enclave: &service.EnclaveKey{File: key}}, Network: filepath.Join(directory, "network.yaml"), Directory: filepath.Join(directory, "mac")}})
+		Expect(os.Mkdir(filepath.Join(directory, "mac"), 0o700)).To(Succeed())
+
+		_, err = try("mac.yaml", "", "log", "--no-touch")
+		Expect(err).To(MatchError(vault.ErrReadingOver))
+		exit, has := errors.AsType[*ExitError](err)
+		Expect(has).To(BeTrue())
+		Expect(exit.Code).To(Equal(NeedsTouch))
+		Expect(uses).NotTo(BeAnExistingFile(), "it does not even start the helper")
+		_, err = try("mac.yaml", "", "log")
+		Expect(err).To(MatchError(ContainSubstring("your finger was cancelled")))
+		Expect(uses).To(BeAnExistingFile())
+		Expect(run("admin.yaml", "", "log", "--no-touch")).To(ContainSubstring("waiting: []"), "other keys need no finger")
 	})
 
 	It("begins an organization that others can add", func() {

@@ -20,10 +20,21 @@ import (
 	"github.com/flanksource/telltale/pkg/access/credential"
 )
 
-// ExitError is a command that ran and failed, whose exit code is telltale's too.
-type ExitError struct{ Code int }
+// ExitError is a failure with an exit code of its own, such as that of a command that ran.
+type ExitError struct {
+	Code int
+	// Err says what went wrong, where no command did.
+	Err error
+}
 
-func (e *ExitError) Error() string { return fmt.Sprintf("the command exited with code %d", e.Code) }
+func (e *ExitError) Error() string {
+	if e.Err != nil {
+		return e.Err.Error()
+	}
+	return fmt.Sprintf("the command exited with code %d", e.Code)
+}
+
+func (e *ExitError) Unwrap() error { return e.Err }
 
 // variableFlag names the variables of credentials that have none of their own.
 func variableFlag(cmd *cobra.Command) *[]string {

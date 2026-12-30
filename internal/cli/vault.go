@@ -453,19 +453,34 @@ func (v *vaultCommands) clear() *cobra.Command {
 	return v.sharing(cmd)
 }
 
+// NeedsTouch is the exit code of what would have asked for a finger, and may not.
+const NeedsTouch = 77
+
 func (v *vaultCommands) log() *cobra.Command {
-	return &cobra.Command{Use: "log", Short: "Check every ledger, and show open requests, tripped canaries and what was ignored", Args: cobra.NoArgs,
+	var noTouch bool
+	cmd := &cobra.Command{Use: "log", Short: "Check every ledger, and show open requests, tripped canaries and what was ignored", Args: cobra.NoArgs,
+		Long: "Checks every ledger, and shows open requests, tripped canaries and what was ignored. Under waiting are the open requests that lack your answer.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			node, _, err := v.open(cmd.Context(), "read the ledgers")
+			person, err := service.Load[service.Person](v.settings)
+			if err != nil {
+				return err
+			}
+			person.Quiet = noTouch
+			node, _, err := person.Open(cmd.Context(), "read the ledgers")
 			if err != nil {
 				return err
 			}
 			overview, err := client.Overview(cmd.Context(), node)
+			if errors.Is(err, vault.ErrReadingOver) {
+				return &ExitError{Code: NeedsTouch, Err: err}
+			}
 			if err != nil {
 				return err
 			}
 			return printState(cmd, overview)
 		}}
+	cmd.Flags().BoolVar(&noTouch, "no-touch", false, fmt.Sprintf("Never ask for a finger, for a program that runs while you do something else. Once the hour of reading is over, it exits with code %d", NeedsTouch))
+	return cmd
 }
 
 func (v *vaultCommands) lock() *cobra.Command {
