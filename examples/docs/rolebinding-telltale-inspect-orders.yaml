@@ -1,0 +1,6 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: telltale-inspect-orders, namespace: orders}
+subjects:
+  - {kind: Group, name: "telltale:inspect-orders", apiGroup: rbac.authorization.k8s.io}
+roleRef: {kind: Role, name: log-reader, apiGroup: rbac.authorization.k8s.io}

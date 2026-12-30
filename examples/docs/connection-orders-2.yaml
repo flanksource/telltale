@@ -1,0 +1,17 @@
+apiVersion: mission-control.flanksource.com/v1
+kind: Connection
+metadata:
+  name: orders
+  namespace: ai-gateway
+  labels: {gateway: ai}
+spec:
+  http:
+    url: https://orders.shop.svc:8443
+    bearer:
+      valueFrom:
+        oidc:
+          identity:
+            serviceAccount: {tokenFile: /var/run/secrets/telltale/broker}
+          exchange:
+            issuer: https://access.example.com
+            audience: role:orders-api

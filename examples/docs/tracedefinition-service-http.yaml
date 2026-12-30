@@ -1,0 +1,11 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: TraceDefinition
+metadata: {name: service-http}
+spec:
+  instrument:
+    jvm:
+      httpTop:
+        - agent: {selector: {service.name: checkout}, wait: true}
+          direction: both
+          poll: 5s
+          top: 50

@@ -1,0 +1,9 @@
+apiVersion: mission-control.flanksource.com/v1
+kind: Connection
+metadata: {name: orders, namespace: shop}
+spec:
+  mssql:
+    host: {value: "db:1433"}
+    database: {value: orders}
+    username: {value: app}
+    password: {valueFrom: {onePassword: "op://ops/orders/password"}}

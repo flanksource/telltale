@@ -1,0 +1,10 @@
+apiVersion: mission-control.flanksource.com/v1
+kind: Connection
+metadata:
+  name: cloudflare-api
+  namespace: ai-gateway
+spec:
+  type: cloudflare
+  password:
+    valueFrom:
+      secretKeyRef: {name: cloudflare, key: token}

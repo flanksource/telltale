@@ -1,0 +1,15 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessGateway
+metadata:
+  name: ai
+  namespace: ai-gateway
+spec:
+  address: https://ai.example.com
+  brokerRef: {name: telltale-access, namespace: telltale-access}
+  connections:
+    - matchLabels: {gateway: ai}
+  cloudflare:
+    accountId: 0123456789abcdef0123456789abcdef
+    zone: example.com
+    connectionRef: {name: cloudflare-api}
+    secretStore: telltale

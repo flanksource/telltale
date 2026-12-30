@@ -1,0 +1,12 @@
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+jwt:
+  - issuer:
+      url: https://access.example.com
+      audiences: ["telltale:staging"]
+    claimMappings:
+      username: {claim: sub, prefix: "telltale:"}
+      groups: {claim: groups, prefix: ""}
+    userValidationRules:
+      - expression: "user.groups.all(group, group.startsWith('telltale:'))"
+        message: only groups of the access broker

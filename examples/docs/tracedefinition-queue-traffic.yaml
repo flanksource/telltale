@@ -1,0 +1,10 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: TraceDefinition
+metadata: {name: queue-traffic}
+spec:
+  instrument:
+    jvm:
+      jms:
+        - agent: {selector: {service.name: checkout}, wait: true}
+          direction: both
+          destinations: [orders]

@@ -1,0 +1,9 @@
+apiVersion: mission-control.flanksource.com/v1
+kind: Connection
+metadata: {name: cluster}
+spec:
+  http:
+    url: https://kubernetes.example.com:6443
+    bearer: {valueFrom: {onePassword: "op://ops/cluster/token"}}
+    tls:
+      ca: {valueFrom: {onePassword: "op://ops/cluster/ca"}}

@@ -1,0 +1,17 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata: {name: assistants}
+spec:
+  definitionRef: agent-egress
+  endpoints: [claude]
+  policy: |
+    @id("small-models")
+    permit (principal, action == Action::"anthropic:call", resource is Model)
+    when { principal.subject like "system:serviceaccount:agents:*" && resource.name like "claude-haiku-*" };
+  transform:
+    # Use the small model, whatever the caller asks for.
+    request: |
+      has(request.body) ? request.merge({"body": request.body.merge({"model": "claude-haiku-5"})}) : request
+    # Say who asked, to whoever reads the answer.
+    response: |
+      response.merge({"headers": response.headers.merge({"x-asked-by": caller.subject})})

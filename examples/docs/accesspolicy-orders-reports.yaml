@@ -1,0 +1,15 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: orders-reports
+spec:
+  callers: workloads
+  principals:
+    - provider: production
+      subject: system:serviceaccount:reports:nightly
+  roles:
+    - name: orders-api
+      oidc:
+        audience: https://orders.example.com
+      approval: auto
+      access: [install]

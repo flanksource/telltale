@@ -1,0 +1,9 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: TraceDefinition
+metadata: {name: checkout}
+spec:
+  proxy:
+    http: [{mode: mitm, hosts: [api.example.com]}]
+    postgres: [{env: ORDERS_DSN}]
+  collect:
+    process: {resources: [{interval: 1s}]}
