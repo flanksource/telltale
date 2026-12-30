@@ -138,6 +138,9 @@ type httpTransport struct {
 }
 
 func (t httpTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if observedRequest(request) {
+		return t.next.RoundTrip(request)
+	}
 	transport := t.next
 	if Armed("http") {
 		transport = t.capture
@@ -173,14 +176,18 @@ func Transport(next http.RoundTripper) http.RoundTripper {
 	if next == nil {
 		panic("telltale: HTTP transport must not be nil")
 	}
+	wrap := captureOutgoing()
+	return httpTransport{next: next, capture: wrap(next), wrap: wrap}
+}
+
+func captureOutgoing() func(http.RoundTripper) http.RoundTripper {
 	config := har.DefaultConfig()
 	config.CaptureSensitive = false
 	collector := har.NewCollectorWithLifecycle(config, nil, func(entry *har.Entry) error {
 		recordHTTP(*entry, protocol.HTTPOutgoing)
 		return nil
 	})
-	wrap := collector.Middleware()
-	return httpTransport{next: next, capture: wrap(next), wrap: wrap}
+	return collector.Middleware()
 }
 
 // InstrumentDefaultTransport wraps the default HTTP transport at application startup.

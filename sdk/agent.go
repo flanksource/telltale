@@ -115,6 +115,7 @@ func Start(options Options) (*Agent, error) {
 		agent.dialStop = make(chan struct{})
 		go agent.dial(dialAddress, dialToken)
 	}
+	observeClients()
 	return agent, nil
 }
 
