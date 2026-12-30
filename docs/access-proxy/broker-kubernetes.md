@@ -294,7 +294,7 @@ For workloads alone, replace `SIGN_IN` with `BROKER_ADDRESS` (the HTTPS address)
 - **Run one replica, with the strategy `Recreate`.** Only one process at a time may use the SQLite file.
 - **`/health` is for the startup probe alone.** It checks the sign-in provider only if configured.
 - **Settings are environment variables.** `ISSUERS`, `GCP_PROVIDER`, `GOOGLE_GROUPS` and `GATEWAY` have the same contents as [on Cloudflare](/access-proxy/broker-cloudflare#settings). `GITHUB_APPS` is refused here: [use a VaultPolicy](#use-a-github-app). `CLUSTER_CONNECTIONS` has the list from `clusters` above as JSON, and needs the rights of the role `telltale-access-broker-clusters` in the operator's example.
-- **Secrets are files**, one for each key of the mounted Secret. References to 1Password don't work here.
+- **Broker signing and sign-in secrets are files**, one for each key of the mounted Secret. References to 1Password don't work here.
 - Transforms need nothing more. The broker evaluates them itself.
 
 | Flag | Default | Meaning |
@@ -306,10 +306,38 @@ For workloads alone, replace `SIGN_IN` with `BROKER_ADDRESS` (the HTTPS address)
 
 ## Use a GitHub App
 
-On Kubernetes, the private key of a GitHub App stays in Google Cloud Key Management Service (KMS). The broker asks KMS for each signature, and never has the key. A `VaultPolicy` in the broker's namespace says which App and key a name stands for, and the most that any role can have of it:
+A `VaultPolicy` in the broker's namespace names the App, its key and the repositories and permissions a role can request. Choose exactly one source per key. With Google Cloud Key Management Service (KMS), the broker requests each signature and never sees the private key:
 
 ```yaml file="../../examples/vault/github-app-in-kms.yaml"
 ```
+
+### Sign with a Kubernetes Secret
+
+For local or self-hosted use, the broker can sign GitHub App JWTs itself. **The broker receives the raw private key.** Anyone who compromises it can copy the key and use the App outside the policy's limits. Use a dedicated Secret per App because Kubernetes grants access to the whole Secret. Prefer KMS when the key must stay outside the broker.
+
+Create the Secret in the broker namespace from the RSA PEM that GitHub generated:
+
+```sh
+kubectl -n telltale-access create secret generic runner-app-key --from-file=app.pem=./github-app.pem
+```
+
+On upgrade, apply the updated `VaultPolicy` CRD first. In the example above, replace `spec.keys` with the following and set the App and installation IDs, permissions and repository rule for your installation:
+
+```yaml
+keys:
+  - secret: build-runners
+    valueFrom:
+      secretKeyRef: {name: runner-app-key, key: app.pem}
+```
+
+With Helm, set `accessBroker.broker.githubAppSecrets: [runner-app-key]` in the release values. Otherwise grant only `get` on that name to the broker's service account, which the operator names after the `AccessBroker`:
+
+```sh
+kubectl -n telltale-access create role runner-app-reader --verb=get --resource=secrets --resource-name=runner-app-key
+kubectl -n telltale-access create rolebinding runner-app-reader --role=runner-app-reader --serviceaccount=telltale-access:telltale-access
+```
+
+Set `github.app.credential: build-runners` on the role. For gavel-proxy, keep the existing workload OIDC exchange with `issuers`, `callers: workloads` and `access: [install]`. The broker still needs its own `SIGNING_KEY`, but no human sign-in, Vault service or Google credentials. It reads the selected Secret on each new signature, so rotation needs no restart. An unreadable Secret, missing entry or invalid PEM stops issuance without trying KMS. Policy readiness alone doesn't check the Secret.
 
 ### Make the App with a command
 

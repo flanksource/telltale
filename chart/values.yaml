@@ -89,6 +89,8 @@ accessBroker:
     enabled: true
     # Of the resource, and of all that the operator makes for it.
     name: telltale-access
+    # Grant this broker get on these dedicated GitHub App Secrets in the release namespace.
+    githubAppSecrets: []
     # Set address, administrators, secretName and either signIn, nonempty issuers or both.
     # The Secret needs SIGNING_KEY and, for signIn only, the key named by clientSecret.
     spec: {}

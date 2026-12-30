@@ -21,7 +21,7 @@ const CRDFile = "crds/" + Group + "_" + Plural + ".yaml"
 // form hints (x-clicky-*) are dropped from the CRD.
 var schemaKeys = []string{
 	"type", "format", "title", "description", "enum", "default", "properties", "required", "items",
-	"additionalProperties", "nullable", "x-kubernetes-preserve-unknown-fields", "x-kubernetes-list-type",
+	"additionalProperties", "nullable", "x-kubernetes-preserve-unknown-fields", "x-kubernetes-list-type", "oneOf", "maxProperties",
 }
 
 // dynamicValue is how the reflector describes an interface{} value.

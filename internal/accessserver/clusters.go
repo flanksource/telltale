@@ -112,7 +112,7 @@ func (c *clusters) kubeconfig(ctx context.Context, from string) (string, error) 
 	}
 	ref := at.ValueFrom.ConfigMapKeyRef
 	if ref == nil {
-		return "", errors.New("its kubeconfig may come from a ConfigMap or be in the resource: the broker reads no Secrets and runs no plugins")
+		return "", errors.New("its kubeconfig may come from a ConfigMap or be in the resource: the broker reads no Secrets for clusters and runs no plugins")
 	}
 	object, err := c.configMaps.Get(ctx, ref.Name, metav1.GetOptions{})
 	if err != nil {

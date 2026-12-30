@@ -92,22 +92,50 @@ spec:
                 type: array
                 x-kubernetes-list-type: atomic
               keys:
-                description: Where each secret is that a cloud key service has; in
-                  place of groups and trust and executors
+                description: Access broker signing keys in place of groups and trust
+                  and executors; choose exactly one of kms or valueFrom per secret
                 items:
+                  maxProperties: 2
+                  oneOf:
+                  - required:
+                    - kms
+                  - required:
+                    - valueFrom
                   properties:
                     kms:
                       description: Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1
-                      title: KMS
                       type: string
                     secret:
                       description: Name of the secret as in spec.secrets
-                      title: Secret
                       type: string
+                    valueFrom:
+                      description: Sign locally with a Kubernetes Secret instead of
+                        KMS
+                      maxProperties: 1
+                      properties:
+                        secretKeyRef:
+                          description: The broker needs get on this Secret
+                          maxProperties: 2
+                          properties:
+                            key:
+                              description: RSA private key in PEM read by the broker
+                              type: string
+                            name:
+                              description: Secret in the broker namespace
+                              type: string
+                          required:
+                          - name
+                          - key
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                      required:
+                      - secretKeyRef
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
                   required:
                   - secret
-                  - kms
                   type: object
+                  x-kubernetes-preserve-unknown-fields: true
                 title: Keys
                 type: array
                 x-kubernetes-list-type: atomic
