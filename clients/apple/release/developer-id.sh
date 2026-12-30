@@ -51,7 +51,7 @@ chain() {
 }
 
 install_both() {
-  local kind password
+  local kind password old
   # Both are checked before either goes in.
   install_one application "Developer ID Application" "$1"
   install_one installer "Developer ID Installer" "$2"
@@ -59,7 +59,10 @@ install_both() {
   chain
   security unlock-keychain -p "$password" "$keychain"
   for kind in "${kinds[@]}"; do
-    security import "$work/$kind.p12" -k "$keychain" -P "$once" -T /usr/bin/codesign -T /usr/bin/pkgbuild
+    # A key that is there keeps the list of programs that may use it, so it has to go first.
+    old=$(openssl x509 -in "$work/$kind.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')
+    if [[ "$(security find-identity "$keychain")" == *"$old"* ]]; then security delete-identity -Z "$old" "$keychain"; fi
+    security import "$work/$kind.p12" -k "$keychain" -P "$once" -T /usr/bin/codesign -T /usr/bin/pkgbuild -T /usr/bin/productbuild
   done
   security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
   security find-identity "$keychain" | grep "Developer ID" | sort -u
