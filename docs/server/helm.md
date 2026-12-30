@@ -284,6 +284,33 @@ vaultHub:
 
 Without one, the hub sends only to webhooks. The hub reaches only `https` addresses of the internet. If your ledgers are on a private network, and the hub is yours alone, set `vaultHub.privateAddresses`.
 
+### Have the hub run ledgers
+
+A hub can run the ledgers too, so that nobody needs a server for one. With sign-up, it has a page where anybody can start a vault with an iPhone:
+
+```yaml
+vaultHub:
+  hosting:
+    enabled: true
+    url: https://hub.example.com
+  accounts:
+    signUp: true
+    issuer: https://clerk.example.com
+    publishableKey: pk_live_…
+```
+
+- **`url` is for good.** Ledgers are under it, and their members know them by that address.
+- **`organizations` can be empty then.** Others who run their own ledger still need to be in it.
+- **For sign-up you need an app at [Clerk](https://clerk.com)**, which says who somebody is and nothing else. The hub takes its address and its publishable key. Never give it the secret key.
+- **Ledgers are only for tests**, unless you set `hosting.production`.
+- **`hosting.total` limits how many ledgers there are**, 50 by default. All of them are in memory, so raise `resources.limits.memory` with it. Everything else that has a limit is in the chart's `values.yaml`.
+
+**The hub can read the ledgers that it runs, and could leave entries out.** It can't add one that needs a signature of yours, or open a secret. [Witnesses](/vault#have-vaults-witness-the-ledgers) see whether it shows everybody the same.
+
+**Back up the hub's volume.** The entries of these ledgers are nowhere else.
+
+### Keep what the hub has
+
 **Keep the volume and the key.** The hub's own keys are on that volume, encrypted. Without either, every organization has to enrol the hub again.
 
 ## Upgrade and remove

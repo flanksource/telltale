@@ -275,7 +275,32 @@ vaultHub:
   image:
     repository: ghcr.io/flanksource/telltale-vault-hub
   # The genesis of each organization that may connect. telltale vault hub well-known prints it.
+  # With hosting, there can be none.
   organizations: []
+  # Have the hub run ledgers itself. It can read those, as it can read all others.
+  hosting:
+    enabled: false
+    # The hub's own address, such as https://hub.example.com. Ledgers are under it for good.
+    url: ""
+    # Let people begin ledgers for production too, and not only for tests.
+    production: false
+    # How many ledgers there are at most. All of them are in memory, so raise
+    # resources.limits.memory with it.
+    total: 50
+    # How many an account can have, and how many entries and bytes each can.
+    vaults: 3
+    entries: 1000
+    bytes: 5242880
+    # Names that nobody gets.
+    reserved: []
+  # A page at hosting.url where anybody can sign up with Clerk, and start a ledger with their
+  # iPhone.
+  accounts:
+    signUp: false
+    # The address of the Clerk app, such as https://clerk.example.com.
+    issuer: ""
+    # Its publishable key, which every visitor gets. The hub never needs the secret key.
+    publishableKey: ""
   # The key that protects what the hub keeps, such as {gcpKMS: {keyID: projects/…}},
   # {awsKMS: {keyID: "arn:aws:kms:…", region: eu-west-1}} or {azureKeyVault: {keyID: "https://…"}}.
   key: {}

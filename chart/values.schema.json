@@ -737,6 +737,62 @@
             "minLength": 1
           }
         },
+        "hosting": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^(https?://[^/]+)?$"
+            },
+            "production": {
+              "type": "boolean"
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "vaults": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "entries": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "reserved": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "accounts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "signUp": {
+              "type": "boolean"
+            },
+            "issuer": {
+              "type": "string",
+              "pattern": "^(https://[^/]+)?$"
+            },
+            "publishableKey": {
+              "type": "string",
+              "pattern": "^(pk_(test|live)_.+)?$"
+            }
+          }
+        },
         "key": {
           "type": "object",
           "additionalProperties": false,

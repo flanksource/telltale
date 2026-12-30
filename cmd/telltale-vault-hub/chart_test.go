@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/flanksource/telltale/pkg/vault/hub"
+	"github.com/flanksource/telltale/pkg/vault/hub/accounts"
 	"github.com/flanksource/telltale/pkg/vault/hub/internet"
 	"github.com/flanksource/telltale/pkg/vault/hub/notify"
 	"github.com/flanksource/telltale/pkg/vault/hub/secrets"
@@ -27,12 +29,12 @@ var _ = Describe("a hub that hosts ledgers", func() {
 })
 
 var _ = Describe("the hub of the Helm chart", func() {
-	It("reads the settings that the chart makes", func(ctx SpecContext) {
-		const key = `{"gcpKMS":{"keyID":"projects/p/locations/l/keyRings/r/cryptoKeys/k"}}`
+	const key = `{"gcpKMS":{"keyID":"projects/p/locations/l/keyRings/r/cryptoKeys/k"}}`
+	made := func(ctx SpecContext, args ...string) *settings {
+		GinkgoHelper()
 		// Only the ConfigMap: the rest of the file is for Kubernetes.
-		out, err := exec.CommandContext(ctx, "helm", "template", "telltale", "../../chart", "--show-only", "charts/vaultHub/templates/settings.yaml",
-			"--set", "vaultHub.enabled=true,vaultHub.apns.secret=apns,vaultHub.apns.keyID=ABC123DEFG,vaultHub.apns.teamID=TEAM123456",
-			"--set-json", "vaultHub.key="+key, "--set-json", `vaultHub.organizations=["abc"]`).Output()
+		out, err := exec.CommandContext(ctx, "helm", append([]string{"template", "telltale", "../../chart", "--show-only", "charts/vaultHub/templates/settings.yaml",
+			"--set", "vaultHub.enabled=true", "--set-json", "vaultHub.key=" + key}, args...)...).Output()
 		Expect(err).NotTo(HaveOccurred())
 		var made struct {
 			Data map[string]string `json:"data"`
@@ -44,8 +46,21 @@ var _ = Describe("the hub of the Helm chart", func() {
 		s, err := service.Load[settings](path)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(s.validate()).To(Succeed())
+		return s
+	}
+
+	It("hosts ledgers for people who sign up", func(ctx SpecContext) {
+		publishable := "pk_test_" + base64.RawStdEncoding.EncodeToString([]byte("clerk.example.com$"))
+		s := made(ctx, "--set", "vaultHub.hosting.enabled=true,vaultHub.hosting.url=https://hub.example.com",
+			"--set", "vaultHub.accounts.signUp=true,vaultHub.accounts.issuer=https://clerk.example.com,vaultHub.accounts.publishableKey="+publishable)
+		Expect(*s.Hosting).To(Equal(hub.Hosting{URL: "https://hub.example.com", Total: 50, Vaults: 3, Entries: 1000, Bytes: 5 << 20, Reserved: []string{}}))
+		Expect(*s.Accounts).To(Equal(accounts.Settings{SignUp: true, Issuer: "https://clerk.example.com", PublishableKey: publishable}))
+	})
+
+	It("reads the settings that the chart makes", func(ctx SpecContext) {
+		s := made(ctx, "--set", "vaultHub.apns.secret=apns,vaultHub.apns.keyID=ABC123DEFG,vaultHub.apns.teamID=TEAM123456", "--set-json", `vaultHub.organizations=["abc"]`)
 		Expect(s.Key).To(MatchJSON(key))
-		_, err = places.All.Read(s.Key)
+		_, err := places.All.Read(s.Key)
 		Expect(err).NotTo(HaveOccurred())
 		s.Key = nil
 		Expect(*s).To(Equal(settings{

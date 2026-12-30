@@ -53,4 +53,7 @@ The hub answers at {{ $name }}-vault-hub.{{ .Release.Namespace }}.svc:8080 witho
   telltale vault hub connect https://{{ .Values.vaultHub.ingress.host }}
 {{- else }} Put something with a certificate in front of it: devices and administrators reach it over HTTPS.
 {{- end }}
+{{- if .Values.vaultHub.hosting.enabled }}
+It runs ledgers under {{ .Values.vaultHub.hosting.url }}, whose entries are only on its volume, so back that up.{{ if .Values.vaultHub.accounts.signUp }} Anybody can sign up for one there.{{ end }}
+{{- end }}
 {{ end }}
