@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -59,9 +60,15 @@ func (capture) Schema() recordresults.ResultType[ExecRecord] {
 	return recordresults.ResultType[ExecRecord]{Title: "Executions", TimeColumn: "startedAt", Follow: true}
 }
 func (c capture) Prepare(ctx dbcontext.Context, p Params, out tracing.Emitter[ExecRecord]) (dbcontext.Context, func() error, error) {
+	if p.Target.Seam == target.Proxy {
+		return prepareProxy(ctx, out)
+	}
 	return c.agent.Prepare(ctx, p, out)
 }
 func (c capture) Handle(ctx dbcontext.Context, p Params, out tracing.Emitter[ExecRecord], _ tracing.Records[ExecRecord]) error {
+	if s, ok := ctx.Value(socketKey{}).(*socket); ok {
+		return s.serve(ctx, cmp.Or(p.Name, "*"), maskedArgs{out})
+	}
 	return c.agent.Handle(ctx, p, maskedArgs{out})
 }
 
@@ -85,5 +92,5 @@ func maskRecordArgs(record ExecRecord) ExecRecord {
 }
 func NewKind(registry *agentclient.Registry) *tracing.Handler[Params, ExecRecord] {
 	agent := seam.AgentSeam[Params, ExecRecord]{Probe: Kind, Registry: registry, Target: func(p Params) target.Target { return p.Target }, ArmParams: func(p Params) (json.RawMessage, error) { return json.Marshal(p) }}
-	return tracing.NewHandler[Params, ExecRecord](capture{agent}, tracing.Capabilities{Live: true}, target.Self, target.Agent).WithSecretMasking().WithTruncation(clickyexec.TailBytes)
+	return tracing.NewHandler[Params, ExecRecord](capture{agent}, tracing.Capabilities{Live: true}, target.Self, target.Agent, target.Proxy).WithSecretMasking().WithTruncation(clickyexec.TailBytes)
 }

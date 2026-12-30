@@ -1,0 +1,114 @@
+//go:build unix
+
+package exec
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// This file is compiled into os/exec by telltale trace run, through go's
+// -overlay flag. It reports each command this program ends, or fails to start,
+// to the socket the run named, and is silent when there is none.
+
+type telltaleRecord struct {
+	Name       string    `json:"name"`
+	Args       []string  `json:"args,omitempty"`
+	Dir        string    `json:"dir,omitempty"`
+	EnvKeys    []string  `json:"envKeys,omitempty"`
+	PID        int       `json:"pid"`
+	StartedAt  time.Time `json:"startedAt"`
+	DurationMs float64   `json:"durationMs"`
+	ExitCode   int       `json:"exitCode"`
+	Error      string    `json:"error,omitempty"`
+}
+
+var telltaleSocket struct {
+	sync.Mutex
+	path string
+	fd   int
+}
+
+func init() {
+	// syscall.Getenv, as go test keys its cache on what os.Getenv reads.
+	path, ok := syscall.Getenv("TELLTALE_GO_EXEC")
+	if !ok || path == "" {
+		return
+	}
+	telltaleSocket.path, telltaleSocket.fd = path, -1
+	telltaleReport = telltaleSend
+}
+
+func telltaleSend(c *Cmd, started time.Time, err error) {
+	record := telltaleRecord{Name: c.Path, Dir: c.Dir, StartedAt: started, DurationMs: float64(time.Since(started)) / float64(time.Millisecond), ExitCode: -1}
+	if len(c.Args) > 1 {
+		record.Args = c.Args[1:]
+	}
+	for _, entry := range c.Env {
+		key, _, _ := strings.Cut(entry, "=")
+		record.EnvKeys = append(record.EnvKeys, key)
+	}
+	slices.Sort(record.EnvKeys)
+	record.EnvKeys = slices.Compact(record.EnvKeys)
+	if c.Process != nil {
+		record.PID = c.Process.Pid
+	}
+	if c.ProcessState != nil {
+		record.ExitCode = c.ProcessState.ExitCode()
+	}
+	if err != nil {
+		record.Error = err.Error()
+	}
+	line, err := json.Marshal(record)
+	if err != nil {
+		return
+	}
+	line = append(line, '\n')
+
+	telltaleSocket.Lock()
+	defer telltaleSocket.Unlock()
+	if telltaleSocket.path == "" {
+		return
+	}
+	if telltaleSocket.fd < 0 && !telltaleConnect() {
+		telltaleSocket.path = ""
+		return
+	}
+	for len(line) > 0 {
+		n, err := syscall.Write(telltaleSocket.fd, line)
+		if err == syscall.EINTR {
+			continue
+		}
+		if err != nil {
+			syscall.Close(telltaleSocket.fd)
+			telltaleSocket.path = ""
+			return
+		}
+		line = line[n:]
+	}
+}
+
+func telltaleConnect() bool {
+	syscall.ForkLock.RLock()
+	fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return false
+	}
+	// A telltale that stopped reading must not hold the program up.
+	timeout := syscall.NsecToTimeval(int64(time.Second))
+	if syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_SNDTIMEO, &timeout) != nil ||
+		syscall.Connect(fd, &syscall.SockaddrUnix{Name: telltaleSocket.path}) != nil {
+		syscall.Close(fd)
+		return false
+	}
+	telltaleSocket.fd = fd
+	return true
+}
