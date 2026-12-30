@@ -18,6 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
+	"github.com/flanksource/commons-db/types"
 	egress "github.com/flanksource/telltale/pkg/proxy/policy"
 )
 
@@ -42,9 +43,7 @@ type Spec struct {
 	// Organizations share the secrets. Administrators of each sign the policy.
 	Organizations []string `json:"organizations" clicky:"required,title=Organizations,desc=Those who share the secrets and have to sign this policy"`
 	Secrets       []string `json:"secrets" clicky:"required,title=Secrets,desc=Names of the secrets that this policy is for"`
-	// Keys are where secrets are that a key service has, in place of shares that
-	// several hold. An access broker uses them, and no vault does.
-	Keys []Key `json:"keys,omitempty" clicky:"title=Keys,desc=Where each secret is that a cloud key service has; in place of groups and trust and executors"`
+	Keys          []Key    `json:"keys,omitempty" clicky:"title=Keys,desc=Access broker signing keys in place of groups and trust and executors; choose exactly one of kms or valueFrom per secret"`
 	// Groups are all required. In each, Need of its Members have to agree.
 	Groups []Group `json:"groups" clicky:"title=Groups,desc=Holders of shares; every group is required. Needed without keys"`
 	// AcceptSingleProvider accepts that one cloud provider could satisfy every
@@ -60,10 +59,36 @@ type Spec struct {
 	Operations []Operation `json:"operations" clicky:"required,title=Operations,desc=What the secret can be used for"`
 }
 
-// Key is where a key service has a secret, which never leaves it.
+// Key selects the signer for one GitHub App.
 type Key struct {
-	Secret string `json:"secret" clicky:"required,title=Secret,desc=Name of the secret as in spec.secrets"`
-	KMS    string `json:"kms" clicky:"required,title=KMS,desc=Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1"`
+	Secret    string              `json:"secret"`
+	KMS       string              `json:"kms,omitempty"`
+	ValueFrom *types.EnvVarSource `json:"valueFrom,omitempty"`
+}
+
+// JSONSchema exposes only the supported commons-db source. Preserve extra fields
+// so maxProperties rejects mixed sources rather than accepting a pruned key.
+func (Key) JSONSchema() map[string]any {
+	return map[string]any{
+		"type": "object", "required": []string{"secret"}, "maxProperties": 2, "x-kubernetes-preserve-unknown-fields": true,
+		"oneOf": []any{map[string]any{"required": []string{"kms"}}, map[string]any{"required": []string{"valueFrom"}}},
+		"properties": map[string]any{
+			"secret": map[string]any{"type": "string", "description": "Name of the secret as in spec.secrets"},
+			"kms":    map[string]any{"type": "string", "description": "Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1"},
+			"valueFrom": map[string]any{
+				"description": "Sign locally with a Kubernetes Secret instead of KMS",
+				"type":        "object", "required": []string{"secretKeyRef"}, "maxProperties": 1, "x-kubernetes-preserve-unknown-fields": true,
+				"properties": map[string]any{"secretKeyRef": map[string]any{
+					"description": "The broker needs get on this Secret",
+					"type":        "object", "required": []string{"name", "key"}, "maxProperties": 2, "x-kubernetes-preserve-unknown-fields": true,
+					"properties": map[string]any{
+						"name": map[string]any{"type": "string", "description": "Secret in the broker namespace"},
+						"key":  map[string]any{"type": "string", "description": "RSA private key in PEM read by the broker"},
+					},
+				}},
+			},
+		},
+	}
 }
 
 // Group is holders, of whom Need have to agree.

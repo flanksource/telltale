@@ -15,6 +15,31 @@ metadata:
     {{- include "telltale.labels" (list . "access-broker") | nindent 4 }}
 spec:
   {{- toYaml .Values.broker.spec | nindent 2 }}
+{{- with .Values.broker.githubAppSecrets }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $.Values.broker.name }}-github-apps
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: {{ . | toJson }}
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $.Values.broker.name }}-github-apps
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $.Values.broker.name }}-github-apps
+subjects:
+  - kind: ServiceAccount
+    name: {{ $.Values.broker.name }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
 {{- end }}
 {{- range $kind, $policies := dict "AccessPolicy" .Values.accessPolicies "VaultPolicy" .Values.vaultPolicies }}
 {{- range $name, $spec := $policies }}

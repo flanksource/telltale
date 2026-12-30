@@ -125,6 +125,7 @@ kubectl get accessbrokers -n telltale-access
 ```
 
 - **Policies** can be settings too: `accessBroker.accessPolicies` and `accessBroker.vaultPolicies` have the `spec` of each by its name. Or apply them yourself.
+- `accessBroker.broker.githubAppSecrets` grants the broker `get` on only the listed [GitHub App Secrets](/access-proxy/broker-kubernetes#sign-with-a-kubernetes-secret) in the release namespace. The default is `[]`. Supply names only, never PEM data.
 - **`accessBroker.broker.enabled: false`** installs the operator alone.
 - **`accessBroker.operator.namespaces`** has it look after more namespaces, such as those of [access gateways](#access-gateway). They have to be there already.
 - **`connections.installCRD: true`** makes the resource type `Connection` for a cluster without Mission Control. You need it for `clusters` in the broker, and for access gateways.

@@ -2,12 +2,17 @@ package accessserver
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
 	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/flanksource/telltale/pkg/access/credential"
 	"github.com/flanksource/telltale/pkg/access/github"
@@ -38,7 +43,35 @@ func (a *apps) Issue(ctx context.Context, lease credential.Lease) (*credential.I
 			return nil, fmt.Errorf("VaultPolicy %s, repository %s: %w", vault.Name, repository, err)
 		}
 	}
-	issuer := github.Issuer{Apps: map[string]github.Installed{app.Credential: installed}, Sign: a.sign, Transport: a.transport, Now: time.Now}
+	key, found := vault.SigningKey(app.Credential)
+	if !found {
+		return nil, errors.New("GitHub App has no signing key")
+	}
+	sign := a.sign
+	installed.Key = key.KMS
+	if key.ValueFrom != nil {
+		ref := key.ValueFrom.SecretKeyRef
+		installed.Key = ref.Name
+		sign = github.Secrets(func(name string) (string, error) {
+			secrets := a.policies.resources.Resource(schema.GroupVersionResource{Version: "v1", Resource: "secrets"})
+			object, err := secrets.Namespace(a.policies.namespace).Get(ctx, name, metav1.GetOptions{})
+			if err != nil {
+				return "", errors.New("cannot read the GitHub App Secret")
+			}
+			data, ok, err := unstructured.NestedString(object.Object, "data", ref.Key)
+			if err != nil || !ok || data == "" {
+				return "", errors.New("the GitHub App Secret lacks the selected data key")
+			}
+			pem, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				return "", errors.New("invalid GitHub App Secret data")
+			}
+			return string(pem), nil
+		})
+	} else if sign == nil {
+		return nil, errors.New("no KMS signer configured")
+	}
+	issuer := github.Issuer{Apps: map[string]github.Installed{app.Credential: installed}, Sign: sign, Transport: a.transport, Now: time.Now}
 	return issuer.Issue(ctx, lease)
 }
 
@@ -66,6 +99,5 @@ func (a *apps) covering(role credential.Role) (*vaultpolicy.VaultPolicy, github.
 	if err != nil || installation < 1 {
 		return nil, none, fmt.Errorf("VaultPolicy %s: installationId %q is not a number", vault.Name, limits.InstallationID)
 	}
-	key, _ := vault.KeyOf(app.Credential)
-	return vault, github.Installed{ClientID: limits.AppID, InstallationID: installation, Key: key}, nil
+	return vault, github.Installed{ClientID: limits.AppID, InstallationID: installation}, nil
 }

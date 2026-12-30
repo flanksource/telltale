@@ -160,12 +160,15 @@ operations:
       permit (principal == Workload::"acme/deploy-job", action, resource) when { context.method == "POST" && context.path == "/v1/incidents" };
 ```
 
-### Use a key in a cloud key service instead
+### Use a broker signing key instead
+
+Each entry needs exactly one of `kms` or `valueFrom`. Inline keys and other sources are refused.
 
 | Field | Meaning |
 | --- | --- |
 | `spec.keys[].secret` | A name from `spec.secrets`. Every secret needs its key |
 | `spec.keys[].kms` | A version of a Google Cloud Key Management Service (KMS) key, as `gcpkms://projects/…/cryptoKeyVersions/1` |
+| `spec.keys[].valueFrom.secretKeyRef` | `name` and `key` of an RSA PEM in a [Secret in the broker namespace](/access-proxy/broker-kubernetes#sign-with-a-kubernetes-secret). This exposes the private key to the broker |
 
 Such a policy is for the access broker and not for a vault. It has no `groups`, `trust`, `witnesses`, `vaults`, `executors`, or `acceptSingleProvider`, and exactly one operation, of the kind `issue`. That one can't have `settle` or `github.api`. `validate` still prints that the policy needs no witnesses, which doesn't matter here. See [keep a key in a cloud key service](/vault#keep-a-key-in-a-cloud-key-service).
 

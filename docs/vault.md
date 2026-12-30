@@ -73,6 +73,8 @@ Vaults need to be reachable at their `url` from every organization's ledger. Kee
 
 A key that one organization uses alone needs no shares. With `spec.keys`, a policy says which Google Cloud KMS key a secret is, and the [access broker on Kubernetes](/access-proxy/broker-kubernetes#use-a-github-app) uses it. No vault does. [This example](https://github.com/flanksource/telltale/blob/main/examples/vault/github-app-in-kms.yaml) is the key of a GitHub App.
 
+For local use, you can replace `kms` with [a Kubernetes Secret reference](/access-proxy/broker-kubernetes#sign-with-a-kubernetes-secret). The broker then reads the raw private key and signs locally.
+
 - `keys` is in place of `groups`, `trust`, `witnesses`, `vaults` and `executors`. Nobody has to agree to a use, and there is no ledger. Turn on the Data Access logs of Cloud KMS for a record of each signature.
 - There is one operation, of the kind `issue`. Its `policy` decides on each `context.repository`, and `permissions` is the most that any role can have.
 - Whoever may use the key in Google Cloud can sign with it without this policy.

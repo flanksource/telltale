@@ -1,6 +1,6 @@
 // Package accessserver is the access broker as a server of its own, for Kubernetes.
 // Its policies are resources of the namespace that it runs in, its grants are in a
-// SQLite file, and its secrets are the files of a directory.
+// SQLite file, and its own signing and sign-in secrets are files of a directory.
 package accessserver
 
 import (
@@ -42,7 +42,7 @@ type Options struct {
 	// Resources and Namespace are where the policies are.
 	Resources dynamic.Interface
 	Namespace string
-	// Sign signs with the key at an address of a VaultPolicy's spec.keys.
+	// Sign signs with the KMS address in a VaultPolicy's spec.keys.
 	Sign github.Sign
 	// Transport reaches the internet. It must keep nothing and follow no redirect.
 	Transport http.RoundTripper

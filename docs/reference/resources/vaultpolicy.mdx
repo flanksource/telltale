@@ -4,7 +4,7 @@ description: Every field of the VaultPolicy resource, which says who has to agre
 
 # VaultPolicy
 
-A `VaultPolicy` says who has to agree before a secret is used, what cloud vaults have to prove, and what the secret can be used for. It can also say where a secret is that never leaves a cloud key service.
+A `VaultPolicy` says who has to agree before a secret is used, what cloud vaults have to prove, and what the secret can be used for. For GitHub Apps, it can instead select a KMS key or a [Kubernetes Secret read by the broker](/access-proxy/broker-kubernetes#sign-with-a-kubernetes-secret).
 
 For the rules between fields, see the [Policy and CLI reference](/vault/reference). To share a secret, see [Share secrets between organizations](/vault).
 
@@ -105,12 +105,16 @@ Each heading is a field of `spec`, except for `status`, which the access broker 
 
 ### keys
 
-`[]object`. Where each secret is that a cloud key service has; in place of groups and trust and executors.
+`[]object`. Access broker signing keys in place of groups and trust and executors; choose exactly one of kms or valueFrom per secret.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `keys[].kms` | string | **Required.** Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1 |
 | `keys[].secret` | string | **Required.** Name of the secret as in spec.secrets |
+| `keys[].kms` | string | Version of a Google Cloud KMS key such as gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1 |
+| `keys[].valueFrom` | object | Sign locally with a Kubernetes Secret instead of KMS |
+| `keys[].valueFrom.secretKeyRef` | object | **Required.** The broker needs get on this Secret |
+| `keys[].valueFrom.secretKeyRef.key` | string | **Required.** RSA private key in PEM read by the broker |
+| `keys[].valueFrom.secretKeyRef.name` | string | **Required.** Secret in the broker namespace |
 
 ### trust
 
