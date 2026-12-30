@@ -32,10 +32,11 @@
         "seam": {
           "type": "string",
           "title": "Seam",
-          "description": "How the capture is armed (supported seams: [self agent])",
+          "description": "How the capture is armed (supported seams: [self agent proxy])",
           "enum": [
             "self",
-            "agent"
+            "agent",
+            "proxy"
           ],
           "default": "self"
         },
@@ -56,7 +57,8 @@
       "type": "object",
       "x-telltale-seams": [
         "self",
-        "agent"
+        "agent",
+        "proxy"
       ]
     }
   }

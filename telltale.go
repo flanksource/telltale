@@ -89,7 +89,11 @@ type StartOptions struct {
 	// facets and environment.
 	Tree      traces.TreeOptions
 	TraceRoot TraceRoot
-	Stdin     io.Reader
+	// NoGoOverlay leaves a go run or go test as it is. By default its program is
+	// built with an os/exec that reports the commands it runs, recorded by an
+	// exec capture.
+	NoGoOverlay bool
+	Stdin       io.Reader
 	// Stdout and Stderr take the command's output; when both are nil it is
 	// written to StdoutFile and StderrFile in the run's store.
 	Stdout, Stderr io.Writer
