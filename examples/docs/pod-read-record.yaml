@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Pod
+metadata: {name: read-record, namespace: telltale-access}
+spec:
+  restartPolicy: Never
+  # The volume can be on one node at a time: that of the broker.
+  affinity:
+    podAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels: {app.kubernetes.io/instance: telltale-access}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: sqlite
+      image: SQLITE_IMAGE
+      command:
+        - sqlite3
+        - /data/access.db
+        - >-
+          SELECT datetime(e.at, 'unixepoch'), e.event, e.subject, g.role, g.reason
+          FROM access_events e JOIN access_grants g ON g.id = e.grant_id ORDER BY e.id;
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: data, mountPath: /data}
+  volumes:
+    - name: data
+      persistentVolumeClaim: {claimName: telltale-access}

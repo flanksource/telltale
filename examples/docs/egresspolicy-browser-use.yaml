@@ -1,0 +1,23 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata: {name: browser-use}
+spec:
+  mcp:
+    url: https://api.browser-use.com/v3/mcp
+    credential: browser-use
+  policy: |
+    @id("shop-tests")
+    permit (
+      principal is Workload,
+      action in [
+        Action::"mcp:connect",
+        Action::"browser-use/run_session",
+        Action::"browser-use/get_session"
+      ],
+      resource == Server::"browser-use"
+    )
+    when {
+      principal.issuer == "github" &&
+      principal.hasTag("repository_id") && principal.getTag("repository_id") == "1234567" &&
+      principal.hasTag("ref") && principal.getTag("ref") == "refs/heads/main"
+    };

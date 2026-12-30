@@ -1,0 +1,17 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: first-broker
+spec:
+  principals:
+    - provider: google
+      claims:
+        email: ada@example.com
+  roles:
+    - name: aws-visitor
+      aws:
+        role: arn:aws:iam::123456789012:role/telltale-first-broker
+        region: eu-west-1
+      approval: self
+      maxDuration: 30m
+      access: [install]

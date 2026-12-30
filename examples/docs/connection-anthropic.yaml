@@ -1,0 +1,6 @@
+apiVersion: mission-control.flanksource.com/v1
+kind: Connection
+metadata: {name: anthropic}
+spec:
+  anthropic:
+    apiKey: {valueFrom: {onePassword: "op://ops/anthropic/key"}}

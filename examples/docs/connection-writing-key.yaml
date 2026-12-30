@@ -1,0 +1,11 @@
+apiVersion: mission-control.flanksource.com/v1
+kind: Connection
+metadata:
+  name: writing-key
+  namespace: ai-gateway
+  labels: {gateway: ai}
+spec:
+  anthropic:
+    apiKey:
+      valueFrom:
+        secretKeyRef: {name: anthropic, key: api-key}

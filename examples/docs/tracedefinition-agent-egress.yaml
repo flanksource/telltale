@@ -1,0 +1,35 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: TraceDefinition
+metadata: {name: agent-egress}
+spec:
+  proxy:
+    http:
+      - name: egress
+        mode: mitm
+        listen: 0.0.0.0:18080
+        ca: {cert: ./ca.pem, key: ./ca-key.pem}
+        tls: true
+        auth:
+          mode: oidc
+          oidc:
+            - name: k8s
+              issuer: https://kubernetes.default.svc.cluster.local
+              audience: telltale
+        endpoints:
+          - name: github
+            connection: connection://github
+            placeholder: ghp_placeholder_for_agents
+---
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: EgressPolicy
+metadata: {name: pr-agent}
+spec:
+  definitionRef: agent-egress
+  endpoints: [github]
+  policy: |
+    @id("read-and-open-pull-requests")
+    permit (
+      principal == Workload::"k8s/system:serviceaccount:agents:coder",
+      action in [Action::"read", Action::"github:pulls/create"],
+      resource is Repository in Organization::"example-org"
+    );

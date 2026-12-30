@@ -1,0 +1,20 @@
+apiVersion: mission-control.flanksource.com/v1
+kind: Connection
+metadata:
+  name: staging
+  namespace: telltale-access
+  labels: {access: clusters}
+spec:
+  kubernetes:
+    certificate:
+      value: |
+        apiVersion: v1
+        kind: Config
+        clusters:
+          - name: staging
+            cluster:
+              server: https://staging.example.com:6443
+              certificate-authority-data: LS0t...
+        contexts:
+          - {name: staging, context: {cluster: staging}}
+        current-context: staging
