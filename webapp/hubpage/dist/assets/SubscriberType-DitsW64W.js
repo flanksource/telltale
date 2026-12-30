@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{i as t}from"./react-runtime-C1iE8mnY.js";var n=e(t(),1),r=`user`,i=(0,n.createContext)(r),a=()=>(0,n.useContext)(i)||r,o=()=>a()===`user`?`userProfile`:`organizationProfile`;export{a as n,o as r,i as t};
