@@ -1,0 +1,1 @@
+var e=e=>/^\S+@\S+\.\S+$/.test(e);export{e as t};
