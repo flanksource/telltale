@@ -1,6 +1,7 @@
 package chart_test
 
 import (
+	"encoding/base64"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -17,6 +18,10 @@ var _ = Describe("the chart's hub", func() {
 	)
 	keyed := []string{"--set", "vaultHub.enabled=true", "--set-json", "vaultHub.key=" + key}
 	hub := slices.Concat(keyed, []string{"--set-json", `vaultHub.organizations=["` + genesis + `"]`})
+	hosting := slices.Concat(keyed, []string{"--set", "vaultHub.hosting.enabled=true,vaultHub.hosting.url=https://hub.example.com"})
+	// Clerk's publishable keys have the name of the app.
+	publishable := "pk_test_" + base64.RawStdEncoding.EncodeToString([]byte("clerk.example.com$"))
+	signUp := slices.Concat(hosting, []string{"--set", "vaultHub.accounts.signUp=true,vaultHub.accounts.issuer=https://clerk.example.com,vaultHub.accounts.publishableKey=" + publishable})
 	push := []string{"--set", "vaultHub.apns.secret=apns,vaultHub.apns.keyID=ABC123DEFG,vaultHub.apns.teamID=TEAM123456"}
 	settings := func(args []string) string {
 		GinkgoHelper()
@@ -32,6 +37,14 @@ var _ = Describe("the chart's hub", func() {
 		Expect(settings(hub)).To(MatchYAML(`{internet: {listen: ":8080"}, directory: /var/lib/telltale/hub, interval: 10s, key: ` + key + `, organizations: ["` + genesis + `"]}`))
 		Expect(settings(slices.Concat(hub, push, []string{"--set", "vaultHub.privateAddresses=true"}))).To(MatchYAML(`{internet: {listen: ":8080"}, directory: /var/lib/telltale/hub, interval: 10s, key: ` + key + `, organizations: ["` + genesis + `"], privateAddresses: true,
 			apns: {topic: com.flanksource.telltale.vault, key: {file: /etc/telltale-apns/AuthKey.p8, keyID: ABC123DEFG, teamID: TEAM123456}}}`))
+	})
+
+	It("hosts ledgers, for people who sign up if that is on", func() {
+		const shared = `internet: {listen: ":8080"}, directory: /var/lib/telltale/hub, interval: 10s, key: ` + key
+		const hosts = `hosting: {url: "https://hub.example.com", production: false, total: 50, vaults: 3, entries: 1000, bytes: 5242880, reserved: []}`
+		Expect(settings(hosting)).To(MatchYAML(`{` + shared + `, organizations: [], ` + hosts + `}`))
+		Expect(settings(signUp)).To(MatchYAML(`{` + shared + `, organizations: [], ` + hosts + `, accounts: {signUp: true, issuer: "https://clerk.example.com", publishableKey: ` + publishable + `}}`))
+		Expect(settings(slices.Concat(hub, []string{"--set", "vaultHub.hosting.url=https://hub.example.com"}))).NotTo(ContainSubstring("hosting"))
 	})
 
 	It("runs one hub from its own image, which keeps its volume and has no rights in the cluster", func() {
@@ -77,6 +90,11 @@ var _ = Describe("the chart's hub", func() {
 	},
 		Entry("without a key", "vaultHub.key is required", []string{"--set", "vaultHub.enabled=true", "--set-json", `vaultHub.organizations=["` + genesis + `"]`}),
 		Entry("without an organization", "vaultHub.organizations is required", keyed),
+		Entry("with hosting and no address", "vaultHub.hosting.url is required", slices.Concat(keyed, []string{"--set", "vaultHub.hosting.enabled=true"})),
+		Entry("with hosting and private addresses", "vaultHub.privateAddresses", slices.Concat(hosting, []string{"--set", "vaultHub.privateAddresses=true"})),
+		Entry("with sign-up and no hosting", "vaultHub.accounts.signUp needs vaultHub.hosting.enabled", slices.Concat(hub, []string{"--set", "vaultHub.accounts.signUp=true"})),
+		Entry("with sign-up and no issuer", "vaultHub.accounts.issuer is required", slices.Concat(hosting, []string{"--set", "vaultHub.accounts.signUp=true"})),
+		Entry("with Clerk's secret key", "publishableKey", slices.Concat(signUp, []string{"--set", "vaultHub.accounts.publishableKey=sk_test_abc"})),
 		Entry("with a key in a file", "insecure", []string{"--set", "vaultHub.enabled=true", "--set-json", `vaultHub.key={"insecure":{"file":"k"}}`}),
 		Entry("with half of Apple's key", "vaultHub.apns.keyID is required", slices.Concat(hub, []string{"--set", "vaultHub.apns.secret=apns"})),
 		Entry("with Apple's key in no Secret", "vaultHub.apns.secret is required", slices.Concat(hub, []string{"--set", "vaultHub.apns.keyID=ABC123DEFG"})),

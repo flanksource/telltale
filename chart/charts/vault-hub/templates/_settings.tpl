@@ -1,11 +1,36 @@
 {{/* What telltale-vault-hub serve reads. */}}
 {{- define "telltale.vaultHub.settings" -}}
+{{- $hosting := .Values.hosting }}
+{{- if not (or .Values.organizations $hosting.enabled) }}
+{{- fail "vaultHub.organizations is required: the genesis of each organization that may connect, as telltale vault hub well-known prints it. Or set vaultHub.hosting.enabled, for the hub to run ledgers itself" }}
+{{- end }}
 {{- $settings := dict
   "internet" (dict "listen" ":8080")
   "directory" "/var/lib/telltale/hub"
   "interval" .Values.interval
   "key" (required "vaultHub.key is required: the key in a cloud's key service that protects what the hub keeps" (.Values.key | default ""))
-  "organizations" (required "vaultHub.organizations is required: the genesis of each organization that may connect, as telltale vault hub well-known prints it" (.Values.organizations | default "")) }}
+  "organizations" .Values.organizations }}
+{{- if $hosting.enabled }}
+{{- if .Values.privateAddresses }}
+{{- fail "vaultHub.privateAddresses can't be with vaultHub.hosting.enabled: whoever signs up could have the hub reach your network" }}
+{{- end }}
+{{- $_ := required "vaultHub.hosting.url is required: the address of the hub, such as https://hub.example.com. Ledgers are under it for good" $hosting.url }}
+{{- $_ := set $settings "hosting" (omit $hosting "enabled") }}
+{{- /* Helm reads numbers as floats, and writes a large one as 5.24288e+06. */}}
+{{- range list "total" "vaults" "entries" "bytes" }}
+{{- $_ := set $settings.hosting . (index $hosting . | int64) }}
+{{- end }}
+{{- end }}
+{{- with .Values.accounts }}
+{{- if .signUp }}
+{{- if not $hosting.enabled }}
+{{- fail "vaultHub.accounts.signUp needs vaultHub.hosting.enabled: people sign up for a ledger that the hub runs" }}
+{{- end }}
+{{- $_ := required "vaultHub.accounts.issuer is required: the address of the Clerk app, such as https://clerk.example.com" .issuer }}
+{{- $_ := required "vaultHub.accounts.publishableKey is required: that of the Clerk app, which starts with pk_" .publishableKey }}
+{{- $_ := set $settings "accounts" . }}
+{{- end }}
+{{- end }}
 {{- if .Values.privateAddresses }}
 {{- $_ := set $settings "privateAddresses" true }}
 {{- end }}
