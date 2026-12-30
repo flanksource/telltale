@@ -1,0 +1,1 @@
+import{t as e}from"./Avatar-BtSghKqQ.js";import{n as t}from"./emotion-react-jsx-runtime.browser.esm-DLkkFApK.js";import{r as n,t as r}from"./user-uStbr8jn.js";var i=i=>{let{name:a,firstName:o,lastName:s,avatarUrl:c,imageUrl:l,...u}=i;return t(e,{title:r({name:a,firstName:o,lastName:s}),initials:n({name:a,firstName:o,lastName:s}),imageUrl:c||l,...u})};export{i as t};
