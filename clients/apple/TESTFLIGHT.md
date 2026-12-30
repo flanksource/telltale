@@ -87,7 +87,11 @@ Up to 10,000 people, by email or a public link. Apple reviews the first build of
 
 ### Name and subtitle
 
+Name:
+
 > Telltale vault
+
+Subtitle:
 
 > Approve use of shared secrets
 
@@ -121,10 +125,10 @@ Leave out the last bullet but one of the description, and don't invite people to
 >
 > Tell us about anything that is slow, unclear or wrong. Don't use real secrets.
 
-Once the hub runs, add:
+Once the hub runs, add these to the end:
 
-> 5. Sign up at telltale-hub.flanksource.com, and create a vault by scanning the code with the camera. Do the app and the page show the same words?
-> 6. Invite a second administrator with the three words.
+> 1. Sign up at telltale-hub.flanksource.com, and create a vault by scanning the code with the camera. Do the app and the page show the same words?
+> 2. Invite a second administrator with the three words.
 
 ### Feedback address
 
@@ -150,11 +154,12 @@ Not collected: faces and fingerprints, which the app never gets; the camera's pi
 > Telltale vault is for teams that share secrets, such as a signing key. Several people have to approve each use of a secret.
 >
 > WITHOUT AN ACCOUNT: on the first screen, choose “Look around with sample data”. All of it is made up, and a yellow bar says so.
+>
 > 1. Under Requests, open “Review request”, look at the evidence, and approve it. Sample data doesn't ask for Face ID.
 > 2. Open Shares and Devices. Under Devices, open Administrators.
 > 3. To leave the sample data, close the app and open it again.
 >
-> WITH AN ACCOUNT: on a computer, open https://telltale-hub.flanksource.com, and sign in with the account that we gave you. Name a vault, and the page shows a code. In the app, choose “Create a vault”, and scan the code. The iPhone needs Face ID or Touch ID, since each approval uses a key in the Secure Enclave. Compare the words in the app with those on the page.
+> WITH AN ACCOUNT: on a computer, open telltale-hub.flanksource.com, and sign in with the account that we gave you. Name a vault, and the page shows a code. In the app, choose “Create a vault”, and scan the code. The iPhone needs Face ID or Touch ID, since each approval uses a key in the Secure Enclave. Compare the words in the app with those on the page.
 >
 > The camera is used only to scan these codes. Each code can also be pasted as a link. The app sends no notifications. The names of other companies in the sample data only say which service a request is for.
 >
