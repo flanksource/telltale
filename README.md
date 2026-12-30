@@ -72,7 +72,7 @@ make build
 .bin/telltale serve
 ```
 
-`make build` writes `.bin/telltale`, and the frontend to `webapp/dist`. Both are ignored by Git. `make binary` compiles with the frontend that is there, without Node.js or pnpm. `--version` reports `dev`, unless you set it: `VERSION=v0.0.1 make build`. A plain checkout compiles, but can't serve the web workspace until `make build` has built it.
+`make build` writes `.bin/telltale`, the frontend to `webapp/dist`, and the page of the vault hub to `webapp/hubpage/dist`. Git ignores all of them. `make binary` compiles with the frontend that is there, without Node.js or pnpm. `--version` reports `dev`, unless you set it: `VERSION=v0.0.1 make build`. A plain checkout compiles, but can't serve the web workspace until `make build` has built it.
 
 ### Work on the frontend
 
@@ -146,7 +146,7 @@ A new kind of capture needs no change to the command line. Register it with `tra
 
 ### Release
 
-Every push to `main` makes a release. It doesn't wait for tests or lint, so merge only what passed CI. The job checks out the pushed commit, and builds it with the locked, published dependencies. It then makes one detached commit with the built `webapp/dist`, the Java agent's JAR, and the module versions and checksums. No generated files are committed to `main`.
+Every push to `main` makes a release. It doesn't wait for tests or lint, so merge only what passed CI. The job checks out the pushed commit, and builds it with the locked, published dependencies. It then makes one detached commit with the built `webapp/dist` and `webapp/hubpage/dist`, the Java agent's JAR, and the module versions and checksums. No generated files are committed to `main`.
 
 ```text
 main:        A --- B --- C

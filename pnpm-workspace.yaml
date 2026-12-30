@@ -16,4 +16,6 @@ packageExtensions:
 
 allowBuilds:
   "@flanksource/clicky-ui": true
+  browser-tabs-lock: false
+  core-js: false
   workerd: false

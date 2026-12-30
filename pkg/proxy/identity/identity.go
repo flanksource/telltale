@@ -172,10 +172,12 @@ func unverifiedIssuer(raw string) string {
 }
 
 // refreshAfter is how long keys are trusted before they are read again;
-// minRefresh bounds how often an unknown key id can force a read.
+// minRefresh bounds how often an unknown key id can force a read, and retryAfter how
+// often keys are asked for that cannot be read.
 const (
 	refreshAfter = time.Hour
 	minRefresh   = time.Minute
+	retryAfter   = 5 * time.Second
 	fetchTimeout = 10 * time.Second
 	maxJWKS      = 1 << 20
 )
@@ -188,14 +190,29 @@ func Transport(roots *x509.CertPool) http.RoundTripper {
 	}
 }
 
+// ErrKeys is when an issuer's keys cannot be read, which says nothing about a token.
+var ErrKeys = errors.New("the issuer's keys cannot be read")
+
+// Keys are the public ones that an issuer signs with, read once somebody needs them.
+type Keys struct {
+	issuer, jwks string
+	client       *http.Client
+
+	mu             sync.Mutex
+	keys           map[string]any
+	fetched, tried time.Time
+	failed         error
+}
+
+// NewKeys are those of an issuer, at jwks as in a Config. transport reads them.
+func NewKeys(issuer, jwks string, transport http.RoundTripper) *Keys {
+	return &Keys{issuer: issuer, jwks: jwks, client: &http.Client{Timeout: fetchTimeout, Transport: transport}}
+}
+
 // Verifier checks tokens against one issuer's keys.
 type Verifier struct {
 	config Config
-	client *http.Client
-
-	mu      sync.Mutex
-	keys    map[string]any
-	fetched time.Time
+	keys   *Keys
 }
 
 // New reads the issuer's keys now, so a wrong issuer fails the start rather
@@ -204,8 +221,8 @@ func New(config Config, transport http.RoundTripper) (*Verifier, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	v := &Verifier{config: config, client: &http.Client{Timeout: fetchTimeout, Transport: transport}}
-	if err := v.refresh(); err != nil {
+	v := &Verifier{config: config, keys: NewKeys(config.Issuer, config.JWKS, transport)}
+	if err := v.keys.refresh(); err != nil {
 		return nil, fmt.Errorf("identity: %w", err)
 	}
 	return v, nil
@@ -214,7 +231,7 @@ func New(config Config, transport http.RoundTripper) (*Verifier, error) {
 // Verify checks raw's signature, issuer, audience and lifetime.
 func (v *Verifier) Verify(raw string) (*Caller, error) {
 	claims := jwt.MapClaims{}
-	_, err := jwt.ParseWithClaims(raw, claims, v.key,
+	_, err := jwt.ParseWithClaims(raw, claims, v.keys.Find,
 		jwt.WithIssuer(v.config.Issuer), jwt.WithAudience(v.config.Audience), jwt.WithExpirationRequired(),
 		jwt.WithLeeway(30*time.Second), jwt.WithValidMethods([]string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"}))
 	if err != nil {
@@ -236,18 +253,21 @@ func (v *Verifier) Verify(raw string) (*Caller, error) {
 	return caller, nil
 }
 
-// key is the issuer key a token names by kid, reading the keys again when
+// Find is the issuer's key that a token names by kid, reading the keys again when
 // they are old or the kid is new to them.
-func (v *Verifier) key(token *jwt.Token) (any, error) {
+func (k *Keys) Find(token *jwt.Token) (any, error) {
 	kid, _ := token.Header["kid"].(string)
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	key, ok := v.lookup(kid)
-	if age := time.Since(v.fetched); age > refreshAfter || !ok && age > minRefresh {
-		if err := v.refreshLocked(); err != nil && !ok {
-			return nil, err
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	key, ok := k.lookup(kid)
+	if age := time.Since(k.fetched); age > refreshAfter || !ok && age > minRefresh {
+		if k.failed == nil || time.Since(k.tried) > retryAfter {
+			k.tried, k.failed = time.Now(), k.refreshLocked()
 		}
-		key, ok = v.lookup(kid)
+		if k.failed != nil && !ok {
+			return nil, fmt.Errorf("%w: %w", ErrKeys, k.failed)
+		}
+		key, ok = k.lookup(kid)
 	}
 	if !ok {
 		return nil, fmt.Errorf("issuer has no key %q", kid)
@@ -256,42 +276,42 @@ func (v *Verifier) key(token *jwt.Token) (any, error) {
 }
 
 // lookup finds a key by kid; a token without one may use a sole key.
-func (v *Verifier) lookup(kid string) (any, bool) {
-	if key, ok := v.keys[kid]; ok {
+func (k *Keys) lookup(kid string) (any, bool) {
+	if key, ok := k.keys[kid]; ok {
 		return key, true
 	}
-	if kid == "" && len(v.keys) == 1 {
-		for _, key := range v.keys {
+	if kid == "" && len(k.keys) == 1 {
+		for _, key := range k.keys {
 			return key, true
 		}
 	}
 	return nil, false
 }
 
-func (v *Verifier) refresh() error {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.refreshLocked()
+func (k *Keys) refresh() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.refreshLocked()
 }
 
-func (v *Verifier) refreshLocked() error {
-	source := v.config.JWKS
+func (k *Keys) refreshLocked() error {
+	source := k.jwks
 	if source == "" {
 		var discovery struct {
 			JWKSURI string `json:"jwks_uri"`
 		}
-		if err := v.readJSON(strings.TrimSuffix(v.config.Issuer, "/")+"/.well-known/openid-configuration", &discovery); err != nil {
+		if err := k.readJSON(strings.TrimSuffix(k.issuer, "/")+"/.well-known/openid-configuration", &discovery); err != nil {
 			return err
 		}
 		if !strings.HasPrefix(discovery.JWKSURI, "https://") {
-			return fmt.Errorf("issuer %s publishes no https jwks_uri", v.config.Issuer)
+			return fmt.Errorf("issuer %s publishes no https jwks_uri", k.issuer)
 		}
 		source = discovery.JWKSURI
 	}
 	var set struct {
 		Keys []jwk `json:"keys"`
 	}
-	if err := v.readJSON(source, &set); err != nil {
+	if err := k.readJSON(source, &set); err != nil {
 		return err
 	}
 	keys := map[string]any{}
@@ -304,14 +324,14 @@ func (v *Verifier) refreshLocked() error {
 		}
 	}
 	if len(keys) == 0 {
-		return fmt.Errorf("the key set of %s holds no RSA or EC signing key", v.config.Issuer)
+		return fmt.Errorf("the key set of %s holds no RSA or EC signing key", k.issuer)
 	}
-	v.keys, v.fetched = keys, time.Now()
+	k.keys, k.fetched = keys, time.Now()
 	return nil
 }
 
 // readJSON decodes an https URL, a file or JSON itself.
-func (v *Verifier) readJSON(source string, into any) error {
+func (k *Keys) readJSON(source string, into any) error {
 	var body io.Reader
 	if strings.HasPrefix(source, "{") {
 		if err := json.Unmarshal([]byte(source), into); err != nil {
@@ -326,7 +346,7 @@ func (v *Verifier) readJSON(source string, into any) error {
 		if err != nil {
 			return err
 		}
-		resp, err := v.client.Do(req)
+		resp, err := k.client.Do(req)
 		if err != nil {
 			return err
 		}

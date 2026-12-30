@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -18,7 +19,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/flanksource/telltale/cmd/telltale-vault-hub/tailnet"
+	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/vault/hub"
+	"github.com/flanksource/telltale/pkg/vault/hub/accounts"
 	"github.com/flanksource/telltale/pkg/vault/hub/brokered"
 	"github.com/flanksource/telltale/pkg/vault/hub/internet"
 	"github.com/flanksource/telltale/pkg/vault/hub/notify"
@@ -26,6 +29,7 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/keys"
 	"github.com/flanksource/telltale/pkg/vault/keys/places"
 	"github.com/flanksource/telltale/pkg/vault/service"
+	"github.com/flanksource/telltale/webapp/hubpage"
 )
 
 // settings of a hub. It answers in each place that is given.
@@ -45,7 +49,9 @@ type settings struct {
 	Organizations []string `json:"organizations,omitempty"`
 	// Hosting has the hub run ledgers for people who sign up.
 	Hosting *hub.Hosting `json:"hosting,omitempty"`
-	APNs    *apns        `json:"apns,omitempty"`
+	// Accounts opens a page where anybody can sign up for one of those.
+	Accounts *accounts.Settings `json:"accounts,omitempty"`
+	APNs     *apns              `json:"apns,omitempty"`
 	// Interval is how often the hub reads the ledgers.
 	Interval string `json:"interval,omitempty"`
 	// PrivateAddresses lets ledgers and webhooks be on private networks and without
@@ -65,6 +71,14 @@ type apns struct {
 func (s *settings) validate() error {
 	if s.Hosting != nil && s.PrivateAddresses {
 		return errors.New("a hub that hosts ledgers cannot have privateAddresses: whoever signs up could have it reach your network")
+	}
+	if s.signsUp() {
+		if s.Hosting == nil || s.Internet == nil {
+			return errors.New("accounts: people sign up on the internet, for vaults that the hub hosts, so it needs internet and hosting")
+		}
+		if err := s.Accounts.Validate(); err != nil {
+			return err
+		}
 	}
 	if s.Secrets == nil {
 		if s.Broker != nil {
@@ -91,6 +105,8 @@ func (s *settings) validate() error {
 	}
 	return s.Secrets.Validate()
 }
+
+func (s *settings) signsUp() bool { return s.Accounts != nil && s.Accounts.SignUp }
 
 func (s *settings) places() (places []hub.Place) {
 	if s.Internet != nil {
@@ -148,13 +164,22 @@ func (s *settings) open(ctx context.Context, log *slog.Logger) (*hub.Hub, error)
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := newCommand().ExecuteContext(ctx); err != nil {
+	if err := run(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func newCommand() *cobra.Command {
+func run(ctx context.Context) error {
+	page, err := hubpage.Assets()
+	if err != nil {
+		return err
+	}
+	return newCommand(page).ExecuteContext(ctx)
+}
+
+// newCommand has the files of the page for whoever signs up.
+func newCommand(page fs.FS) *cobra.Command {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	root := &cobra.Command{Use: "telltale-vault-hub", Short: "Run a hub of vault networks", SilenceUsage: true, SilenceErrors: true}
 	root.AddCommand(&cobra.Command{Use: "serve <settings.yaml>", Short: "Answer on the internet, on a tailnet, or on both", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
@@ -165,13 +190,19 @@ func newCommand() *cobra.Command {
 		if err := s.validate(); err != nil {
 			return fmt.Errorf("%s: %w", args[0], err)
 		}
-		return s.serve(cmd.Context(), log)
+		return s.serve(cmd.Context(), program{log, page})
 	}})
 	root.AddCommand(newSecretsCommand(), newKeyCommand(), newRecoverCommand())
 	return root
 }
 
-func (s *settings) serve(ctx context.Context, log *slog.Logger) (err error) {
+// program is what a hub runs with besides its settings.
+type program struct {
+	log  *slog.Logger
+	page fs.FS
+}
+
+func (s *settings) serve(ctx context.Context, p program) (err error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	if s.Secrets != nil {
@@ -188,11 +219,18 @@ func (s *settings) serve(ctx context.Context, log *slog.Logger) (err error) {
 		mux.Handle(secrets.Path, kept)
 	}
 	if len(s.Organizations) > 0 || s.Hosting != nil {
-		h, err := s.open(ctx, log)
+		h, err := s.open(ctx, p.log)
 		if err != nil {
 			return err
 		}
 		mux.Handle("/", h)
+		if s.signsUp() {
+			page, err := accounts.New(h, accounts.Options{Settings: *s.Accounts, URL: s.Hosting.URL, Production: s.Hosting.Production, Page: p.page, Transport: identity.Transport(nil)})
+			if err != nil {
+				return errors.Join(err, h.Close())
+			}
+			page.Register(mux)
+		}
 		following, stop := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() { defer close(done); h.Run(following) }()
@@ -203,7 +241,7 @@ func (s *settings) serve(ctx context.Context, log *slog.Logger) (err error) {
 		return err
 	}
 	for _, door := range doors {
-		log.Info("the hub answers", "address", door.Addr().String())
+		p.log.Info("the hub answers", "address", door.Addr().String())
 	}
 	return hub.Serve(ctx, mux, doors...)
 }

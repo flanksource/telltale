@@ -26,7 +26,7 @@ import (
 
 var _ = Describe("the commands of an offline hub", func() {
 	run := func(stdin io.Reader, stdout io.Writer, args ...string) error {
-		root := newCommand()
+		root := newCommand(nil)
 		root.SetArgs(args)
 		root.SetIn(stdin)
 		root.SetOut(stdout)

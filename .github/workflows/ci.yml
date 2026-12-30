@@ -55,6 +55,7 @@ jobs:
           path: |
             .bin/telltale
             webapp/dist
+            webapp/hubpage/dist
             pkg/agentinstall/java/assets
             sdk/java/build/libs
             gateway/dist
