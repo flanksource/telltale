@@ -69,7 +69,7 @@ describe("standalone API and embedded UI", () => {
     const http = spec.paths["/api/v1/run/http"].post?.requestBody?.content["application/json"].schema.properties;
     expect(http).toMatchObject({
       mode: { type: "string", enum: ["connect", "mitm"], default: "connect" },
-      seam: { type: "string", enum: ["self", "agent", "proxy"], default: "self" },
+      seam: { type: "string", enum: ["self", "agent", "proxy", "overlay"], default: "self" },
       hosts: { type: "array", items: { type: "string" } },
       pid: { type: "integer" },
     });

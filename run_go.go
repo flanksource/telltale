@@ -22,7 +22,7 @@ const goOverlayDir = "go-overlay"
 
 // Keep the original command for the manifest. Explicit targets, including
 // network proxies, are independent of the build overlay.
-func overlayGo(ctx context.Context, options StartOptions) (StartOptions, []string, error) {
+func overlayGo(ctx context.Context, options StartOptions) (StartOptions, *gooverlay.Flag, error) {
 	enabled := !options.NoGoOverlay && options.DataDir != "" && gooverlay.Runs(options.Command)
 	build := gooverlay.Options{Command: options.Command, Dir: options.Dir, Cache: filepath.Join(options.DataDir, goOverlayDir)}
 	specs := slices.Clone(options.Traces)
@@ -62,21 +62,21 @@ func overlayGo(ctx context.Context, options StartOptions) (StartOptions, []strin
 		if required != "" && !options.host() {
 			return options, nil, fmt.Errorf("trace %s requires a go run or go test built with an overlay", required)
 		}
-		return options, options.Command, nil
+		return options, nil, nil
 	}
-	command, err := gooverlay.Command(ctx, build)
+	flag, err := gooverlay.Prepare(ctx, build)
 	if err != nil {
 		if required != "" {
 			return options, nil, fmt.Errorf("trace %s: %w", required, err)
 		}
 		logger.Warnf("Go overlay unavailable: %v", err)
-		return options, options.Command, nil
+		return options, nil, nil
 	}
 	if !hasExec {
 		specs = append(specs, TraceSpec{Kind: exec.Kind, Params: json.RawMessage(`{"target":{"seam":"proxy"}}`)})
 	}
 	options.Traces = specs
-	return options, command, nil
+	return options, flag, nil
 }
 
 // overlayTarget selects an unaddressed capture or an explicit overlay.

@@ -22,7 +22,7 @@ func profileEntry(ctx context.Context, opts Options, inv invocation, files map[s
 	}
 	args := append(slices.Clone(inv.chdir), "list", "-json=Dir,ImportPath,GoFiles,CgoFiles")
 	args = append(args, runPackage(opts.Command[inv.flags:])...)
-	cmd := exec.CommandContext(ctx, opts.Command[0], args...)
+	cmd := exec.CommandContext(ctx, inv.tool, args...)
 	cmd.Dir = opts.Dir
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

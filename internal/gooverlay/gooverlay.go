@@ -48,6 +48,7 @@ type Options struct {
 // invocation is a go command that builds and runs a program: where its
 // subcommand's flags begin, and the -C flags that must stay before them.
 type invocation struct {
+	tool  string
 	flags int
 	test  bool
 	chdir []string
@@ -86,13 +87,54 @@ func Runs(command []string) bool {
 	return ok
 }
 
-// Command is options.Command with the overlay's flag added.
-func Command(ctx context.Context, options Options) ([]string, error) {
+// Flag can add a build option to the original command, never select a program.
+type Flag struct {
+	at   int
+	path string
+}
+
+func (f *Flag) Apply(cmd *exec.Cmd) {
+	if f != nil {
+		cmd.Args = slices.Insert(cmd.Args, f.at, "-overlay="+f.path)
+	}
+}
+
+// installedGo resolves probes independently of the command. An explicit
+// installation can select a later PATH entry, as when go test prepends GOROOT/bin.
+func installedGo(name string) (string, error) {
+	if name == "go" {
+		return exec.LookPath("go")
+	}
+	if filepath.IsAbs(name) {
+		requested, err := os.Stat(name)
+		if err != nil {
+			return "", err
+		}
+		for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+			if !filepath.IsAbs(dir) {
+				continue
+			}
+			candidate := filepath.Join(dir, "go")
+			if info, err := os.Stat(candidate); err == nil && os.SameFile(requested, info) {
+				return candidate, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("%w: %q is not a Go installation on PATH", ErrToolchain, name)
+}
+
+// Prepare builds the overlay before the command starts.
+func Prepare(ctx context.Context, options Options) (*Flag, error) {
 	invocation, ok := parse(options.Command)
 	if !ok {
 		return nil, fmt.Errorf("%q is not a go run or go test", strings.Join(options.Command, " "))
 	}
-	env, err := goEnv(ctx, options, invocation.chdir)
+	tool, err := installedGo(options.Command[0])
+	if err != nil {
+		return nil, err
+	}
+	invocation.tool = tool
+	env, err := goEnv(ctx, options.Dir, invocation)
 	if err != nil {
 		return nil, err
 	}
@@ -112,17 +154,17 @@ func Command(ctx context.Context, options Options) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.Insert(slices.Clone(options.Command), invocation.flags, "-overlay="+path), nil
+	return &Flag{at: invocation.flags, path: path}, nil
 }
 
 type environment struct{ GOROOT, GOMODCACHE, GOFLAGS, GOVERSION string }
 
 // goEnv asks the go the command names, in its directory, as go.mod may choose
 // another toolchain.
-func goEnv(ctx context.Context, options Options, chdir []string) (environment, error) {
-	args := append(slices.Clone(chdir), "env", "-json", "GOROOT", "GOMODCACHE", "GOFLAGS", "GOVERSION")
-	cmd := exec.CommandContext(ctx, options.Command[0], args...)
-	cmd.Dir = options.Dir
+func goEnv(ctx context.Context, dir string, inv invocation) (environment, error) {
+	args := append(slices.Clone(inv.chdir), "env", "-json", "GOROOT", "GOMODCACHE", "GOFLAGS", "GOVERSION")
+	cmd := exec.CommandContext(ctx, inv.tool, args...)
+	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

@@ -2,6 +2,9 @@ package gooverlay
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -33,8 +36,17 @@ var _ = Describe("finding a go run", func() {
 })
 
 var _ = Describe("a command that cannot be overlaid", func() {
+	It("refuses a program named go outside the installed toolchains before probing it", func() {
+		dir := GinkgoT().TempDir()
+		program := filepath.Join(dir, "go")
+		other, err := exec.LookPath("true")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(os.Symlink(other, program)).To(Succeed())
+		_, err = Prepare(context.Background(), Options{Command: []string{program, "run", "."}, Cache: dir})
+		Expect(err).To(MatchError(ContainSubstring("Go installation on PATH")))
+	})
 	It("is refused when it has its own overlay", func() {
-		_, err := Command(context.Background(), Options{Command: []string{"go", "run", "-overlay", "mine.json", "."}, Cache: GinkgoT().TempDir()})
+		_, err := Prepare(context.Background(), Options{Command: []string{"go", "run", "-overlay", "mine.json", "."}, Cache: GinkgoT().TempDir()})
 		Expect(err).To(MatchError(ContainSubstring("already has an -overlay")))
 	})
 	It("is refused when os/exec is not the one the patch knows", func() {
