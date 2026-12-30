@@ -87,7 +87,10 @@ func aimedSpecs(options StartOptions) ([]aimedSpec, error) {
 				return nil, fmt.Errorf("trace %s params: %w", spec.Kind, err)
 			}
 		}
-		if armed.checkpoint == nil && registration.Checkpoint != nil {
+		if resolved.Seam == target.Overlay {
+			// Overlay profiles are scheduled inside each compiled process.
+			armed.checkpoint = nil
+		} else if armed.checkpoint == nil && registration.Checkpoint != nil {
 			if armed.checkpoint, err = json.Marshal(registration.Checkpoint); err != nil {
 				return nil, fmt.Errorf("trace %s checkpoint params: %w", spec.Kind, err)
 			}

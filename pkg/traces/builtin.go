@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/flanksource/telltale/internal/gooverlay"
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/goprof"
 	"github.com/flanksource/telltale/pkg/tracing/httpproxy"
@@ -60,7 +61,7 @@ func init() {
 			New: func(deps KindDeps) tracing.TracePlugin { return stacks.NewKind(nil, deps.Dumpers) },
 		},
 		{
-			Name: goprof.Kind, Title: "Go profiles", Seams: []target.Seam{target.Process, target.Agent, target.Self}, DefaultSeam: target.Process,
+			Name: goprof.Kind, Title: "Go profiles", Exports: []string{gooverlay.ProfileEnv}, Seams: []target.Seam{target.Process, target.Agent, target.Self, target.Overlay}, DefaultSeam: target.Process,
 			Checkpoint: goprof.CheckpointParams{CheckpointOptions: goprof.CheckpointOptions{Source: goprof.SourceGops, Profile: "heap"}, Reason: "interval"},
 			Summary:    "Read the heap profile of a Go process over its gops agent at each checkpoint",
 			Description: "Reads a pprof profile of a Go process that runs a gops agent (github.com/google/gops/agent) at each checkpoint: " +
@@ -78,18 +79,18 @@ func init() {
 			New: func(KindDeps) tracing.TracePlugin { return goprof.NewKind(goprof.Addresses{Gops: stacks.GopsAddress}) },
 		},
 		{
-			Name: "http", Title: "HTTP", Seams: []target.Seam{target.Self, target.Agent, target.Proxy}, DefaultSeam: target.Self, Armable: true,
+			Name: "http", Title: "HTTP", Seams: []target.Seam{target.Self, target.Agent, target.Proxy, target.Overlay}, DefaultSeam: target.Self, Armable: true,
 			Summary:     "Record HTTP exchanges from an agent or a local proxy",
 			Description: "Observes instrumented HTTP in telltale or an agent, or routes a command through a recording proxy.",
-			Exports:     httpExports,
+			Exports:     append(httpExports, gooverlay.HTTPEnv),
 			Examples:    []Example{{Args: "--features http -- true", Says: "record telltale HTTP"}, {Args: "--seam proxy --mode mitm -- curl -sS https://example.com", Says: "record a command through the proxy"}},
 			New:         func(KindDeps) tracing.TracePlugin { return httpproxy.UnifiedKind(nil) },
 		},
 		{
-			Name: tracesql.RowKind, Title: "SQL", Seams: []target.Seam{target.Self, target.Agent, target.Proxy}, DefaultSeam: target.Self, Armable: true,
+			Name: tracesql.RowKind, Title: "SQL", Seams: []target.Seam{target.Self, target.Agent, target.Proxy, target.Overlay}, DefaultSeam: target.Self, Armable: true,
 			Summary:     "Record SQL statements from an agent or a local Postgres proxy",
 			Description: "Observes instrumented connections in telltale or an agent, or routes a command through a Postgres proxy.",
-			Exports:     sqlExports,
+			Exports:     append(sqlExports, gooverlay.SQLEnv),
 			Examples:    []Example{{Args: "--connections self -- true", Says: "record telltale's database statements"}, {Args: "--pid 4242 --duration 30s", Says: "record every connection of a running process with the telltale SDK"}, {Args: "--seam proxy --dsn postgres://app@localhost:5432/orders -- ./migrate up", Says: "record a command through the Postgres proxy"}},
 			New:         func(KindDeps) tracing.TracePlugin { return pgproxy.UnifiedKind(nil) },
 		},

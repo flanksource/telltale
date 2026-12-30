@@ -5,12 +5,15 @@ package sql
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/flanksource/telltale/internal/gooverlay"
 	"github.com/flanksource/telltale/pkg/agentclient"
 	"github.com/flanksource/telltale/pkg/tracing/seam"
 	"github.com/flanksource/telltale/pkg/tracing/target"
@@ -129,6 +132,9 @@ func ResultType() recordresults.ResultType[StatementRow] {
 // statement without waiting: it arrives on the goroutine that ran it. The
 // release stops observing and reports the Summary of every statement stored.
 func (s statements) Prepare(ctx dbcontext.Context, params Params, records tracing.Emitter[StatementRow]) (dbcontext.Context, func() error, error) {
+	if params.Target.Seam == target.Overlay {
+		return seam.PrepareOverlay(ctx, gooverlay.SQLEnv, records)
+	}
 	capture := &running{summary: NewAccumulator()}
 	prepared, release, err := s.agent.Prepare(ctx, params, records)
 	if err != nil {
@@ -169,6 +175,22 @@ func (e summaryEmitter) Emit(ctx context.Context, row StatementRow) error {
 
 // Handle reads statements from the armed agent until the capture stops.
 func (s statements) Handle(ctx dbcontext.Context, params Params, records tracing.Emitter[StatementRow], _ tracing.Records[StatementRow]) error {
+	if params.Target.Seam == target.Overlay {
+		minimum, err := ParseMinDuration(params.MinDuration)
+		if err != nil {
+			return err
+		}
+		return seam.ServeOverlay(ctx, records, func(raw json.RawMessage) error {
+			row, err := decodeAgentStatement(raw)
+			if err != nil {
+				return err
+			}
+			if row.DurationMs >= float64(minimum)/float64(time.Millisecond) && params.matches(row) && (slices.Contains(params.Connections, "*") || slices.Contains(params.Connections, row.Connection)) {
+				records.TryEmit(row)
+			}
+			return nil
+		})
+	}
 	capture, ok := ctx.Value(runningKey{}).(*running)
 	if !ok {
 		return errors.New("sql: the capture was not prepared")

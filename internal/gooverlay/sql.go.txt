@@ -1,0 +1,10 @@
+func telltaleSQL(query string, start time.Time, err error) {
+	message := ""
+	if err != nil {
+		message = err.Error()
+	}
+	telltaleWrite(map[string]any{
+		"startedAt": start, "duration": time.Since(start), "sql": query,
+		"connection": "database/sql", "rows": -1, "error": message,
+	})
+}

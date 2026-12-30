@@ -1,0 +1,57 @@
+func telltaleProfile() {
+	name, _ := syscall.Getenv("TELLTALE_GO_PROFILE")
+	interval, _ := syscall.Getenv("TELLTALE_GO_EVERY")
+	send := func(reason string, data *bytes.Buffer) {
+		telltaleWrite(map[string]any{"pid": syscall.Getpid(), "name": name, "reason": reason, "data": data.Bytes()})
+	}
+	if name == "cpu" {
+		var data bytes.Buffer
+		if err := StartCPUProfile(&data); err != nil {
+			telltaleWrite(map[string]string{"error": err.Error()})
+			return
+		}
+		var once sync.Once
+		stop := func() { once.Do(func() { StopCPUProfile(); send("cpu", &data) }) }
+		duration, _ := syscall.Getenv("TELLTALE_GO_CPU_DURATION")
+		if d, err := time.ParseDuration(duration); err == nil && d > 0 {
+			time.AfterFunc(d, stop)
+		}
+		exithook.Add(exithook.Hook{RunOnFailure: true, F: stop})
+		return
+	}
+	snapshot := func(reason string) {
+		var data bytes.Buffer
+		if name == "heap" || name == "allocs" {
+			runtime.GC()
+		}
+		if err := Lookup(name).WriteTo(&data, 0); err != nil {
+			telltaleWrite(map[string]string{"error": err.Error()})
+			return
+		}
+		send(reason, &data)
+	}
+	// A permanent ticker goroutine would trip the program's goroutine leak checks.
+	var mu sync.Mutex
+	var timer *time.Timer
+	if every, err := time.ParseDuration(interval); err == nil && every > 0 {
+		mu.Lock()
+		timer = time.AfterFunc(every, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if timer != nil {
+				snapshot("interval")
+				timer.Reset(every)
+			}
+		})
+		mu.Unlock()
+	}
+	exithook.Add(exithook.Hook{RunOnFailure: true, F: func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if timer != nil {
+			timer.Stop()
+			timer = nil
+		}
+		snapshot("exit")
+	}})
+}

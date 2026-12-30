@@ -912,11 +912,12 @@
             "seam": {
               "type": "string",
               "title": "Seam",
-              "description": "How the capture is armed (supported seams: [process agent self])",
+              "description": "How the capture is armed (supported seams: [process agent self overlay])",
               "enum": [
                 "process",
                 "agent",
-                "self"
+                "self",
+                "overlay"
               ],
               "default": "process"
             },
@@ -938,7 +939,8 @@
           "x-telltale-seams": [
             "process",
             "agent",
-            "self"
+            "self",
+            "overlay"
           ]
         }
       }
@@ -1289,7 +1291,7 @@
       {
         "name": "seam",
         "type": "string",
-        "description": "How the capture is armed (supported seams: [process agent self]) (one of process, agent, self)",
+        "description": "How the capture is armed (supported seams: [process agent self overlay]) (one of process, agent, self, overlay)",
         "default": "process",
         "required": false
       },
@@ -1533,7 +1535,8 @@
           "type": "string",
           "x-telltale-seams": [
             "self",
-            "agent"
+            "agent",
+            "overlay"
           ]
         },
         "endpoints": {
@@ -1640,7 +1643,8 @@
           "type": "array",
           "x-telltale-seams": [
             "self",
-            "agent"
+            "agent",
+            "overlay"
           ]
         },
         "hosts": {
@@ -1966,11 +1970,12 @@
             "seam": {
               "type": "string",
               "title": "Seam",
-              "description": "How the capture is armed (supported seams: [self agent proxy])",
+              "description": "How the capture is armed (supported seams: [self agent proxy overlay])",
               "enum": [
                 "self",
                 "agent",
-                "proxy"
+                "proxy",
+                "overlay"
               ],
               "default": "self"
             },
@@ -1992,7 +1997,8 @@
           "x-telltale-seams": [
             "self",
             "agent",
-            "proxy"
+            "proxy",
+            "overlay"
           ]
         },
         "tls": {
@@ -2575,7 +2581,7 @@
       {
         "name": "seam",
         "type": "string",
-        "description": "How the capture is armed (supported seams: [self agent proxy]) (one of self, agent, proxy)",
+        "description": "How the capture is armed (supported seams: [self agent proxy overlay]) (one of self, agent, proxy, overlay)",
         "default": "self",
         "required": false
       },
@@ -2833,7 +2839,8 @@
           "type": "string",
           "x-telltale-seams": [
             "self",
-            "agent"
+            "agent",
+            "overlay"
           ]
         },
         "endpoints": {
@@ -2937,7 +2944,8 @@
           "type": "array",
           "x-telltale-seams": [
             "self",
-            "agent"
+            "agent",
+            "overlay"
           ]
         },
         "hosts": {
@@ -12951,7 +12959,8 @@
           "type": "array",
           "x-telltale-seams": [
             "self",
-            "agent"
+            "agent",
+            "overlay"
           ]
         },
         "dsn": {
@@ -13022,7 +13031,8 @@
           "type": "array",
           "x-telltale-seams": [
             "self",
-            "agent"
+            "agent",
+            "overlay"
           ]
         },
         "target": {
@@ -13090,7 +13100,8 @@
           "type": "array",
           "x-telltale-seams": [
             "self",
-            "agent"
+            "agent",
+            "overlay"
           ]
         }
       }
@@ -17711,7 +17722,8 @@
           "type": "array",
           "x-telltale-seams": [
             "self",
-            "agent"
+            "agent",
+            "overlay"
           ]
         },
         "dsn": {
@@ -17782,7 +17794,8 @@
           "type": "array",
           "x-telltale-seams": [
             "self",
-            "agent"
+            "agent",
+            "overlay"
           ]
         },
         "target": {
@@ -17806,11 +17819,12 @@
             "seam": {
               "type": "string",
               "title": "Seam",
-              "description": "How the capture is armed (supported seams: [self agent proxy])",
+              "description": "How the capture is armed (supported seams: [self agent proxy overlay])",
               "enum": [
                 "self",
                 "agent",
-                "proxy"
+                "proxy",
+                "overlay"
               ],
               "default": "self"
             },
@@ -17832,7 +17846,8 @@
           "x-telltale-seams": [
             "self",
             "agent",
-            "proxy"
+            "proxy",
+            "overlay"
           ]
         },
         "types": {
@@ -17854,7 +17869,8 @@
           "type": "array",
           "x-telltale-seams": [
             "self",
-            "agent"
+            "agent",
+            "overlay"
           ]
         }
       }
@@ -18259,7 +18275,7 @@
       {
         "name": "seam",
         "type": "string",
-        "description": "How the capture is armed (supported seams: [self agent proxy]) (one of self, agent, proxy)",
+        "description": "How the capture is armed (supported seams: [self agent proxy overlay]) (one of self, agent, proxy, overlay)",
         "default": "self",
         "required": false
       },

@@ -1,0 +1,25 @@
+func telltaleHTTP(req *Request, start time.Time, resp *Response, err error) {
+	if req == nil || req.URL == nil {
+		return
+	}
+	u := *req.URL
+	u.User, u.RawQuery, u.Fragment, u.RawFragment, u.ForceQuery = nil, "", "", "", false
+	method := req.Method
+	if method == "" {
+		method = "GET"
+	}
+	status := 0
+	if resp != nil {
+		status = resp.StatusCode
+	}
+	message := ""
+	if err != nil {
+		message = fmt.Sprintf("%T", err)
+	}
+	telltaleWrite(map[string]any{
+		"feature": "http", "direction": "outgoing", "startedDateTime": start.Format(time.RFC3339Nano),
+		"time": float64(time.Since(start)) / float64(time.Millisecond), "error": message,
+		"request":  map[string]string{"method": method, "url": u.String()},
+		"response": map[string]int{"status": status},
+	})
+}

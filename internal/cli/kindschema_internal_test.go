@@ -127,7 +127,7 @@ var _ = Describe("schema-driven run arguments", func() {
 
 	It("publishes the supported target seams and their default", func() {
 		seam := kindSchema("http").Properties["target"].Properties["seam"]
-		Expect(enumOf(seam)).To(Equal([]string{"self", "agent", "proxy"}))
+		Expect(enumOf(seam)).To(Equal([]string{"self", "agent", "proxy", "overlay"}))
 		Expect(seam.Default).To(Equal("self"))
 	})
 

@@ -36,6 +36,7 @@ const (
 	Agent      Seam = "agent"
 	Process    Seam = "process"
 	Proxy      Seam = "proxy"
+	Overlay    Seam = "overlay"
 	Host       Seam = "host"
 	Connection Seam = "connection"
 )

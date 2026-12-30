@@ -186,7 +186,7 @@ func (r StartRequest) Options(base StartOptions, definitions Definitions) (Start
 	captures, _ := r.Captures()
 	needsCommand := r.Definition == "" && len(captures) == 0
 	for _, capture := range captures {
-		needsCommand = needsCommand || capture.Seam == target.Proxy || capture.Seam == target.Process
+		needsCommand = needsCommand || capture.Seam == target.Proxy || capture.Seam == target.Overlay || capture.Seam == target.Process
 	}
 	if options.host() && needsCommand {
 		fields = append(fields, FieldError{InstancePath: "/command", Message: "a command is required"})

@@ -7,6 +7,7 @@ import (
 	"github.com/flanksource/clicky"
 	"github.com/flanksource/clicky/api"
 	"github.com/flanksource/telltale"
+	"github.com/flanksource/telltale/internal/gooverlay"
 	"github.com/flanksource/telltale/pkg/traces"
 	"github.com/spf13/cobra"
 )
@@ -27,14 +28,18 @@ func newTraceRunCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			options.Command = args
 			var err error
-			if options.Traces, err = kinds.traceSpecs(options.PID); err != nil {
+			selection := *kinds
+			if !options.NoGoOverlay && gooverlay.Runs(args) {
+				selection.defaults = []string{}
+			}
+			if options.Traces, err = selection.traceSpecs(options.PID); err != nil {
 				return err
 			}
 			return runTraced(cmd, options, startKindRun)
 		},
 	}
 	run.Flags().BoolVar(&options.Tree.Facets, "facets", false, "Read every process's facets and environment into the process tree")
-	run.Flags().BoolVar(&options.NoGoOverlay, "no-go-overlay", false, "Build a go run or go test as it is, without recording the commands its program runs")
+	run.Flags().BoolVar(&options.NoGoOverlay, "no-go-overlay", false, "Build go run or go test without Go instrumentation")
 	bindDataDir(run.Flags(), &options.DataDir)
 	run.Flags().DurationVar(&options.Duration, "duration", 0, "Stop the command after this long, e.g. 30s")
 	run.Flags().DurationVar(&options.Every, "every", 0, "Read the checkpointed captures this often, e.g. 10s")

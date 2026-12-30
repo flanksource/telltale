@@ -70,6 +70,8 @@ var _ = Describe("trace run and trace attach kind flags", func() {
 			[]armed{{Kind: "http_top"}, {Kind: "sql", Params: `{"minDuration":"50ms"}`}}),
 		Entry("run: several kinds by flag replace the default", []string{"trace", "run", "--sql", "--http-proxy", "--", "true"}, []string{"true"}, false,
 			[]armed{{Kind: "http_proxy"}, {Kind: "sql"}}),
+		Entry("run: let the Go overlay choose its defaults", []string{"trace", "run", "--", "go", "test", "."}, []string{"go", "test", "."}, false, []armed(nil)),
+		Entry("run: opt out keeps the proxy", []string{"trace", "run", "--no-go-overlay", "--", "go", "run", "."}, []string{"go", "run", "."}, false, []armed{{Kind: "http", Params: `{"target":{"seam":"proxy"}}`}}),
 		Entry("run: no kind keeps the http proxy default", []string{"trace", "run", "--", "true"}, []string{"true"}, false,
 			[]armed{{Kind: "http", Params: `{"target":{"seam":"proxy"}}`}}),
 		Entry("run: a param flag arms its kind with that param", []string{"trace", "run", "--http-proxy-mode", "mitm", "--", "true"}, []string{"true"}, false,
