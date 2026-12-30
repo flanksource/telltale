@@ -122,6 +122,25 @@ var _ = Describe("a key that reads for an hour", func() {
 		Expect(signs.times).To(Equal(2))
 	})
 
+	It("ends without asking its owner, for who reads quietly", func() {
+		kept, asks := &drawer{}, &counted{Signer: signs.Signer}
+		run := func(quiet bool) error {
+			node := must(vault.NewNode(vault.NodeOptions{Network: s.network, Signer: vault.Signer{Name: id, Key: signs}, Member: member, Directory: GinkgoT().TempDir(), Now: s.clock, ReadHourly: &vault.ReadHourly{Key: asks, Kept: kept, Quiet: quiet}}))
+			_, err := node.Sync(ctx)
+			return err
+		}
+		Expect(run(true)).To(MatchError(vault.ErrReadingOver))
+		Expect(asks.times).To(BeZero())
+		Expect(run(false)).To(Succeed())
+		Expect(run(true)).To(Succeed())
+		s.ahead += vault.ReadingHour - time.Minute
+		Expect(run(true)).To(MatchError(vault.ErrReadingOver), "the next one would begin another hour")
+		s.ahead += time.Hour
+		Expect(run(true)).To(MatchError(vault.ErrReadingOver))
+		Expect(asks.times).To(Equal(1))
+		Expect(signs.times).To(BeZero())
+	})
+
 	It("reads on while its owner's key is away, until the hour ends", func() {
 		Expect(reads("partner")).To(Succeed())
 		signs.err = errors.New("KMS is away")

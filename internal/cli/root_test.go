@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/flanksource/clicky"
 	"github.com/flanksource/telltale/internal/cli"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
 )
 
 func TestCLI(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "CLI") }
@@ -70,6 +72,22 @@ var _ = Describe("command boundaries", func() {
 		Entry("oversized Vite port", []string{"serve", "--dev", "--ui-port", "65536"}, "ui-port must"),
 		Entry("missing source checkout", []string{"serve", "--dev", "--port", "0", "--web-dir", "missing"}, "source checkout"),
 	)
+	It("stops serving once the program that holds its stdin ends", func(ctx SpecContext) {
+		in, holder, err := os.Pipe()
+		Expect(err).NotTo(HaveOccurred())
+		root, output := cli.NewRoot("dev"), gbytes.NewBuffer()
+		root.SetIn(in)
+		root.SetOut(output)
+		root.SetErr(GinkgoWriter)
+		root.SetArgs([]string{"serve", "--host", "127.0.0.1", "--port", "0", "--until-stdin-ends"})
+		ended := make(chan error, 1)
+		go func() { ended <- root.ExecuteContext(ctx) }()
+		Eventually(ctx, output).WithTimeout(20 * time.Second).Should(gbytes.Say("Telltale API: http://127.0.0.1:"))
+		Consistently(ended, "200ms").ShouldNot(Receive())
+		Expect(holder.Close()).To(Succeed())
+		Eventually(ctx, ended).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+	})
+
 	It("prints in the format its flags ask for", func() {
 		root := cli.NewRoot("dev")
 		root.SetArgs([]string{"trace", "list", "--data-dir", GinkgoT().TempDir(), "--json"})

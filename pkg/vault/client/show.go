@@ -151,11 +151,41 @@ func Show(ctx context.Context, node *vault.Node, id string) (*Shown, error) {
 
 // Overall is the state of a network in short.
 type Overall struct {
-	Ledgers []ledger.Head         `json:"ledgers"`
-	Secrets map[string]int        `json:"secrets,omitempty"`
-	Open    []Shown               `json:"open,omitempty"`
+	Ledgers []ledger.Head  `json:"ledgers"`
+	Secrets map[string]int `json:"secrets,omitempty"`
+	Open    []Shown        `json:"open,omitempty"`
+	// Waiting are the IDs of open requests that lack the answer of who reads this.
+	Waiting []string              `json:"waiting"`
 	Trips   map[string]vault.Trip `json:"trips,omitempty"`
 	Ignored []string              `json:"ignored,omitempty"`
+}
+
+// waits reports whether a request lacks somebody's answer: their group needs more shares,
+// and neither they nor another device of theirs gave one. It can still be too early to
+// approve it, or against the policy, which Show checks.
+func waits(state *vault.State, r *vault.Record[vault.Request], s *Shown, self string) bool {
+	sealed := state.Envelopes[r.Body.Secret]
+	_, refused := s.Refused[self]
+	_, stopped := s.Refused[s.Executor]
+	if s.Done || refused || stopped || r.By == self || sealed == nil || sealed.ID != r.Body.Envelope {
+		return false
+	}
+	quorum := state.Policies[sealed.Body.Policy]
+	if quorum == nil {
+		return false
+	}
+	_, name, _ := strings.Cut(self, "/")
+	me := state.Holder(&quorum.Body, name)
+	if me == nil || me.ID() != self || me.Suspended != "" {
+		return false
+	}
+	return slices.ContainsFunc(sealed.Body.Groups, func(g envelope.SealedGroup) bool {
+		return len(s.Agreed[g.Name]) < g.Need && slices.ContainsFunc(g.Shares, func(share envelope.SealedShare) bool { return share.Holder == name }) &&
+			!slices.ContainsFunc(s.Agreed[g.Name], func(holder string) bool {
+				other := state.Holder(&quorum.Body, holder)
+				return holder == name || other != nil && other.Person != "" && other.Person == me.Person
+			})
+	})
 }
 
 // Overview checks every ledger, and sums up what they say.
@@ -164,7 +194,7 @@ func Overview(ctx context.Context, node *vault.Node) (*Overall, error) {
 	if err != nil {
 		return nil, err
 	}
-	o := &Overall{Secrets: map[string]int{}, Trips: map[string]vault.Trip{}, Ignored: state.Ignored}
+	o := &Overall{Secrets: map[string]int{}, Waiting: []string{}, Trips: map[string]vault.Trip{}, Ignored: state.Ignored}
 	if o.Ledgers, err = node.Heads(); err != nil {
 		return nil, err
 	}
@@ -176,7 +206,11 @@ func Overview(ctx context.Context, node *vault.Node) (*Overall, error) {
 	}
 	for _, id := range slices.Sorted(maps.Keys(state.Requests)) {
 		if r := state.Requests[id]; state.Uses[id] == nil && node.Now().Before(r.Body.Expires) {
-			o.Open = append(o.Open, shown(state, r))
+			s := shown(state, r)
+			o.Open = append(o.Open, s)
+			if waits(state, r, &s, node.Signer.Name) {
+				o.Waiting = append(o.Waiting, id)
+			}
 		}
 	}
 	return o, nil

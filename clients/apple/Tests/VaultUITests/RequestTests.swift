@@ -39,6 +39,7 @@ struct DecodingTests {
         #expect(log.events.map(\.vault) == ["acme/acme-aws-2"])
         let open = try VaultJSON.decode(CheckedRequest.self, from: fixture("show-open.json"))
         #expect(log.open.map(\.id) == [open.request.id])
+        #expect(log.waiting == [open.request.id])
         #expect(open.request.agreed == ["clouds": ["acme-aws-1", "partner-aws"]])
         #expect(open.mayApprove(at: open.request.expires.addingTimeInterval(-1)))
         #expect(!open.mayApprove(at: open.request.expires))

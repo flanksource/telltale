@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/flanksource/clicky"
 	"github.com/flanksource/clicky/rpc"
@@ -31,6 +33,7 @@ func NewRoot(version string) *cobra.Command {
 	root.PersistentFlags().String(sessionStoreFlag, "", "Redis or Valkey connection:// reference for trace session state")
 	options := server.Options{Root: root, Version: version, Host: "localhost", Port: 8080, WebDirectory: "webapp", OTLP: otelreceiver.DefaultOptions()}
 	recorder := recording.Options{Version: version}
+	var untilEOF bool
 	serve := &cobra.Command{
 		Use: "serve", Short: "Start the HTTP API and web UI", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -51,12 +54,23 @@ func NewRoot(version string) *cobra.Command {
 			if options.SessionStore, err = sessionStoreReference(cmd); err != nil {
 				return err
 			}
-			return server.Run(cmd.Context(), options)
+			ctx := cmd.Context()
+			if untilEOF {
+				ended, end := context.WithCancel(ctx)
+				defer end()
+				go func() {
+					_, _ = io.Copy(io.Discard, cmd.InOrStdin())
+					end()
+				}()
+				ctx = ended
+			}
+			return server.Run(ctx, options)
 		},
 	}
 	serve.Flags().StringVar(&recorder.Socket, "socket", "", "Serve only the recording API on a private Unix socket")
 	recorder.BindLimits(serve.Flags())
 	serve.Flags().StringVar(&options.Host, "host", options.Host, "API bind address")
+	serve.Flags().BoolVar(&untilEOF, "until-stdin-ends", false, "Stop once stdin ends. A program that starts this server and holds its stdin takes it along, however that program ends")
 	serve.Flags().StringSliceVar(&options.AllowedHosts, "allowed-host", nil, "Name that a server on localhost also answers to, such as host.docker.internal. It refuses others, since any site can point its name at your computer")
 	serve.Flags().IntVar(&options.Port, "port", options.Port, "API port (0 selects a free port)")
 	serve.Flags().BoolVar(&options.Dev, "dev", false, "Start Vite with local Clicky UI source and HMR")

@@ -29,7 +29,7 @@ struct Options {
         }
     }
 
-    var client: any VaultClient {
+    var vault: any QuietVault {
         if isDemo { return DemoVault() }
         return CLIVault(telltale: telltale, identity: identity)
     }
@@ -37,30 +37,57 @@ struct Options {
 
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Without a bundle, macOS takes it for a command.
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        // At login, and when it was started hidden, nobody asked for the window.
+        desk.start(quietly: LoginItem.startedApp || NSApp.isHidden)
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        desk.openWindow()
+        return false
+    }
+    func applicationWillTerminate(_ notification: Notification) { desk.stop() }
 }
 
 struct VaultApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
-    @StateObject private var model = VaultModel(client: options.client)
     @AppStorage("textScale") private var textScale = 1.0
 
     var body: some Scene {
-        Window("Telltale vault", id: "vault") {
-            VaultRoot(model: model).environment(\.textScale, textScale).frame(minWidth: 380, minHeight: 560)
-        }
-        .defaultSize(width: 420, height: 860)
+        MenuBarExtra { MenuContent(desk: desk, watcher: desk.watcher) } label: { MenuLabel(watcher: desk.watcher) }
+        .menuBarExtraStyle(.window)
         .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Close") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
+            }
             CommandGroup(after: .toolbar) {
                 Button("Larger text") { textScale = min(2, textScale + 0.1) }.keyboardShortcut("+")
                 Button("Smaller text") { textScale = max(0.8, textScale - 0.1) }.keyboardShortcut("-")
                 Button("Usual text size") { textScale = 1 }.keyboardShortcut("0")
             }
         }
+    }
+}
+
+struct MenuLabel: View {
+    @ObservedObject var watcher: VaultWatcher
+
+    var body: some View {
+        let text = MenuText(watcher.watch, at: Date())
+        HStack {
+            Image(systemName: text.symbol)
+            Text(text.badge)
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel("Telltale vault: \(text.title)")
+    }
+}
+
+struct MenuContent: View {
+    @ObservedObject var desk: Desk
+    @ObservedObject var watcher: VaultWatcher
+
+    var body: some View {
+        MenuPanel(watch: watcher.watch, isLooking: watcher.isLooking, isDemo: desk.model.client.isDemo, settings: desk.settings, actions: MenuActions(desk.act))
+            .task { await desk.refresh() }
     }
 }
 
@@ -71,4 +98,5 @@ do {
     FileHandle.standardError.write(Data("telltale-vault-app: \(error.localizedDescription)\n".utf8))
     exit(2)
 }
+let desk = MainActor.assumeIsolated { Desk(options) }
 VaultApp.main()

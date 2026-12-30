@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stands in for telltale serve, and ends when its stdin does.
+echo "Runs: /somewhere"
+echo "Telltale API: http://127.0.0.1:54321"
+echo "Setup code: ABCD-1234" >&2
+exec cat >/dev/null

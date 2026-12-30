@@ -1,0 +1,16 @@
+#!/bin/bash
+# Has the app open when somebody logs in, for who chose that in the installer. Only the app
+# can turn that on, in the session of its owner, so this leaves it a note and starts it
+# without its window. The app then has the only setting, and can turn it off again.
+#   postinstall <package> <destination> <volume>
+set -euo pipefail
+
+app="${3%/}/Applications/Telltale vault.app"
+person=$(stat -f %Su /dev/console)
+if [[ "$person" == root || "$person" == loginwindow || "$person" == _mbsetupuser ]]; then
+  echo "telltale: nobody is logged in at this Mac. Choose 'Open when you log in' in the menu of Telltale vault"
+  exit
+fi
+as() { launchctl asuser "$(id -u "$person")" sudo -H -u "$person" "$@"; }
+as defaults write com.flanksource.telltale.vault InstallerAskedToOpenAtLogin -bool true
+as open -g -j "$app" || echo "telltale: Telltale vault did not start. It opens at login once $person has opened it"

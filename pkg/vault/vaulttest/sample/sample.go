@@ -265,3 +265,10 @@ func (n *Network) takeShare(out http.ResponseWriter, r *http.Request) {
 	n.opened = append(n.opened, given.Released.Holder)
 	out.WriteHeader(http.StatusNoContent)
 }
+
+// Agree has another holder give a share for the first offer.
+func (n *Network) Agree(ctx context.Context, id, request string) {
+	node := n.parties[id].node
+	c := must(client.Find(ctx, node, request))
+	must(c.Give(ctx, node, n.parties[id].share, c.Offers()[0]))
+}

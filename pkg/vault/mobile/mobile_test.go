@@ -161,6 +161,7 @@ var _ = Describe("a phone", func() {
 			overview, err := p.do("log", "", "")
 			Expect(err).NotTo(HaveOccurred())
 			Expect(overview["open"]).To(HaveLen(1))
+			Expect(overview["waiting"]).To(Equal([]any{id}))
 			shown, err := p.do("show", id, "")
 			Expect(err).NotTo(HaveOccurred())
 			Expect(shown).To(And(HaveKeyWithValue("id", id), Not(HaveKey("problem"))))
@@ -171,6 +172,9 @@ var _ = Describe("a phone", func() {
 			Expect(p.uses).To(And(HaveKeyWithValue(mobile.HourKey, 1), HaveKeyWithValue(mobile.ShareKey, 1), HaveKeyWithValue(mobile.SignKey, 1)))
 			Expect(network.Opened()).To(Equal([]string{"alice-iphone"}))
 			Expect(network.State(ctx).Releases).To(HaveLen(1))
+			overview = must(p.do("log", "", ""))
+			Expect(overview["open"]).To(HaveLen(1), "the vault has not acted yet")
+			Expect(overview["waiting"]).To(BeEmpty())
 		})
 
 		It("records nothing when somebody does not show their face", func() {
@@ -223,6 +227,15 @@ var _ = Describe("a phone", func() {
 			Expect(refusals).To(HaveLen(1))
 			Expect(refusals[0].By + ": " + refusals[0].Body.Reason).To(Equal("acme/alice-iphone: not during the freeze"))
 			Expect(p.uses[mobile.ShareKey]).To(BeZero())
+			Expect(must(p.do("log", "", ""))).To(And(HaveKeyWithValue("open", HaveLen(1)), HaveKeyWithValue("waiting", BeEmpty())))
+		})
+
+		It("has nothing waiting once somebody else of its group agreed", func() {
+			id := network.Request(ctx, "deploy", true)
+			network.Observe(ctx)
+			Expect(must(p.do("log", "", ""))).To(HaveKeyWithValue("waiting", Equal([]any{id})))
+			network.Agree(ctx, "acme/bob-iphone", id)
+			Expect(must(p.do("log", "", ""))).To(And(HaveKeyWithValue("open", HaveLen(1)), HaveKeyWithValue("waiting", BeEmpty())))
 		})
 
 		It("cannot suspend anybody, since it is no administrator", func() {

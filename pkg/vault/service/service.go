@@ -58,6 +58,8 @@ type Identity struct {
 	Network string `json:"network"`
 	// Directory keeps the copies of the ledgers.
 	Directory string `json:"directory"`
+	// Quiet never asks for a finger to read. It is no setting.
+	Quiet bool `json:"-"`
 }
 
 // ReadKey reads a P-256 private key in PEM.
@@ -116,7 +118,7 @@ func (i Identity) Open(ctx context.Context, reason string) (*vault.Node, ecdh.Ke
 		return nil, nil, err
 	}
 	if i.Key.Enclave != nil {
-		keys.ReadHourly.Kept = &readingKey{path: i.readingPath()}
+		keys.ReadHourly.Kept, keys.ReadHourly.Quiet = &readingKey{path: i.readingPath()}, i.Quiet
 	}
 	node, err := i.open(keys)
 	return node, keys.Share, err

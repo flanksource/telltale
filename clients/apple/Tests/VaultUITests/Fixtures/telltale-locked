@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for telltale where it would have to ask for a finger. It asks where the app forgot to say no.
+case " $* " in *" --no-touch "*) echo "Error: reading your vault needs your finger again" >&2; exit 77 ;; esac
+echo "asked for a finger" >&2
+exit 1
