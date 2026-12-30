@@ -25,7 +25,8 @@
       },
       "x-telltale-seams": [
         "self",
-        "agent"
+        "agent",
+        "overlay"
       ]
     },
     "hosts": {
@@ -97,11 +98,12 @@
         "seam": {
           "type": "string",
           "title": "Seam",
-          "description": "How the capture is armed (supported seams: [self agent proxy])",
+          "description": "How the capture is armed (supported seams: [self agent proxy overlay])",
           "enum": [
             "self",
             "agent",
-            "proxy"
+            "proxy",
+            "overlay"
           ],
           "default": "self"
         },
@@ -123,7 +125,8 @@
       "x-telltale-seams": [
         "self",
         "agent",
-        "proxy"
+        "proxy",
+        "overlay"
       ]
     },
     "upstreamCA": {

@@ -59,6 +59,9 @@ var _ = Describe("the trace kind registry", func() {
 			if kind == "http" || kind == "sql" {
 				seams = append(seams, target.Agent, target.Proxy)
 			}
+			if kind == "http" || kind == "sql" || kind == "goprof" {
+				seams = append(seams, target.Overlay)
+			}
 			Expect(registration.Seams).To(Equal(seams), kind)
 			Expect(registration.DefaultSeam).To(Equal(seam), kind)
 		}

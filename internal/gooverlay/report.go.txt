@@ -1,31 +1,16 @@
 //go:build unix
 
-package exec
+package PACKAGE
 
 import (
 	"encoding/json"
-	"slices"
-	"strings"
+	IMPORTS
 	"sync"
 	"syscall"
 	"time"
 )
 
-// This file is compiled into os/exec by telltale trace run, through go's
-// -overlay flag. It reports each command this program ends, or fails to start,
-// to the socket the run named, and is silent when there is none.
-
-type telltaleRecord struct {
-	Name       string    `json:"name"`
-	Args       []string  `json:"args,omitempty"`
-	Dir        string    `json:"dir,omitempty"`
-	EnvKeys    []string  `json:"envKeys,omitempty"`
-	PID        int       `json:"pid"`
-	StartedAt  time.Time `json:"startedAt"`
-	DurationMs float64   `json:"durationMs"`
-	ExitCode   int       `json:"exitCode"`
-	Error      string    `json:"error,omitempty"`
-}
+var telltaleEnabled bool
 
 var telltaleSocket struct {
 	sync.Mutex
@@ -35,34 +20,16 @@ var telltaleSocket struct {
 
 func init() {
 	// syscall.Getenv, as go test keys its cache on what os.Getenv reads.
-	path, ok := syscall.Getenv("TELLTALE_GO_EXEC")
+	path, ok := syscall.Getenv("TELLTALE_SOCKET_ENV")
 	if !ok || path == "" {
 		return
 	}
 	telltaleSocket.path, telltaleSocket.fd = path, -1
-	telltaleReport = telltaleSend
+	telltaleEnabled = true
+	ENABLE
 }
 
-func telltaleSend(c *Cmd, started time.Time, err error) {
-	record := telltaleRecord{Name: c.Path, Dir: c.Dir, StartedAt: started, DurationMs: float64(time.Since(started)) / float64(time.Millisecond), ExitCode: -1}
-	if len(c.Args) > 1 {
-		record.Args = c.Args[1:]
-	}
-	for _, entry := range c.Env {
-		key, _, _ := strings.Cut(entry, "=")
-		record.EnvKeys = append(record.EnvKeys, key)
-	}
-	slices.Sort(record.EnvKeys)
-	record.EnvKeys = slices.Compact(record.EnvKeys)
-	if c.Process != nil {
-		record.PID = c.Process.Pid
-	}
-	if c.ProcessState != nil {
-		record.ExitCode = c.ProcessState.ExitCode()
-	}
-	if err != nil {
-		record.Error = err.Error()
-	}
+func telltaleWrite(record any) {
 	line, err := json.Marshal(record)
 	if err != nil {
 		return

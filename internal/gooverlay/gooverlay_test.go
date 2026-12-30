@@ -12,15 +12,16 @@ func TestGoOverlay(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "Go ov
 
 var _ = Describe("finding a go run", func() {
 	DescribeTable("adds its flag where go accepts it",
-		func(command []string, flags int, chdir []string) {
+		func(command []string, flags int, chdir []string, test bool) {
 			found, ok := parse(command)
 			Expect(ok).To(BeTrue())
-			Expect(found).To(Equal(invocation{flags: flags, chdir: chdir}))
+			Expect(found).To(Equal(invocation{flags: flags, chdir: chdir, test: test}))
 		},
-		Entry("go run", []string{"go", "run", ".", "serve"}, 2, nil),
-		Entry("a named go", []string{"/usr/local/go/bin/go", "test", "./..."}, 2, nil),
-		Entry("-C before", []string{"go", "-C", "app", "run", "."}, 4, []string{"-C", "app"}),
-		Entry("-C after, which must stay first", []string{"go", "run", "-C=app", "."}, 3, []string{"-C=app"}),
+		Entry("go run", []string{"go", "run", ".", "serve"}, 2, nil, false),
+		Entry("a named go", []string{"/usr/local/go/bin/go", "test", "./..."}, 2, nil, true),
+		Entry("-C before", []string{"go", "-C", "app", "run", "."}, 4, []string{"-C", "app"}, false),
+		Entry("-C after, which must stay first", []string{"go", "run", "-C=app", "."}, 3, []string{"-C=app"}, false),
+		Entry("go test with -C", []string{"go", "-C", "app", "test", "."}, 4, []string{"-C", "app"}, true),
 	)
 	DescribeTable("leaves other commands alone",
 		func(command ...string) { Expect(Runs(command)).To(BeFalse()) },

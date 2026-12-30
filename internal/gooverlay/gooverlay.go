@@ -1,16 +1,16 @@
-// Package gooverlay has go run and go test build a program whose os/exec
-// reports the commands it runs, without changing the program.
+// Package gooverlay instruments Go programs without modifying their source or toolchain.
 package gooverlay
 
 import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,8 +25,14 @@ const SocketEnv = "TELLTALE_GO_EXEC"
 // ErrToolchain is a Go toolchain whose standard library cannot be overlaid.
 var ErrToolchain = errors.New("this Go toolchain cannot be overlaid")
 
-//go:embed report.go.txt
-var report []byte
+const (
+	HTTPEnv    = "TELLTALE_GO_HTTP"
+	SQLEnv     = "TELLTALE_GO_SQL"
+	ProfileEnv = "TELLTALE_GO_GOPROF"
+)
+
+//go:embed *.go.txt
+var templates embed.FS
 
 // Options name a command and where the overlay it needs is kept.
 type Options struct {
@@ -35,13 +41,15 @@ type Options struct {
 	Dir string
 	// Cache keeps the overlays, one directory for each content, so that
 	// repeated runs reuse go's build cache.
-	Cache string
+	Cache              string
+	HTTP, SQL, Profile bool
 }
 
 // invocation is a go command that builds and runs a program: where its
 // subcommand's flags begin, and the -C flags that must stay before them.
 type invocation struct {
 	flags int
+	test  bool
 	chdir []string
 }
 
@@ -53,8 +61,9 @@ func parse(command []string) (invocation, bool) {
 	if at >= len(command) || command[at] != "run" && command[at] != "test" {
 		return invocation{}, false
 	}
+	test := command[at] == "test"
 	at, after := chdirFlags(command, at+1)
-	return invocation{flags: at, chdir: append(chdir, after...)}, true
+	return invocation{flags: at, test: test, chdir: append(chdir, after...)}, true
 }
 
 // chdirFlags are the -C flag at command[at], if there is one, and what follows it.
@@ -95,7 +104,11 @@ func Command(ctx context.Context, options Options) ([]string, error) {
 	if within(env.GOROOT, env.GOMODCACHE) {
 		return nil, fmt.Errorf("%w: go refuses to overlay one it downloaded into the module cache (%s); install Go %s and run with GOTOOLCHAIN=local", ErrToolchain, env.GOROOT, strings.TrimPrefix(env.GOVERSION, "go"))
 	}
-	path, err := write(options.Cache, filepath.Join(env.GOROOT, "src", "os", "exec"))
+	files, err := sources(ctx, options, invocation, filepath.Join(env.GOROOT, "src"))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrToolchain, err)
+	}
+	path, err := write(options.Cache, files)
 	if err != nil {
 		return nil, err
 	}
@@ -130,30 +143,22 @@ func within(path, dir string) bool {
 	return dir != "" && err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
-// write keeps the overlay of the os/exec in pkg under cache, named by its
-// content, and returns the path of its overlay.json.
-func write(cache, pkg string) (string, error) {
-	source := filepath.Join(pkg, "exec.go")
-	original, err := os.ReadFile(source)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrToolchain, err)
-	}
-	patched, err := patch(string(original))
-	if err != nil {
-		return "", fmt.Errorf("%w: %s: %w", ErrToolchain, source, err)
-	}
+func write(cache string, files map[string]string) (string, error) {
+	var err error
 	if cache, err = filepath.Abs(cache); err != nil {
 		return "", fmt.Errorf("go overlay: %w", err)
 	}
 	sum := sha256.New()
-	for _, part := range []string{pkg, patched, string(report)} {
-		_, _ = fmt.Fprintf(sum, "%d:%s", len(part), part)
+	names := slices.Sorted(maps.Keys(files))
+	for _, name := range names {
+		_, _ = fmt.Fprintf(sum, "%d:%s%d:%s", len(name), name, len(files[name]), files[name])
 	}
 	dir := filepath.Join(cache, hex.EncodeToString(sum.Sum(nil))[:16])
-	execPath, reportPath := filepath.Join(dir, "exec.go"), filepath.Join(dir, "telltale_report.go")
-	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {
-		source: execPath, filepath.Join(pkg, "telltale_report.go"): reportPath,
-	}})
+	replacements := map[string]string{}
+	for i, name := range names {
+		replacements[name] = filepath.Join(dir, fmt.Sprintf("%d_%s", i, filepath.Base(name)))
+	}
+	overlay, err := json.Marshal(map[string]map[string]string{"Replace": replacements})
 	if err != nil {
 		return "", fmt.Errorf("go overlay: %w", err)
 	}
@@ -161,12 +166,12 @@ func write(cache, pkg string) (string, error) {
 		return "", fmt.Errorf("go overlay: %w", err)
 	}
 	path := filepath.Join(dir, "overlay.json")
-	for name, content := range map[string][]byte{execPath: []byte(patched), reportPath: report, path: overlay} {
-		if err := replaceFile(name, content); err != nil {
+	for name, dest := range replacements {
+		if err := replaceFile(dest, []byte(files[name])); err != nil {
 			return "", fmt.Errorf("go overlay: %w", err)
 		}
 	}
-	return path, nil
+	return path, replaceFile(path, overlay)
 }
 
 // replaceFile renames content into place, as another run may be reading name.

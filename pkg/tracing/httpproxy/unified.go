@@ -21,8 +21,8 @@ import (
 
 type UnifiedParams struct {
 	Params
-	Direction     tracehttp.Direction `json:"direction,omitempty" clicky:"title=Direction,desc=Incoming requests outgoing clients or both" seams:"self,agent"`
-	Features      []string            `json:"features,omitempty" clicky:"title=Features,desc=HTTP features to observe" seams:"self,agent"`
+	Direction     tracehttp.Direction `json:"direction,omitempty" clicky:"title=Direction,desc=Incoming requests outgoing clients or both" seams:"self,agent,overlay"`
+	Features      []string            `json:"features,omitempty" clicky:"title=Features,desc=HTTP features to observe" seams:"self,agent,overlay"`
 	dedupDuration time.Duration
 }
 
@@ -36,14 +36,18 @@ func (p UnifiedParams) httpParams() tracehttp.Params {
 }
 
 func (p *UnifiedParams) ValidateInput(raw json.RawMessage) error {
-	if p.Target.Seam != target.Proxy || len(raw) == 0 {
+	if (p.Target.Seam != target.Proxy && p.Target.Seam != target.Overlay) || len(raw) == 0 {
 		return nil
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return err
 	}
-	if _, ok := fields["features"]; ok {
+	if _, ok := fields["features"]; p.Target.Seam == target.Overlay {
+		if !ok {
+			p.Features = []string{"http"}
+		}
+	} else if ok {
 		return ErrProxyFeatures
 	}
 	return nil
@@ -139,7 +143,7 @@ func (unified) Summarize(rows iter.Seq[tracehttp.Exchange]) (map[string]any, err
 }
 
 func UnifiedKind(registry *agentclient.Registry) *tracing.Handler[UnifiedParams, tracehttp.Exchange] {
-	return tracing.NewHandler[UnifiedParams, tracehttp.Exchange](unified{self: tracehttp.NewCapture(registry)}, tracing.Capabilities{Live: true}, target.Self, target.Agent, target.Proxy).
+	return tracing.NewHandler[UnifiedParams, tracehttp.Exchange](unified{self: tracehttp.NewCapture(registry)}, tracing.Capabilities{Live: true}, target.Self, target.Agent, target.Proxy, target.Overlay).
 		WithDeduplication(tracehttp.Key, func(p UnifiedParams) time.Duration { return p.dedupDuration }).
 		WithSecretMasking().WithTruncation(maxValueBytes).WithJSONProcessor(tracehttp.RequestBody, tracehttp.ResponseBody)
 }

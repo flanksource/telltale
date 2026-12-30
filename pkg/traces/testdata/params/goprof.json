@@ -22,11 +22,12 @@
         "seam": {
           "type": "string",
           "title": "Seam",
-          "description": "How the capture is armed (supported seams: [process agent self])",
+          "description": "How the capture is armed (supported seams: [process agent self overlay])",
           "enum": [
             "process",
             "agent",
-            "self"
+            "self",
+            "overlay"
           ],
           "default": "process"
         },
@@ -48,7 +49,8 @@
       "x-telltale-seams": [
         "process",
         "agent",
-        "self"
+        "self",
+        "overlay"
       ]
     }
   }

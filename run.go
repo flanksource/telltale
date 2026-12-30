@@ -278,6 +278,11 @@ func (r *Run) arm() (map[string]string, error) {
 				return nil, err
 			}
 		}
+		if spec.target == target.Overlay && spec.Kind == "goprof" {
+			if err := profileEnvironment(spec.TraceSpec, r.options.Every, env); err != nil {
+				return nil, err
+			}
+		}
 		capture, err := r.host.Start(traces.StartOptions{Kind: spec.Kind, Params: spec.Params, Labels: spec.Labels})
 		if err != nil {
 			return nil, err

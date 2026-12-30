@@ -107,6 +107,9 @@ func (s *kindSelection) traceSpecs(pid int) ([]telltale.TraceSpec, error) {
 	}
 	values = append(values, s.specs...)
 	if len(values) == 0 {
+		if s.defaults != nil && len(s.defaults) == 0 {
+			return nil, nil
+		}
 		values = s.defaults
 	}
 	if len(values) == 0 {

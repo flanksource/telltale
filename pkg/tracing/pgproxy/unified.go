@@ -16,8 +16,8 @@ import (
 
 type UnifiedParams struct {
 	Params
-	tracesql.StatementFilters `seams:"self,agent"`
-	Connections               []string `json:"connections,omitempty" clicky:"title=Connection name filter,desc=Enter connection names used by the observed application to limit SQL capture. Leave blank for all connections on a Go agent or for Telltale's own database when tracing Telltale. Use * to capture all JVM connections." seams:"self,agent"`
+	tracesql.StatementFilters `seams:"self,agent,overlay"`
+	Connections               []string `json:"connections,omitempty" clicky:"title=Connection name filter,desc=Enter connection names used by the observed application to limit SQL capture. Leave blank for all connections on a Go agent or for Telltale's own database when tracing Telltale. Use * to capture all JVM connections." seams:"self,agent,overlay"`
 }
 
 func (p UnifiedParams) sqlParams() tracesql.Params {
@@ -35,7 +35,7 @@ func (p UnifiedParams) sqlParams() tracesql.Params {
 // an attached process, whose connection names whoever attaches cannot know,
 // every connection and its own database; in telltale, telltale's database.
 func defaultConnections(seam target.Seam) []string {
-	if seam == target.Agent {
+	if seam == target.Agent || seam == target.Overlay {
 		return []string{sqlobserve.EveryConnection, sqlobserve.OwnDatabase}
 	}
 	return []string{sqlobserve.OwnDatabase}
@@ -104,6 +104,6 @@ func (unified) Summarize(rows iter.Seq[tracesql.StatementRow]) (map[string]any, 
 }
 
 func UnifiedKind(registry *agentclient.Registry) *tracing.Handler[UnifiedParams, tracesql.StatementRow] {
-	return tracing.NewHandler[UnifiedParams, tracesql.StatementRow](unified{self: tracesql.NewCapture(registry)}, tracing.Capabilities{Live: true}, target.Self, target.Agent, target.Proxy).
+	return tracing.NewHandler[UnifiedParams, tracesql.StatementRow](unified{self: tracesql.NewCapture(registry)}, tracing.Capabilities{Live: true}, target.Self, target.Agent, target.Proxy, target.Overlay).
 		WithSecretMasking().WithTruncation(maxValueBytes)
 }

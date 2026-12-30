@@ -10,6 +10,7 @@ import (
 	clickyexec "github.com/flanksource/clicky/exec"
 	dbcontext "github.com/flanksource/commons-db/context"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
+	"github.com/flanksource/telltale/internal/gooverlay"
 	"github.com/flanksource/telltale/pkg/agentclient"
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/seam"
@@ -61,13 +62,13 @@ func (capture) Schema() recordresults.ResultType[ExecRecord] {
 }
 func (c capture) Prepare(ctx dbcontext.Context, p Params, out tracing.Emitter[ExecRecord]) (dbcontext.Context, func() error, error) {
 	if p.Target.Seam == target.Proxy {
-		return prepareProxy(ctx, out)
+		return seam.PrepareOverlay(ctx, gooverlay.SocketEnv, out)
 	}
 	return c.agent.Prepare(ctx, p, out)
 }
 func (c capture) Handle(ctx dbcontext.Context, p Params, out tracing.Emitter[ExecRecord], _ tracing.Records[ExecRecord]) error {
-	if s, ok := ctx.Value(socketKey{}).(*socket); ok {
-		return s.serve(ctx, cmp.Or(p.Name, "*"), maskedArgs{out})
+	if p.Target.Seam == target.Proxy {
+		return serveProxy(ctx, cmp.Or(p.Name, "*"), maskedArgs{out})
 	}
 	return c.agent.Handle(ctx, p, maskedArgs{out})
 }

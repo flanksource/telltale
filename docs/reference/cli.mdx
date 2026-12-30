@@ -3363,9 +3363,9 @@ telltale trace run [--<kind>…] [--trace kind:{json}…] -- command [args...]
 
 **How it works:**
 
-Each --\<kind\> flag, and each --trace, arms one capture before the command starts; with neither, the http proxy is armed. A proxy capture exports the variables that point the command at it.
+Each --\<kind\> flag and each --trace arms a capture before the command starts. With no flags, commands outside the Go overlay use the HTTP proxy.
 
-A go run or go test is built with an os/exec that reports the commands its program runs, which an exec capture records; --no-go-overlay builds it as it is. go cannot do this with a toolchain it downloaded into the module cache.
+By default go run and go test record child commands, outbound net/http client requests without bodies or query strings, database/sql statements without bound arguments, and a heap profile at exit. Use --every for periodic profiles. Naming captures keeps exec and selects the other captures. Use --no-go-overlay to disable instrumentation. Go cannot overlay a toolchain downloaded into the module cache.
 
 The process tree under telltale, which holds the command, is always recorded with its samples and stacks.
 
@@ -3429,7 +3429,7 @@ telltale trace run --facets -- make build
 | `--every` | duration | Read the checkpointed captures this often, e.g. 10s |
 | `--facets` | bool | Read every process's facets and environment into the process tree |
 | `--follow` | bool | Print every armed capture's records while recording |
-| `--no-go-overlay` | bool | Build a go run or go test as it is, without recording the commands its program runs |
+| `--no-go-overlay` | bool | Build go run or go test without Go instrumentation |
 | `--sort` | string | Record order: seq or timestamp. Default `seq`. |
 | `--trace` | list | Capture to arm with params, as kind or kind:\{json params\}, e.g. sql:\{"minDuration":"50ms"\} (default http:\{"target":\{"seam":"proxy"\}\} when no kind is named) |
 | `--tui` | bool | Follow records in an interactive terminal |

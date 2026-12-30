@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/flanksource/telltale"
 	"github.com/flanksource/telltale/pkg/tracing/target"
@@ -18,11 +19,31 @@ import (
 const goProgram = `package main
 
 import (
+	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os/exec"
 )
 
+type testDriver struct{}
+
+func (testDriver) Open(string) (driver.Conn, error) { return nil, errors.New("offline") }
+
 func main() {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	resp, err := http.Get(server.URL)
+	if err != nil { panic(err) }
+	resp.Body.Close()
+	sql.Register("offline", testDriver{})
+	db, err := sql.Open("offline", "")
+	if err != nil { panic(err) }
+	defer db.Close()
+	_, _ = db.Exec("delete from widgets")
+	_, _ = db.Query("select * from widgets")
 	_ = exec.Command("sh", "-c", "exit 3").Run()
 	_ = exec.Command("true", "https://token@example.com/a").Run()
 	_ = exec.Command("telltale-no-such-program").Run()
@@ -61,7 +82,9 @@ var _ = Describe("running a go run under trace", func() {
 	run := func(options telltale.StartOptions) (*telltale.Result, string) {
 		output := &bytes.Buffer{}
 		options.DataDir, options.Dir, options.Stdout, options.Stderr = GinkgoT().TempDir(), dir, output, output
-		options.Command = []string{program, "run", "."}
+		if options.Command == nil {
+			options.Command = []string{program, "run", "."}
+		}
 		started, err := telltale.Start(context.Background(), options)
 		Expect(err).NotTo(HaveOccurred())
 		result, err := started.Wait()
@@ -71,13 +94,48 @@ var _ = Describe("running a go run under trace", func() {
 		return result, output.String()
 	}
 
-	It("records the commands the program runs, with those that fail to start", func() {
+	It("records exec failures, HTTP, SQL and heap samples by default", func() {
 		result, _ := run(telltale.StartOptions{})
 		Expect(result.Command).To(Equal([]string{program, "run", "."}))
-		Expect(result.Captures).To(HaveLen(1))
+		Expect(result.Captures).To(HaveLen(4))
+		Expect(result.Captures[1].Kind).To(Equal("http"))
+		Expect(result.Captures[1].Ref.ToSeq).To(Equal(int64(1)))
+		Expect(result.Captures[2].Kind).To(Equal("sql"))
+		Expect(result.Captures[2].Ref.ToSeq).To(Equal(int64(2)))
+		Expect(result.Captures[3].Kind).To(Equal("goprof"))
+		Expect(result.Captures[3].Ref.ToSeq).To(BeNumerically(">", 0))
 		Expect(result.Captures[0].Kind).To(Equal("exec"))
 		Expect(result.Captures[0].Target).To(Equal(target.Target{Seam: target.Proxy}))
 		Expect(result.Captures[0].Summary).To(And(HaveKeyWithValue("executions", BeNumerically("==", 3)), HaveKeyWithValue("failures", BeNumerically("==", 2))))
+	})
+
+	It("reports filtered traffic and a profile from go test", func() {
+		Expect(os.WriteFile(filepath.Join(dir, "main_test.go"), []byte(`package main
+import ("testing"; "time")
+func TestProgram(t *testing.T) { main(); time.Sleep(120*time.Millisecond) }
+`), 0o600)).To(Succeed())
+		result, _ := run(telltale.StartOptions{Every: 20 * time.Millisecond, Command: []string{program, "test", "-v", "."}, Traces: []telltale.TraceSpec{
+			{Kind: "http", Params: json.RawMessage(`{"hosts":["127.0.0.1"]}`)},
+			{Kind: "sql", Params: json.RawMessage(`{"types":["SELECT"]}`)},
+			{Kind: "goprof", Checkpoint: json.RawMessage(`{"profile":"goroutine"}`)},
+		}})
+		Expect(result.Captures).To(HaveLen(4))
+		Expect(result.Captures[0].Ref.ToSeq).To(Equal(int64(1)))
+		Expect(result.Captures[1].Ref.ToSeq).To(Equal(int64(1)))
+		Expect(result.Captures[2].Summary).To(HaveKeyWithValue("checkpoints", BeNumerically(">", 1)))
+	})
+
+	It("profiles CPU in a named file with program arguments", func() {
+		Expect(os.WriteFile(filepath.Join(dir, "work.go"), []byte(`package main
+import ("fmt"; "time")
+func main() {
+ deadline:=time.Now().Add(250*time.Millisecond)
+ for time.Now().Before(deadline) {}
+ fmt.Println("ran")
+}
+`), 0o600)).To(Succeed())
+		result, _ := run(telltale.StartOptions{Command: []string{program, "run", "work.go", "--task"}, Traces: []telltale.TraceSpec{{Kind: "goprof", Checkpoint: json.RawMessage(`{"profile":"cpu"}`)}}})
+		Expect(result.Captures[0].Ref.ToSeq).To(BeNumerically(">", 0))
 	})
 
 	It("serves the exec capture the run asked for, by its name filter", func() {

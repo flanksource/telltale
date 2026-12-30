@@ -42,7 +42,7 @@ var _ = Describe("kind argument OpenAPI", func() {
 		}
 		http := spec.Paths["/api/v1/run/http"]["post"].RequestBody.Content["application/json"].Schema.Properties
 		Expect(http["mode"].Enum).To(Equal([]any{"connect", "mitm"}))
-		Expect(http["seam"].Enum).To(Equal([]any{"self", "agent", "proxy"}))
+		Expect(http["seam"].Enum).To(Equal([]any{"self", "agent", "proxy", "overlay"}))
 		Expect(http["seam"].Default).To(Equal("self"))
 		Expect(http["hosts"].Items.Type).To(Equal("string"))
 		Expect(http).NotTo(HaveKey("format"))

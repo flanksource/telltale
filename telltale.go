@@ -89,9 +89,8 @@ type StartOptions struct {
 	// facets and environment.
 	Tree      traces.TreeOptions
 	TraceRoot TraceRoot
-	// NoGoOverlay leaves a go run or go test as it is. By default its program is
-	// built with an os/exec that reports the commands it runs, recorded by an
-	// exec capture.
+	// NoGoOverlay disables instrumentation of go run and go test. With no
+	// explicit traces the overlay captures exec, HTTP, SQL and Go profiles.
 	NoGoOverlay bool
 	Stdin       io.Reader
 	// Stdout and Stderr take the command's output; when both are nil it is

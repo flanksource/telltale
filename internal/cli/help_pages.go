@@ -125,8 +125,8 @@ func traceRunHelp(cmd *cobra.Command, kinds *kindSelection) helpText {
 		section("Usage").
 		command("telltale trace run [--<kind>…] [--trace kind:{json}…] -- command [args...]", "").
 		section("How it works").
-		paragraph("Each --<kind> flag, and each --trace, arms one capture before the command starts; with neither, the http proxy is armed. A proxy capture exports the variables that point the command at it.").
-		paragraph("A go run or go test is built with an os/exec that reports the commands its program runs, which an exec capture records; --no-go-overlay builds it as it is. go cannot do this with a toolchain it downloaded into the module cache.").
+		paragraph("Each --<kind> flag and each --trace arms a capture before the command starts. With no flags, commands outside the Go overlay use the HTTP proxy.").
+		paragraph("By default go run and go test record child commands, outbound net/http client requests without bodies or query strings, database/sql statements without bound arguments, and a heap profile at exit. Use --every for periodic profiles. Naming captures keeps exec and selects the other captures. Use --no-go-overlay to disable instrumentation. Go cannot overlay a toolchain downloaded into the module cache.").
 		paragraph("The process tree under telltale, which holds the command, is always recorded with its samples and stacks.").
 		paragraph("Everything is kept in a store at <data-dir>/traces/<run id> (--data-dir defaults to $XDG_CACHE_HOME/telltale or the OS cache dir); the newest 20 runs are kept.").
 		paragraph("The command's exit code is the run's: a command that fails fails trace run.")

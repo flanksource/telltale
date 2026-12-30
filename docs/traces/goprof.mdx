@@ -8,6 +8,8 @@ import { KindReference } from '../_components/KindReference';
 
 Reads Go pprof profiles at checkpoints from a command, an attached process, or an agent. The default process source is a [gops agent](https://github.com/google/gops) in the target process, discovered through its port file.
 
+For `go run` and `go test`, the Go overlay profiles each compiled program without a running agent. For example, `telltale run goprof --profile heap --every 10s -- go run .` takes periodic snapshots and a final snapshot on normal exit. CPU profiling starts at program startup and stops after `--seconds` or at exit, whichever comes first. Use `--seam process` to select an external process source explicitly.
+
 ```sh
 telltale run goprof --pid 1234 --duration 1m --every 15s
 ```

@@ -17,7 +17,7 @@
       "items": {
         "type": "string"
       },
-      "x-telltale-seams": ["self", "agent"]
+      "x-telltale-seams": ["self", "agent", "overlay"]
     },
     "dsn": {
       "type": "string",
@@ -64,7 +64,7 @@
       "title": "Tables",
       "description": "Keep statements that name any of these tables. Use unqualified names such as orders. Matching is case insensitive.",
       "items": { "type": "string" },
-      "x-telltale-seams": ["self", "agent"]
+      "x-telltale-seams": ["self", "agent", "overlay"]
     },
     "target": {
       "properties": {
@@ -87,11 +87,12 @@
         "seam": {
           "type": "string",
           "title": "Seam",
-          "description": "How the capture is armed (supported seams: [self agent proxy])",
+          "description": "How the capture is armed (supported seams: [self agent proxy overlay])",
           "enum": [
             "self",
             "agent",
-            "proxy"
+            "proxy",
+            "overlay"
           ],
           "default": "self"
         },
@@ -113,7 +114,8 @@
       "x-telltale-seams": [
         "self",
         "agent",
-        "proxy"
+        "proxy",
+        "overlay"
       ]
     },
     "types": {
@@ -121,7 +123,7 @@
       "title": "Statement types",
       "description": "Keep statements of any selected type",
       "items": { "type": "string", "enum": ["SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "EXEC", "DDL", "OTHER"] },
-      "x-telltale-seams": ["self", "agent"]
+      "x-telltale-seams": ["self", "agent", "overlay"]
     }
   }
 }

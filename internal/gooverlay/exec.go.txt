@@ -1,0 +1,34 @@
+type telltaleRecord struct {
+	Name       string    `json:"name"`
+	Args       []string  `json:"args,omitempty"`
+	Dir        string    `json:"dir,omitempty"`
+	EnvKeys    []string  `json:"envKeys,omitempty"`
+	PID        int       `json:"pid"`
+	StartedAt  time.Time `json:"startedAt"`
+	DurationMs float64   `json:"durationMs"`
+	ExitCode   int       `json:"exitCode"`
+	Error      string    `json:"error,omitempty"`
+}
+
+func telltaleSend(c *Cmd, started time.Time, err error) {
+	record := telltaleRecord{Name: c.Path, Dir: c.Dir, StartedAt: started, DurationMs: float64(time.Since(started)) / float64(time.Millisecond), ExitCode: -1}
+	if len(c.Args) > 1 {
+		record.Args = c.Args[1:]
+	}
+	for _, entry := range c.Env {
+		key, _, _ := strings.Cut(entry, "=")
+		record.EnvKeys = append(record.EnvKeys, key)
+	}
+	slices.Sort(record.EnvKeys)
+	record.EnvKeys = slices.Compact(record.EnvKeys)
+	if c.Process != nil {
+		record.PID = c.Process.Pid
+	}
+	if c.ProcessState != nil {
+		record.ExitCode = c.ProcessState.ExitCode()
+	}
+	if err != nil {
+		record.Error = err.Error()
+	}
+	telltaleWrite(record)
+}

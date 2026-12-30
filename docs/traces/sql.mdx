@@ -8,6 +8,8 @@ import { KindReference } from '../_components/KindReference';
 
 Records SQL statements from Telltale, an instrumented agent, or a local PostgreSQL proxy. The default seam is `self`; use `proxy` for a command's database traffic.
 
+For `go run` and `go test`, `telltale trace run --sql -- go test ./...` observes `database/sql` calls across drivers. The Go overlay records statement text, duration, and errors for database, transaction, connection, and prepared statement calls. Bound arguments are omitted. Literal values in SQL text remain visible. Use `--sql-tables` or `--sql-types` to filter statements.
+
 ```sh
 telltale run sql --seam proxy --env ORDERS_DB_URL -- go test ./...
 ```

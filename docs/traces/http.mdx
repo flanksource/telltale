@@ -8,6 +8,8 @@ import { KindReference } from '../_components/KindReference';
 
 Records HTTP exchanges from Telltale, an application with an agent, or a local proxy. The default seam is `self`; choose `proxy` to route a command through the capture.
 
+For `go run` and `go test`, `telltale trace run --http -- go test ./...` uses the Go overlay. It records outbound `net/http` client calls, including HTTPS, without changing proxy settings. It keeps the method, URL path, status, and elapsed time. It omits credentials, query strings, headers, and bodies. Use `--http-hosts` and `--http-paths` to narrow the capture.
+
 ```sh
 telltale run http --seam proxy --mode mitm -- curl -sS https://example.com
 ```

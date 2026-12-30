@@ -18,6 +18,7 @@ import (
 	"github.com/flanksource/commons-db/recordstore"
 	"github.com/flanksource/commons-db/recordstore/recordresults"
 	"github.com/flanksource/commons-db/recordstore/sampleframe"
+	"github.com/flanksource/telltale/internal/gooverlay"
 	"github.com/flanksource/telltale/pkg/agentclient"
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/seam"
@@ -192,6 +193,9 @@ func (profiler) Schema() recordresults.ResultType[Sample] {
 
 // Prepare refuses a root that is not running, before the session starts.
 func (p profiler) Prepare(ctx dbcontext.Context, params Params, out tracing.Emitter[Sample]) (dbcontext.Context, func() error, error) {
+	if params.Target.Seam == target.Overlay {
+		return seam.PrepareOverlay(ctx, gooverlay.ProfileEnv, out)
+	}
 	if params.Target.Seam == target.Agent || params.Target.Seam == target.Self {
 		return p.agent.Prepare(ctx, params, out)
 	}
@@ -203,6 +207,30 @@ func (p profiler) Prepare(ctx dbcontext.Context, params Params, out tracing.Emit
 
 // Handle waits for the capture to stop: the kind reads only at checkpoints.
 func (p profiler) Handle(ctx dbcontext.Context, params Params, out tracing.Emitter[Sample], _ tracing.Records[Sample]) error {
+	if params.Target.Seam == target.Overlay {
+		return seam.ServeOverlay(ctx, out, func(raw json.RawMessage) error {
+			var report struct {
+				PID                 int
+				Name, Reason, Error string
+				Data                []byte
+			}
+			if err := json.Unmarshal(raw, &report); err != nil {
+				return err
+			}
+			if report.Error != "" {
+				return fmt.Errorf("overlay profile: %s", report.Error)
+			}
+			parsed, err := profile.ParseData(report.Data)
+			if err != nil {
+				return err
+			}
+			head := Sample{CheckpointID: uuid.NewString(), TakenAt: time.Now().UTC(), Reason: report.Reason, Source: "overlay", PID: report.PID, Profile: report.Name}
+			for _, row := range Aggregate(head, parsed) {
+				out.TryEmit(row)
+			}
+			return nil
+		})
+	}
 	if params.Target.Seam == target.Agent || params.Target.Seam == target.Self {
 		return p.agent.Handle(ctx, params, out)
 	}
@@ -213,7 +241,7 @@ func (p profiler) Handle(ctx dbcontext.Context, params Params, out tracing.Emitt
 // NewKind is the goprof kind, reading pprof servers and gops agents at the
 // addresses addresses gives; with none it reads only profile files.
 func NewKind(addresses Addresses) *tracing.Handler[Params, Sample] {
-	return tracing.NewHandler[Params, Sample](newProfiler(addresses), tracing.Capabilities{Live: true}, target.Process, target.Agent, target.Self).WithTop(topSpec())
+	return tracing.NewHandler[Params, Sample](newProfiler(addresses), tracing.Capabilities{Live: true}, target.Process, target.Agent, target.Self, target.Overlay).WithTop(topSpec())
 }
 
 func newProfiler(addresses Addresses) profiler {

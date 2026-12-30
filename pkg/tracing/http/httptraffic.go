@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/flanksource/telltale/internal/gooverlay"
 	"github.com/flanksource/telltale/pkg/tracing/target"
 
 	"github.com/flanksource/commons/har"
@@ -163,12 +165,31 @@ func (traffic) Schema() recordresults.ResultType[Exchange] {
 // arrives on the goroutine of the request it records, which a full buffer
 // must never stall.
 func (t traffic) Prepare(ctx dbcontext.Context, params Params, records tracing.Emitter[Exchange]) (dbcontext.Context, func() error, error) {
+	if params.Target.Seam == target.Overlay {
+		return seam.PrepareOverlay(ctx, gooverlay.HTTPEnv, records)
+	}
 	return t.agent.Prepare(ctx, params, records)
 }
 
 // Handle waits for the capture to stop: the observers Prepare installed emit
 // every exchange.
 func (t traffic) Handle(ctx dbcontext.Context, params Params, records tracing.Emitter[Exchange], _ tracing.Records[Exchange]) error {
+	if params.Target.Seam == target.Overlay {
+		return seam.ServeOverlay(ctx, records, func(raw json.RawMessage) error {
+			row, err := DecodeRecord(raw)
+			if err != nil {
+				return err
+			}
+			u, err := url.Parse(row.URL)
+			if err != nil {
+				return err
+			}
+			if params.Matches(row.Direction, u) && (slices.Contains(params.Features, row.Feature) || slices.Contains(params.Features, "*")) {
+				records.TryEmit(row)
+			}
+			return nil
+		})
+	}
 	return t.agent.Handle(ctx, params, records)
 }
 
