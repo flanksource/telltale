@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/flanksource/telltale/internal/gooverlay"
 	"github.com/flanksource/telltale/pkg/traces"
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/process"
@@ -31,10 +32,9 @@ const stopGrace = 5 * time.Second
 
 // Run is a live run: its command, its captures and the store they commit to.
 type Run struct {
-	host    *traces.Host
-	options StartOptions
-	// argv is what is started: options.Command, with its Go overlay if it has one.
-	argv        []string
+	host        *traces.Host
+	options     StartOptions
+	overlay     *gooverlay.Flag
 	specs       []aimedSpec
 	startedAt   time.Time
 	key         string
@@ -66,7 +66,7 @@ func Start(ctx context.Context, options StartOptions) (*Run, error) {
 	if err := options.validate(); err != nil {
 		return nil, err
 	}
-	options, argv, err := overlayGo(ctx, options)
+	options, overlay, err := overlayGo(ctx, options)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func Start(ctx context.Context, options StartOptions) (*Run, error) {
 		return nil, err
 	}
 	run := &Run{
-		host: host, options: options, argv: argv, specs: specs, startedAt: startedAt,
+		host: host, options: options, overlay: overlay, specs: specs, startedAt: startedAt,
 		stopping: make(chan struct{}), exited: make(chan struct{}), checkpointed: make(chan struct{}), done: make(chan struct{}),
 	}
 	run.checkpointCtx, run.cancelCheckpoints = context.WithCancel(ctx)
@@ -299,7 +299,8 @@ func (r *Run) arm() (map[string]string, error) {
 }
 
 func (r *Run) command(env map[string]string) (*exec.Cmd, error) {
-	cmd := exec.Command(r.argv[0], r.argv[1:]...)
+	cmd := exec.Command(r.options.Command[0], r.options.Command[1:]...)
+	r.overlay.Apply(cmd)
 	cmd.Dir = r.options.Dir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = r.options.Stdin, r.options.Stdout, r.options.Stderr
 	if r.options.Stdout == nil && r.options.Stderr == nil {
