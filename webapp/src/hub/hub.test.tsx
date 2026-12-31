@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountPage } from "./AccountPage";
 import type { Code, Vault } from "./api";
 import type { Door, Person } from "./door";
+import { AppPage } from "./AppPage";
 import { StartPage } from "./StartPage";
 
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1";
@@ -22,6 +23,7 @@ function fakeHub() {
     codes: 0,
     seconds: 600,
     production: false,
+    app: undefined as string | undefined,
     /** Answers before the hub does, such as with a refusal. */
     answer: (_path: string): Response | undefined => undefined,
     asked: [] as { path: string; body: unknown; authorization: string | null; credentials: RequestInit["credentials"] }[],
@@ -32,7 +34,7 @@ function fakeHub() {
     const own = hub.answer(path);
     if (own) return own;
     switch (path) {
-      case "/v1/account": return json({ publishableKey: "pk_test_x", production: hub.production });
+      case "/v1/account": return json({ publishableKey: "pk_test_x", production: hub.production, app: hub.app });
       case "/v1/account/vaults": return json(hub.vaults);
       case "/v1/account/codes": {
         hub.vaults = [...hub.vaults.filter(one => one.organization !== body!.organization), vault({ organization: body!.organization! })];
@@ -358,6 +360,83 @@ describe("what can't be reached", () => {
     press("Sign in again");
     expect(await screen.findByRole("button", { name: "sign-up" })).toBeVisible();
   });
+
+  it("says why somebody hasn't finished to sign in", async () => {
+    hub.answer = path => (path === "/v1/account/vaults" ? refusal(403, "your sign-in isn't finished") : undefined);
+    open();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your sign-in isn't finished.");
+  });
+});
+
+describe("getting the app", () => {
+  const install = () => screen.queryByRole("img", { name: "Code to install the app" });
+
+  it("has a code to scan before somebody signs up", async () => {
+    hub.app = "0.1.1";
+    open(fakeDoor(null));
+    expect(await screen.findByRole("img", { name: "Code to install the app" })).toBeVisible();
+    expect(screen.getByText(/only on iPhones that we registered/)).toBeVisible();
+  });
+
+  it("keeps that code closed where there is one to start a vault, so that a camera sees one", async () => {
+    hub.app = "0.1.1";
+    open();
+    await openCode();
+    expect(code()).toBeVisible();
+    expect(screen.getByRole("button", { name: "I don't have the app yet" })).toHaveAttribute("aria-expanded", "false");
+    expect(install()).toBeNull();
+    press("I don't have the app yet");
+    expect(install()).toBeVisible();
+  });
+
+  it("has none if the hub has no app", async () => {
+    open(fakeDoor(null));
+    expect(await screen.findByText(/isn't in the App Store yet/)).toBeVisible();
+    expect(install()).toBeNull();
+  });
+
+  it("installs it on an iPhone", async () => {
+    hub.app = "0.1.1";
+    be(IPHONE);
+    render(<AppPage origin="https://hub.example.com" />);
+    expect(await screen.findByRole("link", { name: "Install version 0.1.1" })).toHaveAttribute("href", "itms-services://?action=download-manifest&url=https%3A%2F%2Fhub.example.com%2Fapp%2Fmanifest.plist");
+    expect(screen.getByText(/Developer Mode/)).toBeVisible();
+  });
+
+  it("shows the code on anything else", async () => {
+    hub.app = "0.1.1";
+    render(<AppPage origin="https://hub.example.com" />);
+    expect(await screen.findByRole("img", { name: "Code to install the app" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Install version/ })).toBeNull();
+  });
+
+  it("has the way for each computer, and says that Windows has none", async () => {
+    render(<AppPage origin="https://hub.example.com" />);
+    expect((await screen.findAllByRole("heading", { level: 2 })).map(heading => heading.textContent)).toEqual(["iPhone", "Mac", "Linux", "Windows"]);
+    expect(screen.getByRole("link", { name: /Download the Mac app/ })).toHaveAttribute("href", "https://github.com/flanksource/telltale/releases?q=apple-v");
+    expect(screen.getAllByText("brew install flanksource/tap/telltale")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: /Download an archive/ })).toHaveAttribute("href", expect.stringContaining("/install.md#install-a-release"));
+    expect(screen.getByText(/no version for Windows/)).toBeVisible();
+  });
+
+  it("is a link away on every page, as are the docs", async () => {
+    const links = () => {
+      const footer = within(screen.getByRole("contentinfo"));
+      expect(footer.getByRole("link", { name: "Install on iPhone, Mac or Linux" })).toHaveAttribute("href", "/app");
+      expect(footer.getByRole("link", { name: /Docs/ })).toHaveAttribute("href", expect.stringMatching(/\/docs\/vault\.md$/));
+    };
+    const { unmount } = open();
+    await screen.findByRole("heading", { name: "Name your vault" });
+    links();
+    unmount();
+    render(<StartPage address={`${LINK}TICKET`} />);
+    links();
+  });
+
+  it("says how to build it if the hub has none", async () => {
+    render(<AppPage origin="https://hub.example.com" />);
+    expect(await screen.findByRole("link", { name: /build it from its source/ })).toBeVisible();
+  });
 });
 
 describe("the page that a code opens without the app", () => {
@@ -365,7 +444,7 @@ describe("the page that a code opens without the app", () => {
     render(<StartPage address={`${LINK}TICKET`} />);
     expect(screen.getByRole("heading", { name: "This code is for the Telltale vault app" })).toBeVisible();
     expect(code()).toBeVisible();
-    expect(screen.getByText(/isn't in the App Store yet/)).toBeVisible();
+    expect(screen.getByRole("link", { name: /Get the app/ })).toHaveAttribute("href", "/app");
     for (const link of screen.queryAllByRole("link")) expect(link.getAttribute("href")).not.toContain("TICKET");
     expect(hub.asked).toEqual([]);
   });

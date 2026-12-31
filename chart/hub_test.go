@@ -44,6 +44,7 @@ var _ = Describe("the chart's hub", func() {
 		const hosts = `hosting: {url: "https://hub.example.com", production: false, total: 50, vaults: 3, entries: 1000, bytes: 5242880, reserved: []}`
 		Expect(settings(hosting)).To(MatchYAML(`{` + shared + `, organizations: [], ` + hosts + `}`))
 		Expect(settings(signUp)).To(MatchYAML(`{` + shared + `, organizations: [], ` + hosts + `, accounts: {signUp: true, issuer: "https://clerk.example.com", publishableKey: ` + publishable + `}}`))
+		Expect(settings(slices.Concat(signUp, []string{"--set", "vaultHub.accounts.app.url=https://example.com/vault.ipa,vaultHub.accounts.app.version=0.1.1"}))).To(ContainSubstring("app:\n    url: https://example.com/vault.ipa\n    version: 0.1.1\n"))
 		Expect(settings(slices.Concat(hub, []string{"--set", "vaultHub.hosting.url=https://hub.example.com"}))).NotTo(ContainSubstring("hosting"))
 	})
 
@@ -94,6 +95,7 @@ var _ = Describe("the chart's hub", func() {
 		Entry("with hosting and private addresses", "vaultHub.privateAddresses", slices.Concat(hosting, []string{"--set", "vaultHub.privateAddresses=true"})),
 		Entry("with sign-up and no hosting", "vaultHub.accounts.signUp needs vaultHub.hosting.enabled", slices.Concat(hub, []string{"--set", "vaultHub.accounts.signUp=true"})),
 		Entry("with sign-up and no issuer", "vaultHub.accounts.issuer is required", slices.Concat(hosting, []string{"--set", "vaultHub.accounts.signUp=true"})),
+		Entry("with an app and no version", "vaultHub.accounts.app.version is required", slices.Concat(signUp, []string{"--set", "vaultHub.accounts.app.url=https://example.com/vault.ipa"})),
 		Entry("with Clerk's secret key", "publishableKey", slices.Concat(signUp, []string{"--set", "vaultHub.accounts.publishableKey=sk_test_abc"})),
 		Entry("with a key in a file", "insecure", []string{"--set", "vaultHub.enabled=true", "--set-json", `vaultHub.key={"insecure":{"file":"k"}}`}),
 		Entry("with half of Apple's key", "vaultHub.apns.keyID is required", slices.Concat(hub, []string{"--set", "vaultHub.apns.secret=apns"})),

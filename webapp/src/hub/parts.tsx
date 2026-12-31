@@ -7,6 +7,9 @@ import { ExternalLink } from "../setup/parts";
 
 const DOCS = "https://github.com/flanksource/telltale/blob/main/docs";
 export const GUIDES = {
+  docs: `${DOCS}/vault.md`,
+  mac: `${DOCS}/install.md#install-the-macos-package`,
+  linux: `${DOCS}/install.md#install-a-release`,
   app: `${DOCS}/vault/apps.md#build-the-iphone-app`,
   own: `${DOCS}/tutorials/first-vault.md`,
   administrators: `${DOCS}/vault.md#change-who-administers`,
@@ -32,6 +35,10 @@ export function Frame({ aside, wide = false, children }: { aside?: ReactNode; wi
         </div>
       </header>
       <main className={`mx-auto px-4 py-8 sm:py-12 ${wide ? "max-w-5xl" : "max-w-lg"}`}>{children}</main>
+      <footer className={`mx-auto flex flex-wrap gap-x-6 gap-y-2 px-4 pb-8 text-sm ${wide ? "max-w-5xl" : "max-w-lg"}`}>
+        <AppLink>Install on iPhone, Mac or Linux</AppLink>
+        <ExternalLink href={GUIDES.docs}>Docs</ExternalLink>
+      </footer>
     </div>
   );
 }
@@ -105,6 +112,32 @@ export function InTheApp({ byLink }: { byLink: boolean }) {
       <li>Use Face ID or Touch ID. Your iPhone makes your keys, and your vault starts.</li>
     </ol>
   );
+}
+
+export function Registered() {
+  return <p className="text-sm leading-relaxed text-muted-foreground">This is a development version. It installs only on iPhones that we registered, with iOS 17 or later.</p>;
+}
+
+export function InstallCode({ origin = window.location.origin }: { origin?: string }) {
+  return (
+    <div className="space-y-3">
+      <p className="text-sm leading-relaxed">Point your iPhone's camera here to install the app.</p>
+      <QRCode link={`${origin}/app`} label="Code to install the app" />
+      <Registered />
+    </div>
+  );
+}
+
+/** How to get the app, without a second code in sight of a camera that should see another. */
+export function GetApp({ version, isClosed = false }: { version: string | undefined; isClosed?: boolean }) {
+  if (!version) return <NoAppYet />;
+  const how = deviceOf() === "iphone" ? <p className="text-sm"><AppLink /></p> : <InstallCode />;
+  return isClosed ? <Section title="I don't have the app yet" defaultOpen={false}>{how}</Section> : how;
+}
+
+/** Opens beside the page, which can have a code that works only for some minutes. */
+export function AppLink({ children = "Get the app" }: { children?: ReactNode }) {
+  return <a href="/app" target="_blank" rel="noreferrer" className="text-primary underline underline-offset-4">{children}</a>;
 }
 
 export function NoAppYet() {
