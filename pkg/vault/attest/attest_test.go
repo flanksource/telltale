@@ -130,6 +130,17 @@ var _ = Describe("App Attest", func() {
 		Entry("a claim to be a Mac", "does not have full security mode", func(a *attest.AppAttest) { a.Mac = true }),
 	)
 
+	It("accepts an iPhone before iOS 27 only for tests, since it doesn't say where its app is from", func() {
+		root := newAuthority()
+		app := authority.App{ID: "TEAM.com.example.vault", ClientDataHash: []byte("keys"), At: time.Now()}
+		object, err := root.Apple(app)
+		Expect(err).NotTo(HaveOccurred())
+		a := attest.AppAttest{Object: object, AppID: app.ID, ClientDataHash: app.ClientDataHash, Development: true, At: app.At}
+		Expect(attest.Apple(a, root.Pool())).To(Succeed())
+		a.Development = false
+		Expect(attest.Apple(a, root.Pool())).To(MatchError(ContainSubstring("iOS 27 or later")))
+	})
+
 	It("accepts a Mac with everything on, from a root that is trusted", func() {
 		root := newAuthority()
 		app := authority.App{ID: "TEAM.com.example.vault", ClientDataHash: []byte("keys"), Mac: true, Category: 6, At: time.Now()}

@@ -24,6 +24,8 @@ const fullSecurity = "MEAMAjExMDowCQwCb2uhAwEB/zAJDAJvYaEDAQH/MAsMBG9kZWyhAwEB/z
 
 // The categories of how an app was distributed.
 const (
+	// categoryUnknown is what Apple calls invalid. Devices before iOS 27 give no category.
+	categoryUnknown     = 0
 	categoryAppStore    = 4
 	categoryDeveloperID = 6
 )
@@ -153,7 +155,13 @@ func checkAuthData(data []byte, a AppAttest, keyID [32]byte) error {
 	if err != nil {
 		return err
 	}
-	if !a.Development && category != categoryAppStore && category != categoryDeveloperID {
+	if a.Development {
+		return nil
+	}
+	if category == categoryUnknown {
+		return errors.New("the device doesn't say where its app is from, which production needs: update it to iOS 27 or later")
+	}
+	if category != categoryAppStore && category != categoryDeveloperID {
 		return fmt.Errorf("the app is of distribution category %d, neither the App Store's nor Developer ID's", category)
 	}
 	return nil
@@ -165,6 +173,9 @@ func appleCategory(rest []byte) (uint32, error) {
 	rest, err := strict.UnmarshalFirst(rest, &key)
 	if err != nil {
 		return 0, fmt.Errorf("the App Attest key: %w", err)
+	}
+	if len(rest) == 0 {
+		return categoryUnknown, nil
 	}
 	var extensions struct {
 		Category []byte `cbor:"apple_validation_category_01"`

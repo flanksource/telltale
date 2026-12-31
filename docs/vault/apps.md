@@ -17,7 +17,7 @@ Releases of the Mac app are on the [releases page](https://github.com/flanksourc
 | Joins a network in the app | No. It only makes keys | Yes |
 | Can be enrolled today | No: it can't get evidence from Apple yet | In a test network |
 
-A production ledger accepts neither. It refuses every Mac, and it accepts an iPhone only if its app came from the App Store. An app from Xcode or TestFlight has other evidence, and there is no App Store version yet.
+A production ledger accepts neither. It refuses every Mac, and it accepts an iPhone only if its app came from the App Store. An app from Xcode or TestFlight has other evidence, and there is no App Store version yet. For production, the iPhone also needs iOS 27 or later: before that, Apple's evidence doesn't say where an app came from.
 
 ## Install the iPhone app
 
