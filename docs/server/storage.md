@@ -83,7 +83,60 @@ telltale serve --socket /run/telltale/telltale.sock --data-dir /var/lib/telltale
 | `--recording-max-age` | `168h` | Deletes a finished recording this long after it ended. Checked every minute |
 | `--recording-max-size` | 20 GiB | Deletes the oldest finished recordings while all of them together are larger |
 
-A recording that isn't finished is never deleted. If those alone reach the size, new data is refused with `recording capacity reached`. `GET /health` on the socket has the number of recordings, their size, and the limits.
+A recording that isn't finished is never deleted. If those alone reach the size, new data is refused with `recording capacity reached`. A recording's size includes its process records and SQLite's own files. These are counted once a second, so they can pass the limit by what a second adds. `GET /health` on the socket has the number of recordings, their size, and the limits.
+
+### Send a recording
+
+`POST /recordings` takes one JSON object per line, for as long as the command runs. The first line describes the recording:
+
+```json
+{"id":"5f1c09","org":"example","repo":"checkout","phase":"test","sha":"0a1b2c3","started":"2026-12-28T04:00:00Z","group":"/sys/fs/cgroup/system.slice/job.scope","pid":4711,"mask":["the value of a secret"]}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | 2 to 64 digits and letters `a` to `f`. Each ID can be used once |
+| `group` | The cgroup of the command, below `/sys/fs/cgroup`. Every process in it is recorded, and in the groups below it, even one that left its parent |
+| `pid` | The first process of the command |
+| `mask` | Optional. The command's secret values |
+
+The lines after it are `{"kind":"stdout","at":"…","text":"…"}`, `stderr` in the same form, and `{"kind":"metrics","metrics":{…}}`. The last one is `{"kind":"finish","result":"success"}`. If the connection ends without it, the recording ends with the reason `producer disconnected`.
+
+### What is recorded of processes
+
+Once a second, the server records the processes of the group as a [`process`](/traces/process) capture. It reads the files, sockets, and connections of a process when it first sees it, then every five seconds, and when the recording ends. It never reads their environment. This needs Linux with cgroup v2, `ps`, and the right to read the processes, which usually means root.
+
+A reading that fails is tried again a second later, and the recording's `reason` says for how long readings failed. After ten in a row, or a failure that can't heal, such as a system without cgroup v2, no more processes are recorded. The output and metrics still are. A process that lives for less than a second can be missed. A process that still ran when the recording ended has no `exitedAt`.
+
+The values in `mask` are replaced with `****` in commands, folders, and file names before anything is stored. The server keeps them in memory while it records, and never stores, logs, or answers them. A value is also found as `ps` prints it, with `?` or an escape for a byte that isn't printable ASCII, and by the lines of 8 characters or more in it. Other forms of it, such as Base64, aren't found. Common patterns, such as `--password`, are masked too. **The output isn't masked**, so mask it before you send it. A command longer than 8 KiB is cut, and its record names it in `truncated`.
+
+### Read a recording
+
+| Request | Answer |
+| --- | --- |
+| `GET /recordings` | All recordings, newest first |
+| `GET /recordings?id=<id>&kind=output&offset=<next>` | A page of the output, or of the metrics with `kind=metrics` |
+| `GET /recordings/<id>/trace` | Where the recording's processes are, and whether they are still recorded |
+| `GET /recordings/<id>/traces/api/v1/traces/<kind>/seq?stream=<stream>` | The number of the stream's last record, as `{"seq": 42}` |
+| `GET /recordings/<id>/traces/api/v1/traces/<kind>/export?format=ndjson&stream=<stream>&afterSeq=<n>&toSeq=<m>` | The records after `n`, up to `m`, one JSON object per line |
+| `GET /recordings/<id>/traces/api/v1/traces/kinds` | The kinds of records and their columns |
+
+```json
+{"live":true,"process":{"tree":{"kind":"process","stream":"M3Q"},"samples":{"kind":"process_metrics","stream":"M3Q-metrics"},"facets":{"kind":"process_facets","stream":"M3Q-facets"}}}
+```
+
+The records of a stream are numbered, and `seq` answers the last number. To follow a recording, ask for `seq` first, and then export from the number that you read up to before (`afterSeq`) to this one (`toSeq`). When a process exits or has a higher peak, its record in `tree` gets a new number, so it is in the next part again, with the same `key`. These requests only read: nothing starts or stops a recording through them.
+
+A refusal is a JSON object with `code` and `error`:
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 404 | `recording_not_found` | The ID is unknown, or the recording was deleted |
+| 404 | `no_process_trace` | The recording has no processes: an older version made it, or they couldn't be recorded |
+| 404 | `unknown_route` | Not one of the requests above |
+| 413 | `window_too_large` | The records asked for take more than 8 MiB. Ask again up to `toSeq`, which the answer names, and then for the rest |
+
+Recordings of older versions keep their output and metrics until they expire. Their process data can't be read any longer.
 
 ## Share session state
 

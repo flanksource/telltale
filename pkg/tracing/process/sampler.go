@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,34 +41,82 @@ type Observed struct {
 	IntervalCPUPercent *float64
 }
 
-// Observe is root and every process under it at a listing taken within
-// reuseWithin of now, each with its CPU%, and when that listing was taken. A
-// root that is not running returns no processes; a root of 0 is every
-// process on the host.
-func (s *Sampler) Observe(ctx context.Context, root int) ([]Observed, time.Time, error) {
+// ErrList is a listing of the host's processes that failed. Its text may hold
+// the command line of any of them.
+var ErrList = errors.New("list processes")
+
+// Selection picks processes of a listing: Root and every one under it, or
+// those PIDs names, asked once the listing is taken; every process on the host
+// when it is zero.
+type Selection struct {
+	Root int
+	PIDs func() (map[int]bool, error)
+}
+
+func (s Selection) of(listed *clickyprocess.Snapshot) ([]clickyprocess.Process, error) {
+	switch {
+	case s.PIDs != nil:
+		pids, err := s.PIDs()
+		if err != nil {
+			return nil, err
+		}
+		processes := make([]clickyprocess.Process, 0, len(pids))
+		for _, pid := range slices.Sorted(maps.Keys(pids)) {
+			if p, ok := listed.Get(pid); ok {
+				processes = append(processes, p)
+			}
+		}
+		return processes, nil
+	case s.Root != 0:
+		return listed.Subtree(s.Root), nil
+	}
+	return listed.All(), nil
+}
+
+// Listing is the processes a Selection picked of the host's, and when they
+// were listed.
+type Listing struct {
+	Processes []Observed
+	At        time.Time
+	listed    *clickyprocess.Snapshot
+}
+
+// Alive reports whether the process key was running anywhere on the host.
+func (l Listing) Alive(key string) bool {
+	pid, err := ParseKey(key)
+	if err != nil {
+		return false
+	}
+	p, ok := l.listed.Get(pid)
+	return ok && Key(p) == key
+}
+
+// Observe is what selection picks of a listing taken within reuseWithin of
+// now, each with its CPU%. A root that is not running picks no processes.
+func (s *Sampler) Observe(ctx context.Context, selection Selection) (Listing, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.listed == nil || time.Since(s.listedAt) >= reuseWithin {
 		listed, err := clickyprocess.Discover(ctx, clickyprocess.SnapshotOptions{})
 		if err != nil {
-			return nil, time.Time{}, fmt.Errorf("list processes: %w", err)
+			return Listing{}, fmt.Errorf("%w: %w", ErrList, err)
 		}
 		s.listed, s.listedAt = listed, time.Now().UTC()
 		s.rates.forget(listed.All())
 	}
-	processes := s.listed.All()
-	if root != 0 {
-		processes = s.listed.Subtree(root)
+	processes, err := selection.of(s.listed)
+	if err != nil {
+		return Listing{}, err
 	}
 	cpu, err := s.rates.observe(processes, s.listedAt)
 	if err != nil {
-		return nil, time.Time{}, err
+		return Listing{}, err
 	}
-	result := make([]Observed, 0, len(processes))
+	result := Listing{Processes: make([]Observed, 0, len(processes)), At: s.listedAt, listed: s.listed}
 	for _, p := range processes {
-		result = append(result, Observed{Process: p, IntervalCPUPercent: cpu[Key(p)]})
+		result.Processes = append(result.Processes, Observed{Process: p, IntervalCPUPercent: cpu[Key(p)]})
 	}
-	return result, s.listedAt, nil
+	return result, nil
 }
 
 // cpuRates holds each process's CPU baseline across listings, by Key, so a

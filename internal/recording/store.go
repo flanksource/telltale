@@ -11,6 +11,9 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/flanksource/telltale/pkg/tracing/process"
+	"github.com/flanksource/telltale/pkg/tracing/target"
 )
 
 const reserve = 4096
@@ -28,9 +31,14 @@ type meta struct {
 	Reason   string    `json:"reason,omitempty"`
 	Result   string    `json:"result,omitempty"`
 	Size     int64     `json:"size"`
+	// Trace is the stream of the recording's processes, empty without any.
+	Trace string `json:"trace,omitempty"`
 }
 type run struct {
 	meta
+	trace *trace
+	// traced is how much of Size is the trace's store.
+	traced int64
 }
 type store struct {
 	sync.Mutex
@@ -38,6 +46,13 @@ type store struct {
 	used, limit int64
 	maxAge      time.Duration
 	runs        map[string]*run
+	// sampler lists the host's processes once a tick for all recordings.
+	sampler *process.Sampler
+	members func(target.Cgroup) func() (map[int]bool, error)
+}
+
+func (s *store) newTrace(id string) *trace {
+	return &trace{dir: filepath.Join(s.root.Name(), id, traceDir), ready: make(chan struct{})}
 }
 
 func openStore(dir string, limit int64, maxAge time.Duration) (*store, error) {
@@ -48,7 +63,8 @@ func openStore(dir string, limit int64, maxAge time.Duration) (*store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &store{root: root, limit: limit, maxAge: maxAge, runs: map[string]*run{}}
+	s := &store{root: root, limit: limit, maxAge: maxAge, runs: map[string]*run{}, sampler: process.NewSampler(),
+		members: func(group target.Cgroup) func() (map[int]bool, error) { return group.PIDs }}
 	if err := s.load(); err != nil {
 		return nil, errors.Join(err, root.Close())
 	}
@@ -75,20 +91,10 @@ func (s *store) load() error {
 		if r.ID != d.Name() {
 			return errors.New("recording ID mismatch")
 		}
-		files, err := fs.ReadDir(s.root.FS(), r.ID)
-		if err != nil {
+		r.trace = s.newTrace(r.ID)
+		close(r.trace.ready)
+		if err := s.measure(r); err != nil {
 			return err
-		}
-		r.Size = reserve
-		for _, f := range files {
-			if f.Name() == "meta" || f.Name() == "pending" {
-				continue
-			}
-			info, err := f.Info()
-			if err != nil {
-				return err
-			}
-			r.Size += info.Size()
 		}
 		s.runs[r.ID] = r
 		s.used += r.Size
@@ -99,6 +105,29 @@ func (s *store) load() error {
 		}
 	}
 	return s.prune(0)
+}
+
+// measure takes r's size from its files.
+func (s *store) measure(r *run) (err error) {
+	files, err := fs.ReadDir(s.root.FS(), r.ID)
+	if err != nil {
+		return err
+	}
+	if r.traced, err = r.trace.size(); err != nil {
+		return err
+	}
+	r.Size = reserve + r.traced
+	for _, f := range files {
+		if f.IsDir() || f.Name() == "meta" || f.Name() == "pending" {
+			continue
+		}
+		info, err := f.Info()
+		if err != nil {
+			return err
+		}
+		r.Size += info.Size()
+	}
+	return nil
 }
 func (s *store) save(r *run) error {
 	b, err := json.Marshal(r.meta)
@@ -121,7 +150,8 @@ func (s *store) start(m meta) (*run, error) {
 	if err := s.prune(reserve); err != nil {
 		return nil, err
 	}
-	r := &run{meta: m}
+	m.Trace = ""
+	r := &run{meta: m, trace: s.newTrace(m.ID)}
 	r.Size = reserve
 	r.Finished = time.Time{}
 	if err := s.root.Mkdir(r.ID, 0700); err != nil {
@@ -154,7 +184,7 @@ func (s *store) prune(extra int64) error {
 		if time.Since(r.Finished) < s.maxAge && s.used+extra <= s.limit {
 			break
 		}
-		if err := s.root.RemoveAll(r.ID); err != nil {
+		if err := errors.Join(r.trace.remove(), s.root.RemoveAll(r.ID)); err != nil {
 			return err
 		}
 		delete(s.runs, r.ID)

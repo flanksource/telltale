@@ -1,9 +1,7 @@
 package recording
 
 import (
-	"context"
 	"encoding/json"
-	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -13,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flanksource/clicky/process"
-	"github.com/flanksource/telltale/pkg/tracing/processcapture"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/pflag"
@@ -25,43 +21,6 @@ const day = 24 * time.Hour
 func TestRecording(t *testing.T) { RegisterFailHandler(Fail); RunSpecs(t, "Recording") }
 
 var _ = Describe("managed recording", func() {
-	It("rejects process IDs outside the positive int32 range before sampling", func() {
-		pids := []int{0, -1}
-		if strconv.IntSize > 32 {
-			overflow := int64(math.MaxInt32) + 1
-			pids = append(pids, int(overflow))
-		}
-		for _, pid := range pids {
-			_, err := sample(context.Background(), pid, time.Now())
-			Expect(err).To(MatchError(ContainSubstring("invalid process ID")))
-		}
-	})
-	It("retains file, listening socket and peer transitions independently", func() {
-		s, err := openStore(GinkgoT().TempDir(), 1<<20, day)
-		Expect(err).NotTo(HaveOccurred())
-		DeferCleanup(s.root.Close)
-		r, err := s.start(meta{ID: "ab", Started: time.Now()})
-		Expect(err).NotTo(HaveOccurred())
-		o := observer{state: processcapture.NewFacetState(), store: s, run: r}
-		obs := processcapture.FacetObservation{At: time.Now(), Process: "100:1", Complete: true, Descriptors: []process.Descriptor{
-			{Type: "REG", Name: "/example", FD: "1"},
-			{Type: "IPv4", Protocol: "TCP", State: "LISTEN", LocalAddr: "127.0.0.1:8888", Port: 8888},
-			{Type: "IPv4", Protocol: "TCP", State: "ESTABLISHED", RemoteAddr: "127.0.0.1:9999"},
-		}}
-		Expect(o.diff(obs)).To(Succeed())
-		Expect(o.diff(obs)).To(Succeed())
-		obs.Exited = true
-		Expect(o.diff(obs)).To(Succeed())
-		for _, kind := range []string{"files", "sockets", "connections"} {
-			b, err := s.readPage(r.ID, kind, 0)
-			Expect(err).NotTo(HaveOccurred())
-			var page struct{ Rows []processcapture.FacetEvent }
-			Expect(json.Unmarshal(b, &page)).To(Succeed())
-			Expect(page.Rows).To(HaveLen(2))
-			Expect(page.Rows[0].Operation).To(Equal("added"))
-			Expect(page.Rows[1].Operation).To(Equal("removed"))
-		}
-	})
 	It("evicts completed runs oldest first and removes expired recordings", func() {
 		s, err := openStore(GinkgoT().TempDir(), 3*reserve, day)
 		Expect(err).NotTo(HaveOccurred())
@@ -87,7 +46,7 @@ var _ = Describe("managed recording", func() {
 		r, err := s.start(meta{ID: "aa", Started: time.Now()})
 		Expect(err).NotTo(HaveOccurred())
 		for i := 0; i < 501; i++ {
-			Expect(s.record(r, "output", i)).To(Succeed())
+			Expect(s.append(r, "output", []byte(strconv.Itoa(i)))).To(Succeed())
 		}
 		path := "/recordings?id=" + r.ID + "&kind=output"
 		response := httptest.NewRecorder()

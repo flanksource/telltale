@@ -34,10 +34,13 @@ type FacetEvent struct {
 }
 
 type FacetObservation struct {
-	Process     string
-	At          time.Time
-	Tick        int64
-	Complete    bool
+	Process  string
+	At       time.Time
+	Tick     int64
+	Complete bool
+	// Unread is a process whose descriptors were not due: what was last read of
+	// it still stands.
+	Unread      bool
 	Exited      bool
 	Descriptors []clickyprocess.Descriptor
 	Enabled     []string

@@ -80,11 +80,11 @@ type samplesRun struct {
 
 // Prepare refuses a root that is not running, before the session starts.
 func (s samples) Prepare(ctx dbcontext.Context, params SampleParams, _ tracing.Emitter[Sample]) (dbcontext.Context, func() error, error) {
-	processes, _, err := s.sampler.Observe(ctx, params.root())
+	listing, err := s.sampler.Observe(ctx, Selection{Root: params.root()})
 	if err != nil {
 		return ctx, nil, err
 	}
-	if len(processes) == 0 {
+	if len(listing.Processes) == 0 {
 		return ctx, nil, fmt.Errorf("process %d is not running", params.root())
 	}
 	run := &samplesRun{params: params, stored: map[string]map[string][]clickyprocess.Descriptor{}}
@@ -136,10 +136,11 @@ func (s samples) Checkpoint(ctx dbcontext.Context, params SampleParams, records 
 // sample emits one tick of every live process of the tree, with the full
 // facet lists of the process keyed force.
 func (s samples) sample(ctx context.Context, run *samplesRun, force string, records tracing.Emitter[Sample]) error {
-	processes, listedAt, err := s.sampler.Observe(ctx, run.params.root())
+	listing, err := s.sampler.Observe(ctx, Selection{Root: run.params.root()})
 	if err != nil {
 		return err
 	}
+	processes := listing.Processes
 	if len(processes) == 0 {
 		return errRootGone
 	}
@@ -156,7 +157,7 @@ func (s samples) sample(ctx context.Context, run *samplesRun, force string, reco
 	run.forget(processes)
 	for _, p := range processes {
 		sample := Sample{
-			SampledAt: listedAt, Tick: run.tick, Key: Key(p.Process), PID: p.PID,
+			SampledAt: listing.At, Tick: run.tick, Key: Key(p.Process), PID: p.PID,
 			CPUPercent: p.IntervalCPUPercent, MemoryPercent: p.MemoryPercent, RSSBytes: p.RSSBytes,
 		}
 		reading := io[p.PID]

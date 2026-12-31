@@ -16,12 +16,15 @@ import (
 	"github.com/flanksource/telltale/pkg/tracing"
 	"github.com/flanksource/telltale/pkg/tracing/groups"
 	"github.com/flanksource/telltale/pkg/tracing/process"
-	sdk "github.com/flanksource/telltale/sdk"
 )
 
 const Kind = "process"
 const FacetsTable = "process_facets"
 const MetricsTable = "process_metrics"
+
+// maxValueBytes cuts what one identity holds, such as a linker's command line,
+// so that a page of identities stays small.
+const maxValueBytes = 8 << 10
 
 type Identity struct {
 	Key              string                   `json:"key"`
@@ -39,6 +42,12 @@ type Identity struct {
 	EnvironmentError string                   `json:"environmentError,omitempty"`
 	Groups           []GroupInfo              `json:"groups,omitempty"`
 	StackTransports  []process.StackTransport `json:"stackTransports,omitempty"`
+	// PeakCPUPercent and PeakRSSBytes are the highest readings of the whole
+	// capture. They are exact once the process or the capture has ended, and
+	// until then may lag the metrics (peakEvery).
+	PeakCPUPercent *float64 `json:"peakCpuPercent,omitempty"`
+	PeakRSSBytes   uint64   `json:"peakRssBytes,omitempty"`
+	tracing.Truncation
 }
 
 type GroupInfo struct {
@@ -60,22 +69,32 @@ type Observation struct {
 	Processes []Identity
 	Facets    []FacetObservation
 	Metrics   []metrics.Sample
+	// Final is the capture's last observation, which stores every peak.
+	Final bool
 }
 
 type StoreOptions struct {
 	Backend recordstore.BatchAppender
 	Stream  string
+	// Mask replaces secrets in every text before it is stored (KindOptions.Mask).
+	Mask func(string) string
+	// NoFacetIndex is KindOptions.NoFacetIndex.
+	NoFacetIndex bool
 }
 
 type Store struct {
-	metricSeq  int64
-	mu         sync.Mutex
-	backend    recordstore.BatchAppender
-	stream     string
-	metrics    *metrics.DynamicMetricTable
-	facets     *FacetState
-	tick       int64
+	metricSeq int64
+	mu        sync.Mutex
+	backend   recordstore.BatchAppender
+	stream    string
+	metrics   *metrics.DynamicMetricTable
+	facets    *FacetState
+	schemas   []recordstore.KindSchema
+	tick      int64
+	// identities are the processes that have not exited, as last stored.
 	identities map[string]Identity
+	peaks      map[string]peak
+	mask       *maskCache
 }
 
 func NewStore(options StoreOptions) (*Store, error) {
@@ -89,7 +108,18 @@ func NewStore(options StoreOptions) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{backend: options.Backend, stream: options.Stream, metrics: table, facets: NewFacetState(), identities: map[string]Identity{}}, nil
+	schemas, err := Schemas()
+	if err != nil {
+		return nil, err
+	}
+	if options.NoFacetIndex {
+		schemas[1].Options.Indexes, schemas[1].Options.TimeColumn = nil, ""
+	}
+	frames, err := sampleframe.Schema(Kind + "_frames")
+	if err != nil {
+		return nil, err
+	}
+	return &Store{schemas: []recordstore.KindSchema{schemas[0], schemas[1], frames}, backend: options.Backend, stream: options.Stream, metrics: table, facets: NewFacetState(), identities: map[string]Identity{}, peaks: map[string]peak{}, mask: newMaskCache(options.Mask)}, nil
 }
 
 func metricTable() (*metrics.DynamicMetricTable, error) {
@@ -101,6 +131,8 @@ func metricTable() (*metrics.DynamicMetricTable, error) {
 		{Name: "swapBytes", Unit: "bytes"}, {Name: "compressedBytes", Unit: "bytes"},
 	}})
 }
+
+var facetIndexes = []recordstore.IndexDef{{Columns: []string{"process", "facet", "entity", "tick"}}}
 
 func Schemas() ([]recordstore.KindSchema, error) {
 	identity, err := query.ColumnsFor(reflect.TypeFor[Identity]())
@@ -117,7 +149,7 @@ func Schemas() ([]recordstore.KindSchema, error) {
 	}
 	return []recordstore.KindSchema{
 		{Kind: Kind, Columns: identity, Options: recordstore.KindOptions{Key: "key", OnConflict: recordstore.OnConflictReplace, TimeColumn: "firstObservedAt"}},
-		{Kind: FacetsTable, Columns: facets, Options: recordstore.KindOptions{TimeColumn: "observedAt", Indexes: []recordstore.IndexDef{{Columns: []string{"process", "facet", "entity", "tick"}}}}},
+		{Kind: FacetsTable, Columns: facets, Options: recordstore.KindOptions{TimeColumn: "observedAt", Indexes: facetIndexes}},
 		table.Schema(),
 	}, nil
 }
@@ -128,12 +160,12 @@ func (s *Store) Apply(ctx context.Context, o Observation) error {
 	if o.At.IsZero() || o.Tick != s.tick+1 {
 		return fmt.Errorf("process observation must advance tick %d to %d with a timestamp", s.tick, s.tick+1)
 	}
-	schemas, err := Schemas()
+	batch := recordstore.Batch{ID: fmt.Sprintf("%s-%d", s.stream, o.Tick), Atomic: true, Producer: recordstore.Producer{Instance: s.stream, Seq: o.Tick}, Schemas: s.schemas}
+	peaks, err := s.raisePeaks(o)
 	if err != nil {
 		return err
 	}
-	batch := recordstore.Batch{ID: fmt.Sprintf("%s-%d", s.stream, o.Tick), Atomic: true, Producer: recordstore.Producer{Instance: s.stream, Seq: o.Tick}, Schemas: schemas[:2]}
-	identities, rows, err := s.processRows(o.Processes)
+	identities, rows, err := s.processRows(o, peaks)
 	if err != nil {
 		return err
 	}
@@ -146,8 +178,9 @@ func (s *Store) Apply(ctx context.Context, o Observation) error {
 			return fmt.Errorf("facets reference unknown process %q", facet.Process)
 		}
 		facet.At, facet.Tick = o.At, o.Tick
+		facet.Descriptors = s.mask.descriptors(facet.Descriptors)
 		changes := next.diff(facet)
-		if facet.Complete {
+		if facet.Complete || facet.Unread {
 			counts[facet.Process] = next.counts(facet)
 		}
 		for _, change := range changes {
@@ -160,16 +193,11 @@ func (s *Store) Apply(ctx context.Context, o Observation) error {
 	}
 	batch.Entries = append(batch.Entries, recordstore.BatchEntry{Op: recordstore.BatchAppend, Kind: FacetsTable, Stream: s.stream + "-facets", Rows: events})
 	source := metrics.DynamicMetricSource{Table: s.metrics, Stream: s.stream + "-metrics"}
-	frameSchema, err := sampleframe.Schema(Kind + "_frames")
-	if err != nil {
-		return err
-	}
 	frame, err := recordstore.EncodeRow(sampleframe.Frame{ID: fmt.Sprintf("%s-%d", s.stream, o.Tick), Source: s.stream, Result: "metrics", Tick: o.Tick, StartedAt: o.At, CompletedAt: o.At, AfterSeq: s.metricSeq, ToSeq: s.metricSeq + int64(len(o.Metrics)), Observed: len(o.Metrics), Retained: len(o.Metrics)})
 	if err != nil {
 		return err
 	}
-	batch.Schemas = append(batch.Schemas, frameSchema)
-	batch.Entries = append(batch.Entries, recordstore.BatchEntry{Op: recordstore.BatchAppend, Kind: frameSchema.Kind, Stream: s.stream + "-frames", Rows: []recordstore.Row{frame}})
+	batch.Entries = append(batch.Entries, recordstore.BatchEntry{Op: recordstore.BatchAppend, Kind: s.schemas[2].Kind, Stream: s.stream + "-frames", Rows: []recordstore.Row{frame}})
 	samples := slices.Clone(o.Metrics)
 	for i := range samples {
 		if _, ok := identities[samples[i].Entity]; !ok {
@@ -184,47 +212,59 @@ func (s *Store) Apply(ctx context.Context, o Observation) error {
 	if _, err := source.Append(ctx, metrics.AppendOptions{Backend: s.backend, Batch: batch, Samples: samples}); err != nil {
 		return err
 	}
-	s.identities, s.facets, s.tick = identities, next, o.Tick
+	s.identities, s.facets, s.peaks, s.tick = identities, next, peaks, o.Tick
+	for _, process := range o.Processes {
+		if process.ExitedAt != nil {
+			delete(s.identities, process.Key)
+			delete(s.peaks, process.Key)
+		}
+	}
+	s.mask.turn()
 	s.metricSeq += int64(len(samples))
 	return nil
 }
 
-func (s *Store) processRows(processes []Identity) (map[string]Identity, []recordstore.Row, error) {
+// processRows are the rows of the processes that started, exited or have a
+// higher peak to store, and the identities they leave.
+func (s *Store) processRows(o Observation, peaks map[string]peak) (map[string]Identity, []recordstore.Row, error) {
 	identities := maps.Clone(s.identities)
-	rows := []recordstore.Row{}
-	for _, process := range processes {
+	var changed []string
+	for _, process := range o.Processes {
 		if process.Key == "" || process.PID <= 0 || process.FirstObservedAt.IsZero() {
 			return nil, nil, fmt.Errorf("process identity requires key, pid and first observation time")
 		}
-		if previous, ok := identities[process.Key]; ok {
-			if previous.PID != process.PID {
-				return nil, nil, fmt.Errorf("process identity %s changed pid", process.Key)
-			}
-			if previous.ExitedAt != nil || process.ExitedAt == nil {
-				continue
-			}
-			previous.ExitedAt = process.ExitedAt
-			process = previous
-		}
-		process.Command = sdk.Mask(process.Command)
-		process.Environment = tracing.MaskEnvironment(process.Environment)
-		process.Groups = slices.Clone(process.Groups)
-		process.StackTransports = slices.Clone(process.StackTransports)
-		if process.ExitedAt != nil {
+		previous, known := identities[process.Key]
+		switch {
+		case !known:
+			identities[process.Key] = s.mask.identity(process)
+		case previous.PID != process.PID:
+			return nil, nil, fmt.Errorf("process identity %s changed pid", process.Key)
+		case process.ExitedAt != nil:
 			exited := *process.ExitedAt
-			process.ExitedAt = &exited
+			previous.ExitedAt = &exited
+			identities[process.Key] = previous
+		default:
+			continue
 		}
-		for i := range process.Groups {
-			process.Groups[i].Command = sdk.Mask(process.Groups[i].Command)
+		changed = append(changed, process.Key)
+	}
+	for key, reached := range peaks {
+		if !slices.Contains(changed, key) && reached.due(o) {
+			changed = append(changed, key)
 		}
-		row, err := recordstore.EncodeRow(process)
+	}
+	rows := make([]recordstore.Row, 0, len(changed))
+	for _, key := range changed {
+		identity := identities[key]
+		if reached, ok := peaks[key]; ok {
+			identity.PeakCPUPercent, identity.PeakRSSBytes = reached.cpu, reached.rss
+			identities[key], peaks[key] = identity, reached.store(o.At)
+		}
+		row, err := recordstore.EncodeRow(identity)
 		if err != nil {
 			return nil, nil, err
 		}
-		process.Environment = maps.Clone(process.Environment)
-		process.Tags = maps.Clone(process.Tags)
-		identities[process.Key] = process
-		rows = append(rows, row)
+		rows = append(rows, tracing.TruncateRow(row, maxValueBytes))
 	}
 	return identities, rows, nil
 }

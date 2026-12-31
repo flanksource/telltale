@@ -115,11 +115,11 @@ func (t tree) Prepare(ctx dbcontext.Context, params TreeParams, _ tracing.Emitte
 		root: params.root(), interval: interval, environment: params.Environment,
 		live: map[string]*Node{}, exited: map[string]*Node{},
 	}
-	processes, _, err := t.sampler.Observe(ctx, run.root)
+	listing, err := t.sampler.Observe(ctx, Selection{Root: run.root})
 	if err != nil {
 		return ctx, nil, err
 	}
-	if len(processes) == 0 {
+	if len(listing.Processes) == 0 {
 		return ctx, nil, fmt.Errorf("process %d is not running", run.root)
 	}
 	return ctx.WithValue(treeRunKey{}, run), nil, nil
@@ -173,10 +173,11 @@ func (t tree) Checkpoint(ctx dbcontext.Context, _ TreeParams, records tracing.Em
 // tick, and every one that exited with when it was first missed. Once the
 // root is missed, every process left is exited and errRootGone ends the run.
 func (t tree) observe(ctx context.Context, run *treeRun, records tracing.Emitter[Node]) error {
-	processes, listedAt, err := t.sampler.Observe(ctx, run.root)
+	listing, err := t.sampler.Observe(ctx, Selection{Root: run.root})
 	if err != nil {
 		return err
 	}
+	processes, listedAt := listing.Processes, listing.At
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	seen := make(map[string]bool, len(processes))

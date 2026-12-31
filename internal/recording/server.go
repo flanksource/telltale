@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/flanksource/commons/properties"
+	"github.com/flanksource/telltale/pkg/tracing/target"
 	"github.com/spf13/pflag"
 )
 
@@ -110,28 +111,7 @@ func Serve(ctx context.Context, options Options) error {
 			log.Print(err)
 		}
 	}()
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /recordings", s.capture)
-	mux.HandleFunc("GET /recordings", s.query)
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		var mem runtime.MemStats
-		runtime.ReadMemStats(&mem)
-		s.Lock()
-		defer s.Unlock()
-		active, incomplete := 0, 0
-		for _, r := range s.runs {
-			if r.Finished.IsZero() {
-				active++
-			}
-			if r.Reason != "" {
-				incomplete++
-			}
-		}
-		if err := json.NewEncoder(w).Encode(map[string]interface{}{"pid": os.Getpid(), "version": options.Version, "heapBytes": mem.Alloc, "active": active, "incomplete": incomplete, "count": len(s.runs), "bytes": s.used, "limit": s.limit, "days": s.maxAge.Hours() / 24}); err != nil {
-			log.Print(err)
-		}
-	})
-	server := http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	server := http.Server{Handler: s.routes(options.Version), ReadHeaderTimeout: 5 * time.Second}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
@@ -145,21 +125,51 @@ func Serve(ctx context.Context, options Options) error {
 				}
 				return
 			case <-ticker.C:
-				s.Lock()
-				if err := s.prune(0); err != nil {
+				if err := s.sweep(time.Now()); err != nil {
 					log.Print(err)
 				}
-				s.Unlock()
 			}
 		}
 	}()
 	return server.Serve(listener)
 }
 
+func (s *store) routes(version string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /recordings", s.capture)
+	mux.HandleFunc("GET /recordings", s.query)
+	mux.HandleFunc("GET /recordings/{id}/trace", s.describeTrace)
+	mux.HandleFunc("GET /recordings/{id}/traces/{path...}", s.readTrace)
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { s.health(w, version) })
+	return mux
+}
+
+func (s *store) health(w http.ResponseWriter, version string) {
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	s.Lock()
+	defer s.Unlock()
+	active, incomplete := 0, 0
+	for _, r := range s.runs {
+		if r.Finished.IsZero() {
+			active++
+		}
+		if r.Reason != "" {
+			incomplete++
+		}
+	}
+	if err := json.NewEncoder(w).Encode(map[string]interface{}{"pid": os.Getpid(), "version": version, "heapBytes": mem.Alloc, "active": active, "incomplete": incomplete, "count": len(s.runs), "bytes": s.used, "limit": s.limit, "days": s.maxAge.Hours() / 24}); err != nil {
+		log.Print(err)
+	}
+}
+
 type header struct {
 	meta
-	Group string `json:"group"`
-	PID   int    `json:"pid"`
+	Group target.Cgroup `json:"group"`
+	PID   int           `json:"pid"`
+	// Mask are the job's secret values: they are replaced in what is recorded
+	// of its processes, and are themselves never stored, logged or answered.
+	Mask []string `json:"mask"`
 }
 type frame struct {
 	Kind    string          `json:"kind"`
@@ -174,7 +184,7 @@ func (s *store) capture(w http.ResponseWriter, req *http.Request) {
 	scanner := bufio.NewScanner(req.Body)
 	scanner.Buffer(nil, 2<<20)
 	var h header
-	if !scanner.Scan() || json.Unmarshal(scanner.Bytes(), &h) != nil || !validGroup(h.Group, h.PID) {
+	if !scanner.Scan() || json.Unmarshal(scanner.Bytes(), &h) != nil || h.PID <= 0 || h.Group.Validate() != nil {
 		http.Error(w, "invalid recording header", 400)
 		return
 	}
@@ -266,7 +276,7 @@ func (s *store) query(w http.ResponseWriter, req *http.Request) {
 	}
 	kind := q.Get("kind")
 	switch kind {
-	case "output", "metrics", "processes", "files", "sockets", "connections":
+	case "output", "metrics":
 	default:
 		http.Error(w, "unknown recording stream", 400)
 		return

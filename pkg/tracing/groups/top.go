@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -90,9 +91,18 @@ func (p ProcessSample) holds(query string) bool {
 
 // TopOptions choose what a Top reads and shows.
 type TopOptions struct {
-	Catalog         Catalog
-	RootPID         int
+	Catalog Catalog
+	RootPID int
+	// PIDs takes these processes in place of those under RootPID. They may be
+	// a container's, whose paths and session IDs mean nothing on this host, so
+	// neither their groups' contexts nor what gavel publishes is read. One of
+	// them whose disk or descriptors can't be read lacks that reading, and fails
+	// no tick.
+	PIDs            func() (map[int]bool, error)
 	SkipDescriptors bool
+	// DescriptorsDue picks the processes, by key, whose descriptors a tick
+	// reads; nil reads those of every one measured.
+	DescriptorsDue func(key string) bool
 	// All shows, and reads the disk and descriptors of, the processes in no
 	// tool's group too.
 	All bool
@@ -127,6 +137,7 @@ type Top struct {
 	gavel     *gavelStatuses
 	observed  []process.Observed
 	held      map[int][]clickyprocess.Descriptor
+	alive     func(key string) bool
 	io        map[int]clickyprocess.Process
 }
 
@@ -138,7 +149,7 @@ func NewTop(ctx context.Context, sampler *process.Sampler, options TopOptions) (
 			return nil, fmt.Errorf("group %q is no rule of the catalog", name)
 		}
 	}
-	if options.GavelCache == "" {
+	if options.GavelCache == "" && options.PIDs == nil {
 		cache, err := status.CacheDir()
 		if err != nil {
 			return nil, fmt.Errorf("gavel status directory: %w", err)
@@ -179,10 +190,11 @@ func (t *Top) Close() {
 // Tick lists the host, sorts it into groups and reads what each uses.
 func (t *Top) collect(ctx context.Context) (Frame, error) {
 	started := time.Now()
-	listing, at, err := t.sampler.Observe(ctx, t.options.RootPID)
+	observed, err := t.sampler.Observe(ctx, process.Selection{Root: t.options.RootPID, PIDs: t.options.PIDs})
 	if err != nil {
 		return Frame{}, err
 	}
+	listing, at := observed.Processes, observed.At
 	jobs, err := t.launchd.read(ctx)
 	if err != nil {
 		return Frame{}, err
@@ -196,14 +208,17 @@ func (t *Top) collect(ctx context.Context) (Frame, error) {
 	if err != nil {
 		return Frame{}, err
 	}
-	t.observed, t.held = listing, held
+	t.observed, t.held, t.alive = listing, held, observed.Alive
 	host, err := t.host.read(ctx)
 	if err != nil {
 		return Frame{}, err
 	}
 	t.hogs.observe(readings, host, at)
 	totals := Aggregate(classified, readings)
-	contexts := t.contexts.of(ctx, classified, held)
+	contexts := map[string]Context{}
+	if t.options.PIDs == nil {
+		contexts = t.contexts.of(ctx, classified, held)
+	}
 	t.tick++
 	t.processes = t.processes[:0]
 	for _, group := range classified {
@@ -224,7 +239,7 @@ func (t *Top) collect(ctx context.Context) (Frame, error) {
 	frame := Frame{SampledAt: at, Tick: t.tick, Host: &host, Overhead: &overhead}
 	var gavelPIDs []int
 	for _, group := range classified {
-		if group.Rule.Name == gavelRule {
+		if group.Rule.Name == gavelRule && t.options.PIDs == nil {
 			gavelPIDs = append(gavelPIDs, group.Anchor.PID)
 		}
 	}
@@ -318,7 +333,7 @@ func (t *Top) read(ctx context.Context, classified []Group, at time.Time) (map[s
 		pids = append(pids, p.PID)
 	}
 	snapshot := clickyprocess.NewSnapshot(measured)
-	if err := snapshot.PopulateIO(ctx, pids); err != nil {
+	if err := t.eachOf(ctx, pids, func(pids ...int) error { return snapshot.PopulateIO(ctx, pids) }); err != nil {
 		return nil, nil, err
 	}
 	t.io = make(map[int]clickyprocess.Process, len(pids))
@@ -328,8 +343,7 @@ func (t *Top) read(ctx context.Context, classified []Group, at time.Time) (map[s
 	var descriptors map[int][]clickyprocess.Descriptor
 	if !t.options.SkipDescriptors && len(pids) > 0 {
 		var err error
-		descriptors, err = clickyprocess.Descriptors(ctx, pids...)
-		if err != nil {
+		if descriptors, err = t.descriptors(ctx, measured); err != nil {
 			return nil, nil, fmt.Errorf("read sockets: %w", err)
 		}
 	}
@@ -363,6 +377,36 @@ func (t *Top) read(ctx context.Context, classified []Group, at time.Time) (map[s
 		readings[key] = reading
 	}
 	return readings, descriptors, nil
+}
+
+func (t *Top) descriptors(ctx context.Context, measured []clickyprocess.Process) (map[int][]clickyprocess.Descriptor, error) {
+	var due []int
+	for _, p := range measured {
+		if t.options.DescriptorsDue == nil || t.options.DescriptorsDue(process.Key(p)) {
+			due = append(due, p.PID)
+		}
+	}
+	held := make(map[int][]clickyprocess.Descriptor, len(due))
+	err := t.eachOf(ctx, due, func(pids ...int) error {
+		read, err := clickyprocess.Descriptors(ctx, pids...)
+		maps.Copy(held, read)
+		return err
+	})
+	return held, err
+}
+
+// eachOf reads pids at once, or, for processes that were given to the Top, one
+// by one, leaving out those that fail.
+func (t *Top) eachOf(ctx context.Context, pids []int, read func(pids ...int) error) error {
+	if t.options.PIDs == nil {
+		return read(pids...)
+	}
+	for _, pid := range pids {
+		if err := read(pid); err != nil && ctx.Err() != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func countOf(held []clickyprocess.Descriptor, holds func(clickyprocess.Descriptor) bool) *int {

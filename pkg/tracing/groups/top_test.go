@@ -71,6 +71,38 @@ var _ = Describe("Top", func() {
 		Expect(top.Processes(groups.ProcessFilter{Query: "no-such-telltale-process"})).To(BeEmpty())
 	})
 
+	It("reads only the processes it is given, whoever their parent is, and nothing of the folders they name", func(ctx SpecContext) {
+		dir := GinkgoT().TempDir()
+		writeFile(filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/acme\n")
+		catalog, err := groups.LoadCatalog(writeCatalog("groups:\n  - name: sleeper\n    kind: tool\n    match: [{exec: [sleep]}]\n"))
+		Expect(err).NotTo(HaveOccurred())
+		pids := map[int]bool{1: true}
+		for range 2 {
+			sleeper := exec.Command("sleep", "30")
+			sleeper.Dir = dir
+			Expect(sleeper.Start()).To(Succeed())
+			DeferCleanup(func() { _ = sleeper.Process.Kill(); _ = sleeper.Wait() })
+			pids[sleeper.Process.Pid] = true
+			if len(pids) == 3 {
+				delete(pids, sleeper.Process.Pid)
+			}
+		}
+		top, err := groups.NewTop(ctx, process.NewSampler(), groups.TopOptions{Catalog: catalog, All: true, PIDs: func() (map[int]bool, error) { return pids, nil }})
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(top.Close)
+		snapshot, err := top.Snapshot(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		observed := map[int]bool{}
+		for _, p := range snapshot.Observed {
+			observed[p.PID] = true
+			Expect(snapshot.Alive(process.Key(p.Process))).To(BeTrue())
+		}
+		Expect(observed).To(Equal(pids))
+		Expect(snapshot.Alive("1@1")).To(BeFalse(), "another process had this ID")
+		Expect(snapshot.Frame.Groups).To(ContainElement(HaveField("Name", "sleeper")))
+		Expect(snapshot.Frame.Groups).To(HaveEach(HaveField("Context", groups.Context{})))
+	})
+
 	It("shows the telltale reading the host as its own tool group", func(ctx SpecContext) {
 		catalog, err := groups.LoadCatalog()
 		Expect(err).NotTo(HaveOccurred())
