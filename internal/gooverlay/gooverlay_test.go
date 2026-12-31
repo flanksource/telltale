@@ -35,6 +35,28 @@ var _ = Describe("finding a go run", func() {
 	)
 })
 
+var _ = Describe("selecting the installed Go toolchain", func() {
+	It("accepts an explicit later PATH entry but rejects an unlisted alias to it", func() {
+		goTool, err := exec.LookPath("go")
+		Expect(err).NotTo(HaveOccurred())
+		dir := GinkgoT().TempDir()
+		candidate := filepath.Join(dir, "go")
+		Expect(os.Symlink(goTool, candidate)).To(Succeed())
+		GinkgoT().Setenv("PATH", filepath.Dir(goTool)+string(os.PathListSeparator)+dir)
+		Expect(installedGo(candidate)).To(Equal(candidate))
+
+		alias := filepath.Join(GinkgoT().TempDir(), "go")
+		Expect(os.Symlink(candidate, alias)).To(Succeed())
+		_, err = installedGo(alias)
+		Expect(err).To(MatchError(ErrToolchain))
+	})
+
+	It("rejects an unlisted path without querying whether it exists", func() {
+		_, err := installedGo(filepath.Join(GinkgoT().TempDir(), "go"))
+		Expect(err).To(MatchError(ErrToolchain))
+	})
+})
+
 var _ = Describe("a command that cannot be overlaid", func() {
 	It("refuses a program named go outside the installed toolchains before probing it", func() {
 		dir := GinkgoT().TempDir()

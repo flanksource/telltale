@@ -105,19 +105,13 @@ func installedGo(name string) (string, error) {
 	if name == "go" {
 		return exec.LookPath("go")
 	}
-	if filepath.IsAbs(name) {
-		requested, err := os.Stat(name)
-		if err != nil {
-			return "", err
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
 		}
-		for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-			if !filepath.IsAbs(dir) {
-				continue
-			}
-			candidate := filepath.Join(dir, "go")
-			if info, err := os.Stat(candidate); err == nil && os.SameFile(requested, info) {
-				return candidate, nil
-			}
+		candidate := filepath.Join(dir, "go")
+		if name == candidate {
+			return exec.LookPath(candidate)
 		}
 	}
 	return "", fmt.Errorf("%w: %q is not a Go installation on PATH", ErrToolchain, name)
