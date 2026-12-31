@@ -297,6 +297,20 @@ var _ = Describe("the state that follows from the ledgers", func() {
 		})
 	})
 
+	It("has a policy fail that needs Apple's evidence of a Mac without it", func() {
+		b.everybody()
+		mac := b.member("acme/alice-mac", "alice")
+		mac.Device = &vault.Device{Platform: vault.MacOS}
+		b.enrol(mac)
+		p := example()
+		p.Spec.RequireAttestedDevices = true
+		pinned := b.pinned(p)
+		Expect(b.state().CheckPolicy(&pinned)).To(MatchError(ContainSubstring("alice-mac has no proof from Apple")))
+		p.Spec.RequireAttestedDevices = false
+		pinned = b.pinned(p)
+		Expect(b.state().CheckPolicy(&pinned)).To(Succeed())
+	})
+
 	Describe("an envelope", func() {
 		It("needs as many administrators as its organization does", func() {
 			b.shared()

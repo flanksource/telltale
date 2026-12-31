@@ -73,6 +73,14 @@ var _ = Describe("two organizations with one secret", Ordered, ContinueOnFailure
 		}
 	})
 
+	It("counts the approval of a Mac without evidence from Apple, since the policy needs none", func() {
+		Expect(w.people["partner/dan-mac"].member.Device.Attested()).To(BeFalse())
+		asked := ask("acme/deploy-job", token)
+		Eventually(func() error { return approve("acme/alice-iphone", asked.ID) }, patience, "500ms").Should(Succeed())
+		Eventually(func() error { return approve("partner/dan-mac", asked.ID) }, patience, "500ms").Should(Succeed())
+		Eventually(func() error { _, err := result("acme/deploy-job", asked)(); return err }, patience, "500ms").Should(Succeed())
+	})
+
 	attackSpecs(ctx, func() *world { return w })
 	Describe("a vault that lies", func() { liarSpecs(ctx, func() *world { return w }) })
 	Describe("a hub", Ordered, func() { hubSpecs(ctx, func() *world { return w }) })

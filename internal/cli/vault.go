@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/flanksource/clicky"
@@ -26,12 +27,14 @@ type vaultCommands struct {
 	settings string
 	// share has drafts left at the hub, and not printed.
 	share bool
+	// platform is what this runs on, as Go names it.
+	platform string
 }
 
 // newVaultCommand is `vault`: secrets that several organizations keep together,
 // and use without ever seeing them.
 func newVaultCommand() *cobra.Command {
-	v := &vaultCommands{}
+	v := &vaultCommands{platform: runtime.GOOS}
 	root := &cobra.Command{Use: "vault", Short: "Use secrets that nobody can open alone"}
 	home, err := os.UserHomeDir()
 	if err == nil {

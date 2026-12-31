@@ -34,6 +34,7 @@ telltale vault policy validate partner-deploy.yaml
 | `groups[].need` | How many of its members have to agree |
 | `groups[].members` | Names of enrolled devices or vaults, without the organization. A member can be in one group only, and no two organizations can use the same name |
 | `spec.acceptSingleProvider` | Set to `true` if all cloud vaults are with one provider. Only AWS and Kubernetes work today, and all clusters count as one provider, so a policy with cloud holders needs it |
+| `spec.requireAttestedDevices` | Set to `true` to refuse devices without Apple's proof that their keys are in the genuine app. Macs have none today, so no Mac can then hold a share or approve |
 
 ### Say which vault acts
 
@@ -280,7 +281,7 @@ listen: 127.0.0.1:8181
 | `signKey` | All | Public key that it signs with |
 | `shareKey` | Devices and vaults | Public key that its shares are sealed to |
 | `person` | Devices | Whose it is. All devices of a person count once |
-| `device` | Devices | `platform`, `appId`, and Apple's `attestation`, which the [iPhone app](/vault/apps) writes |
+| `device` | Devices | `platform`, `appId`, and Apple's `attestation`, which the [iPhone app](/vault/apps) writes. A Mac has only `platform: macos` |
 | `url` | Vaults | Address that others reach it at |
 | `aws` | Vaults on AWS | What observers look at, which `telltale vault aws init` prints |
 | `kubernetes` | Vaults in a pod | `issuer`, `keys`, `namespace` and `serviceAccount`, which `telltale-vault member` prints. `keys` are the cluster's public ones, by which every holder checks the vault. A vault has `aws` or `kubernetes`, and never both |

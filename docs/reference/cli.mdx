@@ -3896,6 +3896,8 @@ telltale vault invite alice-iphone --person alice
 
 Finds the vault at `https://<domain>/.well-known/telltale-vault`, or by the link that telltale vault invite printed. Makes this device's keys, writes its settings next to the file of --identity, and waits until enough administrators signed.
 
+A Mac joins without proof from Apple that its keys are in the genuine app. A policy with requireAttestedDevices refuses it. Any other device needs --attest.
+
 With --administrator, you join to sign for your organization, and not as a device that holds shares.
 
 If you stop it while it waits, run it again without arguments.

@@ -387,7 +387,9 @@ telltale vault invite alice-iphone --person alice
 
 It prints three words, and a link for a QR code, and waits for ten minutes. **Say the words only to that person:** whoever has them can join in their place, once. That is why it asks you whether Alice's device says that it joined, and signs nothing unless you say yes.
 
-On the device, `telltale vault join acme.com harbor violin copper` makes its keys and waits until enough administrators signed. A device has to prove what it runs, which only the app can do, so the command needs a program that does it, given with `--attest`. **The apps can't join by words yet.**
+On the device, `telltale vault join acme.com harbor violin copper` makes its keys and waits until enough administrators signed. **A Mac joins without proof of what it runs,** since the Mac app can't get that from Apple yet. Any other device needs a program that gets it, given with `--attest`. The apps can't join by words yet.
+
+**To accept only devices with that proof,** set `requireAttestedDevices: true` in the policy. It then fails if it names a Mac. Without it, whoever has the words could join with a program of their own that says it is a Mac, so enrol a Mac only if you see it. Upgrade every ledger, vault and app before you enrol the first Mac: older versions refuse it.
 
 ### Sign what others drafted
 
@@ -631,7 +633,7 @@ A new list of administrators applies from the next start. Copies from before the
 | A vault in a pod | It ran against an imitation of the Kubernetes API, and not in a real cluster |
 | How late CloudTrail is | The imitation has the delay that a test chooses |
 | iPhones | There is an [iPhone app](/vault/apps), which isn't in the App Store yet. Its test runs in a simulator, which has no App Attest. Only a test ledger accepts the app from Xcode or TestFlight |
-| Macs in production | Their keys are real, but App Attest needs macOS 27. A production ledger accepts only iPhones for now, so it refuses every Mac. A test ledger needs App Attest too, which the Mac app doesn't provide yet, so no real Mac can be enrolled |
+| Macs | Their keys are real, but nothing proves that they are in our app: that needs macOS 27, and the Mac app doesn't ask for it yet. A policy with `requireAttestedDevices` refuses them |
 | Joining by words | Nobody outside has reviewed the key exchange |
 | Pushes | Tests imitate Apple's service. None has gone to a real device |
 | The CloudFormation stack | MiniStack makes all of it but the trail and the bucket's lock, and observers accept the result. It has not run on AWS |

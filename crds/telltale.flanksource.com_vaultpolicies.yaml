@@ -233,6 +233,11 @@ spec:
                 title: Organizations
                 type: array
                 x-kubernetes-list-type: atomic
+              requireAttestedDevices:
+                description: Refuse devices without Apple's proof that their keys
+                  are in the genuine app such as Macs today
+                title: Require attested devices
+                type: boolean
               revision:
                 description: Counts up with every change; the highest that every organization
                   signed is in force

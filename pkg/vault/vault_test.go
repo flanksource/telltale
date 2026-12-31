@@ -82,7 +82,31 @@ var _ = Describe("a vault network", func() {
 		insecure.Device.Platform = vault.MacOS
 		Expect(record(insecure)).To(MatchError(ContainSubstring("does not have full security mode")))
 		bare := member("bare")
-		Expect(record(bare)).To(MatchError(ContainSubstring("devices need a person and an attestation")))
+		Expect(record(bare)).To(MatchError(ContainSubstring("devices need a person and what they are")))
+	})
+
+	It("enrols a Mac without Apple's evidence, and nothing else without it", func() {
+		o := network.Start(ctx, "acme")
+		member := func(name string, device vault.Device) vault.Member {
+			sign, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			Expect(err).NotTo(HaveOccurred())
+			point, err := vault.Point(sign.Public())
+			Expect(err).NotTo(HaveOccurred())
+			share, err := ecdh.P256().GenerateKey(rand.Reader)
+			Expect(err).NotTo(HaveOccurred())
+			return vault.Member{Organization: "acme", Name: name, Role: vault.RoleDevice, Person: "alice", SignKey: point, ShareKey: share.PublicKey().Bytes(), Device: &device}
+		}
+		record := func(m vault.Member) error {
+			draft, err := client.Enrol(o.Admin, m)
+			Expect(err).NotTo(HaveOccurred())
+			return draft.Record(ctx, o.Admin)
+		}
+		mac := member("alice-mac", vault.Device{Platform: vault.MacOS})
+		Expect(record(mac)).To(Succeed())
+		Expect(mac.Device.Attested()).To(BeFalse())
+		Expect(mac.Caution()).To(ContainSubstring("no proof from Apple"))
+		Expect(record(member("alice-iphone", vault.Device{Platform: vault.IOS}))).To(MatchError(ContainSubstring("only a Mac can be without")))
+		Expect(record(member("other-mac", vault.Device{Platform: vault.MacOS, AppID: "TEAM.com.example.vault"}))).To(MatchError(ContainSubstring("nothing shows that")))
 	})
 
 	It("shows a reader who does not say who they are nothing", func() {

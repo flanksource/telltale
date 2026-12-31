@@ -86,6 +86,9 @@ func (r *Reported) Accepted(trust *policy.Trust) error {
 
 // Caution is what somebody has to know who relies on a member, or nothing.
 func (m *Member) Caution() string {
+	if m.Device != nil && !m.Device.Attested() {
+		return fmt.Sprintf("%s has no proof from Apple that its keys are in the genuine Telltale app, or on a Mac at all. A policy with requireAttestedDevices refuses it.", m.ID())
+	}
 	if m.Kubernetes == nil {
 		return ""
 	}

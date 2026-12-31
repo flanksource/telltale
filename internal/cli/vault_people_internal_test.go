@@ -179,9 +179,9 @@ var _ = Describe("vault people and secrets with questions", func() {
 	})
 
 	It("asks for an invite only where the device can join", func() {
-		shown := vaultIn([]string{"join"})
-		Expect(shown.err).To(MatchError(ContainSubstring("--attest")))
-		shown = vaultIn([]string{"join", "--attest", "true"}, turn{"Domain of the vault", "http://127.0.0.1:1"}, turn{"The three words", "one two"}, turn{"an invite has 3 words", "zzz zzz zzz"}, turn{"is not a word of any invite", "harbor violin copper"}, turn{"Where are your keys kept?", "1"})
+		Expect((&vaultCommands{settings: filepath.Join(folder, "settings.yaml"), platform: "linux"}).canJoin(joinOptions{})).To(MatchError(ContainSubstring("--attest")))
+		Expect((&vaultCommands{settings: filepath.Join(folder, "settings.yaml"), platform: "darwin"}).canJoin(joinOptions{})).To(Succeed())
+		shown := vaultIn([]string{"join", "--attest", "true"}, turn{"Domain of the vault", "http://127.0.0.1:1"}, turn{"The three words", "one two"}, turn{"an invite has 3 words", "zzz zzz zzz"}, turn{"is not a word of any invite", "harbor violin copper"}, turn{"Where are your keys kept?", "1"})
 		Expect(shown.err).To(MatchError(ContainSubstring("connection refused")))
 		Expect(shown.text).NotTo(ContainSubstring("without questions"))
 	})

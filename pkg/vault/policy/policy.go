@@ -48,8 +48,11 @@ type Spec struct {
 	Groups []Group `json:"groups" clicky:"title=Groups,desc=Holders of shares; every group is required. Needed without keys"`
 	// AcceptSingleProvider accepts that one cloud provider could satisfy every
 	// group of vaults.
-	AcceptSingleProvider bool    `json:"acceptSingleProvider,omitempty" clicky:"title=Accept a single provider,desc=Accept that one cloud provider could satisfy every group of cloud vaults"`
-	Trust                []Trust `json:"trust" clicky:"title=Trust,desc=What cloud vaults must have been seen to be. Needed without keys"`
+	AcceptSingleProvider bool `json:"acceptSingleProvider,omitempty" clicky:"title=Accept a single provider,desc=Accept that one cloud provider could satisfy every group of cloud vaults"`
+	// RequireAttestedDevices is left out of the JSON when it is false, so that policies
+	// from before it keep their digests.
+	RequireAttestedDevices bool    `json:"requireAttestedDevices,omitempty" clicky:"title=Require attested devices,desc=Refuse devices without Apple's proof that their keys are in the genuine app such as Macs today"`
+	Trust                  []Trust `json:"trust" clicky:"title=Trust,desc=What cloud vaults must have been seen to be. Needed without keys"`
 	// Witnesses are vaults that have to have seen what the ledgers say. Without
 	// them, everybody relies on whoever runs a ledger.
 	Witnesses *Witnesses `json:"witnesses,omitempty" clicky:"title=Witnesses,desc=Cloud vaults that have to have cosigned the ledgers; without them whoever runs a ledger could show two versions of it"`
