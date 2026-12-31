@@ -1,0 +1,1 @@
+import{i as e}from"./makeCustomizable-CCYc8z8g.js";import{d as t,k as n}from"./customizables-BjUFf54x.js";import{n as r}from"./emotion-react-jsx-runtime.browser.esm-DLkkFApK.js";var i=()=>r(t,{center:!0,sx:{height:`100%`},children:r(n,{colorScheme:`primary`,size:`lg`,elementDescriptor:e.spinner})});export{i as t};

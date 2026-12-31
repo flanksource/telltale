@@ -1,0 +1,1 @@
+import{X as e}from"./react-rKUawa0G.js";var t=({routing:t,path:n})=>n&&!t?{routing:`path`,path:n}:t!==`path`&&n?e(t):{routing:t,path:n};export{t};
