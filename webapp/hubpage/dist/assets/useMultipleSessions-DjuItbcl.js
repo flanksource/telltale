@@ -1,0 +1,1 @@
+import{f as e}from"./react-CGt91SYw.js";var t=t=>{let n=e().client.signedInSessions;return{signedInSessions:n,otherSessions:n.filter(e=>e.user?.id!==t.user?.id)}};export{t};
