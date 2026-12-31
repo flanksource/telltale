@@ -302,7 +302,7 @@ vaultHub:
 
 - **`url` is for good.** Ledgers are under it, and their members know them by that address.
 - **`organizations` can be empty then.** Others who run their own ledger still need to be in it.
-- **For sign-up you need an app at [Clerk](https://clerk.com)**, which says who somebody is and nothing else. The hub takes its address and its publishable key. Never give it the secret key. In that app, **turn organizations off, or make membership optional**. Otherwise Clerk never finishes a sign-in, and the hub refuses it.
+- **For sign-up you need an app at [Clerk](https://clerk.com)**, which says who somebody is and nothing else. The hub takes its address and its publishable key. Never give it the secret key. If that app requires an organization of everybody, also turn on **Create first organization automatically** there. Otherwise Clerk asks each new person to make one. The hub doesn't use these organizations: a vault belongs to the person who started it.
 - **To let people install a development build of the iPhone app**, set `accounts.app.url` to its `.ipa` file and `accounts.app.version` to its version. The page then has a QR code for it. Apple lets it run only on iPhones that you registered.
 - **Ledgers are only for tests**, unless you set `hosting.production`.
 - **`hosting.total` limits how many ledgers there are**, 50 by default. All of them are in memory, so raise `resources.limits.memory` with it. Everything else that has a limit is in the chart's `values.yaml`.

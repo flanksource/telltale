@@ -26,7 +26,8 @@ export const openDoor: OpenDoor = async publishableKey => {
   let person: Person | null = null;
   const look = () => {
     const { user, session } = clerk;
-    if (!user || !session) person = null;
+    // Clerk's form still asks a pending one for something, such as an organization.
+    if (!user || !session || session.status === "pending") person = null;
     else if (person?.id !== user.id) {
       person = {
         id: user.id,
@@ -44,6 +45,10 @@ export const openDoor: OpenDoor = async publishableKey => {
     person: () => person,
     watch: changed => clerk.addListener(() => { look(); changed(); }),
     show: (form, at) => {
+      if (clerk.session?.currentTask?.key === "choose-organization") {
+        clerk.mountTaskChooseOrganization(at, { redirectUrlComplete: "/" });
+        return () => clerk.unmountTaskChooseOrganization(at);
+      }
       if (form === "sign-up") {
         clerk.mountSignUp(at, { routing: "hash", signInUrl: "/sign-in" });
         return () => clerk.unmountSignUp(at);

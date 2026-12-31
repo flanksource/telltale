@@ -32,7 +32,7 @@ type session struct {
 var (
 	errSession = &hub.Refusal{Status: http.StatusUnauthorized, Reason: errors.New("nobody is signed in: sign in again")}
 	// errPending is no reason to sign in again: Clerk would say the same.
-	errPending = &hub.Refusal{Status: http.StatusForbidden, Reason: errors.New("your sign-in isn't finished: Clerk still asks for something, such as an organization, and whoever runs this hub can turn that off there")}
+	errPending = &hub.Refusal{Status: http.StatusForbidden, Reason: errors.New("your sign-in isn't finished: open this page again, and do what Clerk still asks for, such as to choose an organization")}
 	errClerk   = &hub.Refusal{Status: http.StatusServiceUnavailable, Reason: errors.New("who is signed in can't be checked now: try again")}
 )
 
