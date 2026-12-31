@@ -45,6 +45,7 @@ require (
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/cloudflare/circl v1.6.3 // indirect
+	github.com/creack/pty v1.1.24 // indirect
 	github.com/cyphar/filepath-securejoin v0.6.1 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/dlclark/regexp2 v1.11.5 // indirect
@@ -55,9 +56,9 @@ require (
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect
 	github.com/emirpasic/gods v1.18.1 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
-	github.com/flanksource/clicky v1.21.123 // indirect
+	github.com/flanksource/clicky v1.21.143 // indirect
 	github.com/flanksource/clicky/cache/swr v1.21.124-0.20261215202153-1e10c7a3b9d7 // indirect
-	github.com/flanksource/commons v1.69.0 // indirect
+	github.com/flanksource/commons v1.69.1 // indirect
 	github.com/flanksource/commons-db v0.1.129 // indirect
 	github.com/flanksource/gomplate/v4 v4.0.16 // indirect
 	github.com/flanksource/is-healthy v1.0.93 // indirect
