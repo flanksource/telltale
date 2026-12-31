@@ -155,7 +155,8 @@ type App struct {
 	ID             string
 	ClientDataHash []byte
 	Mac            bool
-	// Category is how the app was distributed. The App Store is 4.
+	// Category is how the app was distributed. The App Store is 4. Without one, the evidence
+	// is as before iOS 27, which says nothing of it.
 	Category uint32
 	At       time.Time
 }
@@ -178,9 +179,11 @@ func (a *Authority) Apple(app App) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	extensions, err := cbor.Marshal(map[string]any{"apple_bundle_version_01": "1.0", "apple_validation_category_01": binary.LittleEndian.AppendUint32(nil, app.Category)})
-	if err != nil {
-		return nil, err
+	var extensions []byte
+	if app.Category != 0 {
+		if extensions, err = cbor.Marshal(map[string]any{"apple_bundle_version_01": "1.0", "apple_validation_category_01": binary.LittleEndian.AppendUint32(nil, app.Category)}); err != nil {
+			return nil, err
+		}
 	}
 	data := slices.Concat(name[:], []byte{0x40, 0, 0, 0, 0}, []byte("appattest\x00\x00\x00\x00\x00\x00\x00"), []byte{0, 32}, id[:], public, extensions)
 	nonce := sha256.Sum256(append(slices.Clone(data), app.ClientDataHash...))

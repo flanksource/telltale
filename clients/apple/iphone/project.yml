@@ -45,7 +45,8 @@ targets:
       path: Generated/TelltaleVault.entitlements
       properties:
         com.apple.developer.devicecheck.appattest-environment: $(APP_ATTEST_ENVIRONMENT)
-        # Without it Apple's evidence has no distribution category, which ledgers need.
+        # Without it Apple's evidence has no distribution category, which production ledgers need.
+        # It has one only from iOS 27 on.
         com.apple.developer.devicecheck.app-attest-opt-in: [CDhash]
     info:
       path: Generated/Info.plist
