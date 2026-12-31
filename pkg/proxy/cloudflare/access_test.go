@@ -109,13 +109,26 @@ var _ = Describe("Decode", func() {
 		}))
 	})
 
+	DescribeTable("names the database a version attaches, however Wrangler writes it",
+		func(field string) {
+			access, err := cloudflare.Decode(account, upload(`{"bindings":[{"name":"D","type":"d1","`+field+`":"`+database+`"}]}`))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(access.Attachments).To(Equal([]string{"d1:" + database}))
+		},
+		Entry("before Wrangler 4.170", "id"),
+		Entry("since Wrangler 4.170", "database_id"),
+	)
+
 	DescribeTable("refuses a version it cannot fully judge",
 		func(metadata, reason string) {
 			_, err := cloudflare.Decode(account, upload(metadata))
 			Expect(err).To(MatchError(ContainSubstring(reason)))
 		},
 		Entry("an unknown binding", `{"bindings":[{"name":"X","type":"secrets_store_secret","store_id":"s","secret_name":"n"}]}`, `binding type "secrets_store_secret"`),
-		Entry("an unknown binding field", `{"bindings":[{"name":"X","type":"d1","id":"i","database_id":"j"}]}`, `"database_id"`),
+		Entry("an unknown binding field", `{"bindings":[{"name":"X","type":"d1","id":"i","database_name":"j"}]}`, `"database_name"`),
+		Entry("a database named twice", `{"bindings":[{"name":"X","type":"d1","id":"i","database_id":"i"}]}`, `both "id" and "database_id"`),
+		Entry("an empty database_id", `{"bindings":[{"name":"X","type":"d1","database_id":""}]}`, `"database_id"`),
+		Entry("a database_id written differently", `{"bindings":[{"name":"X","type":"d1","database_id":"8DD73741-D5A8-491D-B9AB-7DD272B89CB8"}]}`, "lowercase"),
 		Entry("a differently cased field", `{"bindings":[{"name":"X","type":"d1","id":"i","ID":"j"}]}`, `"ID"`),
 		Entry("a binding without its target", `{"bindings":[{"name":"X","type":"d1"}]}`, `"id"`),
 		Entry("an unknown setting", `{"bindings":[],"dispatch":{}}`, `"dispatch"`),

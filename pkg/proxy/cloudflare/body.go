@@ -26,7 +26,7 @@ var bindings = map[string]binding{
 	"data_blob":        {fields: []string{"part"}},
 	"ratelimit":        {fields: []string{"namespace_id", "simple"}, attach: attachField("ratelimit", "namespace_id")},
 	"images":           {attach: func(map[string]any) ([]string, error) { return []string{"images"}, nil }},
-	"d1":               {fields: []string{"id"}, attach: attachCanonical("d1", "id")},
+	"d1":               {fields: []string{"id", "database_id"}, attach: attachDatabase},
 	"r2_bucket":        {fields: []string{"bucket_name", "jurisdiction"}, attach: attachBucket},
 	"kv_namespace":     {fields: []string{"namespace_id"}, attach: attachCanonical("kv", "namespace_id")},
 	"service":          {fields: []string{"service", "environment", "entrypoint"}, attach: attachService},
@@ -72,6 +72,20 @@ func attachCanonical(kind, field string) func(map[string]any) ([]string, error) 
 		}
 		return attached, canonical(attached[0])
 	}
+}
+
+// attachDatabase reads the field that newer Wranglers name database_id and older
+// ones id. It refuses both, because Cloudflare could attach the one not judged.
+func attachDatabase(fields map[string]any) ([]string, error) {
+	_, older := fields["id"]
+	_, newer := fields["database_id"]
+	if older && newer {
+		return nil, errors.New(`has both "id" and "database_id"`)
+	}
+	if newer {
+		return attachCanonical("d1", "database_id")(fields)
+	}
+	return attachCanonical("d1", "id")(fields)
 }
 
 func attachBucket(fields map[string]any) ([]string, error) {
