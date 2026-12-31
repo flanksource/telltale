@@ -1,0 +1,1 @@
+function e(e=``){return e.startsWith(`/`)}function t(t=``){return e(t)?t:`/`+t}var n=/^[a-zA-Z][a-zA-Z\d+\-.]*?:/,r=e=>n.test(e),i=(({regex:e})=>({urlWithParam:t,entity:n})=>{let r=e.exec(t);if(r){let e=r[1];if(e in n){let i=n[e];return t.replace(r[0],i)}}return t})({regex:/:(\w+)/});export{i as n,t as r,r as t};

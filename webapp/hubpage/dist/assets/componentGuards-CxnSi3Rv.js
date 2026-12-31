@@ -1,0 +1,1 @@
+var e=(e,t)=>!!(e.isSignedIn&&t?.authConfig.singleSessionMode),t=(e,t)=>!t?.commerceSettings.billing.user.enabled,n=(e,t)=>!t?.commerceSettings.billing.organization.enabled,r=(e,t)=>!t?.apiKeysSettings?.user_api_keys_enabled,i=(e,t)=>!t?.apiKeysSettings?.orgs_api_keys_enabled;export{e as a,t as i,n,r,i as t};
