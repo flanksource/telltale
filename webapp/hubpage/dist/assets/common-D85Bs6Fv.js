@@ -1,0 +1,1 @@
+import{n as e}from"./react-runtime-C1iE8mnY.js";var t=e().createRoot;export{t as createRoot};
