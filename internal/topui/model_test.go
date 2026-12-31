@@ -113,8 +113,9 @@ var _ = Describe("Model over a live Top", func() {
 
 		screen := m.render()
 		Expect(screen).To(MatchRegexp(`\d+\.\d% user  \d+\.\d% kernel`))
-		Expect(m.rows()).To(ContainElement(Satisfy(func(r row) bool { return r.group.Key == "other:system" && r.folded })),
-			"the system's processes start folded")
+		Expect(m.rows()).To(ContainElement(Satisfy(func(r row) bool {
+			return r.group.Key == "other:system" && r.parent && r.folded == !r.group.Total.Hogs.Pinned(m.frame.SampledAt)
+		})), "the system's processes start folded unless a resource pin expands them")
 		Expect(strings.Split(screen, "\n")).To(HaveLen(40))
 	}, SpecTimeout(20*time.Second))
 })
@@ -162,6 +163,25 @@ var _ = Describe("Model", func() {
 
 	It("shows the groups as a tree sorted by CPU, the system's other processes folded", func() {
 		Expect(shown(newModel(120, 30))).To(Equal([]string{"10", "11", "12", "other:system", "20"}))
+	})
+
+	It("shows system processes while a CPU pin is active and folds them at expiry", func() {
+		m := newModel(120, 30)
+		frame := testFrame
+		frame.Groups = slices.Clone(frame.Groups)
+		expires := frame.SampledAt.Add(groups.HogRetention)
+		for i, group := range frame.Groups {
+			if group.Key == "other:system" {
+				frame.Groups[i].Total.Hogs = groups.Hogs{"CPU": expires}
+			}
+		}
+		next, _ := m.Update(frameMsg{frame: frame, ok: true})
+		m = next.(Model)
+		Expect(shown(m)).To(ContainElement("other:system:logd"))
+
+		frame.SampledAt = expires
+		next, _ = m.Update(frameMsg{frame: frame, ok: true})
+		Expect(shown(next.(Model))).To(Equal([]string{"10", "11", "12", "other:system", "20"}))
 	})
 
 	It("moves the selection, folds the selected group and selects its parent from a child", func() {
