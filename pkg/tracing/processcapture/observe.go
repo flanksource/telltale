@@ -60,7 +60,15 @@ func (r *capture) record(ctx context.Context, snapshot groups.Snapshot, final bo
 	}
 	r.rootGone = r.root != 0 && keys[r.root] == ""
 	o.Final = final || r.rootGone
-	o.Processes = r.started(ctx, snapshot, keys)
+	var started, changed []process.Observed
+	for _, p := range snapshot.Observed {
+		if _, known := r.store.identities[keys[p.PID]]; !known {
+			started = append(started, p)
+		} else if r.store.commandChanged(keys[p.PID], p) {
+			changed = append(changed, p)
+		}
+	}
+	o.Processes, o.Changed = r.identify(ctx, snapshot, keys, started), r.identify(ctx, snapshot, keys, changed)
 	usage := map[string]groups.Usage{}
 	for _, p := range snapshot.Processes {
 		usage[p.Key] = p.Usage
@@ -92,24 +100,21 @@ func (r *capture) record(ctx context.Context, snapshot groups.Snapshot, final bo
 	return nil
 }
 
-// started are the identities of the processes seen for the first time.
-func (r *capture) started(ctx context.Context, snapshot groups.Snapshot, keys map[int]string) []Identity {
-	var fresh []process.Observed
+// identify reads what the processes picked of snapshot are, as they are now.
+func (r *capture) identify(ctx context.Context, snapshot groups.Snapshot, keys map[int]string, picked []process.Observed) []Identity {
+	if len(picked) == 0 {
+		return nil
+	}
 	var listed []clickyprocess.Process
 	var pids []int
-	for _, p := range snapshot.Observed {
-		if _, ok := r.store.identities[keys[p.PID]]; !ok {
-			fresh, listed, pids = append(fresh, p), append(listed, p.Process), append(pids, p.PID)
-		}
-	}
-	if len(fresh) == 0 {
-		return nil
+	for _, p := range picked {
+		listed, pids = append(listed, p.Process), append(pids, p.PID)
 	}
 	startup := clickyprocess.NewSnapshot(listed)
 	startup.PopulateWorkingDirectories(ctx, pids)
 	tags, paths := groupingTags(snapshot), groupPaths(snapshot)
-	identities := make([]Identity, 0, len(fresh))
-	for _, p := range fresh {
+	identities := make([]Identity, 0, len(picked))
+	for _, p := range picked {
 		key := keys[p.PID]
 		initial, _ := startup.Get(p.PID)
 		fields := strings.Fields(p.Command)

@@ -50,31 +50,42 @@ var _ = Describe("a capture of a live cgroup", func() {
 		session := env.Start(processcapture.Kind, `{"interval":"250ms","facets":["files","sockets","connections"]}`)
 		tracingtest.Running(session)
 		stream := session.Snapshot().Events.Stream
-		byCommand := func() map[string]processcapture.Identity {
-			found := map[string]processcapture.Identity{}
+		// identity is of the process that pick picks, or empty.
+		identity := func(pick func(processcapture.Identity) bool) (found processcapture.Identity) {
 			Expect(env.Results.Backend.Scan(context.Background(), stream, 0, func(_ int64, row recordstore.Row) error {
 				encoded, err := json.Marshal(row)
 				Expect(err).NotTo(HaveOccurred())
-				var identity processcapture.Identity
-				Expect(json.Unmarshal(encoded, &identity)).To(Succeed())
-				found[identity.Command] = identity
+				var read processcapture.Identity
+				Expect(json.Unmarshal(encoded, &read)).To(Succeed())
+				if pick(read) {
+					found = read
+				}
 				return nil
 			})).To(Succeed())
 			return found
 		}
-		Eventually(byCommand, 5*time.Second).Should(HaveKey("sleep 6101"))
+		commands := func() (seen []string) {
+			identity(func(read processcapture.Identity) bool { seen = append(seen, read.Command); return false })
+			return seen
+		}
+		detached := func() *time.Time {
+			return identity(func(read processcapture.Identity) bool { return read.Command == "sleep 6101" }).ExitedAt
+		}
+		Eventually(commands, 5*time.Second).Should(ContainElement("sleep 6101"), "also when it was first listed before its exec")
 		Expect(first.Wait()).To(Succeed())
 		ended := time.Now()
-		firstCommand := "sh -c (setsid sleep 6101 &); sleep 2; exit 0"
-		Eventually(func() *time.Time { return byCommand()[firstCommand].ExitedAt }, 5*time.Second).Should(HaveValue(BeTemporally("~", ended, 2*time.Second)))
-		Consistently(session.Snapshot, time.Second).Should(HaveField("State", query.SessionRunning))
-		Expect(byCommand()["sleep 6101"].ExitedAt).To(BeNil())
-		Expect(byCommand()).NotTo(HaveKey("sleep 6103"))
+		Eventually(func() *time.Time {
+			return identity(func(read processcapture.Identity) bool { return read.PID == first.Process.Pid }).ExitedAt
+		}, 5*time.Second).Should(HaveValue(BeTemporally("~", ended, 2*time.Second)))
+		state := func() query.SessionState { return session.Snapshot().State }
+		Consistently(state, time.Second).Should(Equal(query.SessionRunning))
+		Expect(detached()).To(BeNil())
+		Expect(commands()).NotTo(ContainElement("sleep 6103"))
 
 		killed()
-		Eventually(func() *time.Time { return byCommand()["sleep 6101"].ExitedAt }, 5*time.Second).ShouldNot(BeNil())
+		Eventually(detached, 5*time.Second).ShouldNot(BeNil())
 		Eventually(func() error { return os.Remove(dir) }, 5*time.Second).Should(Succeed())
-		Consistently(session.Snapshot, time.Second).Should(HaveField("State", query.SessionRunning))
+		Consistently(state, time.Second).Should(Equal(query.SessionRunning))
 		session.Stop("test")
 		Expect(tracingtest.Ended(session).Error).To(BeEmpty())
 	})
