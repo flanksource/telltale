@@ -1,0 +1,1 @@
+import{t as e}from"./Avatar-Cs2pLNl8.js";import{n as t}from"./emotion-react-jsx-runtime.browser.esm-DLkkFApK.js";var n=n=>{let{name:r=``,imageUrl:i,showLoadingSpinner:a,...o}=n;return t(e,{title:r,initials:(r||` `)[0],imageUrl:i,showLoadingSpinner:a,rounded:!1,...o})};export{n as t};

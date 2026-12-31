@@ -1,0 +1,1 @@
+import{t as e}from"./utils-B21ywsSJ.js";import{D as t}from"./react-Bi1yIVFO.js";function n(){return t(e),null}export{n as OrganizationSwitcherPrefetch};

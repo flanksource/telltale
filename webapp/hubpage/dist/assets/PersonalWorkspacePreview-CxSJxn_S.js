@@ -1,0 +1,1 @@
+import{t as e}from"./UserPreview-DG9f-agu.js";import{n as t}from"./emotion-react-jsx-runtime.browser.esm-DLkkFApK.js";var n=n=>t(e,{elementId:`personalWorkspace`,rounded:!1,...n});export{n as t};
