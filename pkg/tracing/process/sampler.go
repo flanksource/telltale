@@ -30,9 +30,14 @@ type Sampler struct {
 	listed   *clickyprocess.Snapshot
 	listedAt time.Time
 	rates    *cpuRates
+	running  *listing
+	timeout  time.Duration
+	discover func(context.Context, clickyprocess.SnapshotOptions) (*clickyprocess.Snapshot, error)
 }
 
-func NewSampler() *Sampler { return &Sampler{rates: newCPURates()} }
+func NewSampler() *Sampler {
+	return &Sampler{rates: newCPURates(), timeout: listTimeout, discover: clickyprocess.Discover}
+}
 
 // Observed is a process at a listing and the CPU% it used over its latest
 // window of at least cpuWindow; nil until that window has passed.
@@ -92,18 +97,14 @@ func (l Listing) Alive(key string) bool {
 }
 
 // Observe is what selection picks of a listing taken within reuseWithin of
-// now, each with its CPU%. A root that is not running picks no processes.
+// now, each with its CPU%. A root that is not running picks no processes. A
+// listing that takes longer than listTimeout has failed.
 func (s *Sampler) Observe(ctx context.Context, selection Selection) (Listing, error) {
+	if err := s.list(ctx); err != nil {
+		return Listing{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.listed == nil || time.Since(s.listedAt) >= reuseWithin {
-		listed, err := clickyprocess.Discover(ctx, clickyprocess.SnapshotOptions{})
-		if err != nil {
-			return Listing{}, fmt.Errorf("%w: %w", ErrList, err)
-		}
-		s.listed, s.listedAt = listed, time.Now().UTC()
-		s.rates.forget(listed.All())
-	}
 	processes, err := selection.of(s.listed)
 	if err != nil {
 		return Listing{}, err

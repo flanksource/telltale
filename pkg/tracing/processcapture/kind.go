@@ -63,8 +63,10 @@ type KindOptions struct {
 	// target.Cgroup, until the capture is stopped.
 	PIDs func() (map[int]bool, error)
 	// Mask replaces secrets in every text of a process before it is stored:
-	// its command, folder, groups, and the names of what it has open. Only
-	// commands are masked, with sdk.Mask, when it is nil.
+	// its command and what is read off that, its folder, and the names of what it
+	// has open. It is given commands of up to process.MaxCommandBytes, and may
+	// look for values of up to MaxSecretBytes. Only commands, and what is read off
+	// them, are masked, with logger.StripSecretsFromCommand, when it is nil.
 	Mask func(string) string
 	// FacetsEvery reads what a process has open when it is first seen, then this
 	// often, and at the capture's end. Zero reads it at every tick.
@@ -109,7 +111,7 @@ func (c collector) Prepare(ctx dbcontext.Context, params Params, _ tracing.Emitt
 	if err != nil {
 		return ctx, nil, err
 	}
-	options, err := c.topOptions(params)
+	options, err := c.topOptions(params, store)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -132,12 +134,12 @@ func (c collector) Prepare(ctx dbcontext.Context, params Params, _ tracing.Emitt
 	return ctx.WithValue(captureKey{}, run), func() error { top.Close(); return store.Close(context.WithoutCancel(ctx)) }, nil
 }
 
-func (c collector) topOptions(params Params) (groups.TopOptions, error) {
+func (c collector) topOptions(params Params, store *Store) (groups.TopOptions, error) {
 	interval, err := params.interval()
 	if err != nil {
 		return groups.TopOptions{}, err
 	}
-	options := groups.TopOptions{All: true, Interval: interval, Net: params.Net, SkipDescriptors: len(params.Facets) == 0}
+	options := groups.TopOptions{All: true, Interval: interval, Net: params.Net, SkipDescriptors: len(params.Facets) == 0, Mask: store.mask.command}
 	catalog := params.Catalog
 	if c.options.PIDs != nil {
 		if params.Target.Seam == target.Host || params.Target.PID != 0 {

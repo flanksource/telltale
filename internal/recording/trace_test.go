@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -35,7 +36,7 @@ type recorder struct {
 
 func serveRecorder(dir string) recorder {
 	GinkgoHelper()
-	s, err := openStore(dir, 1<<30, day)
+	s, err := openStore(dir, limited(1<<30))
 	Expect(err).NotTo(HaveOccurred())
 	server := httptest.NewServer(s.routes("test"))
 	DeferCleanup(func() {
@@ -240,7 +241,50 @@ var _ = Describe("the process trace of a recording", func() {
 		Expect(output).To(ContainSubstring("kept"))
 		status, body := r.get("/recordings/cd/trace")
 		Expect(status).To(Equal(http.StatusNotFound))
-		Expect(body).To(MatchJSON(`{"code":"no_process_trace","error":"this recording has no process trace"}`))
+		Expect(body).To(MatchJSON(`{"code":"process_capture_unavailable","error":"` + r.runs["cd"].Reason + `"}`))
+		Expect(serveRecorder(r.dir).runs["cd"].Untraced).To(Equal(r.runs["cd"].Reason), "told after a restart too")
+	})
+	DescribeTable("is not recorded of a job whose secrets are not known or can't be masked, while its output is", func(mask any, reason string) {
+		r := serveRecorder(GinkgoT().TempDir())
+		sleeper := startProcess("sleep", "6205")
+		r.recordsOf(sleeper.Process.Pid)
+		header := map[string]any{"id": "a2", "started": time.Now(), "group": testGroup, "pid": 1, "untraced": "forged"}
+		if mask != false {
+			header["mask"] = mask
+		}
+		send, finish := r.post(header)
+		send(`{"kind":"stdout","text":"kept"}`)
+		Eventually(func() int { status, _ := r.get("/recordings?id=a2&kind=output"); return status }, 10*time.Second).Should(Equal(http.StatusOK))
+		status, body := r.get("/recordings/a2/trace")
+		Expect(status).To(Equal(http.StatusNotFound))
+		var refused traceError
+		Expect(json.Unmarshal([]byte(body), &refused)).To(Succeed())
+		Expect(refused.Code).To(Equal("process_capture_unavailable"))
+		Expect(refused.Error).To(And(HavePrefix("processes are not recorded: "), ContainSubstring(reason), Not(ContainSubstring("ddd"))))
+		finish()
+		Expect(r.runs["a2"].meta).To(And(HaveField("Reason", refused.Error), HaveField("Result", "success"), HaveField("Trace", "")))
+		_, output := r.get("/recordings?id=a2&kind=output")
+		Expect(output).To(ContainSubstring("kept"))
+		Expect(filepath.Join(r.dir, "a2", traceDir)).NotTo(BeAnExistingFile())
+	},
+		Entry("no list", false, "did not name the secrets"),
+		Entry("null", nil, "did not name the secrets"),
+		Entry("a secret that is too long", []string{strings.Repeat(strings.Repeat("\x7f", 250)+"d", 1700)}, "longer than 8192 bytes"),
+		Entry("too many secrets", make([]string, maxSecrets+1), "more than 1000"),
+	)
+	It("ends at its limit, which leaves what others recorded", func() {
+		r := serveRecorder(GinkgoT().TempDir())
+		sleeper := startProcess("sleep", "6206")
+		r.recordsOf(sleeper.Process.Pid)
+		r.maxTrace = 1
+		send, finish := r.post(map[string]any{"id": "a3", "started": time.Now(), "group": testGroup, "pid": 1, "mask": []string{}})
+		Eventually(func() bool { return r.describe("a3").Live }, 10*time.Second).Should(BeFalse())
+		send(`{"kind":"stdout","text":"after"}`)
+		finish()
+		Expect(r.runs["a3"].Reason).To(Equal("process capture ended: the process records reached the most that one recording may take"))
+		Expect(r.identities("a3", r.describe("a3").Process)).To(HaveKey(sleeper.Process.Pid))
+		_, output := r.get("/recordings?id=a3&kind=output")
+		Expect(output).To(ContainSubstring("after"))
 	})
 	It("goes on after failed readings, which the recording tells without what they said", func() {
 		r := serveRecorder(GinkgoT().TempDir())
@@ -257,7 +301,7 @@ var _ = Describe("the process trace of a recording", func() {
 				return map[int]bool{sleeper.Process.Pid: true}, nil
 			}
 		}
-		_, finish := r.post(map[string]any{"id": "a1", "started": time.Now(), "group": testGroup, "pid": 1})
+		_, finish := r.post(map[string]any{"id": "a1", "started": time.Now(), "group": testGroup, "pid": 1, "mask": []string{}})
 		Eventually(calls.Load, 20*time.Second).Should(BeNumerically(">", 6))
 		Expect(r.describe("a1").Live).To(BeTrue(), "the removed group ends nothing")
 		finish()
@@ -287,12 +331,12 @@ var _ = Describe("the process trace of a recording", func() {
 		r := serveRecorder(GinkgoT().TempDir())
 		sleeper := startProcess("sleep", "6203")
 		r.recordsOf(sleeper.Process.Pid)
-		_, finish := r.post(map[string]any{"id": "aa", "started": time.Now(), "group": testGroup, "pid": 1})
+		_, finish := r.post(map[string]any{"id": "aa", "started": time.Now(), "group": testGroup, "pid": 1, "mask": []string{}})
 		Eventually(func() int { status, _ := r.get("/recordings/aa/trace"); return status }, 10*time.Second).Should(Equal(http.StatusOK))
 		finish()
 		refs := r.describe("aa").Process
 		Expect(r.identities("aa", refs)).To(HaveKey(sleeper.Process.Pid))
-		_, finish = r.post(map[string]any{"id": "bb", "started": time.Now(), "group": testGroup, "pid": 1})
+		_, finish = r.post(map[string]any{"id": "bb", "started": time.Now(), "group": testGroup, "pid": 1, "mask": []string{}})
 		Eventually(func() int { status, _ := r.get("/recordings/bb/trace"); return status }, 10*time.Second).Should(Equal(http.StatusOK))
 		r.Lock()
 		r.limit = reserve + 1
@@ -362,18 +406,25 @@ var _ = Describe("the trace routes", func() {
 	})
 })
 
+func maskOf(values ...string) func(string) string {
+	GinkgoHelper()
+	mask, err := newMask(values)
+	Expect(err).NotTo(HaveOccurred())
+	return mask
+}
+
 var _ = Describe("a job's secrets", func() {
-	It("are masked as ps prints them, and by line", func() {
-		mask := newMask([]string{"two  spaces\tand é", "-----BEGIN KEY-----\nMIIabcdefgh\nshort\n", "ab", "abcdef", " ", "éé"})
-		Expect(mask("login two spaces?and ?? now")).To(HavePrefix("login ****"), "Linux")
-		Expect(mask("login two spaces\\011and M-CM-)")).To(Equal("login ****"), "macOS")
-		Expect(mask("key MIIabcdefgh")).To(Equal("key ****"))
-		Expect(mask("nothing to hide")).To(Equal("nothing to hide"))
-		Expect(mask("x abcdef y")).To(Equal("x **** y"), "the longest value wins")
-		Expect(mask("tool --password hunter2")).NotTo(ContainSubstring("hunter2"))
+	It("are masked in the forms they may have, with what looks like one", func() {
+		mask := maskOf("s3cret/va+lue  of the job", "ab\n")
+		Expect(mask("login s3cret/va+lue of the job s3cret%2Fva%2Blue++of+the+job")).To(Equal("login **** ****"))
+		Expect(mask("npm publish --npm-token hunter2 -u me:hunter2 ./dist")).To(Equal("npm publish --npm-token **** -u me:**** ./dist"))
+	})
+	It("are bounded together", func() {
+		_, err := newMask(slices.Repeat([]string{strings.Repeat("d", 8000)}, 100))
+		Expect(err).To(MatchError(And(ContainSubstring("longer than 262144 bytes together"), Not(ContainSubstring("dd")))))
 	})
 	It("of any other job stay out of the reason when the host cannot be listed", func() {
 		err := errors.New(`list processes: ps: ps row "1 0 login hunter2"`)
-		Expect(captureReason(err, newMask(nil))).To(Equal("process capture failed: the host's processes could not be listed"))
+		Expect(captureReason(err, maskOf())).To(Equal("process capture failed: the host's processes could not be listed"))
 	})
 })

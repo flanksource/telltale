@@ -3101,6 +3101,7 @@ telltale serve --rules rules.yaml --enforce-rules
 | `--port` | int | API port (0 selects a free port). Default `8080`. |
 | `--prometheus` | bool | Keep VictoriaMetrics available for Prometheus scrape captures in this data directory |
 | `--recording-max-age` | duration | Remove finished recordings after this time. Default `168h0m0s`. |
+| `--recording-max-process-size` | size | Stop recording the processes of a recording once they take this size. Default `1073741824`. |
 | `--recording-max-size` | size | Remove the oldest finished recordings beyond this total size. Default `21474836480`. |
 | `--rules` | string | Continuously observe resource rules from this YAML file |
 | `--self-trace` | bool | Trace HTTP requests to the local OTLP receiver (enables --otlp) |

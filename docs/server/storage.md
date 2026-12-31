@@ -70,7 +70,7 @@ The time counts from when a span arrived, not from when it started. Spans expire
 
 `telltale serve --socket` starts another kind of server, which only stores what other programs send it: the output, metrics, and process measurements of their commands. It listens on a Unix socket that only your user can open, and serves no workspace, no runs, and no agents.
 
-`--recording-max-age` and `--recording-max-size` belong to this server alone. **They have no effect on runs or received spans, or without `--socket`.**
+The `--recording-` options belong to this server alone. **They have no effect on runs or received spans, or without `--socket`.**
 
 ```sh
 telltale serve --socket /run/telltale/telltale.sock --data-dir /var/lib/telltale \
@@ -82,8 +82,9 @@ telltale serve --socket /run/telltale/telltale.sock --data-dir /var/lib/telltale
 | `--socket` | None | The absolute path of the socket |
 | `--recording-max-age` | `168h` | Deletes a finished recording this long after it ended. Checked every minute |
 | `--recording-max-size` | 20 GiB | Deletes the oldest finished recordings while all of them together are larger |
+| `--recording-max-process-size` | 1 GiB | Stops recording the processes of a command once they take this much, so that one command doesn't push out the recordings of others |
 
-A recording that isn't finished is never deleted. If those alone reach the size, new data is refused with `recording capacity reached`. A recording's size includes its process records and SQLite's own files. These are counted once a second, so they can pass the limit by what a second adds. `GET /health` on the socket has the number of recordings, their size, and the limits.
+A recording that isn't finished is never deleted. If those alone reach the size, new data is refused with `recording capacity reached`. A recording's size includes its process records and SQLite's own files. These are counted once a second, so they can pass a limit by what a second adds. `GET /health` on the socket has the number of recordings, their size, and the limits.
 
 ### Send a recording
 
@@ -98,7 +99,7 @@ A recording that isn't finished is never deleted. If those alone reach the size,
 | `id` | 2 to 64 digits and letters `a` to `f`. Each ID can be used once |
 | `group` | The cgroup of the command, below `/sys/fs/cgroup`. Every process in it is recorded, and in the groups below it, even one that left its parent |
 | `pid` | The first process of the command |
-| `mask` | Optional. The command's secret values |
+| `mask` | The command's secret values, or an empty list if it has none. **Without a list, no processes are recorded**, because the sender may not know that it has to name them |
 
 The lines after it are `{"kind":"stdout","at":"…","text":"…"}`, `stderr` in the same form, and `{"kind":"metrics","metrics":{…}}`. The last one is `{"kind":"finish","result":"success"}`. If the connection ends without it, the recording ends with the reason `producer disconnected`.
 
@@ -106,9 +107,11 @@ The lines after it are `{"kind":"stdout","at":"…","text":"…"}`, `stderr` in 
 
 Once a second, the server records the processes of the group as a [`process`](/traces/process) capture. It reads the files, sockets, and connections of a process when it first sees it, then every five seconds, and when the recording ends. It never reads their environment. This needs Linux with cgroup v2, `ps`, and the right to read the processes, which usually means root.
 
-A reading that fails is tried again a second later, and the recording's `reason` says for how long readings failed. After ten in a row, or a failure that can't heal, such as a system without cgroup v2, no more processes are recorded. The output and metrics still are. A process that lives for less than a second can be missed. A process that still ran when the recording ended has no `exitedAt`.
+A reading that fails is tried again a second later, and the recording's `reason` says for how long readings failed. After ten in a row, or a failure that can't heal, such as a system without cgroup v2, no more processes are recorded. The same goes for a list of the host's processes that takes longer than five seconds, which counts as a failed reading, and for `--recording-max-process-size`. The output and metrics still are recorded. A process that lives for less than a second can be missed. A process that still ran when the recording ended has no `exitedAt`.
 
-The values in `mask` are replaced with `****` in commands, folders, and file names before anything is stored. The server keeps them in memory while it records, and never stores, logs, or answers them. A value is also found as `ps` prints it, with `?` or an escape for a byte that isn't printable ASCII, and by the lines of 8 characters or more in it. Other forms of it, such as Base64, aren't found. Common patterns, such as `--password`, are masked too. **The output isn't masked**, so mask it before you send it. A command longer than 8 KiB is cut, and its record names it in `truncated`.
+The values in `mask` are replaced with `****` in commands, group names and targets, folders, and file names before anything is stored. The server keeps them in memory while it records, and never stores, logs, or answers them. A value is also found as `ps` prints it, with `?` or an escape for a byte that isn't printable ASCII, by the lines of 8 characters or more in it, URL-encoded, and, from 12 characters on, in Base64. Other forms of it, such as hexadecimal, aren't found. If there are more than 1000 values, if one is longer than 8 KiB, or if they are longer than 256 KiB together, they can't be masked, and no processes are recorded.
+
+What looks like a secret is masked too: a password in a URL, `--npm-token` and other flags and `NAME=value` arguments that are named after a token, password, secret, or key, `-u user:password`, `-p` of a MySQL client, authorization headers, and the tokens of well-known services. `ps` doesn't show where an argument ends, so only the first word of a password with spaces is recognized this way. Name such a password in `mask`. **The output isn't masked**, so mask it before you send it. A command longer than 8 KiB is cut, and its record names it in `truncated`.
 
 ### Read a recording
 
@@ -132,7 +135,8 @@ A refusal is a JSON object with `code` and `error`:
 | Status | `code` | Meaning |
 | --- | --- | --- |
 | 404 | `recording_not_found` | The ID is unknown, or the recording was deleted |
-| 404 | `no_process_trace` | The recording has no processes: an older version made it, or they couldn't be recorded |
+| 404 | `process_capture_unavailable` | The recording's processes couldn't be recorded. `error` says why |
+| 404 | `no_process_trace` | The recording has no processes, because an older version made it |
 | 404 | `unknown_route` | Not one of the requests above |
 | 413 | `window_too_large` | The records asked for take more than 8 MiB. Ask again up to `toSeq`, which the answer names, and then for the rest |
 

@@ -12,6 +12,7 @@ import (
 	"github.com/flanksource/commons-db/recordstore/metrics"
 	"github.com/flanksource/commons-db/recordstore/sqlite"
 	"github.com/flanksource/telltale/pkg/tracing/groups"
+	"github.com/flanksource/telltale/pkg/tracing/process"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -123,6 +124,30 @@ var _ = Describe("a host's mask", func() {
 		Expect(stored).To(And(HavePrefix(strings.Repeat("-", maxValueBytes-4)+"****"), Not(ContainSubstring("and more"))))
 		Expect(len(stored)).To(BeNumerically("<", maxValueBytes+64))
 		Expect(rows[0]["truncated"]).To(ConsistOf("command"))
+	})
+	It("drops the end of a command that was cut as it was read, where half a secret may stand", func() {
+		cache := newMaskCache(func(value string) string { return strings.ReplaceAll(value, "hunter2", "****") })
+		command := strings.Repeat("hunter2 ", process.MaxCommandBytes/8-1) + " and hun"
+		Expect(command).To(HaveLen(process.MaxCommandBytes))
+		masked := cache.command(command)
+		Expect(masked).To(And(HavePrefix("**** ****"), HaveSuffix("…"), Not(ContainSubstring("hun"))))
+	})
+	It("reads the name and the groups of a process off what is masked, also when a host gives none", func() {
+		catalog, err := groups.LoadCatalog()
+		Expect(err).NotTo(HaveOccurred())
+		pids := func() (map[int]bool, error) { return map[int]bool{os.Getpid(): true}, nil }
+		run := &capture{params: Params{}}
+		run.store, err = NewStore(StoreOptions{Backend: openRecords(GinkgoT().TempDir()), Stream: "capture"})
+		Expect(err).NotTo(HaveOccurred())
+		options, err := collector{options: KindOptions{PIDs: pids}}.topOptions(Params{}, run.store)
+		Expect(err).NotTo(HaveOccurred())
+		listing := []process.Observed{{Process: clickyprocess.Process{PID: 1 << 22, Command: "npm publish --token hunter2"}}, {Process: clickyprocess.Process{PID: 1<<22 + 1, Command: "https://me:hunter2@example.com/tool x"}}}
+		for _, group := range groups.Classify(listing, groups.ClassifyOptions{Catalog: catalog, Mask: options.Mask}) {
+			Expect(group.Key + group.Rule.Name + group.Target).NotTo(ContainSubstring("hunter2"))
+		}
+		for _, identity := range run.identify(context.Background(), groups.Snapshot{}, map[int]string{}, listing) {
+			Expect(identity.Name).NotTo(ContainSubstring("hunter2"))
+		}
 	})
 	It("leaves the group's command masked in the tags too when a host gives none", func() {
 		masked := newMaskCache(nil).identity(Identity{Command: "mysql --password hunter2", Tags: map[string]string{"groupCommand": "mysql --password hunter2"}})

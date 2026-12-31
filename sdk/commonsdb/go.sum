@@ -158,8 +158,8 @@ github.com/fergusstrange/embedded-postgres v1.34.0 h1:c6RKhPKFsLVU+Tdxsx8q0UxCHs
 github.com/fergusstrange/embedded-postgres v1.34.0/go.mod h1:w0YvnCgf19o6tskInrOOACtnqfVlOvluz3hlNLY7tRk=
 github.com/flanksource/clicky v1.21.115-0.20261213115755-a97c8eaf54ad h1:l7oqD0J6CpFbjTVHppsPRZff++WSQchdEUa+3kcHJD4=
 github.com/flanksource/clicky v1.21.115-0.20261213115755-a97c8eaf54ad/go.mod h1:TCH8f1j9W+8QlZeuDfbxHeGfXinEIfjzT06BQdx2a4c=
-github.com/flanksource/commons v1.68.1 h1:xLMuAbNaFuXgVW5pif07x3VSHBgR2pwvWmi83lKfPzA=
-github.com/flanksource/commons v1.68.1/go.mod h1:4VgDi5b1qw6nTvpF9OQciwudvEpnQCa7HzHt6yasGgs=
+github.com/flanksource/commons v1.69.0 h1:+2wShlavWxxjWGe3KjQc5AMLN1W0dKB4bZRUHR0nadU=
+github.com/flanksource/commons v1.69.0/go.mod h1:4VgDi5b1qw6nTvpF9OQciwudvEpnQCa7HzHt6yasGgs=
 github.com/flanksource/commons-db v0.1.129 h1:WeZkMpTs1lZE4sI2qDVDdpL19Dl4wt4I1y1SzSrli/g=
 github.com/flanksource/commons-db v0.1.129/go.mod h1:ZL0pCMGhbyV9kBnrRgi/SbLtKMloYeaSocOFoMZCNwo=
 github.com/flanksource/deps v1.0.53 h1:M7VMCb3V3Hnrzsdb+Y1XQSmxapov6e7iAS1EHwo94/4=

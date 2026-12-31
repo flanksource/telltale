@@ -30,7 +30,7 @@ require (
 	github.com/flanksource/captain v0.0.126
 	github.com/flanksource/clicky v1.21.142
 	github.com/flanksource/clicky/valkey v1.21.135
-	github.com/flanksource/commons v1.68.1
+	github.com/flanksource/commons v1.69.0
 	github.com/flanksource/commons-db v0.1.175
 	github.com/flanksource/commons-db/cmd/query v0.1.171
 	github.com/flanksource/commons-db/recordstore v0.1.171

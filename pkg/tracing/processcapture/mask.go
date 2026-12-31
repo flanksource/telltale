@@ -3,10 +3,20 @@ package processcapture
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	clickyprocess "github.com/flanksource/clicky/process"
+	"github.com/flanksource/commons/logger"
 	"github.com/flanksource/telltale/pkg/tracing"
-	sdk "github.com/flanksource/telltale/sdk"
+	"github.com/flanksource/telltale/pkg/tracing/process"
+)
+
+// MaxSecretBytes is the longest secret a KindOptions.Mask may be made for: any
+// of its printed forms, of up to four times its length, is then found whole in
+// a command that was cut to process.MaxCommandBytes, or lies in its cutEnd.
+const (
+	MaxSecretBytes = 8 << 10
+	cutEnd         = 4 * MaxSecretBytes
 )
 
 // maskCache masks texts, remembering those of the latest observation: a
@@ -21,7 +31,14 @@ func newMaskCache(mask func(string) string) *maskCache {
 }
 
 func (c *maskCache) text(value string) string {
-	if c.mask == nil || value == "" {
+	if c.mask == nil {
+		return value
+	}
+	return c.cached(value, c.mask)
+}
+
+func (c *maskCache) cached(value string, mask func(string) string) string {
+	if value == "" {
 		return value
 	}
 	if masked, ok := c.used[value]; ok {
@@ -29,17 +46,24 @@ func (c *maskCache) text(value string) string {
 	}
 	masked, ok := c.last[value]
 	if !ok {
-		masked = c.mask(value)
+		masked = mask(value)
 	}
 	c.used[value] = masked
 	return masked
 }
 
+// command masks a command line. One that was cut loses its end too, where part
+// of a secret may stand that is no longer recognized.
 func (c *maskCache) command(value string) string {
-	if c.mask == nil {
-		return sdk.Mask(value)
+	mask := c.mask
+	if mask == nil {
+		mask = logger.StripSecretsFromCommand
 	}
-	return c.text(value)
+	masked := c.cached(value, mask)
+	if len(value) < process.MaxCommandBytes {
+		return masked
+	}
+	return strings.ToValidUTF8(masked[:max(0, len(masked)-cutEnd)], "") + "…"
 }
 
 // turn forgets the texts that the observation just stored did not hold.
@@ -63,7 +87,7 @@ func (c *maskCache) identity(p Identity) Identity {
 	p.StackTransports = slices.Clone(p.StackTransports)
 	p.Tags = maps.Clone(p.Tags)
 	for name, value := range p.Tags {
-		if name == "groupCommand" {
+		if name == "groupCommand" || name == "target" {
 			p.Tags[name] = c.command(value)
 		} else {
 			p.Tags[name] = c.text(value)
@@ -82,7 +106,7 @@ func (c *maskCache) identity(p Identity) Identity {
 
 func (c *maskCache) group(g GroupInfo) GroupInfo {
 	g.Command = c.command(g.Command)
-	g.Key, g.ParentKey, g.Name, g.Target = c.text(g.Key), c.text(g.ParentKey), c.text(g.Name), c.text(g.Target)
+	g.Key, g.ParentKey, g.Name, g.Target = c.text(g.Key), c.text(g.ParentKey), c.text(g.Name), c.command(g.Target)
 	g.Context.CWD, g.Context.Repo, g.Context.GitCommonDir = c.text(g.Context.CWD), c.text(g.Context.Repo), c.text(g.Context.GitCommonDir)
 	g.Origin.Owner, g.Origin.Source, g.Origin.Service = c.text(g.Origin.Owner), c.text(g.Origin.Source), c.text(g.Origin.Service)
 	return g

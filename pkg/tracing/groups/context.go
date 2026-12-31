@@ -12,6 +12,7 @@ import (
 
 	sessionprocess "github.com/flanksource/captain/pkg/session/process"
 	clickyprocess "github.com/flanksource/clicky/process"
+	"github.com/flanksource/commons/logger"
 	"github.com/flanksource/telltale/pkg/tracing/process"
 )
 
@@ -193,7 +194,7 @@ func (c *contexts) anchors(ctx context.Context, processes []clickyprocess.Proces
 		result.Agent, result.Session = sessionprocess.IdentityFromEnvironment(environment)
 		if source := sessionprocess.Source(p.Command); result.Session == "" && source != "" {
 			result.Agent = source
-			if id := sessionprocess.SessionIDFromCommand(p.Command); id != "" {
+			if id := sessionprocess.SessionIDFromCommand(logger.StripSecretsFromCommand(p.Command)); id != "" {
 				result.Agent, result.Session = source, id
 			}
 		}

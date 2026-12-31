@@ -27,6 +27,8 @@ Files and receiving sockets can be selected independently. Receiving sockets inc
 
 Each observation commits identities, deltas, and metrics in one transaction. Failed writes leave the observation state unchanged for retry. Metric columns are seeded, grow for newly encountered numeric metrics, and have a bounded count. When a process replaces its program or its title, its name, command, working directory, and tags are updated. Its parent stays the one that it was first seen with. The first three changes are stored at once, later ones at most every 30 seconds, and the last one when the process exits or the recording ends. The peaks are stored when the process exits and when the recording ends. While it runs, they are stored at most every 30 seconds, and only when they grew by more than 5%, so the latest metrics can be higher. Group totals are derived from startup grouping information and metric rows; group snapshots and full descriptor lists are not repeated in storage.
 
+What looks like a secret is stored as `****` in commands, and in the group names and targets that are read from them: a password in a URL, the value of a flag or variable that is named after a token, password, secret, or key, and the tokens of well-known services. A password that `ps` shows as several words is only recognized up to the first space. A command longer than 64 KiB is cut before it is masked.
+
 `process_tree`, `process_samples`, and `process_groups` recordings require the build that recorded them. This build leaves those files untouched and reports their format as unsupported.
 
 <KindReference kind="process" />

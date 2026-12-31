@@ -100,6 +100,8 @@ type TopOptions struct {
 	// no tick.
 	PIDs            func() (map[int]bool, error)
 	SkipDescriptors bool
+	// Mask is ClassifyOptions.Mask.
+	Mask func(string) string
 	// DescriptorsDue picks the processes, by key, whose descriptors a tick
 	// reads; nil reads those of every one measured.
 	DescriptorsDue func(key string) bool
@@ -203,7 +205,7 @@ func (t *Top) collect(ctx context.Context) (Frame, error) {
 	for _, p := range listing {
 		origins[keyOf(p)] = OriginOf(p.Process, jobs, t.brew)
 	}
-	classified := Classify(listing, ClassifyOptions{Catalog: t.options.Catalog, Origins: origins, Self: t.self})
+	classified := Classify(listing, ClassifyOptions{Catalog: t.options.Catalog, Origins: origins, Self: t.self, Mask: t.options.Mask})
 	readings, held, err := t.read(ctx, classified, at)
 	if err != nil {
 		return Frame{}, err
