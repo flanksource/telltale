@@ -2,6 +2,7 @@ package processcapture
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -55,7 +56,27 @@ func (p Params) root() int {
 	return p.Target.PID
 }
 
-type KindOptions struct{ Dumpers process.TransportLister }
+// KindOptions are what the host of the kind decides, not who starts a capture.
+type KindOptions struct {
+	Dumpers process.TransportLister
+	// PIDs captures these processes in place of the target, such as those of a
+	// target.Cgroup, until the capture is stopped.
+	PIDs func() (map[int]bool, error)
+	// Mask replaces secrets in every text of a process before it is stored:
+	// its command, folder, groups, and the names of what it has open. Only
+	// commands are masked, with sdk.Mask, when it is nil.
+	Mask func(string) string
+	// FacetsEvery reads what a process has open when it is first seen, then this
+	// often, and at the capture's end. Zero reads it at every tick.
+	FacetsEvery time.Duration
+	// NoFacetIndex stores the facets without the indexes by time and by
+	// process, for a store that is only read by sequence number.
+	NoFacetIndex bool
+	// FailedTicks ends the capture once this many readings in a row have failed
+	// (ErrReadings). Zero ends it at the first.
+	FailedTicks int
+}
+
 type collector struct {
 	sampler *process.Sampler
 	options KindOptions
@@ -66,9 +87,11 @@ type capture struct {
 	store    *Store
 	top      *groups.Top
 	params   Params
-	sampler  *process.Sampler
+	root     int
 	rootGone bool
 	dumpers  process.TransportLister
+	facets   facetSchedule
+	outage   outage
 }
 
 func (collector) Params() Params { return Params{} }
@@ -82,69 +105,117 @@ func (c collector) Prepare(ctx dbcontext.Context, params Params, _ tracing.Emitt
 	if err != nil {
 		return ctx, nil, err
 	}
-	store, err := NewStore(StoreOptions{Backend: backend, Stream: tracing.StreamOf(ctx)})
+	store, err := NewStore(StoreOptions{Backend: backend, Stream: tracing.StreamOf(ctx), Mask: c.options.Mask, NoFacetIndex: c.options.NoFacetIndex})
 	if err != nil {
 		return ctx, nil, err
 	}
-	interval := time.Second
-	if params.Interval != "" {
-		interval, err = time.ParseDuration(params.Interval)
-	}
+	options, err := c.topOptions(params)
 	if err != nil {
 		return ctx, nil, err
 	}
-	var paths []string
-	if params.Catalog != "" {
-		paths = append(paths, params.Catalog)
-	} else {
-		path, err := groups.CatalogFile()
-		if err != nil {
-			return ctx, nil, err
-		}
-		if path != "" {
-			paths = append(paths, path)
-		}
-	}
-	catalog, err := groups.LoadCatalog(paths...)
+	run := &capture{store: store, params: params, root: options.RootPID, dumpers: c.options.Dumpers,
+		facets: facetSchedule{every: c.options.FacetsEvery, interval: options.Interval}, outage: outage{allowed: c.options.FailedTicks, interval: options.Interval}}
+	options.DescriptorsDue = run.facets.due
+	top, err := groups.NewTop(ctx, c.sampler, options)
 	if err != nil {
 		return ctx, nil, err
 	}
-	top, err := groups.NewTop(ctx, c.sampler, groups.TopOptions{Catalog: catalog, All: true, RootPID: params.root(), Interval: interval, Net: params.Net, SkipDescriptors: len(params.Facets) == 0})
-	if err != nil {
-		return ctx, nil, err
-	}
-	run := &capture{store: store, top: top, params: params, sampler: c.sampler, dumpers: c.options.Dumpers}
-	if err := run.observe(ctx); err != nil {
+	run.top = top
+	if err := run.outage.tolerate(run.observe(ctx, false)); err != nil {
 		top.Close()
 		return ctx, nil, err
 	}
-	if params.root() > 0 && run.rootGone {
+	if run.rootGone {
 		top.Close()
-		return ctx, nil, fmt.Errorf("process %d is not running", params.root())
+		return ctx, nil, fmt.Errorf("process %d is not running", run.root)
 	}
 	return ctx.WithValue(captureKey{}, run), func() error { top.Close(); return store.Close(context.WithoutCancel(ctx)) }, nil
 }
 
-func (collector) Handle(ctx dbcontext.Context, params Params, _ tracing.Emitter[Identity], _ tracing.Records[Identity]) error {
-	run := ctx.Value(captureKey{}).(*capture)
-	interval := time.Second
-	if params.Interval != "" {
-		var err error
-		interval, err = time.ParseDuration(params.Interval)
-		if err != nil {
-			return err
+func (c collector) topOptions(params Params) (groups.TopOptions, error) {
+	interval, err := params.interval()
+	if err != nil {
+		return groups.TopOptions{}, err
+	}
+	options := groups.TopOptions{All: true, Interval: interval, Net: params.Net, SkipDescriptors: len(params.Facets) == 0}
+	catalog := params.Catalog
+	if c.options.PIDs != nil {
+		if params.Target.Seam == target.Host || params.Target.PID != 0 {
+			return groups.TopOptions{}, fmt.Errorf("%w: this capture follows the processes its host picks", target.ErrInvalidTarget)
+		}
+		options.PIDs = pidsUntilGone(c.options.PIDs)
+	} else {
+		options.RootPID = params.root()
+		if catalog == "" {
+			if catalog, err = groups.CatalogFile(); err != nil {
+				return groups.TopOptions{}, err
+			}
 		}
 	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	var paths []string
+	if catalog != "" {
+		paths = append(paths, catalog)
+	}
+	options.Catalog, err = groups.LoadCatalog(paths...)
+	return options, err
+}
+
+// pidsUntilGone reads a group that must exist at first. Once it is removed,
+// all its processes have ended, which the recording outlives.
+func pidsUntilGone(read func() (map[int]bool, error)) func() (map[int]bool, error) {
+	seen := false
+	return func() (map[int]bool, error) {
+		pids, err := read()
+		if errors.Is(err, os.ErrNotExist) && !errors.Is(err, target.ErrUnsupportedSeam) {
+			if seen {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("%w: %w", target.ErrInvalidTarget, err)
+		}
+		seen = seen || err == nil
+		return pids, err
+	}
+}
+
+// interval is a second unless the params say otherwise.
+func (p Params) interval() (time.Duration, error) {
+	if p.Interval == "" {
+		return time.Second, nil
+	}
+	return time.ParseDuration(p.Interval)
+}
+
+// untilTick is how long until the next whole interval of the clock: captures
+// that share a sampler wake together, and share one listing of the host.
+func untilTick(now time.Time, interval time.Duration) time.Duration {
+	return now.Truncate(interval).Add(interval).Sub(now)
+}
+
+func (collector) Handle(ctx dbcontext.Context, params Params, records tracing.Emitter[Identity], _ tracing.Records[Identity]) error {
+	run := ctx.Value(captureKey{}).(*capture)
+	interval, err := params.interval()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if failed := run.outage.message(); failed != "" {
+			records.Warn(failed)
+		}
+	}()
+	timer := time.NewTimer(untilTick(time.Now(), interval))
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return run.observe(context.WithoutCancel(ctx))
-		case <-ticker.C:
-			if err := run.observe(ctx); err != nil {
-				if ctx.Err() != nil {
-					return run.observe(context.WithoutCancel(ctx))
+			return run.finish(context.WithoutCancel(ctx))
+		case <-timer.C:
+			err := run.observe(ctx, false)
+			if err != nil && ctx.Err() != nil {
+				return run.finish(context.WithoutCancel(ctx))
+			}
+			if err := run.outage.tolerate(err); err != nil {
+				if errors.Is(err, ErrReadings) {
+					err = errors.Join(err, run.flush(ctx))
 				}
 				return err
 			}
@@ -154,18 +225,23 @@ func (collector) Handle(ctx dbcontext.Context, params Params, _ tracing.Emitter[
 			if gone {
 				return nil
 			}
+			timer.Reset(untilTick(time.Now(), interval))
 		}
 	}
 }
 
 func (collector) Checkpoint(ctx dbcontext.Context, _ Params, _ tracing.Emitter[Identity]) error {
-	return ctx.Value(captureKey{}).(*capture).observe(ctx)
+	return ctx.Value(captureKey{}).(*capture).observe(ctx, false)
 }
 
 // NewKind records one process table, resource deltas, and a wide metrics table.
 func NewKind(sampler *process.Sampler, options KindOptions) *tracing.Handler[Params, Identity] {
+	facets := recordresults.ResultType[FacetEvent]{Title: "Process facets", Follow: true}
+	if !options.NoFacetIndex {
+		facets.TimeColumn, facets.Indexes = "observedAt", facetIndexes
+	}
 	return tracing.NewHandler[Params, Identity](collector{sampler: sampler, options: options}, tracing.Capabilities{Live: true}, target.Process, target.Host).WithResults(
-		tracing.NewResultTable("facets", recordresults.ResultType[FacetEvent]{Title: "Process facets", TimeColumn: "observedAt", Follow: true, Indexes: []recordstore.IndexDef{{Columns: []string{"process", "facet", "entity", "tick"}}}}),
+		tracing.NewResultTable("facets", facets),
 		tracing.NewResultTable("metrics", recordresults.ResultType[MetricRow]{Title: "Process metrics", TimeColumn: "observedAt", Dynamic: true, Follow: true, Indexes: []recordstore.IndexDef{{Columns: []string{"entity", "observedAt"}}}, Views: []recordresults.ResultView{latestMetricsView()}}),
 	).WithTop(topSpec())
 }

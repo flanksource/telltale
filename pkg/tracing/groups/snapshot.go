@@ -15,6 +15,8 @@ type Snapshot struct {
 	Observed    []process.Observed                 `json:"-"`
 	Descriptors map[int][]clickyprocess.Descriptor `json:"-"`
 	IO          map[int]clickyprocess.Process      `json:"-"`
+	// Alive reports whether a process key was running anywhere on the host.
+	Alive func(key string) bool `json:"-"`
 }
 
 func (t *Top) Snapshot(ctx context.Context) (Snapshot, error) {
@@ -24,7 +26,7 @@ func (t *Top) Snapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return Snapshot{Frame: frame, Processes: slices.Clone(t.processes), Observed: slices.Clone(t.observed), Descriptors: maps.Clone(t.held), IO: maps.Clone(t.io)}, nil
+	return Snapshot{Frame: frame, Processes: slices.Clone(t.processes), Observed: slices.Clone(t.observed), Descriptors: maps.Clone(t.held), IO: maps.Clone(t.io), Alive: t.alive}, nil
 }
 
 func (t *Top) Tick(ctx context.Context) (Frame, error) {

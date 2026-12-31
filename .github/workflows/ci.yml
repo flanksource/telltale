@@ -143,6 +143,27 @@ jobs:
           comment-header: gavel-${{ matrix.shard }}
           artifact-name: telltale-tests-${{ matrix.shard }}
 
+  # Only root may make the cgroup that a recording follows. The test shards skip that
+  # spec; here it fails instead, as does a focus that matches none. Go builds as the
+  # runner's user, and only the test programs run as root.
+  cgroup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GOWORK: ${{ github.workspace }}/go.work.ci
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Capture a live cgroup
+        run: >-
+          go test -count=1 -exec 'sudo --preserve-env env TELLTALE_REQUIRE_CGROUP=1'
+          ./pkg/tracing/processcapture
+          -ginkgo.v -ginkgo.fail-on-empty -ginkgo.focus 'a capture of a live cgroup'
+      - name: Record as root
+        run: go test -count=1 -exec 'sudo --preserve-env' ./internal/recording
+
   # The hub is a module of its own, so that what Tailscale needs upgrades nothing in
   # telltale. It is in no workspace, for the same reason.
   vault-hub:

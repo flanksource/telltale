@@ -88,7 +88,7 @@ func BenchmarkProcessObservationStorage(b *testing.B) {
 					identity := Identity{Key: key, PID: pid, Name: "worker", Command: "worker --mode compile --config /work/checkout/config.yaml", FirstObservedAt: at, StartedAt: at, Environment: map[string]string{"MODE": "compile", "PATH": "/usr/bin:/usr/local/bin"}}
 					if format == "unified" {
 						o.Processes = append(o.Processes, identity)
-						o.Metrics = append(o.Metrics, metrics.Sample{Entity: key, Values: map[string]any{"rssBytes": 1024 * tick, "cpuPercent": tick % 100}})
+						o.Metrics = append(o.Metrics, metrics.Sample{Entity: key, Values: map[string]any{"rssBytes": uint64(1024 * tick), "cpuPercent": float64(tick % 100)}})
 						o.Facets = append(o.Facets, FacetObservation{Process: key, Complete: true, Descriptors: descriptors})
 					} else {
 						node, err := recordstore.EncodeRow(process.Node{Key: key, PID: pid, Name: identity.Name, Command: identity.Command, Environment: identity.Environment, StartedAt: at, LastSeenAt: o.At, RSSBytes: uint64(1024 * tick)})

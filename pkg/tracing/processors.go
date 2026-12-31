@@ -64,6 +64,12 @@ func truncateStrings(maxBytes int, fixed []string) rowProcessor {
 	}
 }
 
+// TruncateRow cuts row as WithTruncation does, for a kind that stores its rows
+// itself.
+func TruncateRow(row recordstore.Row, maxBytes int) recordstore.Row {
+	return truncateStrings(maxBytes, nil)(row)
+}
+
 func truncateValue(value any, maxBytes int, path string, cut *[]any) any {
 	switch v := value.(type) {
 	case string:

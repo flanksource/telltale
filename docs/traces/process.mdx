@@ -10,7 +10,7 @@ Capture a process tree or the host with one kind and three tables:
 
 | Result | Storage | Contents |
 | --- | --- | --- |
-| Primary | `process` | Stable PID/start identity, parent, startup command, working directory, selected masked environment, and grouping tags; observed exit updates the same row. |
+| Primary | `process` | Stable PID/start identity, parent, startup command, working directory, selected masked environment, and grouping tags. An observed exit, and new values of `peakCpuPercent` and `peakRssBytes`, update the same row. |
 | `facets` | `process_facets` | Timestamp, tick, process identity, facet, entity, `added`/`removed`, descriptor and direction evidence. |
 | `metrics` | `process_metrics` | One numeric column per metric, keyed by process identity, observation time, and tick. Unavailable values are NULL; measured zero stays zero. |
 
@@ -25,7 +25,7 @@ telltale trace replay <run-id> --tui
 
 Files and receiving sockets can be selected independently. Receiving sockets include TCP listeners and bound UDP sockets. Connections count established TCP peers, collapsed across concurrent sockets to the same remote endpoint: the first adds a peer and closing the last removes it. Listener history supplies inbound inference; a newly observed peer without a listener supplies outbound inference after the initial observation. Other initial peers remain unknown. UDP sockets are not TCP connections. Polling can miss short-lived resources, and unreadable descriptor observations do not remove resources. Observed process exits remove held resources with `reason: observed_exit`.
 
-Each observation commits identities, deltas, and metrics in one transaction. Failed writes leave the observation state unchanged for retry. Metric columns are seeded, grow for newly encountered numeric metrics, and have a bounded count. Group totals are derived from startup grouping information and metric rows; group snapshots and full descriptor lists are not repeated in storage.
+Each observation commits identities, deltas, and metrics in one transaction. Failed writes leave the observation state unchanged for retry. Metric columns are seeded, grow for newly encountered numeric metrics, and have a bounded count. The peaks are stored when the process exits and when the recording ends. While it runs, they are stored at most every 30 seconds, and only when they grew by more than 5%, so the latest metrics can be higher. Group totals are derived from startup grouping information and metric rows; group snapshots and full descriptor lists are not repeated in storage.
 
 `process_tree`, `process_samples`, and `process_groups` recordings require the build that recorded them. This build leaves those files untouched and reports their format as unsupported.
 

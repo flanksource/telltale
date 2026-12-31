@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,105 +38,123 @@ type MetricRow struct {
 	CompressedBytes    *uint64   `json:"compressedBytes" pretty:"unit=bytes"`
 }
 
-func (r *capture) observe(ctx context.Context) error {
+// observe reads and records one tick; final is the capture's last.
+func (r *capture) observe(ctx context.Context, final bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.facets.begin(time.Now(), final)
 	snapshot, err := r.top.Snapshot(ctx)
 	if err != nil {
 		return err
 	}
+	return r.record(ctx, snapshot, final)
+}
+
+func (r *capture) record(ctx context.Context, snapshot groups.Snapshot, final bool) error {
 	o := Observation{At: snapshot.Frame.SampledAt, Tick: r.store.tick + 1}
+	// A process may have no command while it starts or ends.
+	snapshot.Observed = slices.DeleteFunc(snapshot.Observed, func(p process.Observed) bool { return strings.TrimSpace(p.Command) == "" })
 	keys := map[int]string{}
 	for _, p := range snapshot.Observed {
 		keys[p.PID] = process.Key(p.Process)
 	}
-	root := r.params.root()
-	r.rootGone = root != 0 && keys[root] == ""
-	tags := groupingTags(snapshot)
-	paths := groupPaths(snapshot)
+	r.rootGone = r.root != 0 && keys[r.root] == ""
+	o.Final = final || r.rootGone
+	o.Processes = r.started(ctx, snapshot, keys)
 	usage := map[string]groups.Usage{}
 	for _, p := range snapshot.Processes {
 		usage[p.Key] = p.Usage
 	}
-	var fresh []clickyprocess.Process
-	var pids []int
-	for _, p := range snapshot.Observed {
-		if _, ok := r.store.identities[keys[p.PID]]; !ok {
-			fresh = append(fresh, p.Process)
-			pids = append(pids, p.PID)
-		}
-	}
-	startup := clickyprocess.NewSnapshot(fresh)
-	startup.PopulateWorkingDirectories(ctx, pids)
 	for _, p := range snapshot.Observed {
 		key := keys[p.PID]
-		if _, ok := r.store.identities[key]; !ok {
-			initial, _ := startup.Get(p.PID)
-			fields := strings.Fields(p.Command)
-			if len(fields) == 0 {
-				return fmt.Errorf("process %s has no command", key)
-			}
-			identity := Identity{Key: key, ParentKey: keys[p.PPID], PID: p.PID, PPID: p.PPID, Name: filepath.Base(fields[0]), Command: p.Command, CWD: initial.CWD, FirstObservedAt: o.At, StartedAt: o.At, Tags: tags[key], Groups: paths[key]}
-			if p.StartedAt != nil {
-				identity.StartedAt = *p.StartedAt
-			}
-			if r.dumpers != nil {
-				identity.StackTransports = r.dumpers.Transports(p.PID)
-			}
-			if r.params.Environment != nil {
-				environment, err := clickyprocess.Environment(ctx, p.PID, clickyprocess.EnvironmentOptions{Keys: r.params.Environment.Keys, Prefixes: r.params.Environment.Prefixes})
-				if err != nil {
-					identity.EnvironmentError = err.Error()
-				} else {
-					identity.Environment = tracing.MaskEnvironment(environment)
-				}
-			}
-			o.Processes = append(o.Processes, identity)
-		}
-		values := map[string]any{"rssBytes": p.RSSBytes, "memoryPercent": p.MemoryPercent, "cpuPercent": nil, "diskReadBytes": nil, "diskWriteBytes": nil}
-		if p.IntervalCPUPercent != nil {
-			values["cpuPercent"] = *p.IntervalCPUPercent
-		}
-		if reading := snapshot.IO[p.PID]; reading.IO != nil {
-			values["diskReadBytes"], values["diskWriteBytes"] = reading.IO.DiskReadBytes, reading.IO.DiskWriteBytes
-		}
-		u := usage[key]
-		for name, value := range map[string]*float64{"diskReadBps": u.DiskRead, "diskWriteBps": u.DiskWrite, "netRxBps": u.NetRx, "netTxBps": u.NetTx} {
-			values[name] = nil
-			if value != nil {
-				values[name] = *value
-			}
-		}
-		for name, value := range map[string]*uint64{"swapBytes": u.SwapBytes, "compressedBytes": u.CompressedBytes} {
-			values[name] = nil
-			if value != nil {
-				values[name] = *value
-			}
-		}
-		o.Metrics = append(o.Metrics, metrics.Sample{Entity: key, Values: values})
+		o.Metrics = append(o.Metrics, metrics.Sample{Entity: key, Values: metricValues(p, snapshot.IO[p.PID], usage[key])})
 		if len(r.params.Facets) > 0 {
 			held, complete := snapshot.Descriptors[p.PID]
-			o.Facets = append(o.Facets, FacetObservation{Process: key, Complete: complete, Descriptors: held, Enabled: r.params.Facets})
+			o.Facets = append(o.Facets, FacetObservation{Process: key, Complete: complete, Unread: !complete && r.facets.stands(key), Descriptors: held, Enabled: r.params.Facets})
+			if complete {
+				r.facets.done(key)
+			}
 		}
 	}
-	// A process outside the selected subtree may have been reparented. Only a
-	// successful host listing can establish that its identity is no longer alive.
-	all, _, err := r.sampler.Observe(ctx, 0)
-	if err != nil {
-		return err
-	}
-	alive := map[string]bool{}
-	for _, p := range all {
-		alive[process.Key(p.Process)] = true
-	}
+	// A process that is no longer among those selected may have been
+	// reparented: only one missing from the whole host has exited.
 	for key, identity := range r.store.identities {
-		if identity.ExitedAt == nil && !alive[key] {
+		if !snapshot.Alive(key) {
 			identity.ExitedAt = &o.At
 			o.Processes = append(o.Processes, identity)
 			o.Facets = append(o.Facets, FacetObservation{Process: key, Exited: true})
+			r.facets.forget(key)
 		}
 	}
-	return r.store.Apply(ctx, o)
+	if err := r.store.Apply(ctx, o); err != nil {
+		return fmt.Errorf("%w: %w", errStore, err)
+	}
+	return nil
+}
+
+// started are the identities of the processes seen for the first time.
+func (r *capture) started(ctx context.Context, snapshot groups.Snapshot, keys map[int]string) []Identity {
+	var fresh []process.Observed
+	var listed []clickyprocess.Process
+	var pids []int
+	for _, p := range snapshot.Observed {
+		if _, ok := r.store.identities[keys[p.PID]]; !ok {
+			fresh, listed, pids = append(fresh, p), append(listed, p.Process), append(pids, p.PID)
+		}
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+	startup := clickyprocess.NewSnapshot(listed)
+	startup.PopulateWorkingDirectories(ctx, pids)
+	tags, paths := groupingTags(snapshot), groupPaths(snapshot)
+	identities := make([]Identity, 0, len(fresh))
+	for _, p := range fresh {
+		key := keys[p.PID]
+		initial, _ := startup.Get(p.PID)
+		fields := strings.Fields(p.Command)
+		identity := Identity{Key: key, ParentKey: keys[p.PPID], PID: p.PID, PPID: p.PPID, Name: filepath.Base(fields[0]), Command: p.Command, CWD: initial.CWD,
+			FirstObservedAt: snapshot.Frame.SampledAt, StartedAt: snapshot.Frame.SampledAt, Tags: tags[key], Groups: paths[key]}
+		if p.StartedAt != nil {
+			identity.StartedAt = *p.StartedAt
+		}
+		if r.dumpers != nil {
+			identity.StackTransports = r.dumpers.Transports(p.PID)
+		}
+		r.readEnvironment(ctx, &identity)
+		identities = append(identities, identity)
+	}
+	return identities
+}
+
+func (r *capture) readEnvironment(ctx context.Context, identity *Identity) {
+	if r.params.Environment == nil {
+		return
+	}
+	environment, err := clickyprocess.Environment(ctx, identity.PID, clickyprocess.EnvironmentOptions{Keys: r.params.Environment.Keys, Prefixes: r.params.Environment.Prefixes})
+	if err != nil {
+		identity.EnvironmentError = err.Error()
+		return
+	}
+	identity.Environment = tracing.MaskEnvironment(environment)
+}
+
+// metricValues are p's readings of one tick; one that could not be read is nil.
+func metricValues(p process.Observed, reading clickyprocess.Process, usage groups.Usage) map[string]any {
+	values := map[string]any{"rssBytes": p.RSSBytes, "memoryPercent": p.MemoryPercent, "cpuPercent": orNil(p.IntervalCPUPercent), "diskReadBytes": nil, "diskWriteBytes": nil,
+		"diskReadBps": orNil(usage.DiskRead), "diskWriteBps": orNil(usage.DiskWrite), "netRxBps": orNil(usage.NetRx), "netTxBps": orNil(usage.NetTx),
+		"swapBytes": orNil(usage.SwapBytes), "compressedBytes": orNil(usage.CompressedBytes)}
+	if reading.IO != nil {
+		values["diskReadBytes"], values["diskWriteBytes"] = reading.IO.DiskReadBytes, reading.IO.DiskWriteBytes
+	}
+	return values
+}
+
+func orNil[T any](value *T) any {
+	if value == nil {
+		return nil
+	}
+	return *value
 }
 
 func groupPaths(snapshot groups.Snapshot) map[string][]GroupInfo {

@@ -13768,6 +13768,24 @@
       {
         "name": "stackTransports",
         "type": "json"
+      },
+      {
+        "name": "peakCpuPercent",
+        "type": "number"
+      },
+      {
+        "name": "peakRssBytes",
+        "type": "number",
+        "format": "integer"
+      },
+      {
+        "name": "truncated",
+        "label": "Truncated",
+        "type": "json",
+        "filter": {
+          "kind": "terms",
+          "array": true
+        }
       }
     ],
     "results": [
