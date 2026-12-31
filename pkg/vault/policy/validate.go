@@ -25,6 +25,8 @@ type Party struct {
 	Provider string
 	// Person is whose device it is. A vault has none.
 	Person string
+	// Unattested is a device without Apple's evidence of what holds its keys.
+	Unattested bool
 }
 
 // Validate checks the policy on its own.
@@ -443,6 +445,11 @@ func (p *VaultPolicy) ValidateParties(find func(name string) (Party, bool)) erro
 		}
 	}
 	errs := []error{p.validatePlatforms(parties)}
+	for _, name := range p.holders() {
+		if p.Spec.RequireAttestedDevices && parties[name].Unattested {
+			errs = append(errs, fmt.Errorf("%s has no proof from Apple that its keys are in the genuine app, which spec.requireAttestedDevices needs", name))
+		}
+	}
 	if len(p.Spec.Organizations) > 1 {
 		if name := p.alone(p.Spec.Groups, parties, func(party Party) string { return party.Organization }); name != "" {
 			errs = append(errs, fmt.Errorf("organization %s could satisfy every group alone", name))

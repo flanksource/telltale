@@ -44,6 +44,8 @@ func (v *vaultCommands) join() *cobra.Command {
 	cmd := &cobra.Command{Use: "join [domain|link] [word word word]", Short: "Join a vault as a device or an administrator, by the words of one", Args: cobra.MaximumNArgs(4),
 		Long: `Finds the vault at https://<domain>/.well-known/telltale-vault, or by the link that telltale vault invite printed. Makes this device's keys, writes its settings next to the file of --identity, and waits until enough administrators signed.
 
+A Mac joins without proof from Apple that its keys are in the genuine app. A policy with requireAttestedDevices refuses it. Any other device needs --attest.
+
 With --administrator, you join to sign for your organization, and not as a device that holds shares.
 
 If you stop it while it waits, run it again without arguments.`,
@@ -83,8 +85,8 @@ func (v *vaultCommands) beside(name ...string) string {
 
 // canJoin finds what would stop a device, before anybody gives an invite away.
 func (v *vaultCommands) canJoin(o joinOptions) error {
-	if o.attest == "" && !o.administrator {
-		return errors.New("a device has to prove what it runs, which only the Telltale vault app can do yet: give --attest a program that does")
+	if o.attest == "" && !o.administrator && v.platform != "darwin" {
+		return errors.New("a device other than a Mac has to prove what it runs, which only the Telltale vault app can do yet: give --attest a program that does")
 	}
 	for _, path := range []string{v.settings, v.beside("network.yaml"), v.beside("joining.json")} {
 		if _, err := os.Lstat(path); err == nil {
@@ -160,7 +162,11 @@ func (v *vaultCommands) writeJoining(person service.Person, network vault.Networ
 	return nil
 }
 
+// attestDevice asks the program for Apple's evidence. A Mac can be without.
 func attestDevice(ctx context.Context, program string, m *vault.Member) (*vault.Device, error) {
+	if program == "" {
+		return &vault.Device{Platform: vault.MacOS}, nil
+	}
 	hash, err := m.ClientDataHash()
 	if err != nil {
 		return nil, err

@@ -103,7 +103,7 @@ func (w *vaultWizard) askOrganization(ctx context.Context) error {
 		huh.NewInput().Title("Name of the organization").Description("Short, such as acme. It is part of the name of every member.").Placeholder("acme").
 			Value(&a.Organization).Validate(w.keeping(a.Organization, setup.CheckOrganization)),
 		huh.NewSelect[ledger.Environment]().Title("What is it for?").Description("This can't be changed later.").
-			Options(huh.NewOption("Test: also takes Macs and simulated phones", ledger.Test), huh.NewOption("Production: takes only iPhones for now, and needs HTTPS", ledger.Production)).
+			Options(huh.NewOption("Test: also takes test versions of the app, and simulated phones", ledger.Test), huh.NewOption("Production: takes iPhones with the app from the App Store, and Macs, and needs HTTPS", ledger.Production)).
 			Value(&a.Environment),
 		huh.NewInput().Title("Address of its ledger").Description("Where the others will reach it. Leave it empty if you don't know yet, and add it to network.yaml later.").Placeholder("https://ledger.example.com").
 			Value(&a.URL).Validate(func(text string) error { return setup.CheckLedgerURL(strings.TrimSpace(text), a.Environment) }))

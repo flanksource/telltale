@@ -15,9 +15,9 @@ Releases of the Mac app are on the [releases page](https://github.com/flanksourc
 | Checks and signs with | The `telltale` command inside the app | The same Go code, built into the app |
 | Approve, refuse, suspend | Yes | Yes |
 | Joins a network in the app | No. It only makes keys | Yes |
-| Can be enrolled today | No: it can't get evidence from Apple yet | In a test network |
+| Can be enrolled today | Yes, without Apple's proof of what it runs | In a test network |
 
-A production ledger accepts neither. It refuses every Mac, and it accepts an iPhone only if its app came from the App Store. An app from Xcode or TestFlight has other evidence, and there is no App Store version yet. For production, the iPhone also needs iOS 27 or later: before that, Apple's evidence doesn't say where an app came from.
+**A Mac has no proof from Apple that it runs the genuine app.** It can still approve, unless the policy has `requireAttestedDevices`. A production ledger accepts an iPhone only if its app came from the App Store. An app from Xcode or TestFlight has other evidence, and there is no App Store version yet. For production, the iPhone also needs iOS 27 or later: before that, Apple's evidence doesn't say where an app came from.
 
 ## Install the iPhone app
 
@@ -67,7 +67,7 @@ The task builds the app with its own copies of `telltale` and `telltale-enclave`
 
 In **Devices**, choose **Add a device**, and then **Make keys**. The app makes two keys in the Secure Enclave and prints their public halves. They need Touch ID: once to read for an hour, and once for each approval. If the fingerprints on the Mac change, the keys stop working.
 
-That is as far as enrolment goes on a Mac. A device needs App Attest evidence, Apple's proof that its keys are in the genuine app, and neither the app nor `telltale` can get it on a Mac yet.
+To join with them, use `telltale vault join` in a terminal, with [the words of an administrator](/vault#let-a-device-join). The app can't join by itself yet. Once the Mac is enrolled, the app shows what waits, and you approve with Touch ID.
 
 ## See what waits in the menu bar
 

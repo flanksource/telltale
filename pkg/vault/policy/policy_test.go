@@ -54,6 +54,18 @@ var _ = Describe("a VaultPolicy", func() {
 		return decoded.ValidateParties(find)
 	}
 
+	It("refuses a device without Apple's evidence only if it says so", func() {
+		alice := parties["alice-mac"]
+		DeferCleanup(func() { parties["alice-mac"] = alice })
+		unproven := alice
+		unproven.Unattested = true
+		parties["alice-mac"] = unproven
+		Expect(check()).To(Succeed())
+		Expect(check("  acceptSingleProvider: true\n", "  acceptSingleProvider: true\n  requireAttestedDevices: true\n")).To(MatchError(ContainSubstring("alice-mac has no proof from Apple")))
+		parties["alice-mac"] = alice
+		Expect(check()).To(Succeed())
+	})
+
 	It("accepts the examples", func() {
 		Expect(check()).To(Succeed())
 		data, err := os.ReadFile("../../../examples/vault/partner-release.yaml")

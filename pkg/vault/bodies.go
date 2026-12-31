@@ -100,12 +100,16 @@ const (
 	Simulated Platform = "simulated"
 )
 
-// Device is the evidence that a device's keys are in our genuine app.
+// Device is the evidence that a device's keys are in our genuine app. A Mac can be
+// without it, and then nothing shows what holds its keys.
 type Device struct {
 	Platform    Platform `json:"platform"`
-	AppID       string   `json:"appId"`
-	Attestation []byte   `json:"attestation"`
+	AppID       string   `json:"appId,omitempty"`
+	Attestation []byte   `json:"attestation,omitempty"`
 }
+
+// Attested reports whether there is evidence, which was checked when it enrolled.
+func (d *Device) Attested() bool { return len(d.Attestation) > 0 }
 
 // AWS is where a vault is, and what observers look at. It is part of what the
 // administrators sign, so a vault cannot point them to something else.
@@ -160,7 +164,7 @@ func (m *Member) validate(network *Network, at time.Time, roots *x509.CertPool) 
 		return errors.New("a member's two keys are the same")
 	}
 	if (m.Role == RoleDevice) != (m.Device != nil) || (m.Role == RoleDevice) != (m.Person != "") {
-		return errors.New("devices need a person and an attestation, and only they")
+		return errors.New("devices need a person and what they are, and only they")
 	}
 	if (m.Role == RoleVault) != (m.On() != "") || (m.Role == RoleVault) != (m.URL != "") {
 		return errors.New("vaults need a URL and either an AWS account or a Kubernetes cluster, and only they")
@@ -183,12 +187,21 @@ func (m *Member) validate(network *Network, at time.Time, roots *x509.CertPool) 
 }
 
 func (m *Member) validateDevice(network *Network, at time.Time, roots *x509.CertPool) error {
+	if !m.Device.Attested() {
+		if m.Device.Platform != MacOS {
+			return fmt.Errorf("a device of %q needs Apple's evidence: only a Mac can be without", m.Device.Platform)
+		}
+		if m.Device.AppID != "" {
+			return fmt.Errorf("nothing shows that the Mac's app is %s: leave its ID out, or give Apple's evidence", m.Device.AppID)
+		}
+		return nil
+	}
 	environment := network.Environment()
 	if !slices.Contains(network.Apps, m.Device.AppID) {
 		return fmt.Errorf("the device's app is %s, and the network accepts only %q", m.Device.AppID, network.Apps)
 	}
-	if environment == ledger.Production && m.Device.Platform != IOS {
-		return fmt.Errorf("a production ledger does not accept a device of %q yet", m.Device.Platform)
+	if environment == ledger.Production && m.Device.Platform == Simulated {
+		return fmt.Errorf("a production ledger does not accept a device of %q", m.Device.Platform)
 	}
 	hash, err := m.ClientDataHash()
 	if err != nil {

@@ -397,6 +397,9 @@ func (w *world) newPerson(ctx context.Context, name, who string, role vault.Role
 		}
 		object := must(w.apple.Apple(authority.App{ID: appID, ClientDataHash: must(member.ClientDataHash()), Mac: platform == vault.MacOS, Category: 3, At: time.Now()}))
 		member.Device = &vault.Device{Platform: platform, AppID: appID, Attestation: object}
+		if name == "partner/dan-mac" {
+			member.Device = &vault.Device{Platform: vault.MacOS}
+		}
 	}
 	signed := w.enrol(ctx, member)
 	p.member = member

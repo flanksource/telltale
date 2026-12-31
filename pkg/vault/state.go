@@ -531,7 +531,7 @@ func (s *State) CheckPolicy(body *Policy) error {
 		if member == nil {
 			return policy.Party{}, false
 		}
-		party := policy.Party{Organization: member.Organization, Person: member.Person}
+		party := policy.Party{Organization: member.Organization, Person: member.Person, Unattested: member.Device != nil && !member.Device.Attested()}
 		switch member.On() {
 		case policy.AWSNitro:
 			party.Provider = "aws"
