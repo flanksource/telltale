@@ -28,19 +28,26 @@ type Settings struct {
 	Issuer string `json:"issuer,omitempty"`
 	// PublishableKey is the one that every visitor of the page gets.
 	PublishableKey string `json:"publishableKey,omitempty"`
-	// App is a development build that registered iPhones can install from the page.
+	// App is what iPhones can install from the page.
 	App *App `json:"app,omitempty"`
 }
 
-// App is an iPhone app that is not from the App Store.
-type App struct {
-	// URL is where its .ipa file is, for anybody.
-	URL     string `json:"url"`
-	Version string `json:"version"`
-}
+// App is an iPhone app that is not from the App Store: a file, TestFlight or both.
+type App wire.IPhoneApp
+
+const testFlight = "https://testflight.apple.com/join/"
 
 func (a *App) validate() error {
 	if a == nil {
+		return nil
+	}
+	if a.TestFlight != "" && (!strings.HasPrefix(a.TestFlight, testFlight) || a.TestFlight == testFlight) {
+		return fmt.Errorf("accounts: app.testFlight must be a public link of TestFlight, such as %sabc, not %q", testFlight, a.TestFlight)
+	}
+	if a.URL == "" && a.TestFlight == "" {
+		return errors.New("accounts: app needs url or testFlight")
+	}
+	if a.URL == "" {
 		return nil
 	}
 	if u, err := url.Parse(a.URL); err != nil || u.Scheme != "https" || u.Host == "" {
@@ -109,11 +116,7 @@ func New(h *hub.Hub, options Options) (*Accounts, error) {
 // Register adds the page and what it asks for.
 func (a *Accounts) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+wire.Account, a.hub.Answer(func(*http.Request, []byte) (any, error) {
-		page := wire.Page{PublishableKey: a.options.PublishableKey, Production: a.options.Production}
-		if a.options.App != nil {
-			page.App = a.options.App.Version
-		}
-		return page, nil
+		return wire.Page{PublishableKey: a.options.PublishableKey, Production: a.options.Production, App: (*wire.IPhoneApp)(a.options.App)}, nil
 	}))
 	mux.HandleFunc("GET "+wire.Account+"/vaults", a.answer(a.vaults))
 	mux.HandleFunc("POST "+wire.Account+"/codes", a.answer(a.code))

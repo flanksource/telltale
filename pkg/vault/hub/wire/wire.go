@@ -142,10 +142,18 @@ type Alert struct {
 
 // Page is what the hub's page needs before anybody signed in.
 type Page struct {
-	PublishableKey string `json:"publishableKey"`
-	Production     bool   `json:"production"`
-	// App is the version of the iPhone app that can be installed from App, if there is one.
-	App string `json:"app,omitempty"`
+	PublishableKey string     `json:"publishableKey"`
+	Production     bool       `json:"production"`
+	App            *IPhoneApp `json:"app,omitempty"`
+}
+
+// IPhoneApp is where an iPhone gets the app, while it is not in the App Store.
+type IPhoneApp struct {
+	// URL has the .ipa file of a development build, which only registered iPhones take.
+	URL     string `json:"url,omitempty"`
+	Version string `json:"version,omitempty"`
+	// TestFlight is Apple's link to join the tests, for any iPhone.
+	TestFlight string `json:"testFlight,omitempty"`
 }
 
 // Vault is one of an account's. Genesis and Mark are there once it began.

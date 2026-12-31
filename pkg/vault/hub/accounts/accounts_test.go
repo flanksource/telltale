@@ -292,7 +292,7 @@ var _ = Describe("the hub's page and its accounts", func() {
 			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 			return w
 		}
-		Expect(get(wire.Account).Body.String()).To(MatchJSON(`{"publishableKey":"` + options.PublishableKey + `","production":false,"app":"0.1.1"}`))
+		Expect(get(wire.Account).Body.String()).To(MatchJSON(`{"publishableKey":"` + options.PublishableKey + `","production":false,"app":{"url":"https://downloads.example.com/vault.ipa?a=1&b=2","version":"0.1.1"}}`))
 		manifest := get("/app/manifest.plist")
 		Expect(manifest.Code).To(Equal(http.StatusOK))
 		Expect(manifest.Header().Get("Content-Type")).To(Equal("application/xml"))
@@ -301,6 +301,18 @@ var _ = Describe("the hub's page and its accounts", func() {
 			ContainSubstring("<string>https://downloads.example.com/vault.ipa?a=1&amp;b=2</string>"),
 			ContainSubstring("<key>bundle-identifier</key><string>com.flanksource.telltale.vault</string>"),
 			ContainSubstring("<key>bundle-version</key><string>0.1.1</string>")))
+	})
+
+	It("sends people to TestFlight, with or without a file", func() {
+		options.App = &accounts.App{TestFlight: "https://testflight.apple.com/join/abc"}
+		mux := http.NewServeMux()
+		must(accounts.New(h, options)).Register(mux)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, wire.Account, nil))
+		Expect(w.Body.String()).To(MatchJSON(`{"publishableKey":"` + options.PublishableKey + `","production":false,"app":{"testFlight":"https://testflight.apple.com/join/abc"}}`))
+		w = httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/app/manifest.plist", nil))
+		Expect(w.Code).To(Equal(http.StatusNotFound))
 	})
 
 	It("shows how to get the app without anything of Clerk's", func() {
@@ -376,5 +388,7 @@ var _ = DescribeTable("settings that cannot work", func(change func(*accounts.Se
 	Entry("Clerk's secret key", func(s *accounts.Settings) { s.PublishableKey = "sk_test_" + string(bytes.Repeat([]byte("a"), 40)) }, "secret key"),
 	Entry("an app without TLS", func(s *accounts.Settings) { s.App = &accounts.App{URL: "http://example.com/vault.ipa", Version: "1"} }, "app.url must be https"),
 	Entry("an app without a version", func(s *accounts.Settings) { s.App = &accounts.App{URL: "https://example.com/vault.ipa"} }, "app.version"),
+	Entry("a TestFlight link of somebody else", func(s *accounts.Settings) { s.App = &accounts.App{TestFlight: "https://testflight.example.com/join/a"} }, "app.testFlight must be"),
+	Entry("an app that is nowhere", func(s *accounts.Settings) { s.App = &accounts.App{} }, "app needs url or testFlight"),
 	Entry("the key of another app", func(s *accounts.Settings) { s.PublishableKey = publishable("clerk.other.example.com") }, "is of clerk.other.example.com"),
 )

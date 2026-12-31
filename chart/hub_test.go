@@ -45,6 +45,7 @@ var _ = Describe("the chart's hub", func() {
 		Expect(settings(hosting)).To(MatchYAML(`{` + shared + `, organizations: [], ` + hosts + `}`))
 		Expect(settings(signUp)).To(MatchYAML(`{` + shared + `, organizations: [], ` + hosts + `, accounts: {signUp: true, issuer: "https://clerk.example.com", publishableKey: ` + publishable + `}}`))
 		Expect(settings(slices.Concat(signUp, []string{"--set", "vaultHub.accounts.app.url=https://example.com/vault.ipa,vaultHub.accounts.app.version=0.1.1"}))).To(ContainSubstring("app:\n    url: https://example.com/vault.ipa\n    version: 0.1.1\n"))
+		Expect(settings(slices.Concat(signUp, []string{"--set", "vaultHub.accounts.app.testFlight=https://testflight.apple.com/join/abc"}))).To(ContainSubstring("app:\n    testFlight: https://testflight.apple.com/join/abc\n"))
 		Expect(settings(slices.Concat(hub, []string{"--set", "vaultHub.hosting.url=https://hub.example.com"}))).NotTo(ContainSubstring("hosting"))
 	})
 

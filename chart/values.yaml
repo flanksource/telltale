@@ -303,9 +303,12 @@ vaultHub:
     issuer: ""
     # Its publishable key, which every visitor gets. The hub never needs the secret key.
     publishableKey: ""
-    # A development build of the iPhone app, which the page has a QR code for. It installs only on
-    # iPhones that are registered with Apple. The url is that of the .ipa file, for anybody.
+    # Where the page's QR code installs the iPhone app from.
     app:
+      # The public link of TestFlight, such as https://testflight.apple.com/join/abc.
+      testFlight: ""
+      # The .ipa file of a development build, for anybody to download. It installs only on iPhones
+      # that are registered with Apple.
       url: ""
       version: ""
   # The key that protects what the hub keeps, such as {gcpKMS: {keyID: projects/…}},

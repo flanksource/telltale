@@ -5,8 +5,14 @@ export type Environment = "test" | "production";
 export interface PageSettings {
   publishableKey: string;
   production: boolean;
-  /** The version of the iPhone app that can be installed from this hub, if there is one. */
-  app?: string;
+  app?: App;
+}
+
+/** Where an iPhone gets the app: a file that only registered iPhones take, TestFlight or both. */
+export interface App {
+  url?: string;
+  version?: string;
+  testFlight?: string;
 }
 
 export interface Vault {

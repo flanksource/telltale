@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Loading } from "@flanksource/clicky-ui/components";
-import { pageSettings } from "./api";
+import { pageSettings, type App } from "./api";
 import { ExternalLink } from "../setup/parts";
 import { deviceOf, Frame, GUIDES, InstallCode, NoAppYet, Problem, Registered, Step } from "./parts";
 
@@ -33,11 +33,22 @@ function Computers() {
   );
 }
 
-function Install({ version, origin }: { version: string; origin: string }) {
-  if (deviceOf() !== "iphone") return <InstallCode origin={origin} />;
+const BUTTON = "block rounded-md px-4 py-3 text-center font-medium";
+const PRIMARY = `${BUTTON} bg-primary text-primary-foreground`;
+
+/** A development build. An iPhone installs it by itself, and a Mac over a cable. */
+function File({ app, origin }: { app: App; origin: string }) {
+  if (deviceOf() !== "iphone") {
+    return (
+      <div className="space-y-3">
+        <p><ExternalLink href={app.url!}>Download the .ipa file</ExternalLink> of version {app.version} to install it over a cable, on a Mac with Xcode{app.testFlight ? ". Only iPhones that we registered take it" : ""}:</p>
+        <code className="block select-all overflow-x-auto rounded-md bg-muted p-3 text-xs">xcrun devicectl device install app --device &lt;name&gt; &lt;file&gt;</code>
+      </div>
+    );
+  }
   return (
     <div className="space-y-4">
-      <a href={`itms-services://?action=download-manifest&url=${encodeURIComponent(`${origin}/app/manifest.plist`)}`} className="block rounded-md bg-primary px-4 py-3 text-center font-medium text-primary-foreground">Install version {version}</a>
+      <a href={`itms-services://?action=download-manifest&url=${encodeURIComponent(`${origin}/app/manifest.plist`)}`} className={app.testFlight ? `${BUTTON} border border-border` : PRIMARY}>Install version {app.version}</a>
       <Registered />
       <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed marker:text-muted-foreground">
         <li>Choose <strong>Install</strong> when your iPhone asks. The app appears on your Home Screen.</li>
@@ -48,12 +59,28 @@ function Install({ version, origin }: { version: string; origin: string }) {
   );
 }
 
-function App({ origin }: { origin: string }) {
+function Install({ app, origin }: { app: App; origin: string }) {
+  const isPhone = deviceOf() === "iphone";
+  return (
+    <div className="space-y-6">
+      {!isPhone && <InstallCode app={app} origin={origin} />}
+      {app.testFlight && isPhone && (
+        <div className="space-y-3">
+          <a href={app.testFlight} className={PRIMARY}>Install with TestFlight</a>
+          <p className="text-muted-foreground">TestFlight is Apple's app for test versions. If you don't have it yet, the link offers it first.</p>
+        </div>
+      )}
+      {app.url && <File app={app} origin={origin} />}
+    </div>
+  );
+}
+
+function Systems({ origin }: { origin: string }) {
   const settings = useQuery({ queryKey: ["page"], queryFn: pageSettings });
   const iPhone = () => {
     if (settings.error) return <Problem onRetry={() => void settings.refetch()}>{settings.error.message}</Problem>;
     if (!settings.data) return <Loading variant="centered" label="One moment" />;
-    return settings.data.app ? <Install version={settings.data.app} origin={origin} /> : <NoAppYet />;
+    return settings.data.app ? <Install app={settings.data.app} origin={origin} /> : <NoAppYet />;
   };
   return (
     <Step title="Install Telltale" focus={false}>
@@ -67,5 +94,5 @@ function App({ origin }: { origin: string }) {
 /** How to install Telltale. Nobody has to sign in for it. */
 export function AppPage({ origin = window.location.origin }: { origin?: string }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, networkMode: "always" } } }));
-  return <QueryClientProvider client={client}><Frame><App origin={origin} /></Frame></QueryClientProvider>;
+  return <QueryClientProvider client={client}><Frame><Systems origin={origin} /></Frame></QueryClientProvider>;
 }

@@ -62,7 +62,7 @@ func (a *Accounts) pages(mux *http.ServeMux) {
 	// Its address has a code after the #, so the page there can reach nobody.
 	mux.HandleFunc("GET "+wire.Start, show(own, "no-referrer"))
 	mux.HandleFunc("GET "+wire.App, show(ofApp, "no-referrer"))
-	if a.options.App != nil {
+	if a.options.App != nil && a.options.App.URL != "" {
 		mux.HandleFunc("GET "+wire.App+"/manifest.plist", a.options.App.install)
 	}
 	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {

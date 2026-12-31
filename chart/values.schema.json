@@ -808,6 +808,10 @@
                 },
                 "version": {
                   "type": "string"
+                },
+                "testFlight": {
+                  "type": "string",
+                  "pattern": "^(https://testflight\\.apple\\.com/join/.+)?$"
                 }
               }
             }

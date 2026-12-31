@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Button, Loading, Section } from "@flanksource/clicky-ui/components";
 import { Callout } from "@flanksource/clicky-ui/data";
-import type { Account, Code, Vault } from "./api";
+import type { Account, App, Code, Vault } from "./api";
 import type { Name } from "./NameStep";
 import { CopyLink, deviceOf, GetApp, InTheApp, NoIPhone, Problem, QRCode, Step } from "./parts";
 
@@ -45,8 +45,7 @@ export function ScanStep({ account, name, code, vault, app, look, onCode, onBack
   code: Code;
   /** What the hub has of it, which says whether a phone took the code. */
   vault: Vault | undefined;
-  /** The version of the app that the hub has. */
-  app: string | undefined;
+  app: App | undefined;
   /** Asks the hub again, and gives what it says now. */
   look: () => Promise<Vault | undefined>;
   onCode: (code: Code) => void;
@@ -86,7 +85,7 @@ export function ScanStep({ account, name, code, vault, app, look, onCode, onBack
         {isClaimed && <Button type="button" variant="outline" loading={renew.isPending} onClick={() => mutate()}>Get a new code</Button>}
         <Button type="button" variant="ghost" onClick={onBack}>Choose another name</Button>
       </div>
-      {!isClaimed && <><GetApp version={app} isClosed />{device !== "iphone" && <NoIPhone />}</>}
+      {!isClaimed && <><GetApp app={app} isClosed />{device !== "iphone" && <NoIPhone />}</>}
     </Step>
   );
 }
