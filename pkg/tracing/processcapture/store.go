@@ -3,6 +3,7 @@ package processcapture
 import (
 	"context"
 	"fmt"
+	"hash/maphash"
 	"maps"
 	"reflect"
 	"slices"
@@ -67,8 +68,10 @@ type Observation struct {
 	At        time.Time
 	Tick      int64
 	Processes []Identity
-	Facets    []FacetObservation
-	Metrics   []metrics.Sample
+	// Changed are known processes that run another command than they did.
+	Changed []Identity
+	Facets  []FacetObservation
+	Metrics []metrics.Sample
 	// Final is the capture's last observation, which stores every peak.
 	Final bool
 }
@@ -94,6 +97,8 @@ type Store struct {
 	// identities are the processes that have not exited, as last stored.
 	identities map[string]Identity
 	peaks      map[string]peak
+	commands   map[string]command
+	seed       maphash.Seed
 	mask       *maskCache
 }
 
@@ -119,7 +124,7 @@ func NewStore(options StoreOptions) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{schemas: []recordstore.KindSchema{schemas[0], schemas[1], frames}, backend: options.Backend, stream: options.Stream, metrics: table, facets: NewFacetState(), identities: map[string]Identity{}, peaks: map[string]peak{}, mask: newMaskCache(options.Mask)}, nil
+	return &Store{schemas: []recordstore.KindSchema{schemas[0], schemas[1], frames}, backend: options.Backend, stream: options.Stream, metrics: table, facets: NewFacetState(), identities: map[string]Identity{}, peaks: map[string]peak{}, commands: map[string]command{}, seed: maphash.MakeSeed(), mask: newMaskCache(options.Mask)}, nil
 }
 
 func metricTable() (*metrics.DynamicMetricTable, error) {
@@ -165,7 +170,8 @@ func (s *Store) Apply(ctx context.Context, o Observation) error {
 	if err != nil {
 		return err
 	}
-	identities, rows, err := s.processRows(o, peaks)
+	commands := maps.Clone(s.commands)
+	identities, rows, err := s.processRows(o, peaks, commands)
 	if err != nil {
 		return err
 	}
@@ -212,11 +218,12 @@ func (s *Store) Apply(ctx context.Context, o Observation) error {
 	if _, err := source.Append(ctx, metrics.AppendOptions{Backend: s.backend, Batch: batch, Samples: samples}); err != nil {
 		return err
 	}
-	s.identities, s.facets, s.peaks, s.tick = identities, next, peaks, o.Tick
+	s.identities, s.facets, s.peaks, s.commands, s.tick = identities, next, peaks, commands, o.Tick
 	for _, process := range o.Processes {
 		if process.ExitedAt != nil {
 			delete(s.identities, process.Key)
 			delete(s.peaks, process.Key)
+			delete(s.commands, process.Key)
 		}
 	}
 	s.mask.turn()
@@ -224,9 +231,9 @@ func (s *Store) Apply(ctx context.Context, o Observation) error {
 	return nil
 }
 
-// processRows are the rows of the processes that started, exited or have a
-// higher peak to store, and the identities they leave.
-func (s *Store) processRows(o Observation, peaks map[string]peak) (map[string]Identity, []recordstore.Row, error) {
+// processRows are the rows of the processes that started, exited, or have
+// another command or a higher peak to store, and the identities they leave.
+func (s *Store) processRows(o Observation, peaks map[string]peak, commands map[string]command) (map[string]Identity, []recordstore.Row, error) {
 	identities := maps.Clone(s.identities)
 	var changed []string
 	for _, process := range o.Processes {
@@ -237,6 +244,8 @@ func (s *Store) processRows(o Observation, peaks map[string]peak) (map[string]Id
 		switch {
 		case !known:
 			identities[process.Key] = s.mask.identity(process)
+			digest := s.digest(process.Command)
+			commands[process.Key] = command{seen: digest, stored: digest}
 		case previous.PID != process.PID:
 			return nil, nil, fmt.Errorf("process identity %s changed pid", process.Key)
 		case process.ExitedAt != nil:
@@ -248,18 +257,27 @@ func (s *Store) processRows(o Observation, peaks map[string]peak) (map[string]Id
 		}
 		changed = append(changed, process.Key)
 	}
-	for key, reached := range peaks {
-		if !slices.Contains(changed, key) && reached.due(o) {
+	for _, process := range o.Changed {
+		held, known := identities[process.Key]
+		if !known {
+			return nil, nil, fmt.Errorf("changed command of unknown process %q", process.Key)
+		}
+		commands[process.Key] = s.changeCommand(commands[process.Key], held, process)
+	}
+	for key := range identities {
+		if !slices.Contains(changed, key) && (peaks[key].due(o) || commands[key].due(o)) {
 			changed = append(changed, key)
 		}
 	}
 	rows := make([]recordstore.Row, 0, len(changed))
 	for _, key := range changed {
-		identity := identities[key]
+		held, identity := commands[key].store(identities[key], o.At)
+		commands[key] = held
 		if reached, ok := peaks[key]; ok {
 			identity.PeakCPUPercent, identity.PeakRSSBytes = reached.cpu, reached.rss
-			identities[key], peaks[key] = identity, reached.store(o.At)
+			peaks[key] = reached.store(o.At)
 		}
+		identities[key] = identity
 		row, err := recordstore.EncodeRow(identity)
 		if err != nil {
 			return nil, nil, err
