@@ -62,7 +62,7 @@ function List({ account, vaults, focus, onOpen, onCode, onAnother }: {
 }
 
 /** From a name to a vault that is ready, and the list of those that somebody has. */
-export function Vaults({ person, production, onSignOut }: { person: Person; production: boolean; onSignOut: () => void }) {
+export function Vaults({ person, production, app, onSignOut }: { person: Person; production: boolean; app: string | undefined; onSignOut: () => void }) {
   const account = useMemo(() => accountOf(person), [person]);
   const [view, setView] = useState<View>({ at: "home" });
   const [hasMoved, setMoved] = useState(false);
@@ -98,7 +98,7 @@ export function Vaults({ person, production, onSignOut }: { person: Person; prod
     }
     if (view.at === "scan") {
       const { name } = view;
-      return <ScanStep key={view.code.link} account={account} name={name} code={view.code} vault={vault} look={async () => called((await list.refetch({ throwOnError: true })).data, name)} onCode={code => scan(name, code)} onBack={() => go({ at: "name", name })} />;
+      return <ScanStep key={view.code.link} account={account} name={name} code={view.code} vault={vault} app={app} look={async () => called((await list.refetch({ throwOnError: true })).data, name)} onCode={code => scan(name, code)} onBack={() => go({ at: "name", name })} />;
     }
     if (vaults.length === 0) return naming();
     return <List account={account} vaults={vaults} focus={hasMoved} onOpen={genesis => go({ at: "vault", genesis })} onCode={scan} onAnother={() => go({ at: "name" })} />;

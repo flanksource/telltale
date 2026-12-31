@@ -31,6 +31,8 @@ type session struct {
 
 var (
 	errSession = &hub.Refusal{Status: http.StatusUnauthorized, Reason: errors.New("nobody is signed in: sign in again")}
+	// errPending is no reason to sign in again: Clerk would say the same.
+	errPending = &hub.Refusal{Status: http.StatusForbidden, Reason: errors.New("your sign-in isn't finished: Clerk still asks for something, such as an organization, and whoever runs this hub can turn that off there")}
 	errClerk   = &hub.Refusal{Status: http.StatusServiceUnavailable, Reason: errors.New("who is signed in can't be checked now: try again")}
 )
 
@@ -50,8 +52,11 @@ func (s *sessions) account(r *http.Request) (string, error) {
 	if errors.Is(err, identity.ErrKeys) {
 		return "", errClerk
 	}
-	if err != nil || is.Subject == "" || is.ID == "" || is.Page != s.page || is.State == "pending" {
+	if err != nil || is.Subject == "" || is.ID == "" || is.Page != s.page {
 		return "", errSession
+	}
+	if is.State == "pending" {
+		return "", errPending
 	}
 	return is.Subject, nil
 }

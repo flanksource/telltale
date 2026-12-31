@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/xml"
 	"io"
 	"maps"
 	"math/big"
@@ -266,13 +267,47 @@ var _ = Describe("the hub's page and its accounts", func() {
 		Entry("not one of an app that a person let in, which has no session", func() []string {
 			return []string{"Authorization", "Bearer " + sign(jwt.SigningMethodRS256, clerks, claims("user_1", jwt.MapClaims{"sid": nil}))}
 		}),
-		Entry("not somebody who has not finished to sign in", func() []string {
-			return []string{"Authorization", "Bearer " + sign(jwt.SigningMethodRS256, clerks, claims("user_1", jwt.MapClaims{"sts": "pending"}))}
-		}),
 		Entry("not nobody's", func() []string {
 			return []string{"Authorization", "Bearer " + sign(jwt.SigningMethodRS256, clerks, claims("", nil))}
 		}),
 	)
+
+	It("says that somebody has not finished to sign in, since signing in again would not help", func() {
+		pending := "Bearer " + sign(jwt.SigningMethodRS256, clerks, claims("user_1", jwt.MapClaims{"sts": "pending"}))
+		for _, one := range [][2]string{{http.MethodGet, "/vaults"}, {http.MethodPost, "/codes"}, {http.MethodPost, "/confirm"}, {http.MethodPost, "/discard"}} {
+			got := ask(one[0], wire.Account+one[1], `{"organization":"acme","environment":"test"}`, "Authorization", pending)
+			Expect(got.Status).To(Equal(http.StatusForbidden), got.Body)
+			Expect(got.Body).To(ContainSubstring("isn't finished"))
+		}
+		Expect(vaults("user_1")).To(BeEmpty())
+	})
+
+	It("lets a registered iPhone install the app", func() {
+		Expect(ask(http.MethodGet, "/app/manifest.plist", "").Status).To(Equal(http.StatusNotFound))
+		options.App = &accounts.App{URL: "https://downloads.example.com/vault.ipa?a=1&b=2", Version: "0.1.1"}
+		mux := http.NewServeMux()
+		must(accounts.New(h, options)).Register(mux)
+		get := func(path string) *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			return w
+		}
+		Expect(get(wire.Account).Body.String()).To(MatchJSON(`{"publishableKey":"` + options.PublishableKey + `","production":false,"app":"0.1.1"}`))
+		manifest := get("/app/manifest.plist")
+		Expect(manifest.Code).To(Equal(http.StatusOK))
+		Expect(manifest.Header().Get("Content-Type")).To(Equal("application/xml"))
+		Expect(xml.Unmarshal(manifest.Body.Bytes(), new(struct{}))).To(Succeed())
+		Expect(manifest.Body.String()).To(And(
+			ContainSubstring("<string>https://downloads.example.com/vault.ipa?a=1&amp;b=2</string>"),
+			ContainSubstring("<key>bundle-identifier</key><string>com.flanksource.telltale.vault</string>"),
+			ContainSubstring("<key>bundle-version</key><string>0.1.1</string>")))
+	})
+
+	It("shows how to get the app without anything of Clerk's", func() {
+		got := ask(http.MethodGet, "/app", "")
+		Expect(got.Status).To(Equal(http.StatusOK))
+		Expect(got.Header.Get("Content-Security-Policy")).To(HavePrefix("default-src 'none'; script-src 'self'; connect-src 'self';"))
+	})
 
 	It("says that it can't check anybody while Clerk's keys can't be read, and asks for them seldom", func() {
 		down.Store(true)
@@ -339,5 +374,7 @@ var _ = DescribeTable("settings that cannot work", func(change func(*accounts.Se
 	Entry("an issuer with a path", func(s *accounts.Settings) { s.Issuer += "/" }, "issuer must be https"),
 	Entry("no key", func(s *accounts.Settings) { s.PublishableKey = "" }, "publishableKey"),
 	Entry("Clerk's secret key", func(s *accounts.Settings) { s.PublishableKey = "sk_test_" + string(bytes.Repeat([]byte("a"), 40)) }, "secret key"),
+	Entry("an app without TLS", func(s *accounts.Settings) { s.App = &accounts.App{URL: "http://example.com/vault.ipa", Version: "1"} }, "app.url must be https"),
+	Entry("an app without a version", func(s *accounts.Settings) { s.App = &accounts.App{URL: "https://example.com/vault.ipa"} }, "app.version"),
 	Entry("the key of another app", func(s *accounts.Settings) { s.PublishableKey = publishable("clerk.other.example.com") }, "is of clerk.other.example.com"),
 )

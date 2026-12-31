@@ -28,6 +28,28 @@ type Settings struct {
 	Issuer string `json:"issuer,omitempty"`
 	// PublishableKey is the one that every visitor of the page gets.
 	PublishableKey string `json:"publishableKey,omitempty"`
+	// App is a development build that registered iPhones can install from the page.
+	App *App `json:"app,omitempty"`
+}
+
+// App is an iPhone app that is not from the App Store.
+type App struct {
+	// URL is where its .ipa file is, for anybody.
+	URL     string `json:"url"`
+	Version string `json:"version"`
+}
+
+func (a *App) validate() error {
+	if a == nil {
+		return nil
+	}
+	if u, err := url.Parse(a.URL); err != nil || u.Scheme != "https" || u.Host == "" {
+		return fmt.Errorf("accounts: app.url must be https, since an iPhone installs from nothing else, not %q", a.URL)
+	}
+	if a.Version == "" {
+		return errors.New("accounts: app.version is required: that of the app at app.url, such as 0.1.1")
+	}
+	return nil
 }
 
 // Validate finds settings that cannot work.
@@ -47,7 +69,7 @@ func (s *Settings) Validate() error {
 	if of := strings.TrimSuffix(string(host), "$"); of != u.Host {
 		return fmt.Errorf("accounts: publishableKey is of %s, and issuer is %s: both are of one Clerk app", of, s.Issuer)
 	}
-	return nil
+	return s.App.validate()
 }
 
 // Options are what the page and its accounts are made of.
@@ -87,7 +109,11 @@ func New(h *hub.Hub, options Options) (*Accounts, error) {
 // Register adds the page and what it asks for.
 func (a *Accounts) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+wire.Account, a.hub.Answer(func(*http.Request, []byte) (any, error) {
-		return wire.Page{PublishableKey: a.options.PublishableKey, Production: a.options.Production}, nil
+		page := wire.Page{PublishableKey: a.options.PublishableKey, Production: a.options.Production}
+		if a.options.App != nil {
+			page.App = a.options.App.Version
+		}
+		return page, nil
 	}))
 	mux.HandleFunc("GET "+wire.Account+"/vaults", a.answer(a.vaults))
 	mux.HandleFunc("POST "+wire.Account+"/codes", a.answer(a.code))

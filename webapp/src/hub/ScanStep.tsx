@@ -4,7 +4,7 @@ import { Button, Loading, Section } from "@flanksource/clicky-ui/components";
 import { Callout } from "@flanksource/clicky-ui/data";
 import type { Account, Code, Vault } from "./api";
 import type { Name } from "./NameStep";
-import { CopyLink, deviceOf, InTheApp, NoAppYet, NoIPhone, Problem, QRCode, Step } from "./parts";
+import { CopyLink, deviceOf, GetApp, InTheApp, NoIPhone, Problem, QRCode, Step } from "./parts";
 
 function useSecondsLeft(code: Code) {
   const [left, setLeft] = useState(code.seconds);
@@ -39,12 +39,14 @@ function ForDevice({ link }: { link: string }) {
   );
 }
 
-export function ScanStep({ account, name, code, vault, look, onCode, onBack }: {
+export function ScanStep({ account, name, code, vault, app, look, onCode, onBack }: {
   account: Account;
   name: Name;
   code: Code;
   /** What the hub has of it, which says whether a phone took the code. */
   vault: Vault | undefined;
+  /** The version of the app that the hub has. */
+  app: string | undefined;
   /** Asks the hub again, and gives what it says now. */
   look: () => Promise<Vault | undefined>;
   onCode: (code: Code) => void;
@@ -84,7 +86,7 @@ export function ScanStep({ account, name, code, vault, look, onCode, onBack }: {
         {isClaimed && <Button type="button" variant="outline" loading={renew.isPending} onClick={() => mutate()}>Get a new code</Button>}
         <Button type="button" variant="ghost" onClick={onBack}>Choose another name</Button>
       </div>
-      {!isClaimed && <><NoAppYet />{device !== "iphone" && <NoIPhone />}</>}
+      {!isClaimed && <><GetApp version={app} isClosed />{device !== "iphone" && <NoIPhone />}</>}
     </Step>
   );
 }

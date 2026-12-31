@@ -31,6 +31,8 @@ const (
 	Account = "/v1/account"
 	// Start is where a code is, after a #, for whoever opens it without the app.
 	Start = "/start"
+	// App is where an iPhone gets the app.
+	App = "/app"
 	// Hosted has the ledgers that the hub runs, at /<environment>/<organization>.
 	Hosted = "/ledgers/"
 )
@@ -142,6 +144,8 @@ type Alert struct {
 type Page struct {
 	PublishableKey string `json:"publishableKey"`
 	Production     bool   `json:"production"`
+	// App is the version of the iPhone app that can be installed from App, if there is one.
+	App string `json:"app,omitempty"`
 }
 
 // Vault is one of an account's. Genesis and Mark are there once it began.

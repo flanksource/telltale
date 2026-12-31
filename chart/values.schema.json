@@ -797,6 +797,19 @@
             "publishableKey": {
               "type": "string",
               "pattern": "^(pk_(test|live)_.+)?$"
+            },
+            "app": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "pattern": "^(https://.+)?$"
+                },
+                "version": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
