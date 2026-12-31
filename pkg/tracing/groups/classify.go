@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	sessionprocess "github.com/flanksource/captain/pkg/session/process"
+	"github.com/flanksource/commons/logger"
 	"github.com/flanksource/telltale/pkg/tracing/process"
 )
 
@@ -64,6 +65,10 @@ type ClassifyOptions struct {
 	// Self is the pid of the telltale reading the listing, whose processes
 	// form the SelfGroup tool group, or 0.
 	Self int
+	// Mask replaces the secrets of a command before a group's key, name or
+	// target is read off it. Only targets are masked, with logger.StripSecretsFromCommand, when
+	// it is nil.
+	Mask func(string) string
 }
 
 // SelfGroup names the group of the telltale reading the host, and what it runs.
@@ -77,7 +82,7 @@ const SelfGroup = "telltale"
 // KindOther group. Groups come as a tree, parents first and siblings by
 // anchor pid, then the KindOther groups by key.
 func Classify(listing []process.Observed, options ClassifyOptions) []Group {
-	c := classifier{catalog: options.Catalog, origins: options.Origins, self: options.Self, byPID: map[int]process.Observed{}, owners: map[int]string{}, groups: map[string]*Group{}}
+	c := classifier{catalog: options.Catalog, origins: options.Origins, self: options.Self, mask: options.Mask, byPID: map[int]process.Observed{}, owners: map[int]string{}, groups: map[string]*Group{}}
 	pids := make([]int, 0, len(listing))
 	for _, p := range listing {
 		c.byPID[p.PID] = p
@@ -99,9 +104,18 @@ type classifier struct {
 	catalog Catalog
 	origins map[string]Origin
 	self    int
+	mask    func(string) string
 	byPID   map[int]process.Observed
 	owners  map[int]string
 	groups  map[string]*Group
+}
+
+// shown is as much of a command as may be read off it.
+func (c *classifier) shown(command string) string {
+	if c.mask == nil {
+		return command
+	}
+	return c.mask(command)
 }
 
 // other is the key of the KindOther group of p's scope and program, made
@@ -120,7 +134,7 @@ func (c *classifier) other(p process.Observed) string {
 		}
 		c.groups[parent] = &Group{Key: parent, Rule: Rule{Name: name, Kind: KindOther}, Origin: Origin{Scope: scope}}
 	}
-	name := program(strings.Fields(p.Command))
+	name := program(strings.Fields(c.shown(p.Command)))
 	key := parent + ":" + name
 	if c.groups[key] == nil {
 		c.groups[key] = &Group{Key: key, ParentKey: parent, Rule: Rule{Name: name, Kind: KindOther}, Anchor: p, Origin: origin}
@@ -151,14 +165,18 @@ func (c *classifier) owner(pid int) string {
 	case !ok && origin.Source == SourceBrewService:
 		rule, match, ok = Rule{Name: origin.Service, Kind: KindService}, Match{}, true
 	}
-	if bundle, name := ApplicationOf(p.Command); !ok && bundle != "" && (parent == "" || c.groups[parent].Rule.Kind == KindApp) {
+	if bundle, name := ApplicationOf(c.shown(p.Command)); !ok && bundle != "" && (parent == "" || c.groups[parent].Rule.Kind == KindApp) {
 		key = c.app(bundle, name, parent, p, origin)
 		c.owners[pid] = key
 		return key
 	}
 	if ok && (parent == "" || c.groups[parent].Rule.Name != rule.Name) {
 		key = process.Key(p.Process)
-		c.groups[key] = &Group{Key: key, ParentKey: parent, Rule: rule, Anchor: p, Origin: origin, Target: target(rule, match, p.Command)}
+		command := c.shown(p.Command)
+		if c.mask == nil && rule.Target != "" {
+			command = logger.StripSecretsFromCommand(command)
+		}
+		c.groups[key] = &Group{Key: key, ParentKey: parent, Rule: rule, Anchor: p, Origin: origin, Target: target(rule, match, command)}
 	}
 	c.owners[pid] = key
 	return key
@@ -271,7 +289,8 @@ func argsAfter(args, want []string) ([]string, bool) {
 	return rest, true
 }
 
-// target reads what a group runs against off its anchor's command.
+// target reads what a group runs against off its anchor's command, which holds
+// no secrets: the value of a flag that is dropped would pass for an argument.
 func target(rule Rule, match Match, command string) string {
 	fields := strings.Fields(command)
 	switch rule.Target {
@@ -280,7 +299,7 @@ func target(rule Rule, match Match, command string) string {
 	case TargetSession:
 		return sessionprocess.SessionIDFromCommand(command)
 	case TargetPositional:
-		rest, _ := argsAfter(fields[1:], match.Args)
+		rest, _ := argsAfter(fields[min(1, len(fields)):], match.Args)
 		return strings.Join(slices.DeleteFunc(rest, func(arg string) bool { return strings.HasPrefix(arg, "-") }), " ")
 	}
 	for index, field := range fields {

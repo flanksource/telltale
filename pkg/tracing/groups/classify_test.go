@@ -1,7 +1,10 @@
 package groups_test
 
 import (
+	"strings"
+
 	clickyprocess "github.com/flanksource/clicky/process"
+	"github.com/flanksource/commons/logger"
 	"github.com/flanksource/telltale/pkg/tracing/groups"
 	"github.com/flanksource/telltale/pkg/tracing/process"
 	. "github.com/onsi/ginkgo/v2"
@@ -176,6 +179,31 @@ var _ = Describe("Classify", func() {
 			{Key: "911", Parent: "900", Name: groups.SelfGroup, PIDs: []int{911, 912}},
 		}))
 		Expect(classified[1].Rule.Kind).To(Equal(groups.KindTool))
+	})
+
+	It("reads no secret into a target, a name or a key", func() {
+		listing := []process.Observed{
+			observed(100, 1, "npm publish --token abc123 ./dist"),
+			observed(200, 1, "make deploy API_TOKEN=abc123"),
+			observed(300, 1, "agent-browser open --session https://me:abc123@example.com"),
+			observed(400, 1, "/opt/abc123/abc123 go"),
+			observed(500, 1, "make two words of abc123"),
+		}
+		mask := func(command string) string {
+			return strings.ReplaceAll(logger.StripSecretsFromCommand(command), "abc123", "****")
+		}
+
+		Expect(shapes(groups.Classify(listing, groups.ClassifyOptions{Catalog: catalog, Mask: mask}))).To(Equal([]shape{
+			{Key: "100", Name: "pnpm", Target: "publish **** ./dist", PIDs: []int{100}},
+			{Key: "200", Name: "make", Target: "deploy API_TOKEN=****", PIDs: []int{200}},
+			{Key: "300", Name: "agent-browser", Target: "https://****@example.com", PIDs: []int{300}},
+			{Key: "500", Name: "make", Target: "two words of ****", PIDs: []int{500}},
+			{Key: "other:user", Name: "other", PIDs: []int{}},
+			{Key: "other:user:****", Parent: "other:user", Name: "****", PIDs: []int{400}},
+		}))
+		for _, group := range groups.Classify(listing[:3], groups.ClassifyOptions{Catalog: catalog}) {
+			Expect(group.Target).NotTo(ContainSubstring("abc123"), "without a mask of the host's")
+		}
 	})
 
 	It("starts a new group for a process whose parent is not listed", func() {

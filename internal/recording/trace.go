@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"maps"
 	"net/http"
 	"os"
@@ -279,33 +280,67 @@ func captureReason(err error, mask func(string) string) string {
 	if strings.Contains(err.Error(), process.ErrList.Error()) {
 		return "process capture failed: the host's processes could not be listed"
 	}
-	return mask(fmt.Sprintf("process capture failed: %v", err))
+	if errors.Is(err, errTraceFull) {
+		return fmt.Sprintf("process capture ended: %v", errTraceFull)
+	}
+	reason := mask(fmt.Sprintf("process capture failed: %v", err))
+	return strings.ToValidUTF8(reason[:min(len(reason), maxReason)], "")
 }
+
+// maxReason bounds a reason, which the recording's metadata must have room for.
+const maxReason = 500
+
+var (
+	errNoMask    = errors.New("the sender did not name the secrets to mask, not even as an empty list, so it may be too old")
+	errTraceFull = errors.New("the process records reached the most that one recording may take")
+)
 
 // observe records the processes of r until ctx ends. A failure is the
 // recording's reason, and ends nothing but this capture.
 func (s *store) observe(ctx context.Context, r *run, h header) {
-	mask := newMask(h.Mask)
-	err := s.captureProcesses(ctx, r, processcapture.KindOptions{PIDs: s.members(h.Group), Mask: mask})
-	if err == nil {
+	mask, err := newMask(h.Mask)
+	if h.Mask == nil {
+		err = errNoMask
+	}
+	if err != nil {
+		// Not even masked: there is nothing to mask it with.
+		s.untraced(r, fmt.Sprintf("processes are not recorded: %v", err))
 		return
 	}
-	s.Lock()
-	defer s.Unlock()
-	if r.Reason == "" {
-		r.Reason = captureReason(err, mask)
+	stream, err := r.trace.start(s.sampler, processcapture.KindOptions{PIDs: s.members(h.Group), Mask: mask})
+	if err != nil {
+		s.untraced(r, captureReason(err, mask))
+		return
+	}
+	if err := s.captureProcesses(ctx, r, stream); err != nil {
+		s.Lock()
+		defer s.Unlock()
+		r.because(captureReason(err, mask))
 	}
 }
 
-func (s *store) captureProcesses(ctx context.Context, r *run, options processcapture.KindOptions) error {
-	stream, err := r.trace.start(s.sampler, options)
-	if err != nil {
-		close(r.trace.ready)
-		return err
+func (r *run) because(reason string) {
+	if r.Reason == "" {
+		r.Reason = reason
 	}
+}
+
+// untraced says why r has no process trace, before anyone may ask for it.
+func (s *store) untraced(r *run, reason string) {
+	defer close(r.trace.ready)
+	s.Lock()
+	defer s.Unlock()
+	r.Untraced = reason
+	r.because(reason)
+	if err := s.save(r); err != nil {
+		log.Printf("recording %s: %v", r.ID, err)
+	}
+}
+
+func (s *store) captureProcesses(ctx context.Context, r *run, stream string) error {
 	s.Lock()
 	r.Trace = stream
-	err = s.save(r)
+	err := s.save(r)
 	s.Unlock()
 	close(r.trace.ready)
 	if err == nil {
@@ -331,6 +366,9 @@ func (s *store) whileCaptured(ctx context.Context, r *run) error {
 			}
 			s.Lock()
 			err := s.prune(0)
+			if err == nil && r.traced > s.maxTrace {
+				err = errTraceFull
+			}
 			s.Unlock()
 			if err != nil {
 				return err

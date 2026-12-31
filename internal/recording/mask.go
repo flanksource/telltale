@@ -1,94 +1,41 @@
 package recording
 
 import (
-	"cmp"
+	"errors"
 	"fmt"
-	"regexp"
-	"slices"
-	"strings"
 
-	sdk "github.com/flanksource/telltale/sdk"
+	"github.com/flanksource/commons/logger"
+	"github.com/flanksource/telltale/pkg/tracing/processcapture"
 )
 
 const (
-	masked = "****"
-	// minLine is the shortest line of a longer secret that is masked alone.
-	minLine = 8
-	// minPrinted is how many plain characters tell a secret from other text
-	// when the rest of it may be printed in any form.
-	minPrinted = 4
+	// maxSecrets and maxSecretBytes bound what every text is searched for.
+	maxSecrets     = 1000
+	maxSecretBytes = 256 << 10
 )
 
-// newMask replaces the job's secret values, then what sdk.Mask recognizes. The
-// values live in the returned function and nowhere else.
-func newMask(values []string) func(string) string {
-	secrets := slices.DeleteFunc(secretTexts(values), func(text string) bool { return strings.TrimSpace(text) == "" })
-	slices.SortFunc(secrets, func(a, b string) int { return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b)) })
-	pairs := []string{}
-	var patterns []*regexp.Regexp
-	for _, secret := range slices.Compact(secrets) {
-		pairs = append(pairs, secret, masked)
-		if pattern := printed(secret); pattern != nil {
-			patterns = append(patterns, pattern)
-		}
-	}
-	replacer := strings.NewReplacer(pairs...)
-	return func(text string) string {
-		text = replacer.Replace(text)
-		for _, pattern := range patterns {
-			text = pattern.ReplaceAllString(text, masked)
-		}
-		return sdk.Mask(text)
-	}
-}
+// errUnmaskable is a job whose secrets cannot be masked within the limits. It
+// says which limit, and nothing of the secrets.
+var errUnmaskable = errors.New("the job's secrets cannot be masked")
 
-// secretTexts are the values, and the longer lines of those of several lines.
-func secretTexts(values []string) []string {
-	var texts []string
+// newMask replaces the job's secret values, then what looks like a secret.
+// The values live in the returned function and nowhere else.
+func newMask(values []string) (func(string) string, error) {
+	if len(values) > maxSecrets {
+		return nil, fmt.Errorf("%w: there are more than %d", errUnmaskable, maxSecrets)
+	}
+	total := 0
 	for _, value := range values {
-		value = strings.TrimSpace(value)
-		texts = append(texts, value)
-		if !strings.Contains(value, "\n") {
-			continue
+		if len(value) > processcapture.MaxSecretBytes {
+			return nil, fmt.Errorf("%w: one is longer than %d bytes", errUnmaskable, processcapture.MaxSecretBytes)
 		}
-		for line := range strings.Lines(value) {
-			if line = strings.TrimSpace(line); len(line) >= minLine {
-				texts = append(texts, line)
-			}
-		}
+		total += len(value)
 	}
-	return texts
-}
-
-// printed matches secret as ps prints it, or is nil when it prints it as it
-// is. Runs of spaces are read back as one, and a byte that is no printable
-// ASCII is a ? or an escape of up to four characters, as the system has it.
-func printed(secret string) *regexp.Regexp {
-	var pattern strings.Builder
-	plain, escaped, spaces := 0, 0, 0
-	flush := func() {
-		if escaped > 0 {
-			fmt.Fprintf(&pattern, ".{1,%d}", min(1000, 4*escaped))
-		} else if spaces > 0 {
-			pattern.WriteString(`\s+`)
-		}
-		escaped, spaces = 0, 0
+	if total > maxSecretBytes {
+		return nil, fmt.Errorf("%w: they are longer than %d bytes together", errUnmaskable, maxSecretBytes)
 	}
-	for i := range len(secret) {
-		switch b := secret[i]; {
-		case b == ' ':
-			spaces++
-		case b < ' ' || b > '~':
-			escaped++
-		default:
-			flush()
-			pattern.WriteString(regexp.QuoteMeta(string(b)))
-			plain++
-		}
-	}
-	flush()
-	if plain == len(secret) || plain < minPrinted {
-		return nil
-	}
-	return regexp.MustCompile("(?s)" + pattern.String())
+	forms := logger.SecretForms(values...)
+	return func(text string) string {
+		return logger.StripSecretsFromCommand(logger.StripKnownSecrets(text, forms))
+	}, nil
 }

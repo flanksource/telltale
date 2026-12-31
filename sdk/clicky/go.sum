@@ -77,8 +77,8 @@ github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeO
 github.com/felixge/httpsnoop v1.1.0/go.mod h1:Zqxgdd+1Rkcz8euOqdr7lqgCRJztwr5hp9vDSi5UZCE=
 github.com/flanksource/clicky v1.21.124 h1:YlIma1wqfo6dAxR/6roV9fIplemQGFcRS2riX1BYWV0=
 github.com/flanksource/clicky v1.21.124/go.mod h1:TCH8f1j9W+8QlZeuDfbxHeGfXinEIfjzT06BQdx2a4c=
-github.com/flanksource/commons v1.68.1 h1:xLMuAbNaFuXgVW5pif07x3VSHBgR2pwvWmi83lKfPzA=
-github.com/flanksource/commons v1.68.1/go.mod h1:4VgDi5b1qw6nTvpF9OQciwudvEpnQCa7HzHt6yasGgs=
+github.com/flanksource/commons v1.69.0 h1:+2wShlavWxxjWGe3KjQc5AMLN1W0dKB4bZRUHR0nadU=
+github.com/flanksource/commons v1.69.0/go.mod h1:4VgDi5b1qw6nTvpF9OQciwudvEpnQCa7HzHt6yasGgs=
 github.com/flanksource/gomplate/v4 v4.0.3 h1:ahZi6aJNGiDYcEpS1GMbHdEZFIfkwo9DoHcuX0bvYns=
 github.com/flanksource/gomplate/v4 v4.0.3/go.mod h1:/k3/WaWTr4Vfb1JF568R9gVum8enZrdBqv++axw780M=
 github.com/flanksource/is-healthy v1.0.93 h1:hpXkPfMXG+zawNs0HTjc/3ZIjrW7obAPDR/VoTJk59Q=

@@ -57,7 +57,7 @@ require (
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/flanksource/clicky v1.21.123 // indirect
 	github.com/flanksource/clicky/cache/swr v1.21.124-0.20261215202153-1e10c7a3b9d7 // indirect
-	github.com/flanksource/commons v1.68.1 // indirect
+	github.com/flanksource/commons v1.69.0 // indirect
 	github.com/flanksource/commons-db v0.1.129 // indirect
 	github.com/flanksource/gomplate/v4 v4.0.16 // indirect
 	github.com/flanksource/is-healthy v1.0.93 // indirect

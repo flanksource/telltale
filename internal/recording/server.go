@@ -23,19 +23,26 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// Options configure the recording daemon. Finished recordings are removed after MaxAge, and the
-// oldest first once all recordings exceed MaxBytes.
+// Options configure the recording daemon.
 type Options struct {
 	Socket, DataDir, Version string
-	MaxAge                   time.Duration
-	MaxBytes                 int64
+	Limits
+}
+
+// Limits are how much is kept. Finished recordings are removed after MaxAge, and the oldest first
+// once all recordings exceed MaxBytes. A recording's processes are recorded until they take
+// MaxProcessBytes, so that no job alone pushes out the recordings of others.
+type Limits struct {
+	MaxAge                    time.Duration
+	MaxBytes, MaxProcessBytes int64
 }
 
 // BindLimits adds the retention flags.
 func (o *Options) BindLimits(flags *pflag.FlagSet) {
-	o.MaxAge, o.MaxBytes = 7*24*time.Hour, 20<<30
+	o.Limits = Limits{MaxAge: 7 * 24 * time.Hour, MaxBytes: 20 << 30, MaxProcessBytes: 1 << 30}
 	flags.DurationVar(&o.MaxAge, "recording-max-age", o.MaxAge, "Remove finished recordings after this time")
 	flags.Var((*byteSize)(&o.MaxBytes), "recording-max-size", "Remove the oldest finished recordings beyond this total size")
+	flags.Var((*byteSize)(&o.MaxProcessBytes), "recording-max-process-size", "Stop recording the processes of a recording once they take this size")
 }
 
 type byteSize int64
@@ -57,6 +64,9 @@ func (o Options) validate() error {
 	}
 	if o.MaxAge <= 0 || o.MaxBytes < reserve {
 		return fmt.Errorf("recordings require a positive maximum age and at least %d bytes, got %s and %d", reserve, o.MaxAge, o.MaxBytes)
+	}
+	if o.MaxProcessBytes <= 0 {
+		return fmt.Errorf("the process records of a recording require a positive maximum size, got %d", o.MaxProcessBytes)
 	}
 	return nil
 }
@@ -102,7 +112,7 @@ func Serve(ctx context.Context, options Options) error {
 	if err = os.Chmod(options.Socket, 0600); err != nil {
 		return err
 	}
-	s, err := openStore(filepath.Join(options.DataDir, "recordings"), options.MaxBytes, options.MaxAge)
+	s, err := openStore(filepath.Join(options.DataDir, "recordings"), options.Limits)
 	if err != nil {
 		return err
 	}
@@ -168,7 +178,9 @@ type header struct {
 	Group target.Cgroup `json:"group"`
 	PID   int           `json:"pid"`
 	// Mask are the job's secret values: they are replaced in what is recorded
-	// of its processes, and are themselves never stored, logged or answered.
+	// of its processes, and are themselves never stored, logged or answered. A
+	// producer that does not name them, not even as an empty list, may be one that
+	// does not know of them.
 	Mask []string `json:"mask"`
 }
 type frame struct {

@@ -33,6 +33,9 @@ type meta struct {
 	Size     int64     `json:"size"`
 	// Trace is the stream of the recording's processes, empty without any.
 	Trace string `json:"trace,omitempty"`
+	// Untraced is why this recorder recorded no processes at all. It is empty
+	// too for a recording of an older one.
+	Untraced string `json:"untraced,omitempty"`
 }
 type run struct {
 	meta
@@ -45,7 +48,9 @@ type store struct {
 	root        *os.Root
 	used, limit int64
 	maxAge      time.Duration
-	runs        map[string]*run
+	// maxTrace is how large the process store of one recording may grow.
+	maxTrace int64
+	runs     map[string]*run
 	// sampler lists the host's processes once a tick for all recordings.
 	sampler *process.Sampler
 	members func(target.Cgroup) func() (map[int]bool, error)
@@ -55,7 +60,7 @@ func (s *store) newTrace(id string) *trace {
 	return &trace{dir: filepath.Join(s.root.Name(), id, traceDir), ready: make(chan struct{})}
 }
 
-func openStore(dir string, limit int64, maxAge time.Duration) (*store, error) {
+func openStore(dir string, limits Limits) (*store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -63,7 +68,7 @@ func openStore(dir string, limit int64, maxAge time.Duration) (*store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &store{root: root, limit: limit, maxAge: maxAge, runs: map[string]*run{}, sampler: process.NewSampler(),
+	s := &store{root: root, limit: limits.MaxBytes, maxAge: limits.MaxAge, maxTrace: limits.MaxProcessBytes, runs: map[string]*run{}, sampler: process.NewSampler(),
 		members: func(group target.Cgroup) func() (map[int]bool, error) { return group.PIDs }}
 	if err := s.load(); err != nil {
 		return nil, errors.Join(err, root.Close())
@@ -150,7 +155,7 @@ func (s *store) start(m meta) (*run, error) {
 	if err := s.prune(reserve); err != nil {
 		return nil, err
 	}
-	m.Trace = ""
+	m.Trace, m.Untraced = "", ""
 	r := &run{meta: m, trace: s.newTrace(m.ID)}
 	r.Size = reserve
 	r.Finished = time.Time{}

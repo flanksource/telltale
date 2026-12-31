@@ -58,6 +58,10 @@ func (s *store) traced(w http.ResponseWriter, r *http.Request) (*run, meta) {
 	s.Lock()
 	info := found.meta
 	s.Unlock()
+	if info.Untraced != "" {
+		writeJSON(w, http.StatusNotFound, traceError{Code: "process_capture_unavailable", Error: info.Untraced})
+		return nil, meta{}
+	}
 	if info.Trace == "" {
 		writeJSON(w, http.StatusNotFound, traceError{Code: "no_process_trace", Error: "this recording has no process trace"})
 		return nil, meta{}

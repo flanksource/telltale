@@ -38,12 +38,22 @@ type MetricRow struct {
 	CompressedBytes    *uint64   `json:"compressedBytes" pretty:"unit=bytes"`
 }
 
+// lastReading is how long the reading at a capture's end may take: who stops it
+// is waiting.
+const lastReading = 2 * time.Second
+
 // observe reads and records one tick; final is the capture's last.
 func (r *capture) observe(ctx context.Context, final bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.facets.begin(time.Now(), final)
-	snapshot, err := r.top.Snapshot(ctx)
+	reading := ctx
+	if final {
+		var cancel context.CancelFunc
+		reading, cancel = context.WithTimeout(ctx, lastReading)
+		defer cancel()
+	}
+	snapshot, err := r.top.Snapshot(reading)
 	if err != nil {
 		return err
 	}
@@ -117,7 +127,7 @@ func (r *capture) identify(ctx context.Context, snapshot groups.Snapshot, keys m
 	for _, p := range picked {
 		key := keys[p.PID]
 		initial, _ := startup.Get(p.PID)
-		fields := strings.Fields(p.Command)
+		fields := strings.Fields(r.store.mask.command(p.Command))
 		identity := Identity{Key: key, ParentKey: keys[p.PPID], PID: p.PID, PPID: p.PPID, Name: filepath.Base(fields[0]), Command: p.Command, CWD: initial.CWD,
 			FirstObservedAt: snapshot.Frame.SampledAt, StartedAt: snapshot.Frame.SampledAt, Tags: tags[key], Groups: paths[key]}
 		if p.StartedAt != nil {
