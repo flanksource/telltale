@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Button, Loading } from "@flanksource/clicky-ui/components";
 import { pageSettings } from "./api";
-import type { PageSettings } from "./api";
+import type { App, PageSettings } from "./api";
 import type { Door, Form, OpenDoor } from "./door";
 import { Frame, GetApp, Problem, Promises } from "./parts";
 import { Vaults } from "./Vaults";
@@ -13,7 +13,7 @@ function SignForm({ door, form }: { door: Door; form: Form }) {
   return <div ref={at} className="flex min-h-96 justify-center" />;
 }
 
-function Welcome({ door, app, form }: { door: Door; app: string | undefined; form: Form }) {
+function Welcome({ door, app, form }: { door: Door; app: App | undefined; form: Form }) {
   return (
     <Frame wide>
       <div className="grid items-start gap-10 md:grid-cols-2">
@@ -21,7 +21,7 @@ function Welcome({ door, app, form }: { door: Door; app: string | undefined; for
           <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">{form === "sign-up" ? "Start a vault with your iPhone" : "Your vaults"}</h1>
           <p className="leading-relaxed text-muted-foreground">{form === "sign-up" ? "Sign up, name your vault, and scan a code. Your iPhone makes the keys, and we run the vault's record for you." : "Sign in to see them, or to start another one."}</p>
           <Promises />
-          {form === "sign-up" && <GetApp version={app} />}
+          {form === "sign-up" && <GetApp app={app} />}
         </div>
         <div className="space-y-3">
           <SignForm key={form} door={door} form={form} />

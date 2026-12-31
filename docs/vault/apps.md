@@ -6,7 +6,7 @@ description: Build the Telltale vault apps for Mac and iPhone, join a network, a
 
 The vault apps show what is waiting for you, check it on your device, and let you approve or refuse it. This page says what each app does today and how to build it.
 
-Releases of the Mac app are on the [releases page](https://github.com/flanksource/telltale/releases), with tags that start with `apple-v`. `telltale_macos.pkg` [installs it with its commands](/install#install-the-macos-package), and `telltale-vault-macos.zip` has the app alone. The iPhone app goes to TestFlight, Apple's service for test versions. If there is none for your device yet, build the app from the [Telltale source](https://github.com/flanksource/telltale), as below. A pre-release for the Mac can be unsigned, and macOS blocks an unsigned app at first.
+Releases of the Mac app are on the [releases page](https://github.com/flanksource/telltale/releases), with tags that start with `apple-v`. `telltale_macos.pkg` [installs it with its commands](/install#install-the-macos-package), and `telltale-vault-macos.zip` has the app alone. A pre-release for the Mac can be unsigned, and macOS blocks an unsigned app at first.
 
 | | Mac | iPhone |
 | --- | --- | --- |
@@ -18,6 +18,24 @@ Releases of the Mac app are on the [releases page](https://github.com/flanksourc
 | Can be enrolled today | No: it can't get evidence from Apple yet | In a test network |
 
 A production ledger accepts neither. It refuses every Mac, and it accepts an iPhone only if its app came from the App Store. An app from Xcode or TestFlight has other evidence, and there is no App Store version yet.
+
+## Install the iPhone app
+
+Open [telltale-hub.flanksource.com/app](https://telltale-hub.flanksource.com/app) on your iPhone, or scan the code there with its camera. It has each way that works now:
+
+| Way | For | Then |
+| --- | --- | --- |
+| **TestFlight**, Apple's app for test versions | Any iPhone, once the page has a link for it | Accept the invitation. A version works for 90 days |
+| **Install** on the page, a development build | iPhones that Flanksource registered with Apple | Turn on **Settings › Privacy & Security › Developer Mode**, and restart |
+| **The `.ipa` file**, the same build | The same iPhones, over a cable from a Mac with Xcode | The same |
+
+For the last one, get `telltale-vault-iphone-development.ipa` from a [release](https://github.com/flanksource/telltale/releases?q=apple-v) that has it:
+
+```sh
+xcrun devicectl device install app --device <name> telltale-vault-iphone-development.ipa
+```
+
+With any other iPhone, [build the app yourself](#build-the-iphone-app) until TestFlight has it.
 
 ## Look around with sample data
 

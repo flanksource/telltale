@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountPage } from "./AccountPage";
-import type { Code, Vault } from "./api";
+import type { App, Code, Vault } from "./api";
 import type { Door, Person } from "./door";
 import { AppPage } from "./AppPage";
 import { StartPage } from "./StartPage";
@@ -23,7 +23,7 @@ function fakeHub() {
     codes: 0,
     seconds: 600,
     production: false,
-    app: undefined as string | undefined,
+    app: undefined as App | undefined,
     /** Answers before the hub does, such as with a refusal. */
     answer: (_path: string): Response | undefined => undefined,
     asked: [] as { path: string; body: unknown; authorization: string | null; credentials: RequestInit["credentials"] }[],
@@ -369,17 +369,19 @@ describe("what can't be reached", () => {
 });
 
 describe("getting the app", () => {
+  const FILE = { url: "https://example.com/vault.ipa", version: "0.1.1" };
+  const TESTFLIGHT = { testFlight: "https://testflight.apple.com/join/abc" };
   const install = () => screen.queryByRole("img", { name: "Code to install the app" });
 
   it("has a code to scan before somebody signs up", async () => {
-    hub.app = "0.1.1";
+    hub.app = FILE;
     open(fakeDoor(null));
     expect(await screen.findByRole("img", { name: "Code to install the app" })).toBeVisible();
     expect(screen.getByText(/only on iPhones that we registered/)).toBeVisible();
   });
 
   it("keeps that code closed where there is one to start a vault, so that a camera sees one", async () => {
-    hub.app = "0.1.1";
+    hub.app = FILE;
     open();
     await openCode();
     expect(code()).toBeVisible();
@@ -396,7 +398,7 @@ describe("getting the app", () => {
   });
 
   it("installs it on an iPhone", async () => {
-    hub.app = "0.1.1";
+    hub.app = FILE;
     be(IPHONE);
     render(<AppPage origin="https://hub.example.com" />);
     expect(await screen.findByRole("link", { name: "Install version 0.1.1" })).toHaveAttribute("href", "itms-services://?action=download-manifest&url=https%3A%2F%2Fhub.example.com%2Fapp%2Fmanifest.plist");
@@ -404,10 +406,33 @@ describe("getting the app", () => {
   });
 
   it("shows the code on anything else", async () => {
-    hub.app = "0.1.1";
+    hub.app = FILE;
     render(<AppPage origin="https://hub.example.com" />);
     expect(await screen.findByRole("img", { name: "Code to install the app" })).toBeVisible();
     expect(screen.queryByRole("link", { name: /Install version/ })).toBeNull();
+  });
+
+  it("offers the file to a computer, which can install it over a cable", async () => {
+    hub.app = FILE;
+    render(<AppPage origin="https://hub.example.com" />);
+    expect(await screen.findByRole("link", { name: /Download the \.ipa file/ })).toHaveAttribute("href", FILE.url);
+    expect(screen.queryByRole("link", { name: /TestFlight/ })).toBeNull();
+  });
+
+  it("offers TestFlight first, which takes any iPhone", async () => {
+    hub.app = { ...FILE, ...TESTFLIGHT };
+    be(IPHONE);
+    render(<AppPage origin="https://hub.example.com" />);
+    const testFlight = await screen.findByRole("link", { name: /Install with TestFlight/ });
+    expect(testFlight).toHaveAttribute("href", TESTFLIGHT.testFlight);
+    expect(testFlight.compareDocumentPosition(screen.getByRole("link", { name: "Install version 0.1.1" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("speaks of no registered iPhones where TestFlight is all there is", async () => {
+    hub.app = TESTFLIGHT;
+    open(fakeDoor(null));
+    expect(await screen.findByRole("img", { name: "Code to install the app" })).toBeVisible();
+    expect(screen.queryByText(/that we registered/)).toBeNull();
   });
 
   it("has the way for each computer, and says that Windows has none", async () => {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Loading } from "@flanksource/clicky-ui/components";
-import { accountOf, HubError, type Account, type Code, type Vault } from "./api";
+import { accountOf, HubError, type Account, type Code, type PageSettings, type Vault } from "./api";
 import type { Person } from "./door";
 import { NameStep, type Name } from "./NameStep";
 import { Problem, Step } from "./parts";
@@ -62,7 +62,7 @@ function List({ account, vaults, focus, onOpen, onCode, onAnother }: {
 }
 
 /** From a name to a vault that is ready, and the list of those that somebody has. */
-export function Vaults({ person, production, app, onSignOut }: { person: Person; production: boolean; app: string | undefined; onSignOut: () => void }) {
+export function Vaults({ person, production, app, onSignOut }: { person: Person; production: boolean; app: PageSettings["app"]; onSignOut: () => void }) {
   const account = useMemo(() => accountOf(person), [person]);
   const [view, setView] = useState<View>({ at: "home" });
   const [hasMoved, setMoved] = useState(false);

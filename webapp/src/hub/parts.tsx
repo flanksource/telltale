@@ -4,6 +4,7 @@ import { Button, Section } from "@flanksource/clicky-ui/components";
 import { Callout } from "@flanksource/clicky-ui/data";
 import { UiLock } from "@flanksource/clicky-ui/icons";
 import { ExternalLink } from "../setup/parts";
+import type { App } from "./api";
 
 const DOCS = "https://github.com/flanksource/telltale/blob/main/docs";
 export const GUIDES = {
@@ -118,20 +119,20 @@ export function Registered() {
   return <p className="text-sm leading-relaxed text-muted-foreground">This is a development version. It installs only on iPhones that we registered, with iOS 17 or later.</p>;
 }
 
-export function InstallCode({ origin = window.location.origin }: { origin?: string }) {
+export function InstallCode({ app, origin = window.location.origin }: { app: App; origin?: string }) {
   return (
     <div className="space-y-3">
       <p className="text-sm leading-relaxed">Point your iPhone's camera here to install the app.</p>
       <QRCode link={`${origin}/app`} label="Code to install the app" />
-      <Registered />
+      {!app.testFlight && <Registered />}
     </div>
   );
 }
 
 /** How to get the app, without a second code in sight of a camera that should see another. */
-export function GetApp({ version, isClosed = false }: { version: string | undefined; isClosed?: boolean }) {
-  if (!version) return <NoAppYet />;
-  const how = deviceOf() === "iphone" ? <p className="text-sm"><AppLink /></p> : <InstallCode />;
+export function GetApp({ app, isClosed = false }: { app: App | undefined; isClosed?: boolean }) {
+  if (!app) return <NoAppYet />;
+  const how = deviceOf() === "iphone" ? <p className="text-sm"><AppLink /></p> : <InstallCode app={app} />;
   return isClosed ? <Section title="I don't have the app yet" defaultOpen={false}>{how}</Section> : how;
 }
 

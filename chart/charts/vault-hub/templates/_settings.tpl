@@ -31,7 +31,10 @@
 {{- $_ := set $settings "accounts" (omit . "app") }}
 {{- if .app.url }}
 {{- $_ := required "vaultHub.accounts.app.version is required: that of the app at vaultHub.accounts.app.url" .app.version }}
-{{- $_ := set $settings.accounts "app" .app }}
+{{- $_ := set $settings.accounts "app" (pick .app "url" "version") }}
+{{- end }}
+{{- with .app.testFlight }}
+{{- $_ := set $settings.accounts "app" (merge (dict "testFlight" .) ($settings.accounts.app | default dict)) }}
 {{- end }}
 {{- end }}
 {{- end }}
