@@ -1,0 +1,60 @@
+name: Apple Testing
+
+# Started only by hand, on any branch. It publishes nothing, and no release waits for it: run it
+# before one. It runs on mac-builder, a Mac of ours that is kept between jobs and has Xcode, an
+# iPhone simulator and XcodeGen.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-testing-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOWORK: ${{ github.workspace }}/go.work.ci
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  mac:
+    runs-on: [self-hosted, macOS, mac-builder]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          # Go's own caches stay on the Mac.
+          cache: false
+      # The tests of VaultKeys need a Secure Enclave and somebody to unlock it.
+      - run: swift test --package-path clients/apple --scratch-path .tmp/swift --filter VaultUITests
+
+  iphone:
+    runs-on: [self-hosted, macOS, mac-builder]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          # Go's own caches stay on the Mac.
+          cache: false
+      - name: Join a network and approve a request in a simulator
+        run: clients/apple/iphone/test.sh "$RUNNER_TEMP/simulator"
+      # The sample networks have no secrets of anybody.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: iphone-pictures
+          path: ${{ runner.temp }}/simulator/*/*.png
+          if-no-files-found: ignore
+          retention-days: 7

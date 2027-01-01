@@ -1,11 +1,12 @@
 name: Apple apps
 
-# Started only by hand. "check only" builds and tests
+# Started only by hand. "check only" builds
 # the apps of any branch. The others also publish them from main, under the next version:
 #   apple-v1.2.3-rc.1  a pre-release, with the best that mac-builder can sign
 #   apple-v1.2.3       a full release, refused unless Apple notarizes the Mac app
 # Builds run on mac-builder, a Mac of ours that is kept between jobs. It has Xcode, XcodeGen
-# and a development certificate. clients/apple/README.md lists the secrets.
+# and a development certificate. clients/apple/README.md lists the secrets. The tests are in Apple
+# Testing (apple-testing.yml): run it before a release, which does not wait for it.
 on:
   workflow_dispatch:
     inputs:
@@ -116,8 +117,6 @@ jobs:
           go-version-file: go.mod
           # Go's own caches stay on the Mac.
           cache: false
-      # The tests of VaultKeys need a Secure Enclave and somebody to unlock it.
-      - run: swift test --package-path clients/apple --scratch-path .tmp/swift --filter VaultUITests
       - name: Load the signing certificate
         if: inputs.kind != 'check only' && needs.version.outputs.mac == 'true'
         env:
@@ -185,7 +184,7 @@ jobs:
           go-version-file: go.mod
           # Go's own caches stay on the Mac.
           cache: false
-      # The testflight job asks again. This is before the long builds and tests.
+      # The testflight job asks again. This is before the long builds.
       - name: Ask Apple whether TestFlight takes this build
         if: inputs.kind != 'check only' && needs.version.outputs.iphone == 'true'
         env:
@@ -199,16 +198,6 @@ jobs:
           (umask 077 && printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8")
           NOTARY_KEY_FILE="$RUNNER_TEMP/notary.p8" go run ./clients/apple/release/testflight check
       - run: clients/apple/release/iphone.sh check "$RUNNER_TEMP/device"
-      - name: Join a network and approve a request in a simulator
-        run: clients/apple/iphone/test.sh "$RUNNER_TEMP/simulator"
-      # The sample networks have no secrets of anybody.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: failure()
-        with:
-          name: iphone-pictures
-          path: ${{ runner.temp }}/simulator/*/*.png
-          if-no-files-found: ignore
-          retention-days: 7
       - name: Sign it for the iPhones that are registered for development
         if: inputs.kind != 'check only' && needs.version.outputs.iphone != 'true'
         env:
@@ -284,7 +273,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          # Not the pictures of a check that failed before.
+          # Only what is published.
           pattern: '{mac,iphone}'
           path: dist
           merge-multiple: true
