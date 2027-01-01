@@ -10,7 +10,7 @@ let database: Awaited<ReturnType<Miniflare["getD1Database"]>>;
 
 const schema = readFileSync(new URL("../../pkg/access/broker/schema.sql", import.meta.url), "utf8");
 const run = (statement: string) => database.prepare(statement).run();
-const events = async () => (await database.prepare("SELECT event FROM access_events ORDER BY id").all()).results.map((row: { event: string }) => row.event);
+const events = async () => (await database.prepare("SELECT event FROM access_events ORDER BY id").all()).results.map(({ event }) => event);
 
 beforeAll(async () => {
   miniflare = new Miniflare({ modules: true, script: "export default {}", compatibilityDate: "2026-07-01", d1Databases: { DB: "access" } });
