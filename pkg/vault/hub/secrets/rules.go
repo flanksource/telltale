@@ -32,7 +32,11 @@ const (
 	Call      = Action(policy.Call)
 )
 
-// Actions are all of them.
+// Renew is in the log when an operation replaced a secret. Nobody can ask for it, and
+// no rule can name it.
+const Renew Action = "renew"
+
+// Actions are those that somebody can ask for.
 var Actions = []Action{List, Show, Get, Put, Activate, Delete, Sign, SignBatch, Issue, Call}
 
 // Broker is the provider of a caller with a token of the access broker. Nobody on a

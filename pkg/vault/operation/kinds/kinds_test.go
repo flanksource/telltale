@@ -193,7 +193,7 @@ var _ = Describe("an operation", func() {
 		_, err := kinds.All.Read(given)
 		Expect(err).To(MatchError(ContainSubstring(why)))
 	},
-		Entry("a kind that is not there", `{"reveal":{}}`, `no operation "reveal": give one of apns, github, http, sign, sign-batch`),
+		Entry("a kind that is not there", `{"reveal":{}}`, `no operation "reveal": give one of apns, github, http, oauth, sign, sign-batch`),
 		Entry("a mistyped setting", `{"apns":{"keyID2":"x"}}`, "unknown field"),
 		Entry("a key ID that Apple never gives", `{"apns":{"keyId":"abc","teamId":"TEAM123456"}}`, "10 capital letters"),
 		Entry("an address without TLS", `{"http":{"url":"http://acme.example","header":"X"}}`, "https url"),

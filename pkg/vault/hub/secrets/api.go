@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/flanksource/telltale/pkg/proxy/identity"
@@ -132,7 +133,7 @@ func (s *Service) Do(ctx context.Context, caller *identity.Caller, action Action
 		}
 		return &Changed{Version: ask.Version}, nil
 	}
-	return s.use(ctx, action, ask, record)
+	return s.use(ctx, entry, ask, record)
 }
 
 // list has only what a rule lets the caller see.
@@ -156,17 +157,37 @@ func (s *Service) list(caller *identity.Caller, entry Attempt) (any, error) {
 	return infos, s.journal.write(entry)
 }
 
-func (s *Service) use(ctx context.Context, action Action, ask Ask, record Record) (any, error) {
-	does := s.operations[ask.Name][policy.OperationKind(action)]
+func (s *Service) use(ctx context.Context, entry Attempt, ask Ask, record Record) (any, error) {
+	does := s.operations[ask.Name][policy.OperationKind(entry.Action)]
 	if does == nil {
-		return nil, errors.Join(fmt.Errorf("secret %s has no operation of kind %s in the hub's settings: %w", ask.Name, action, ErrNotFound), record(0))
+		return nil, errors.Join(fmt.Errorf("secret %s has no operation of kind %s in the hub's settings: %w", ask.Name, entry.Action, ErrNotFound), record(0))
 	}
-	_, value, err := s.store.Active(ask.Name, record)
+	if one, ok := does.(sync.Locker); ok {
+		one.Lock()
+		defer one.Unlock()
+	}
+	number, value, err := s.store.Active(ask.Name, record)
 	if err != nil {
 		return nil, err
 	}
 	defer clear(value)
-	return operation.Do(ctx, does, operation.Use{Secret: value, Input: ask.Input, HTTP: s.http, Now: s.now})
+	return operation.Do(ctx, does, operation.Use{Secret: value, Input: ask.Input, HTTP: s.http, Now: s.now, Replace: func(secret []byte) error {
+		return s.renewed(entry, number, secret)
+	}})
+}
+
+// renewed saves before it writes the log, unlike everything else: the old secret is
+// already worth nothing, and the attempt that led here is in the log.
+func (s *Service) renewed(entry Attempt, number int, secret []byte) error {
+	entry.Time, entry.Action = s.now().UTC(), Renew
+	var err error
+	if entry.Version, err = s.store.Replace(number, Added{Name: entry.Secret, Value: secret, By: entry.Who, At: entry.Time}); err != nil {
+		return fmt.Errorf("the service replaced the login of %s, and the new one could not be saved, so somebody may have to sign in again: %w", entry.Secret, err)
+	}
+	if err := s.journal.write(entry); err != nil {
+		return fmt.Errorf("the new login of %s is saved, but not in the log: %w", entry.Secret, err)
+	}
+	return nil
 }
 
 // ServeHTTP answers below Path, to callers whom the door knows.
