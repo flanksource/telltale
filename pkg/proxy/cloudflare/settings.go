@@ -31,6 +31,9 @@ func inspectPlain(metadata map[string]any) error {
 	if _, err := within(metadata, "limits", "cpu_ms", "subrequests"); err != nil {
 		return err
 	}
+	if err := inspectCodeUpdate(metadata); err != nil {
+		return err
+	}
 	assets, err := within(metadata, "assets", "jwt", "config")
 	if err != nil {
 		return err
@@ -80,6 +83,12 @@ func telemetry(fields map[string]any) ([]string, error) {
 		}
 	}
 	return attached, nil
+}
+
+// inspectCodeUpdate reads when the Worker's own Durable Objects take new code.
+func inspectCodeUpdate(fields map[string]any) error {
+	_, err := within(fields, "code_update_strategy", "mode", "max_delay")
+	return err
 }
 
 // within is the object fields has as name, if any, with no fields but allowed.

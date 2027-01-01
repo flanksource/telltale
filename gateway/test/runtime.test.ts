@@ -1,49 +1,21 @@
-import { createSign, generateKeyPairSync, type KeyObject } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { Miniflare, Response, type Request } from "miniflare";
+import { generateKeyPairSync } from "node:crypto";
+import type { Miniflare } from "miniflare";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { accounts, database, example, sign, start, type Sent } from "./gateway";
 
 // The built gateway in Cloudflare's own runtime. Only the network outside the Worker is a stand-in, so the real
 // fetch, R2 and Secrets Store are used the way they insist on.
 
-const at = (path: string) => new URL(path, import.meta.url);
-const audience = "https://gateway.example.com";
-const github = "https://token.actions.githubusercontent.com";
-const account = "0123456789abcdef0123456789abcdef";
-const accounts = `/client/v4/accounts/${account}`;
-const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-
 let miniflare: Miniflare;
-let sent: { url: string; authorization: string | null; body: string }[];
+let sent: Omit<Sent, "method">[];
 
-const example = readFileSync(at("../../pkg/proxy/cedar/testdata/policy.cedar"), "utf8");
-const database = "8dd73741-d5a8-491d-b9ab-7dd272b89cb8";
-
-async function start(policy: string): Promise<Miniflare> {
-  const started = new Miniflare({
-    modules: [
-      { type: "ESModule", path: "gateway.js", contents: readFileSync(at("../dist/gateway.js"), "utf8") },
-      { type: "CompiledWasm", path: "gateway.wasm", contents: readFileSync(at("../dist/gateway.wasm")) },
-      { type: "Text", path: "policy.cedar", contents: policy },
-    ],
-    compatibilityDate: "2026-07-01",
-    bindings: { ACCOUNT_ID: account, AUDIENCE: audience, OWNER_ID: "1", BUCKETS: { files: "FILES" } },
-    r2Buckets: { FILES: "files" },
-    ratelimits: { RATE_LIMIT: { namespace_id: "1", simple: { limit: 40, period: 10 } } },
-    secretsStoreSecrets: { CLOUDFLARE_TOKEN: { store_id: "store", secret_name: "token" } },
-    outboundService: async (request: Request) => {
-      if (request.url === `${github}/.well-known/jwks`) return Response.json({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k" }] });
-      sent.push({ url: request.url, authorization: request.headers.get("authorization"), body: await request.text() });
-      if (request.url.endsWith(`/d1/database/${database}`)) return Response.json({ success: true, result: { uuid: database, name: "shop" } });
-      return Response.json({ success: true });
-    },
-  });
-  await (await started.getSecretsStoreSecretAPI("CLOUDFLARE_TOKEN"))().create("the-real-token");
-  return started;
+function answer({ method: _, ...request }: Sent) {
+  sent.push(request);
+  return { success: true, ...(request.url.endsWith(`/d1/database/${database}`) && { result: { uuid: database, name: "shop" } }) };
 }
 
 beforeAll(async () => {
-  miniflare = await start(example);
+  miniflare = await start(example, answer);
 });
 
 beforeEach(() => {
@@ -51,17 +23,6 @@ beforeEach(() => {
 });
 
 afterAll(() => miniflare.dispose());
-
-function sign(changes: Record<string, string> = {}, key: KeyObject = privateKey): string {
-  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const claims = {
-    iss: github, aud: audience, exp: Math.floor(Date.now() / 1000) + 300, sub: "repo:acme/app:environment:production",
-    repository_owner_id: "1", repository_id: "10", ref: "refs/heads/main", environment: "production", event_name: "push",
-    workflow_ref: "acme/app/.github/workflows/deploy.yml@refs/heads/main", ...changes,
-  };
-  const text = `${part({ alg: "RS256", kid: "k" })}.${part(claims)}`;
-  return `${text}.${createSign("RSA-SHA256").update(text).sign(key).toString("base64url")}`;
-}
 
 let address = 0;
 beforeEach(() => {
@@ -134,7 +95,7 @@ describe("a policy that goes by a database's name", () => {
   let first: Miniflare;
   beforeAll(async () => {
     first = miniflare;
-    miniflare = await start('@id("shop") permit (principal, action in Action::"d1:write", resource in D1DatabaseName::"shop") when { context.repository_id == "10" };');
+    miniflare = await start('@id("shop") permit (principal, action in Action::"d1:write", resource in D1DatabaseName::"shop") when { context.repository_id == "10" };', answer);
   });
   afterAll(async () => {
     await miniflare.dispose();
