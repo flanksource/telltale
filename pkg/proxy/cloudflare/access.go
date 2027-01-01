@@ -150,7 +150,7 @@ var routes = []route{
 	// This one goes live at once; a version waits to be deployed.
 	{method: "PUT", pattern: scripts + "/{}", operation: "worker:replace", resource: "Worker", query: []string{"excludeScript", "bindings_inherit"}, inspect: inspectVersion, body: BodyVersion},
 	{method: "POST", pattern: scripts + "/{}/versions", operation: "worker:upload", resource: "Worker", query: []string{"bindings_inherit"}, inspect: inspectVersion, body: BodyVersion},
-	{method: "POST", pattern: scripts + "/{}/deployments", operation: "worker:deploy", resource: "Worker", inspect: fields("strategy", "versions", "annotations")},
+	{method: "POST", pattern: scripts + "/{}/deployments", operation: "worker:deploy", resource: "Worker", inspect: inspectDeployment},
 	{method: "PATCH", pattern: scripts + "/{}/script-settings", operation: "worker:configure", resource: "Worker", inspect: inspectSettings},
 	{method: "POST", pattern: scripts + "/{}/subdomain", operation: "worker:configure", resource: "Worker", inspect: inspectSubdomain},
 	{method: "PUT", pattern: scripts + "/{}/schedules", operation: "worker:schedule", resource: "Worker", inspect: inspectSchedules},

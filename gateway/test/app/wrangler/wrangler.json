@@ -1,0 +1,16 @@
+{
+  "name": "app",
+  "main": "../index.js",
+  "account_id": "0123456789abcdef0123456789abcdef",
+  "compatibility_date": "2026-07-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "app.example.com", "custom_domain": true }],
+  "triggers": { "crons": ["0 3 * * *"] },
+  "vars": { "GREETING": "hello" },
+  "assets": { "directory": "../public", "binding": "ASSETS" },
+  "d1_databases": [{ "binding": "DB", "database_name": "shop", "database_id": "8dd73741-d5a8-491d-b9ab-7dd272b89cb8" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "files" }],
+  "images": { "binding": "IMAGES" },
+  "observability": { "enabled": true }
+}

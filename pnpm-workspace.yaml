@@ -1,6 +1,7 @@
 packages:
   - webapp
   - gateway
+  - gateway/test/app/*
 minimumReleaseAgeExclude:
   - '@flanksource/*'
 

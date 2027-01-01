@@ -205,7 +205,7 @@ func inspectVersion(access *Access, body any) error {
 	metadata, err := object("metadata", body,
 		"main_module", "bindings", "compatibility_date", "compatibility_flags", "migrations", "assets",
 		"observability", "keep_bindings", "keep_assets", "annotations", "placement", "limits", "logpush",
-		"tail_consumers", "package_dependencies")
+		"tail_consumers", "package_dependencies", "code_update_strategy")
 	if err != nil {
 		return err
 	}
@@ -227,6 +227,14 @@ func inspectVersion(access *Access, body any) error {
 		return err
 	}
 	return attachTelemetry(access, metadata)
+}
+
+func inspectDeployment(_ *Access, body any) error {
+	deployment, err := object("body", body, "strategy", "versions", "annotations", "code_update_strategy")
+	if err != nil {
+		return err
+	}
+	return inspectCodeUpdate(deployment)
 }
 
 func inspectBinding(raw any) ([]string, error) {

@@ -3,6 +3,8 @@
 .gavel/
 .telltale/
 node_modules/
+.cloudflare/
+.wrangler/
 *.tsbuildinfo
 coverage/
 .DS_Store
