@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/flanksource/commons v1.69.1
-	github.com/flanksource/telltale/sdk v0.0.11
+	github.com/flanksource/telltale/sdk v0.0.99
 	github.com/onsi/ginkgo/v2 v2.33.1
 	github.com/onsi/gomega v1.44.0
 )
@@ -34,5 +34,3 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/tools v0.52.0 // indirect
 )
-
-replace github.com/flanksource/telltale/sdk => ..
