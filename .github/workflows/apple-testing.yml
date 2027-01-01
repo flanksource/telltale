@@ -1,16 +1,23 @@
 name: Apple Testing
 
-# Started only by hand, on any branch. It publishes nothing, and no release waits for it: run it
-# before one. It runs on mac-builder, a Mac of ours that is kept between jobs and has Xcode, an
-# iPhone simulator and XcodeGen.
+# Tries the signed apps of a release, and the tests of the version they were made from. It builds
+# none of its own. Started only by hand, and no release waits for it. It runs on mac-builder, a Mac
+# of ours that is kept between jobs and has Xcode, an iPhone simulator and XcodeGen.
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "The release to try, such as apple-v0.1.1-rc.2. Empty is the newest one"
+        default: ""
+        type: string
+
+run-name: Apple Testing of ${{ inputs.release || 'the newest release' }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: apple-testing-${{ github.ref }}
+  group: apple-testing-${{ inputs.release }}
   cancel-in-progress: true
 
 env:
@@ -21,33 +28,106 @@ defaults:
     shell: bash
 
 jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+      version: ${{ steps.find.outputs.version }}
+      optional: ${{ steps.find.outputs.optional }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          # telltale's own releases are in between.
+          tag=${RELEASE:-$(gh release list --limit 200 --json tagName,createdAt --jq '[.[] | select(.tagName | startswith("apple-v"))] | max_by(.createdAt).tagName')}
+          if ! [[ "$tag" =~ ^apple-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::$tag is not apple-vX.Y.Z or apple-vX.Y.Z-suffix"
+            exit 1
+          fi
+          gh release download "$tag" --dir build
+          (cd build && sha256sum --check -- *.sha256)
+          echo "::notice::This tries $tag"
+          {
+            echo "tag=$tag"
+            echo "version=${tag#apple-v}"
+            # Apple may still be looking at a pre-release.
+            echo "optional=${BASH_REMATCH[1]:+1}"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build
+          path: build/*
+          if-no-files-found: error
+          retention-days: 1
+
   mac:
+    needs: find
     runs-on: [self-hosted, macOS, mac-builder]
     timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.find.outputs.version }}
     steps:
+      # The checks are those of this branch, because an old version has none.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          path: checks
           persist-credentials: false
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          go-version-file: go.mod
-          # Go's own caches stay on the Mac.
-          cache: false
+          name: build
+          # This Mac keeps everything else, which may be of another release.
+          path: ${{ runner.temp }}/build
+      - name: The Mac app and its installer are signed
+        run: checks/clients/apple/release/check-signed.sh "$RUNNER_TEMP/build" "$RUNNER_TEMP/signed"
+        env:
+          NOTARY_OPTIONAL: ${{ needs.find.outputs.optional }}
+      # Nobody is signed in to the desktop of this Mac, so the app itself can't be opened.
+      - run: checks/clients/apple/release/try-mac.sh "$RUNNER_TEMP/build/telltale-vault-macos.zip" "$VERSION" "$RUNNER_TEMP/try" --without-desktop
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.find.outputs.tag }}
+          path: source
+          persist-credentials: false
       # The tests of VaultKeys need a Secure Enclave and somebody to unlock it.
-      - run: swift test --package-path clients/apple --scratch-path .tmp/swift --filter VaultUITests
+      - run: swift test --package-path source/clients/apple --scratch-path source/.tmp/swift --filter VaultUITests
+      # This Mac is kept between jobs.
+      - name: Leave nothing behind
+        if: always()
+        run: rm -rf checks source "$RUNNER_TEMP/build" "$RUNNER_TEMP/signed" "$RUNNER_TEMP/try"
 
   iphone:
+    needs: find
     runs-on: [self-hosted, macOS, mac-builder]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.find.outputs.tag }}
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
           # Go's own caches stay on the Mac.
           cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: build
+          path: ${{ runner.temp }}/build
+      - name: The iPhone app is signed
+        run: |
+          ipa="$RUNNER_TEMP/build/telltale-vault-iphone-development.ipa"
+          if [ ! -e "$ipa" ]; then
+            echo "::notice::This release has its iPhone app in TestFlight, so its signature is not checked here"
+            exit 0
+          fi
+          ditto -x -k "$ipa" "$RUNNER_TEMP/ipa"
+          codesign --verify --deep --strict --verbose "$RUNNER_TEMP/ipa/Payload/TelltaleVault.app"
+          test -s "$RUNNER_TEMP/ipa/Payload/TelltaleVault.app/embedded.mobileprovision"
+      # A simulator can't run what was signed for an iPhone, so this builds the same version for it.
       - name: Join a network and approve a request in a simulator
         run: clients/apple/iphone/test.sh "$RUNNER_TEMP/simulator"
       # The sample networks have no secrets of anybody.
@@ -58,3 +138,7 @@ jobs:
           path: ${{ runner.temp }}/simulator/*/*.png
           if-no-files-found: ignore
           retention-days: 7
+      # This Mac is kept between jobs.
+      - name: Leave nothing behind
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/build" "$RUNNER_TEMP/ipa" "$RUNNER_TEMP/simulator"

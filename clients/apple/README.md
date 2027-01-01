@@ -15,7 +15,7 @@ On GitHub, open **Actions › Apple apps › Run workflow**, and choose what to 
 - **pre-release** (`apple-v1.2.3-rc.1`) needs no secrets. It sends the Mac app to Apple to notarize, but doesn't wait, since that can take days for a new Developer ID. Until Apple is done, macOS blocks the app at first. Without the iPhone secrets, the iPhone app is signed with the development certificate of `mac-builder`, and runs only on the iPhones that are registered in our developer account.
 - **full release** (`apple-v1.2.3`) waits until Apple has notarized the Mac app, and stops if `mac-builder` can't ask for that. Without the iPhone secrets, it has the same iPhone app as a pre-release.
 
-**The tests are in another workflow, Actions › Apple Testing.** It takes any branch, and runs the tests of the screens and the iPhone app in a simulator. Run both it and **check only** before merging a change to the apps, because pull requests don't. Run it before a release too, which doesn't wait for it.
+**The tests are in another workflow, Actions › Apple Testing.** It tries the signed files of a release, and builds none of its own. Leave its field empty for the newest release, or fill in a tag such as `apple-v0.1.1-rc.2`. It checks that the Mac app, its installer and the iPhone app are signed, and that macOS accepts the first two. Then it runs the tests of that version, and the iPhone app in a simulator. A release doesn't wait for it, so publish a pre-release and test that before a full release.
 
 The Mac app goes to a GitHub release, which never becomes the repository's latest one. Two more files go there:
 
