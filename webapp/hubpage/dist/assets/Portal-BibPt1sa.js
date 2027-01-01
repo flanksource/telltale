@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{i as t,r as n}from"./react-runtime-C1iE8mnY.js";var r=e(t(),1),i=e(n(),1),a=e=>{let t=r.useRef(document.createElement(`div`));return r.useEffect(()=>(document.body.appendChild(t.current),()=>{document.body.removeChild(t.current)}),[]),(0,i.createPortal)(e.children,t.current)};export{a as t};

@@ -1,0 +1,1 @@
+import"./rolldown-runtime-XKyaHtl9.js";import{r as e}from"./AppearanceContext-Ba9gxiAP.js";import{i as t}from"./react-runtime-C1iE8mnY.js";import{a as n,n as r}from"./emotion-react-jsx-runtime.browser.esm-DLkkFApK.js";t();var i=t=>{let{parsedInternalTheme:i}=e();return r(n,{theme:i,children:t.children})};export{i as t};
