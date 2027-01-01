@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/flanksource/clicky v1.21.143
-	github.com/flanksource/telltale/sdk v0.0.11
+	github.com/flanksource/telltale/sdk v0.0.98
 	github.com/onsi/ginkgo/v2 v2.33.1
 	github.com/onsi/gomega v1.44.0
 )
@@ -76,5 +76,3 @@ require (
 	golang.org/x/tools v0.52.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
-
-replace github.com/flanksource/telltale/sdk => ..

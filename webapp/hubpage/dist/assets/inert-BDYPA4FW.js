@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{i as t}from"./react-runtime-C1iE8mnY.js";var n=e(t(),1),r=parseInt(n.version,10),i=r>=19||r===0;function a(e){return e?{inert:i?!0:``}:{}}export{a as t};

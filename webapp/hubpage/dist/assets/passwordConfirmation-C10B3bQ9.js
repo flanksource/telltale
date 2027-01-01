@@ -1,0 +1,1 @@
+var e=e=>e?.code===`form_password_incorrect`||e?.code===`form_password_validation_failed`,t=`__clerk_password_confirmation_session_ended`,n=(e,t)=>{if(typeof e!=`string`||!e.startsWith(`${t}:`))return!1;let n=Number(e.slice(t.length+1)),r=Date.now()-n;return Number.isFinite(n)&&r>=0&&r<3e5};export{e as n,n as r,t};

@@ -1,0 +1,1 @@
+export{t as StatementPage}from"./StatementPage-CaPTGPG8.js";
