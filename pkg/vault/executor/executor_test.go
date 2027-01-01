@@ -199,12 +199,18 @@ func (s *scene) apply(url string, groups []policy.Group) {
 		Trust:      []policy.Trust{{Name: "cloud", Checks: []string{policy.CheckIdentity, policy.CheckMeasurements}, Measurements: []policy.Measurement{{Release: "v1", PCRs: release}}, Observers: policy.Observers{Need: 1}, MaxAge: "10m"}},
 		Executors:  policy.Executors{Trust: "cloud", Members: []string{"cloud"}},
 		Operations: []policy.Operation{{Name: "call", Kind: policy.Call, HTTP: &policy.HTTP{URL: url, Header: "X-Key"}, Policy: `@id("all") permit (principal, action, resource);`}}}}
+	s.force(p, "watcher")
+}
+
+// force puts any policy in force that has the trust cloud, with an observer of its own.
+func (s *scene) force(p policy.VaultPolicy, observer string) {
+	GinkgoHelper()
 	draft := must(client.Apply(s.ctx, s.org.Admin, &p))
 	Expect(draft.Record(s.ctx, s.org.Admin)).To(Succeed())
 
 	key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
-	watcher := s.record(vault.Member{Organization: "acme", Name: "watcher", Role: vault.RoleObserver, SignKey: must(vault.Point(key.Public()))})
-	node := must(vault.NewNode(vault.NodeOptions{Network: s.org.Network, Signer: vault.Signer{Name: "acme/watcher", Key: key}, Member: watcher, Directory: GinkgoT().TempDir()}))
+	watcher := s.record(vault.Member{Organization: "acme", Name: observer, Role: vault.RoleObserver, SignKey: must(vault.Point(key.Public()))})
+	node := must(vault.NewNode(vault.NodeOptions{Network: s.org.Network, Signer: vault.Signer{Name: "acme/" + observer, Key: key}, Member: watcher, Directory: GinkgoT().TempDir()}))
 	state := must(node.Sync(s.ctx))
 	must(node.State(s.ctx, vault.KindObservation, []string{"acme"}, vault.Observation{Vault: self, Member: state.Members[self].Digest, Policy: must(p.Digest()), Trust: "cloud", Instance: instance,
 		Checks: map[string]string{policy.CheckIdentity: "", policy.CheckMeasurements: ""}, Heads: must(node.Heads())}))

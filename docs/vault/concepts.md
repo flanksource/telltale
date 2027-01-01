@@ -58,6 +58,8 @@ clouds            2 of 3   acme-aws-1, acme-aws-2, partner-aws
 
 Here a use takes somebody from Acme, somebody from the partner, and two cloud vaults. Three people from Acme are not enough. The secret is encrypted, and its key can only be rebuilt from enough shares of each group, so changed software can't skip a group.
 
+For the key of a GitHub App, a policy can go further with [`threshold`](/vault#sign-without-rebuilding-the-key). Holders then sign with their shares, and the key isn't rebuilt at all. Such a policy has one group.
+
 The devices of one person count once. A policy is refused if one person or one cloud provider could satisfy every group, or one organization where several share the secret.
 
 ## Ledgers, witnesses, and observers

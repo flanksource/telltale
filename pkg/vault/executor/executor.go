@@ -260,7 +260,7 @@ func (v *Vault) act(ctx context.Context, c *holder.Case) error {
 		return v.refuse(ctx, c, err)
 	}
 	shares := v.quorum(ctx, c, o)
-	if shares == nil {
+	if shares == nil || !v.ready(c, o, shares) {
 		return nil
 	}
 	return v.do(ctx, c, o, shares)

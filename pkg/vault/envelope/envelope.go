@@ -59,7 +59,10 @@ type Member struct {
 // Envelope is a sealed secret. It can be kept anywhere.
 type Envelope struct {
 	Header
-	Suite      string        `json:"suite"`
+	Suite string `json:"suite"`
+	// PublicKey is that of a key whose shares sign. Nonce and Ciphertext are empty
+	// then.
+	PublicKey  []byte        `json:"publicKey,omitempty"`
 	Groups     []SealedGroup `json:"groups"`
 	Nonce      []byte        `json:"nonce"`
 	Ciphertext []byte        `json:"ciphertext"`
@@ -147,12 +150,8 @@ func Seal(header Header, groups []Group, secret []byte) (*Envelope, error) {
 			if err != nil {
 				return nil, fmt.Errorf("the share of %s: %w", m.Name, err)
 			}
-			info, err := e.info(shareInfo, m.Name, nil)
-			if err != nil {
+			if err := e.sealShare(i, j, m, value); err != nil {
 				return nil, err
-			}
-			if e.Groups[i].Shares[j].Sealed, err = SealTo(m.Key, info, value); err != nil {
-				return nil, fmt.Errorf("the share of %s: %w", m.Name, err)
 			}
 			clear(value)
 		}
@@ -169,6 +168,18 @@ func Seal(header Header, groups []Group, secret []byte) (*Envelope, error) {
 	return e, nil
 }
 
+// sealShare seals a share to its holder, once everything that it is bound to is there.
+func (e *Envelope) sealShare(group, share int, m Member, value []byte) error {
+	info, err := e.info(shareInfo, m.Name, nil)
+	if err != nil {
+		return err
+	}
+	if e.Groups[group].Shares[share].Sealed, err = SealTo(m.Key, info, value); err != nil {
+		return fmt.Errorf("the share of %s: %w", m.Name, err)
+	}
+	return nil
+}
+
 // bound is everything about an envelope but its ciphertexts, which each of them
 // is bound to.
 func (e *Envelope) bound() ([]byte, error) {
@@ -181,7 +192,7 @@ func (e *Envelope) bound() ([]byte, error) {
 		g.Shares = shares
 		groups[i] = g
 	}
-	text, err := json.Marshal(Envelope{Header: e.Header, Suite: e.Suite, Groups: groups})
+	text, err := json.Marshal(Envelope{Header: e.Header, Suite: e.Suite, PublicKey: e.PublicKey, Groups: groups})
 	if err != nil {
 		return nil, err
 	}
@@ -252,6 +263,9 @@ func (g *SealedGroup) decode(index uint64, value []byte) (secretsharing.Share, e
 // Release opens the share of holder with its key, and seals it to executor for
 // request alone.
 func (e *Envelope) Release(holder string, key ecdh.KeyExchanger, executor, request []byte) (*Released, error) {
+	if e.Suite != Suite {
+		return nil, fmt.Errorf("the envelope is of suite %q, not %q", e.Suite, Suite)
+	}
 	g, sealed := e.find(holder)
 	if g == nil {
 		return nil, fmt.Errorf("%s holds no share of %s", holder, e.Secret)

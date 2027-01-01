@@ -251,6 +251,12 @@ spec:
                 title: Secrets
                 type: array
                 x-kubernetes-list-type: atomic
+              threshold:
+                description: Holders sign with their shares and nobody rebuilds the
+                  secret; for the RSA key of a GitHub App and operations of the kind
+                  issue
+                title: Threshold signing
+                type: boolean
               trust:
                 description: What cloud vaults must have been seen to be. Needed without
                   keys

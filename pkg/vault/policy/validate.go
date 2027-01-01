@@ -15,6 +15,7 @@ import (
 	"github.com/flanksource/telltale/pkg/proxy/cedar"
 	"github.com/flanksource/telltale/pkg/proxy/identity"
 	"github.com/flanksource/telltale/pkg/proxy/principal"
+	"github.com/flanksource/telltale/pkg/vault/threshold"
 )
 
 // Party is what a policy has to know of an enrolled holder or vault.
@@ -54,7 +55,7 @@ func (p *VaultPolicy) Validate() error {
 	if len(p.Spec.Keys) > 0 {
 		errs = append(errs, p.validateKeys())
 	} else {
-		errs = append(errs, p.validateGroups(), p.validateTrust(), p.validateSettling(), p.validateWitnesses())
+		errs = append(errs, p.validateGroups(), p.validateTrust(), p.validateSettling(), p.validateWitnesses(), p.validateThreshold())
 	}
 	if len(p.Spec.Operations) == 0 {
 		fail("spec.operations is empty")
@@ -110,6 +111,33 @@ func (p *VaultPolicy) validateGroups() error {
 				errs = append(errs, fmt.Errorf("%s is in group %s and in %s: one share cannot count twice", member, other, g.Name))
 			}
 			members[member] = g.Name
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// validateThreshold refuses what shares that only sign can't do. Holders have to know
+// what they sign, and only for issue do they make it themselves.
+func (p *VaultPolicy) validateThreshold() error {
+	if !p.Spec.Threshold {
+		return nil
+	}
+	var errs []error
+	for _, o := range p.Spec.Operations {
+		switch o.Kind {
+		case Issue:
+		case Reshare:
+			errs = append(errs, fmt.Errorf("operation %s: with threshold nobody has the secret to split it again: leave reshare out, and put a new key in", o.Name))
+		default:
+			errs = append(errs, fmt.Errorf("operation %s: threshold is only for the kind %s, and not for %s", o.Name, Issue, o.Kind))
+		}
+	}
+	if len(p.Spec.Groups) != 1 {
+		errs = append(errs, fmt.Errorf("with threshold there is one group, and not %d: the key is split so that any of its members can sign, as many as it needs", len(p.Spec.Groups)))
+	}
+	for _, g := range p.Spec.Groups {
+		if err := (threshold.Quorum{Need: g.Need, Members: len(g.Members)}).Check(); err != nil {
+			errs = append(errs, fmt.Errorf("group %s with threshold: %w", g.Name, err))
 		}
 	}
 	return errors.Join(errs...)

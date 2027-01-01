@@ -1,0 +1,37 @@
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: VaultPolicy
+metadata: {name: github-app-threshold}
+spec:
+  description: Tokens of a GitHub App whose key nobody ever puts together again
+  revision: 1
+  organizations: [acme]
+  secrets: [github-app-key]
+  groups:
+    - {name: team, need: 2, members: [alice-iphone, bob-iphone, grace-mac]}
+  # Any two of them sign with their shares. No vault has the key, not even while it is used.
+  threshold: true
+  trust:
+    - name: hardened-cloud
+      checks: [identity, measurements, key-policy, worm, log-integrity, canaries]
+      measurements:
+        - release: v1.0.0
+          pcrs:
+            "4": "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4"
+            "12": "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+      minRetention: 8760h
+      observers: {need: 2, independent: 0}
+      maxAge: 10m
+  vaults: hardened-cloud
+  executors: {trust: hardened-cloud, members: [acme-aws-1, acme-aws-2]}
+  witnesses: {need: 2, members: [acme-aws-1, acme-aws-2]}
+  operations:
+    - name: github-token
+      kind: issue
+      github:
+        api: https://api.github.com
+        appId: "1234"
+        installationId: "5678"
+        permissions: {contents: read}
+      policy: |
+        @id("deploy-repo-only")
+        permit (principal, action, resource) when { context has repository && context.repository == "deploy" };

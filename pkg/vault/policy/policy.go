@@ -46,6 +46,10 @@ type Spec struct {
 	Keys          []Key    `json:"keys,omitempty" clicky:"title=Keys,desc=Access broker signing keys in place of groups and trust and executors; choose exactly one of kms or valueFrom per secret"`
 	// Groups are all required. In each, Need of its Members have to agree.
 	Groups []Group `json:"groups" clicky:"title=Groups,desc=Holders of shares; every group is required. Needed without keys"`
+	// Threshold has holders sign with their shares, so that no vault ever has the
+	// secret. It is left out of the JSON when it is false, so that policies from before
+	// there was one keep their digests.
+	Threshold bool `json:"threshold,omitempty" clicky:"title=Threshold signing,desc=Holders sign with their shares and nobody rebuilds the secret; for the RSA key of a GitHub App and operations of the kind issue"`
 	// AcceptSingleProvider accepts that one cloud provider could satisfy every
 	// group of vaults.
 	AcceptSingleProvider bool `json:"acceptSingleProvider,omitempty" clicky:"title=Accept a single provider,desc=Accept that one cloud provider could satisfy every group of cloud vaults"`
@@ -259,7 +263,11 @@ func (p *VaultPolicy) Cautions() (cautions []string) {
 			continue
 		}
 		if p.Spec.Executors.Trust == t.Name {
-			cautions = append(cautions, fmt.Sprintf("%s can be pods in a Kubernetes cluster, by trust %s. Whoever administers that cluster could read a secret while they use it.", strings.Join(p.Spec.Executors.Members, ", "), t.Name))
+			reads := "a secret while they use it"
+			if p.Spec.Threshold {
+				reads = "what holders sign for them, which proves to GitHub that they are the App until the request expires"
+			}
+			cautions = append(cautions, fmt.Sprintf("%s can be pods in a Kubernetes cluster, by trust %s. Whoever administers that cluster could read %s.", strings.Join(p.Spec.Executors.Members, ", "), t.Name, reads))
 		}
 		if p.Spec.Vaults == t.Name {
 			cautions = append(cautions, fmt.Sprintf("Vaults that hold shares can be pods in a Kubernetes cluster, by trust %s. Whoever administers that cluster, its nodes or its volumes could use their shares.", t.Name))

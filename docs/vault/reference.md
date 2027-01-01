@@ -33,6 +33,7 @@ telltale vault policy validate partner-deploy.yaml
 | `spec.groups` | Every group is required |
 | `groups[].need` | How many of its members have to agree |
 | `groups[].members` | Names of enrolled devices or vaults, without the organization. A member can be in one group only, and no two organizations can use the same name |
+| `spec.threshold` | Set to `true` to have holders sign with their shares, so that [nobody rebuilds the key](/vault#sign-without-rebuilding-the-key). Only for the RSA key of a GitHub App, with operations of the kind `issue` and one group, whose `need` is 2 or more |
 | `spec.acceptSingleProvider` | Set to `true` if all cloud vaults are with one provider. Only AWS and Kubernetes work today, and all clusters count as one provider, so a policy with cloud holders needs it |
 | `spec.requireAttestedDevices` | Set to `true` to refuse devices without Apple's proof that their keys are in the genuine app. Macs have none today, so no Mac can then hold a share or approve |
 
@@ -171,7 +172,7 @@ Each entry needs exactly one of `kms` or `valueFrom`. Inline keys and other sour
 | `spec.keys[].kms` | A version of a Google Cloud Key Management Service (KMS) key, as `gcpkms://projects/…/cryptoKeyVersions/1` |
 | `spec.keys[].valueFrom.secretKeyRef` | `name` and `key` of an RSA PEM in a [Secret in the broker namespace](/access-proxy/broker-kubernetes#sign-with-a-kubernetes-secret). This exposes the private key to the broker |
 
-Such a policy is for the access broker and not for a vault. It has no `groups`, `trust`, `witnesses`, `vaults`, `executors`, or `acceptSingleProvider`, and exactly one operation, of the kind `issue`. That one can't have `settle` or `github.api`. `validate` still prints that the policy needs no witnesses, which doesn't matter here. See [keep a key in a cloud key service](/vault#keep-a-key-in-a-cloud-key-service).
+Such a policy is for the access broker and not for a vault. It has no `groups`, `trust`, `witnesses`, `vaults`, `executors`, `acceptSingleProvider`, or `threshold`, and exactly one operation, of the kind `issue`. That one can't have `settle` or `github.api`. `validate` still prints that the policy needs no witnesses, which doesn't matter here. See [keep a key in a cloud key service](/vault#keep-a-key-in-a-cloud-key-service).
 
 ## Settings files
 
