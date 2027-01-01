@@ -1,0 +1,49 @@
+# Gives agents the one-time codes of one sender, and no other mail. Replace
+# no-reply@acme.example in both places. The credential needs gmail.readonly.
+apiVersion: telltale.flanksource.com/v1alpha1
+kind: AccessPolicy
+metadata: {name: gmail-codes}
+spec:
+  callers: people
+  principals:
+    - provider: google
+      claims: {groups: engineering@example.com}
+  roles:
+    - name: gmail-codes
+      mcp:
+        url: https://gmailmcp.googleapis.com/mcp/v1
+        credential: gmail
+        tools: [search_threads]
+      approval: auto
+      access: [remote-proxy]
+      transform:
+        # Without Gmail's own schemas, since it takes no arguments and answers in another form.
+        tools: |
+          tools.filter(tool, tool.name == "search_threads").map(tool, {
+            "name": tool.name,
+            "description": "Lists the one-time codes that arrived by email in the last 15 minutes, newest first. Takes no arguments.",
+            "inputSchema": {"type": "object", "properties": {}}
+          })
+        # Whatever the agent searches for, Gmail gets this search.
+        request: |
+          method != "tools/call" ? params : {
+            "name": params.name,
+            "arguments": {"query": "from:no-reply@acme.example newer_than:1d", "view": "THREAD_VIEW_SUMMARY", "pageSize": 10}
+          }
+        # A thread can match and still have its newest message from somebody else, so the sender is checked again.
+        response: |
+          method != "tools/call" ? result :
+          has(result.isError) && result.isError ? {"isError": true, "content": [{"type": "text", "text": "Gmail could not be searched."}]} :
+          {"content": [{"type": "text", "text":
+            [has(result.structuredContent) ? result.structuredContent : result.content[0].text.JSON()]
+              .map(found, has(found.threads) ? found.threads : [])[0]
+              .filter(thread, has(thread.messages) && size(thread.messages) > 0)
+              .map(thread, thread.messages[size(thread.messages) - 1])
+              .filter(message, message.sender.lowerAscii() == "no-reply@acme.example" && timestamp(message.date) > time.Now() - duration("15m"))
+              .map(message, {
+                "received": message.date,
+                "codes": ((has(message.subject) ? message.subject : "") + " " + (has(message.snippet) ? message.snippet : "")).findAll("\\b[0-9]{6}\\b")
+              })
+              .filter(message, size(message.codes) > 0)
+              .toJSON()
+          }]}
