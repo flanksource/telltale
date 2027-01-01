@@ -46,7 +46,7 @@ The hub can make a short-lived token with a secret, and keep the secret. Give ea
 export TELLTALE_VAULT_TOKENS='{"deploy-token": {"secret": "acme/github", "input": {"repository": "deploy"}}}'
 ```
 
-`connection://telltale-vault/deploy-token` is then a new token each time, with when it ends, so the program knows when to ask again. The hub needs an operation `github` or `apns` for the secret, and a rule that permits `issue`. A secret with the same name as a token can't be reached.
+`connection://telltale-vault/deploy-token` is then a token with when it ends, so the program knows when to ask again. The hub needs an operation `github`, `apns` or [`oauth`](/vault#keep-the-login-of-an-account) for the secret, and a rule that permits `issue`. Only `github` needs an `input`. A secret with the same name as a token can't be reached.
 
 ## What the hub's rules have to permit
 

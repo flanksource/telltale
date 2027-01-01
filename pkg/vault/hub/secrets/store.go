@@ -347,6 +347,31 @@ func (s *Store) Put(added Added, record Record) (int, error) {
 	return one.Last, s.save(next)
 }
 
+// Replace adds a version in place of another, which is gone then, and active if that
+// one still is.
+func (s *Store) Replace(number int, added Added) (int, error) {
+	if len(added.Value) == 0 || len(added.Value) > largest {
+		return 0, fmt.Errorf("a secret has 1 to %d bytes, not %d", largest, len(added.Value))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	found, err := s.find(added.Name)
+	if err != nil {
+		return 0, err
+	}
+	if _, there := found.Versions[number]; !there {
+		return 0, fmt.Errorf("version %d of %s: %w", number, added.Name, ErrNotFound)
+	}
+	next, one := s.changed(added.Name)
+	one.Last++
+	if one.Active == number {
+		one.Active = one.Last
+	}
+	delete(one.Versions, number)
+	one.Versions[one.Last] = version{Value: bytes.Clone(added.Value), Made: added.At.UTC(), By: added.By}
+	return one.Last, s.save(next)
+}
+
 // Activate makes a version the one that everybody gets.
 func (s *Store) Activate(name string, number int, record Record) error {
 	return s.change(name, number, record, func(one *secret) error {

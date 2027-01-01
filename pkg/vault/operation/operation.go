@@ -27,7 +27,9 @@ import (
 	"github.com/flanksource/telltale/pkg/vault/policy"
 )
 
-// Operation is one thing that can be done with a secret, with its settings.
+// Operation is one thing that can be done with a secret, with its settings. One that
+// uses Replace is a sync.Locker too, which whoever calls Do holds from before the
+// secret is read.
 type Operation interface {
 	// Validate finds settings that cannot work, without the secret.
 	Validate() error
@@ -43,6 +45,9 @@ type Use struct {
 	Input  map[string]any
 	HTTP   *http.Client
 	Now    func() time.Time
+	// Replace keeps another secret in place of this one. It is nil where a secret
+	// cannot change.
+	Replace func(secret []byte) error
 }
 
 // Token is the result of an operation that issues one.

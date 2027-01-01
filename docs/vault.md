@@ -553,7 +553,7 @@ secrets:
 ```
 
 - **`key`** protects the file. It is in the Secure Enclave of a Mac (`enclave`), or in a cloud's key service (`awsKMS`, `gcpKMS` or `azureKeyVault`). For a Mac, make it with `telltale-vault-hub key hub <file>`. After that Mac starts, somebody has to log in once before the hub can use it.
-- **`operations`** are what the hub does with a secret: `apns` and `github` make tokens for an hour at most, `sign` signs a digest and `sign-batch` a list of them, and `http` makes a request with the secret in a header.
+- **`operations`** are what the hub does with a secret: `apns` and `github` make tokens for an hour at most, `sign` signs a digest and `sign-batch` a list of them, `http` makes a request with the secret in a header, and `oauth` gets access tokens of [an account that somebody signed in to](#keep-the-login-of-an-account).
 - **`rules`** are Cedar policies. Without one that permits it, everything is refused. A person's `subject` is their login, and a machine with tags has them as its `groups`:
 
 ```text
@@ -577,6 +577,42 @@ shasum -a 256 dist/* | telltale-vault-hub secrets --hub http://telltale-offline 
 ```
 
 The first version of a secret is active at once. A later one waits for `activate <name> <version>`, so that you can go back in the same way. The log has every attempt, allowed or not, before it is answered, with the secret's name and never its value. If the log can't be written, nothing is done.
+
+### Keep the login of an account
+
+With `oauth`, the hub keeps the refresh token of an account at Google or another OAuth service, and gives programs access tokens alone. Add the operation to the hub's settings. It has no settings of its own:
+
+```yaml
+operations:
+  acme/mail: {oauth: {}}
+```
+
+The secret is the login, as JSON:
+
+```json
+{
+  "tokenUrl": "https://oauth2.googleapis.com/token",
+  "client": {"id": "<client ID>", "secret": "<client secret>"},
+  "refreshToken": "<refresh token>",
+  "scopes": ["https://www.googleapis.com/auth/gmail.readonly"]
+}
+```
+
+| Field | Contents |
+| --- | --- |
+| `tokenUrl` | Required. Where the service renews a login, with https |
+| `client.id` | Required. The app that the account was signed in to with |
+| `client.secret` | The app's secret, if it has one |
+| `client.basic` | `true` if the service wants the app in the `Authorization` header |
+| `refreshToken` | Required |
+| `scopes` | What the access tokens may do, which can be less than what the login allows. Without it, everything the login allows |
+| `resource` | What the tokens are for, if the service has several resources, as MCP servers do |
+
+The hub doesn't sign anybody in yet: get the refresh token with another tool, and `put` the login as you would any secret.
+
+- **One token is for everybody who asks.** The hub gives the same one until five minutes before it ends, or until half of its life is over if that is sooner.
+- **A new refresh token takes the place of the old one.** Some services replace it at each renewal. The hub then saves the new one as a new version, deletes the old one, and adds `renew` to the log. Don't use the same login anywhere else: many services end a login when they see an old refresh token again. An older copy of `file` can have such a token.
+- **When the service ends the login,** the hub says to sign in again. `put` the new login, and `activate` its version.
 
 ### Let workloads in without a tailnet
 
@@ -637,7 +673,7 @@ A new list of administrators applies from the next start. Copies from before the
 | Joining by words | Nobody outside has reviewed the key exchange |
 | Pushes | Tests imitate Apple's service. None has gone to a real device |
 | The CloudFormation stack | MiniStack makes all of it but the trail and the bucket's lock, and observers accept the result. It has not run on AWS |
-| The offline hub | It ran on an imitation of Tailscale, with a key in a file. No real tailnet, cloud key or push to Apple has been tried |
+| The offline hub | It ran on an imitation of Tailscale, with a key in a file. No real tailnet, cloud key or push to Apple has been tried. `oauth` has renewed a real login at Google, in [a program without a network](https://github.com/flanksource/telltale/tree/main/e2e/gmail-codes), and not yet over weeks |
 | GCP and Azure | Not built. `telltale vault azure init` only prepares a subscription, and was tested against an imitation of its API |
 
 ## Run the whole network
